@@ -111,7 +111,7 @@ void CheckPreparation()
 
     const auto static_shape = PrepareComponent(Popup(rectangle), origin);
     assert(static_shape.Root().contour && !static_shape.Root().contour_recipe);
-    static_assert(static_cast<unsigned>(DslProperty::Last) == 57);
+    static_assert(static_cast<unsigned>(DslProperty::Last) == 59);
 }
 
 void CheckNeckShapes()

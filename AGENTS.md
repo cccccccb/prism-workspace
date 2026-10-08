@@ -18,3 +18,10 @@ For third-party Prism application UI/package work, use the project skill at
 [docs/skills/prism-app-ui/SKILL.md](docs/skills/prism-app-ui/SKILL.md). It routes to current visual,
 Host/DSL/module contracts and a standalone starter; see [docs/README.md](docs/README.md) for the
 document index. Read only the references needed for the task.
+
+## WSL ARM64 development environment
+
+Read [docs/WSL_ARM64.md](docs/WSL_ARM64.md) before building, deploying or testing on the Pi.
+Compile in WSL with the GCC 14 ARM64 toolchain; use Pi only for bounded native testing/debugging.
+The prior 31/32 result, SIGILL and unfinished GPU/native regression remain open.
+Do not run target tests until recurring power warnings have been addressed.

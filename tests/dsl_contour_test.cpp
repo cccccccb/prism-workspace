@@ -132,7 +132,7 @@ void CheckPreparation()
         assert(!SupportsContour(kind));
     }
     assert(!SupportsContour(static_cast<Kind>(100)));
-    static_assert(static_cast<unsigned>(DslProperty::Last) == 57);
+    static_assert(static_cast<unsigned>(DslProperty::Last) == 59);
 }
 
 void CheckCurves()

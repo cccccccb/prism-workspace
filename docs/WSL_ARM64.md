@@ -1,0 +1,82 @@
+# WSL2 ARM64 development and recovery
+
+This project was recovered on 2026-10-08 from Raspberry Pi storage with known byte corruption.
+The verified GitHub master checkpoint is `6a6f1cee244aeda9280261120831726766541271`.
+The local `codex/wsl-arm64` branch adds the WSL workflow and updates two stale test assertions
+for `DslProperty::Last` from 57 to 59, matching the added tooltip properties.
+
+## Environment
+
+- Windows WSL2 distribution: `PrismDebian`, Debian 13 x86_64; Linux user `ss`.
+- Source: `/home/ss/project/prism-workspace`; build: `/home/ss/build/prism/{dev,prod}`.
+- Tooling: `/home/ss/opt/prism-wsl-tooling`; read its `README.md` before deployment.
+- GCC 14 AArch64 cross compiler, baseline ARMv8-A / Cortex-A72. Never use `-march=native`.
+- Target sysroot: `/home/ss/opt/prism-arm64-sysroot`, matching Pi Debian 13 ARM64.
+- Skia bootstrap SDK: `/home/ss/opt/prism-skia-arm64`; clean rebuild is tracked separately.
+- Pi: `ss@192.168.137.6`. WSL SSH uses a dedicated key and a Windows SSH transport bridge.
+
+Build and source writes belong in the WSL Linux filesystem, not the Pi TF card or `/mnt/c`.
+Host Wayland scanner runs on x86_64; compiled application/test binaries are ARM64 and must run on Pi.
+Do not run CTest directly against ARM64 binaries on WSL or claim that emulation validates GPU behavior.
+
+```sh
+bash /home/ss/opt/prism-wsl-tooling/configure.sh dev
+PRISM_BUILD_JOBS=4 bash /home/ss/opt/prism-wsl-tooling/build.sh dev
+python3 tools/check-code-style.py
+```
+
+`dev` includes all test/probe targets; `prod` uses `BUILD_TESTING=OFF` in a separate build directory.
+Use `configure.sh prod` and `build.sh prod` when preparing a production configuration.
+Completed builds record the Git revision, source fingerprint, CMake cache and ELF hashes.
+Commit source changes and rebuild before a commit-named deployment. Do not use a stale manifest.
+
+## Pi testing and debugging
+
+The pre-migration baseline was **31/32**, with `theme_compiler_test` receiving **SIGILL**.
+Native/GPU regression remains unfinished. Cross compilation is not a test pass.
+There were recurring undervoltage events and filesystem corruption. Do not infer a specific hardware
+root cause or clear the failure record just because a fresh binary links.
+
+Inspect first. Do not run tests while current undervoltage/throttle/temperature flags are set.
+Historical flags also block tests by default. Only after the human has corrected the power supply
+and current status is stable may `--allow-historical-throttle` be used to acknowledge old events.
+Elapsed time alone is not evidence that the power problem was corrected.
+
+```sh
+bash /home/ss/opt/prism-wsl-tooling/pi-test.sh
+bash /home/ss/opt/prism-wsl-tooling/deploy.sh --mode dev \
+  --test contracts_smoke --test animation_timeline_test --test theme_compiler_test
+PRISM_COMMIT=$(git rev-parse HEAD)
+bash /home/ss/opt/prism-wsl-tooling/pi-test.sh inspect --commit "$PRISM_COMMIT"
+bash /home/ss/opt/prism-wsl-tooling/pi-test.sh test --commit "$PRISM_COMMIT" --name contracts_smoke
+bash /home/ss/opt/prism-wsl-tooling/debug.sh --commit "$PRISM_COMMIT" --name theme_compiler_test
+```
+
+Deployments go to private tmpfs directories at `/dev/shm/prism-wsl-ss/prism-wsl-test-<full-commit>`.
+They do not replace installed programs or start/stop the real compositor service.
+SHA256, ARM64 ELF and direct shared-library availability are checked after transfer.
+Deployments disappear at Pi reboot; source and build artifacts remain in WSL.
+Tests have isolated HOME/XDG/cache/temp paths, bounded runtime/output, and disabled core dumps.
+GDB captures SIGILL, backtraces, registers and nearby instructions. Its exit code alone is not a test pass.
+
+Only explicitly packaged tests are available remotely. Tests requiring modules, resources, a compositor,
+or fixtures need a corresponding staging plan; existing source paths on Pi may still be damaged/old.
+The tools do not yet provide a complete native/GPU regression harness. Read the repository test docs
+and extend fixture staging before claiming complete regression coverage.
+
+## Codex recovery
+
+Main historical conversation: `01a0d876-1ed3-77f0-a9d5-7ee7e550b3b7`.
+Session files and the consistent state/history database snapshots were copied to `/home/ss/.codex`.
+The same Linux username and source path were retained. Corrupt historical JSON lines were preserved,
+not silently deleted. Do not remove the original Pi data or Windows recovery archives.
+
+```sh
+cd /home/ss/project/prism-workspace
+codex resume 01a0d876-1ed3-77f0-a9d5-7ee7e550b3b7
+```
+
+The local Codex launcher supplies a WSL loopback bridge to the existing Windows proxy when needed.
+It does not modify the account credentials or system-wide proxy configuration.
+Read these instructions and the tooling README after resuming; prior chat statements may refer to
+Pi-native paths, stale build artifacts or unfinished tests.
