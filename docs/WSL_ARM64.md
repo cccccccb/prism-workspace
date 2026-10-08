@@ -12,7 +12,8 @@ for `DslProperty::Last` from 57 to 59, matching the added tooltip properties.
 - Tooling: `/home/ss/opt/prism-wsl-tooling`; read its `README.md` before deployment.
 - GCC 14 AArch64 cross compiler, baseline ARMv8-A / Cortex-A72. Never use `-march=native`.
 - Target sysroot: `/home/ss/opt/prism-arm64-sysroot`, matching Pi Debian 13 ARM64.
-- Skia bootstrap SDK: `/home/ss/opt/prism-skia-arm64`; clean rebuild is tracked separately.
+- Primary Skia SDK: `/home/ss/opt/prism-skia-arm64-clean`, rebuilt in WSL from pinned official sources.
+  The Pi-extracted bootstrap SDK remains preserved at `/home/ss/opt/prism-skia-arm64`.
 - Pi: `ss@192.168.137.6`. WSL SSH uses a dedicated key and a Windows SSH transport bridge.
 
 Build and source writes belong in the WSL Linux filesystem, not the Pi TF card or `/mnt/c`.
