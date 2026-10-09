@@ -13,6 +13,8 @@ void to_json(module_detail::Json &json, const LockedImport &value);
 void from_json(const module_detail::Json &json, LockedImport &value);
 void to_json(module_detail::Json &json, const LockedEntry &value);
 void from_json(const module_detail::Json &json, LockedEntry &value);
+void to_json(module_detail::Json &json, const LockedResource &value);
+void from_json(const module_detail::Json &json, LockedResource &value);
 void to_json(module_detail::Json &json, const ModuleContentLock &value);
 void from_json(const module_detail::Json &json, ModuleContentLock &value);
 

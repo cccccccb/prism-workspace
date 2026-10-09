@@ -1,6 +1,7 @@
 #include "dsl_tooltip_p.hpp"
 #include "load_plan_p.hpp"
 #include <algorithm>
+#include <map>
 #include <unordered_map>
 #include <utility>
 
@@ -97,13 +98,13 @@ private:
         if (reference.resource_key >= table.size()) {
             LoadSemanticError(owner.Source(), line, "prepared image reference is out of bounds");
         }
-        const auto &uri = table[reference.resource_key].uri;
-        if (const auto found = image_keys_.find(uri); found != image_keys_.end()) {
+        const auto &image = table[reference.resource_key];
+        if (const auto found = image_keys_.find(image.Key()); found != image_keys_.end()) {
             return {found->second};
         }
         const auto key = images_.size();
-        images_.push_back({uri, line});
-        image_keys_.emplace(uri, key);
+        images_.push_back(image);
+        image_keys_.emplace(image.Key(), key);
         return {key};
     }
 
@@ -187,7 +188,7 @@ private:
     const PreparedLayout &layout_;
     std::unordered_map<std::string, const PreparedComponent *> units_;
     std::vector<PreparedImage> images_;
-    std::unordered_map<std::string, std::size_t> image_keys_;
+    std::map<ImageSourceKey, std::size_t> image_keys_;
     std::size_t source_bytes_{}, aggregate_bytes_{}, node_count_{}, effect_count_{};
 };
 } // namespace

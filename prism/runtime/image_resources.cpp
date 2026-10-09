@@ -31,12 +31,15 @@ struct ImageOutput final : TaskOutput {
 struct InspectWork {
     ImageResources::Inspector inspector;
     std::string uri;
+    ImageResources::ByteInspector byte_inspector;
+    ResourceLease resource;
 
     std::shared_ptr<const TaskOutput> operator()(std::stop_token stop) const
     {
         auto output = std::make_shared<DescriptionOutput>();
         if (!stop.stop_requested()) {
-            output->description = inspector(uri);
+            output->description =
+                resource ? byte_inspector(resource->bytes->bytes) : inspector(uri);
         }
         return output;
     }
@@ -46,12 +49,15 @@ struct DecodeWork {
     ImageResources::BoundedDecoder decoder;
     std::string uri;
     std::size_t limit;
+    ImageResources::ByteDecoder byte_decoder;
+    ResourceLease resource;
 
     std::shared_ptr<const TaskOutput> operator()(std::stop_token stop) const
     {
         auto output = std::make_shared<ImageOutput>();
         if (!stop.stop_requested()) {
-            output->pixels = decoder(uri, limit);
+            output->pixels =
+                resource ? byte_decoder(resource->bytes->bytes, limit) : decoder(uri, limit);
         }
         return output;
     }
@@ -78,6 +84,8 @@ ImageResources::BoundedDecoder LegacyAdapter(ImageResources::Decoder decoder)
 struct ImageResources::Shared {
     Inspector inspector;
     BoundedDecoder decoder;
+    ByteInspector byte_inspector;
+    ByteDecoder byte_decoder;
     std::shared_ptr<TaskScheduler> scheduler;
     std::shared_ptr<TaskChannel> channel;
 };
@@ -88,7 +96,8 @@ ImageResources::ImageResources(Decoder decoder, std::size_t max_bytes)
 }
 
 ImageResources::ImageResources(Inspector inspector, BoundedDecoder decoder,
-                               std::shared_ptr<TaskScheduler> scheduler, std::size_t max_bytes)
+                               std::shared_ptr<TaskScheduler> scheduler, std::size_t max_bytes,
+                               ByteInspector byte_inspector, ByteDecoder byte_decoder)
     : shared_(std::make_unique<Shared>()), max_bytes_(max_bytes)
 {
     if (!decoder || max_bytes == 0) {
@@ -96,6 +105,8 @@ ImageResources::ImageResources(Inspector inspector, BoundedDecoder decoder,
     }
     shared_->inspector = std::move(inspector);
     shared_->decoder = std::move(decoder);
+    shared_->byte_inspector = std::move(byte_inspector);
+    shared_->byte_decoder = std::move(byte_decoder);
     shared_->scheduler = scheduler ? std::move(scheduler) : std::make_shared<TaskScheduler>();
     shared_->channel = shared_->scheduler->OpenChannel();
 }
@@ -123,8 +134,10 @@ void ImageResources::Dispatch(contracts::ResourceId id)
     }
     if (entry.inspecting) {
         const auto task = id.value * 2;
+        const auto encoded = entry.resource ? entry.resource->reference.byte_size : 0;
         const auto result = shared_->channel->Submit(
-            {task, TaskPriority::Resource, 8192, InspectWork{shared_->inspector, entry.uri}});
+            {task, TaskPriority::Resource, 8192 + encoded,
+             InspectWork{shared_->inspector, entry.uri, shared_->byte_inspector, entry.resource}});
         if (result == TaskSubmitResult::Accepted) {
             entry.task = task;
         } else if (result != TaskSubmitResult::Busy) {
@@ -139,9 +152,10 @@ void ImageResources::Dispatch(contracts::ResourceId id)
         return;
     }
     const auto task = id.value * 2 + 1;
-    const auto result = shared_->channel->Submit({task, TaskPriority::Resource,
-                                                  bytes + kDecoderScratch + sizeof(ImageOutput),
-                                                  DecodeWork{shared_->decoder, entry.uri, bytes}});
+    const auto encoded = entry.resource ? entry.resource->reference.byte_size : 0;
+    const auto result = shared_->channel->Submit(
+        {task, TaskPriority::Resource, bytes + kDecoderScratch + sizeof(ImageOutput) + encoded,
+         DecodeWork{shared_->decoder, entry.uri, bytes, shared_->byte_decoder, entry.resource}});
     if (result == TaskSubmitResult::Accepted) {
         entry.task = task;
         entry.reserved = bytes;
@@ -157,7 +171,7 @@ void ImageResources::QueueDecode(contracts::ResourceId id, const ImageDescriptio
     entry.task = 0;
     entry.inspecting = false;
     entry.description = description;
-    if (shared_->inspector &&
+    if ((shared_->inspector || entry.resource) &&
         (description.width == 0 || description.height == 0 || description.width > 4096 ||
          description.height > 4096 ||
          description.decoded_bytes !=
@@ -173,10 +187,30 @@ contracts::ResourceId ImageResources::Request(std::string uri)
     if (auto it = by_uri_.find(uri); it != by_uri_.end()) {
         return it->second;
     }
+    return RequestEntry(std::move(uri));
+}
+
+contracts::ResourceId ImageResources::Request(ResourceLease resource)
+{
+    if (!shared_->byte_inspector || !shared_->byte_decoder ||
+        !MatchesResource(resource, {ResourceKind::Image, {"image/png"}, 16 * 1024 * 1024})) {
+        return {};
+    }
+    if (const auto it = by_resource_.find(resource->reference); it != by_resource_.end()) {
+        return it->second;
+    }
+    const auto uri = resource->bytes->uri;
+    return RequestEntry(uri, std::move(resource));
+}
+
+contracts::ResourceId ImageResources::RequestEntry(std::string uri, ResourceLease resource)
+{
     const auto pending = std::count_if(entries_.begin(), entries_.end(), [](const auto &item) {
         return item.second.state == ImageState::Loading;
     });
-    if (uri.empty() || uri.size() > 4096 || entries_.size() >= 4096 || pending >= 128 ||
+    if (uri.empty() || uri.size() > (resource ? 8193 : 4096) || entries_.size() >= 4096 ||
+        pending >= 128 ||
+        (resource && resource->reference.byte_size > max_bytes_ - encoded_bytes_) ||
         next_id_ >= std::numeric_limits<std::uint64_t>::max() / 2 ||
         next_generation_ == std::numeric_limits<std::uint64_t>::max()) {
         return {};
@@ -186,10 +220,18 @@ contracts::ResourceId ImageResources::Request(std::string uri)
     Entry entry;
     entry.generation = next_generation_++;
     entry.uri = std::move(uri);
+    entry.resource = std::move(resource);
+    if (entry.resource) {
+        encoded_bytes_ += entry.resource->reference.byte_size;
+    }
     entries_.emplace(id.value, std::move(entry));
-    by_uri_.emplace(entries_.at(id.value).uri, id);
     auto &stored = entries_.at(id.value);
-    if (shared_->inspector) {
+    if (stored.resource) {
+        by_resource_.emplace(stored.resource->reference, id);
+    } else {
+        by_uri_.emplace(stored.uri, id);
+    }
+    if (shared_->inspector || stored.resource) {
         stored.inspecting = true;
         Dispatch(id);
     } else {
@@ -311,7 +353,12 @@ void ImageResources::Release(contracts::ResourceId id)
     }
     pending_bytes_ -= found->second.reserved;
     std::erase_if(immediate_, [&](const ImageUpdate &update) { return update.id == id; });
-    by_uri_.erase(found->second.uri);
+    if (found->second.resource) {
+        encoded_bytes_ -= found->second.resource->reference.byte_size;
+        by_resource_.erase(found->second.resource->reference);
+    } else {
+        by_uri_.erase(found->second.uri);
+    }
     entries_.erase(found);
 }
 } // namespace prism::runtime

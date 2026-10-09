@@ -1,5 +1,6 @@
 #pragma once
 #include "prism/runtime/dsl_module.hpp"
+#include "prism/runtime/dsl_module_lock.hpp"
 #include "prism/runtime/extension_binder.hpp"
 #include "prism/runtime/geometry_binder.hpp"
 #include "prism/runtime/loading_domain_handler.hpp"
@@ -54,13 +55,15 @@ struct EnumValueRef {
 };
 
 struct EmptyNodes {};
+
+using BoundResourceValue = ImportedResource;
 struct TypedNodeList;
 using TypedNodeListLease = std::shared_ptr<const TypedNodeList>;
 
 struct TypedExpression {
     std::optional<ValueTypeKey> type;
     std::variant<PropertyValue, ParameterRef, ModelSlotRef, ConstantRef, EnumValueRef,
-                 BoundThemeValue, EmptyNodes, TypedNodeListLease>
+                 BoundThemeValue, EmptyNodes, TypedNodeListLease, BoundResourceValue>
         value;
     SourceSpan span;
 };
@@ -153,6 +156,7 @@ public:
     const TypedDeclaration *Declaration(const DeclarationRef &) const;
     std::span<const TypedEntry> Entries() const;
     std::span<const TypedSource> Sources() const;
+    const ModuleContentLock &ContentLock() const;
 
 private:
     CatalogLease catalog_;
@@ -162,6 +166,7 @@ private:
     std::vector<TypedDeclaration> declarations_;
     std::map<DeclarationRef, std::size_t> declaration_indices_;
     std::vector<TypedEntry> entries_;
+    ModuleContentLock lock_;
     friend class TypedModuleBinder;
 };
 

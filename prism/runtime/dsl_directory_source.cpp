@@ -90,7 +90,8 @@ DirectorySourceProvider::DirectorySourceProvider(SourceProviderId id, const std:
 
 DirectorySourceProvider::~DirectorySourceProvider() = default;
 
-std::string DirectorySourceProvider::ReadBytes(const std::string &path, std::stop_token stop) const
+std::string DirectorySourceProvider::ReadBytes(const std::string &path, std::size_t byte_limit,
+                                               std::stop_token stop) const
 {
     CheckSourceCancellation(stop);
     FileDescriptor parent(dup(root_->fd.Get()));
@@ -115,8 +116,8 @@ std::string DirectorySourceProvider::ReadBytes(const std::string &path, std::sto
     if (fstat(file.Get(), &before) || !S_ISREG(before.st_mode)) {
         throw SourceError(SourceErrorCode::Io, "Source must be a regular file");
     }
-    if (before.st_size < 0 || static_cast<std::uint64_t>(before.st_size) > max_bytes) {
-        throw SourceError(SourceErrorCode::Budget, "Source exceeds 1 MiB");
+    if (before.st_size < 0 || static_cast<std::uint64_t>(before.st_size) > byte_limit) {
+        throw SourceError(SourceErrorCode::Budget, "Source exceeds requested byte limit");
     }
     std::string bytes;
     bytes.reserve(before.st_size);
@@ -133,8 +134,8 @@ std::string DirectorySourceProvider::ReadBytes(const std::string &path, std::sto
         if (!count) {
             break;
         }
-        if (bytes.size() + count > max_bytes) {
-            throw SourceError(SourceErrorCode::Budget, "Source grew beyond 1 MiB");
+        if (static_cast<std::size_t>(count) > byte_limit - bytes.size()) {
+            throw SourceError(SourceErrorCode::Budget, "Source grew beyond requested byte limit");
         }
         bytes.append(chunk.data(), count);
     }

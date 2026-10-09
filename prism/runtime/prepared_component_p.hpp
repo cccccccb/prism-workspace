@@ -13,6 +13,7 @@ struct PreparedComponent::Data {
     std::size_t source_bytes{0};
     std::size_t node_count{0};
     std::uint64_t property_contract_bytes{0};
+    std::uint64_t image_bytes{0};
 };
 
 struct SyntaxNode;

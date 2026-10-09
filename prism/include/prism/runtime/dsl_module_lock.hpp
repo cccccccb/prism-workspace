@@ -39,7 +39,19 @@ struct LockedImport {
     std::string alias;
     ModuleId to_module;
     std::string to_path;
+    SyntaxImportKind kind{SyntaxImportKind::Module};
     bool operator==(const LockedImport &) const = default;
+};
+
+struct LockedResource {
+    ModuleId module;
+    SourceProviderId provider;
+    std::string path;
+    ContentDigest content;
+    std::uint64_t byte_size{};
+    ResourceKind kind{ResourceKind::Binary};
+    std::string media_type;
+    bool operator==(const LockedResource &) const = default;
 };
 
 struct LockedEntry {
@@ -58,6 +70,7 @@ struct ModuleContentLock {
     std::vector<LockedSource> sources;
     std::vector<LockedImport> imports;
     std::vector<LockedEntry> entries;
+    std::vector<LockedResource> data{};
     bool operator==(const ModuleContentLock &) const = default;
 };
 

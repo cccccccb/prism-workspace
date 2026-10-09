@@ -317,9 +317,9 @@ std::vector<std::string> Texts(const PreparedNode &node)
 }
 
 struct ImageResolver {
-    prism::contracts::ResourceId operator()(std::string_view uri) const
+    prism::contracts::ResourceId operator()(const PreparedImage &image) const
     {
-        assert(uri == "checker.png");
+        assert(image.uri == "checker.png");
         return {77};
     }
 };

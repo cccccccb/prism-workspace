@@ -142,9 +142,9 @@ struct ResolverState {
 struct ImageResolver {
     ResolverState *state;
 
-    contracts::ResourceId operator()(std::string_view uri) const
+    contracts::ResourceId operator()(const runtime::PreparedImage &image) const
     {
-        return state->Resolve(uri);
+        return state->Resolve(image.uri);
     }
 };
 

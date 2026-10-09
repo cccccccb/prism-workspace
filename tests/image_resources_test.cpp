@@ -51,10 +51,9 @@ int main()
     assert(id && resources.Request("image") == id);
     const auto generation = resources.Generation(id);
     assert(generation != 0 && resources.Generation(id) == generation);
-    auto blueprint =
-        prism::runtime::ParseBlueprint("VStack { Image(\"image\") }", [&](std::string_view uri) {
-            return resources.Request(std::string(uri));
-        });
+    auto blueprint = prism::runtime::ParseBlueprint(
+        "VStack { Image(\"image\") }",
+        [&](const prism::runtime::PreparedImage &image) { return resources.Request(image.uri); });
     auto shape = [](std::string_view, double) {
         return prism::runtime::ShapedText{};
     };
@@ -85,7 +84,7 @@ int main()
     assert(drew);
     prism::runtime::Scene wallpaper(
         prism::runtime::ParseBlueprint("Card { Image(\"image\") }",
-                                       [&](std::string_view) { return id; }),
+                                       [&](const prism::runtime::PreparedImage &) { return id; }),
         shape);
     assert(wallpaper.SetViewport({300, 180}));
     assert(wallpaper.ImageReady(id, {2, 2}));

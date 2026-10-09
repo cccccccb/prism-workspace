@@ -46,6 +46,10 @@ PropertyDescriptor Property(std::string name, DslProperty target, DslValueType t
     case DslValueType::Text:
         if (stored != StoredValueType::Resource) {
             property.value_type = ValueTypeKey{{"Prism.Core"}, {3}};
+        } else {
+            property.value_type = ValueTypeKey{{"Prism.Core"}, {8}};
+            property.resource =
+                ResourceContract{ResourceKind::Image, {"image/png"}, 16 * 1024 * 1024};
         }
         break;
     }

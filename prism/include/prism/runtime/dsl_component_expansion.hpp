@@ -13,7 +13,8 @@ struct ExpandedNodeId {
     bool operator==(const ExpandedNodeId &) const = default;
 };
 
-using ExpandedValue = std::variant<PropertyValue, ModelSlotRef, BoundThemeValue>;
+using ExpandedValue =
+    std::variant<PropertyValue, ModelSlotRef, BoundThemeValue, BoundResourceValue>;
 
 struct ExpandedArgument {
     ParameterRef parameter;

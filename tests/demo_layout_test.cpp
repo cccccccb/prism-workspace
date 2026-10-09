@@ -25,7 +25,7 @@ std::string Read(const std::filesystem::path &path)
     return {std::istreambuf_iterator<char>(file), {}};
 }
 
-contracts::ResourceId ResolveImage(std::string_view)
+contracts::ResourceId ResolveImage(const prism::runtime::PreparedImage &)
 {
     return {12};
 }

@@ -4,6 +4,16 @@
 #include <utility>
 
 namespace prism::runtime {
+void PropertyBinder::CheckResource(const PropertyRef &property, const ResourceLease &resource,
+                                   SourceSpan span, int line) const
+{
+    const auto &descriptor = Descriptor(property);
+    if (!(descriptor.sources & SourceBit(ValueSource::Literal)) || !descriptor.resource ||
+        !MatchesResource(resource, *descriptor.resource)) {
+        Error(span, line, "Resource violates registered property kind/media/budget");
+    }
+}
+
 bool PropertyWriteSet::Insert(const PropertyRef &property)
 {
     if (Contains(property)) {

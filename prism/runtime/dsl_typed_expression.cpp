@@ -53,10 +53,8 @@ void TypedModuleBinder::ValidateLiteral(const DeclarationRef &owner, const Prope
         Fail(owner, span, "Literal source is forbidden");
     }
     if (expected.contract.stored_type == StoredValueType::Resource) {
-        const auto *uri = std::get_if<std::string>(&value);
-        if (!uri || uri->empty() || uri->find('\0') != uri->npos) {
-            Fail(owner, span, "Invalid resource URI; resource imports require D6");
-        }
+        Fail(owner, span,
+             "Resource values require import resource; URI strings are not resource identities");
     } else if (!ValidPropertyValue(expected.contract, value)) {
         Fail(owner, span, "Literal does not satisfy the value contract");
     }
@@ -122,6 +120,21 @@ TypedExpression TypedModuleBinder::Reference(const DeclarationRef &owner, const 
     }
 
     const auto symbol = graph_->Resolve(owner.source, name);
+    if (symbol.kind == ModuleSymbolKind::Resource) {
+        if (expected.role != ValueTypeRole::Scalar ||
+            expected.contract.stored_type != StoredValueType::Resource ||
+            !expected.contract.resource ||
+            !(expected.contract.sources & SourceBit(ValueSource::Literal))) {
+            Fail(owner, name.span, "Resource cannot supply this value contract");
+        }
+        try {
+            auto resource = ClassifyResource(symbol.resource->value, *expected.contract.resource);
+            return {expected.type, BoundResourceValue{std::move(resource), symbol.resource->origin},
+                    name.span};
+        } catch (const std::exception &error) {
+            Fail(owner, name.span, error.what());
+        }
+    }
     if (symbol.kind == ModuleSymbolKind::EnumMember) {
         const auto *type = ir_.catalog_->FindValueType(symbol.value_type);
         if (expected.type && !ir_.catalog_->FindValueType(*expected.type)->members.empty() &&
@@ -138,6 +151,14 @@ TypedExpression TypedModuleBinder::Reference(const DeclarationRef &owner, const 
     }
     const auto ref = Ref(symbol);
     const auto &value = Constant(ref, depth + 1);
+    if (const auto *resource = std::get_if<BoundResourceValue>(&value.value)) {
+        if (!expected.contract.resource ||
+            !(expected.contract.sources & SourceBit(ValueSource::Literal)) ||
+            !MatchesResource(resource->value, *expected.contract.resource)) {
+            Fail(owner, name.span, "Resource constant violates target kind/media/budget");
+        }
+        return {value.type, *resource, name.span};
+    }
     if (const auto *pure = PureValue(value)) {
         if (expected.type && !ir_.catalog_->FindValueType(*expected.type)->members.empty() &&
             expected.type != value.type) {

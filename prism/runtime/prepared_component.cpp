@@ -32,6 +32,12 @@ std::string DiagnosticText(const LoadDiagnostic &diagnostic)
     throw LoadFailure({LoadStage::ResourceLink, source, line, std::move(message)});
 }
 
+[[noreturn]] void ImageLinkError(const PreparedComponent &prepared, const PreparedImage &image,
+                                 std::string message)
+{
+    throw LoadFailure(ImageLinkDiagnostic(image, prepared.Source(), std::move(message)));
+}
+
 PropertyValue LinkValue(const PreparedPropertyValue &value,
                         const std::vector<contracts::ResourceId> &images)
 {
@@ -165,6 +171,31 @@ void CountComponentContracts(const PreparedNode &node,
     }
 }
 
+std::uint64_t ImageBytes(std::span<const PreparedImage> images)
+{
+    std::uint64_t bytes{};
+    std::set<const ResolvedResource *> resources;
+    std::set<const SourceBlob *> blobs;
+    for (const auto &image : images) {
+        bytes += image.uri.capacity() + MetadataBytes(image.source);
+        if (!image.resource) {
+            continue;
+        }
+        if (resources.insert(image.resource.get()).second) {
+            const auto &ref = image.resource->reference;
+            bytes += sizeof(ResolvedResource) + ref.module.value.capacity() +
+                     ref.provider.value.capacity() + ref.path.capacity() +
+                     ref.media_type.capacity();
+        }
+        const auto &blob = image.resource->bytes;
+        if (blobs.insert(blob.get()).second) {
+            bytes += sizeof(SourceBlob) + blob->provider.value.capacity() + blob->path.capacity() +
+                     blob->uri.capacity() + blob->bytes.capacity();
+        }
+    }
+    return bytes;
+}
+
 struct RetentionPair {
     std::shared_ptr<const void> previous;
     std::shared_ptr<const void> current;
@@ -183,6 +214,7 @@ PreparedComponent PreparedComponentAccess::Make(ComponentSource source, Prepared
     data->catalog = std::move(catalog);
     data->root = std::move(root);
     data->images = std::move(images);
+    data->image_bytes = ImageBytes(data->images);
     data->source_bytes = bytes;
     data->node_count = nodes;
     data->property_contract_bytes = contracts.size() * (sizeof(NodePropertyContract) + 32);
@@ -206,6 +238,16 @@ LoadFailure::LoadFailure(LoadDiagnostic diagnostic)
 const LoadDiagnostic &LoadFailure::Diagnostic() const noexcept
 {
     return diagnostic_;
+}
+
+LoadDiagnostic ImageLinkDiagnostic(const PreparedImage &image, const ComponentSource &fallback,
+                                   std::string message)
+{
+    const auto &source = image.source.source_path.empty() ? fallback : image.source;
+    return {LoadStage::ResourceLink, source,
+            image.origin.source.value ? static_cast<int>(image.origin.begin.line) : image.line,
+            std::move(message),
+            image.origin.source.value ? std::optional{image.origin} : std::nullopt};
 }
 
 PreparedComponent::PreparedComponent(std::shared_ptr<const Data> data) : data_(std::move(data))
@@ -258,9 +300,7 @@ std::uint64_t PreparedComponent::RetainedBytes() const noexcept
     std::uint64_t bytes = sizeof(Data) + 256 + MetadataBytes(data_->source) +
                           NodeBytes(data_->root) + data_->property_contract_bytes +
                           data_->images.capacity() * sizeof(PreparedImage);
-    for (const auto &image : data_->images) {
-        bytes += image.uri.capacity();
-    }
+    bytes += data_->image_bytes;
     return bytes;
 }
 
@@ -282,26 +322,26 @@ Blueprint LinkComponent(const PreparedComponent &prepared, ResolveImage resolve_
     if (!prepared) {
         LinkError({}, 0, "Cannot link an invalid PreparedComponent");
     }
-    const auto &source = prepared.Source();
     const auto resources = prepared.Images();
     if (!resources.empty() && !resolve_image) {
-        LinkError(source, resources.front().line, "Image requires a resource resolver and URI");
+        ImageLinkError(prepared, resources.front(), "Image requires a resource owner resolver");
     }
 
     std::vector<contracts::ResourceId> images(resources.size());
     for (std::size_t i = 0; i < resources.size(); ++i) {
         const auto &resource = resources[i];
         try {
-            images[i] = resolve_image(resource.uri);
+            images[i] = resolve_image(resource);
         } catch (const std::exception &error) {
-            LinkError(source, resource.line,
-                      "Image resource request failed: " + resource.uri + ": " + error.what());
+            ImageLinkError(prepared, resource,
+                           "Image resource request failed: " + resource.uri + ": " + error.what());
         } catch (...) {
-            LinkError(source, resource.line,
-                      "Image resource request failed: " + resource.uri + ": unknown exception");
+            ImageLinkError(prepared, resource,
+                           "Image resource request failed: " + resource.uri +
+                               ": unknown exception");
         }
         if (!images[i]) {
-            LinkError(source, resource.line, "Image resource request failed: " + resource.uri);
+            ImageLinkError(prepared, resource, "Image resource request failed: " + resource.uri);
         }
     }
     return LinkNode(prepared.Root(), images);

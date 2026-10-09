@@ -258,8 +258,7 @@ int main()
     assert(intrinsic.Bounds({1, 1}).width == 21 && intrinsic.Bounds({2, 1}).width == 7);
 
     // Live transitions reuse nodes, business values and ready image resources.
-    runtime::Scene live(
-        runtime::ParseBlueprint(R"(
+    runtime::Scene live(runtime::ParseBlueprint(R"(
         Card(material:"window",clip:true) { VStack(spacing:0) {
             Button($label,"go",height:30,font:"@font_body",foreground:"@accent")
             Toggle(checked:$enabled,action:"toggle",width:38,height:22,foreground:"@accent")
@@ -267,8 +266,10 @@ int main()
             Image("fixture",width:20,height:20)
         } }
     )",
-                                [](std::string_view) { return contracts::ResourceId{99}; }),
-        Shape, {7}, Theme());
+                                                [](const runtime::PreparedImage &) {
+                                                    return contracts::ResourceId{99};
+                                                }),
+                        Shape, {7}, Theme());
     assert(live.SetViewport({100, 100}));
     assert(live.SetBinding("label", std::string("Playing")));
     assert(live.SetBinding("enabled", true));
@@ -360,7 +361,8 @@ int main()
     // pixels, effect requests or input. Reshowing shapes its latest text.
     std::string last_shaped;
     runtime::Scene visibility(
-        runtime::ParseBlueprint(R"(
+        runtime::ParseBlueprint(
+            R"(
         HStack(spacing:10,align:"center",visible:$root_visible) {
             IconButton("play","left",width:20,height:20,background:#102030FF)
             Card(width:40,height:20,visible:$details_visible,clip:true,
@@ -371,7 +373,7 @@ int main()
             IconButton("next","right",width:20,height:20,background:#203040FF)
         }
     )",
-                                [](std::string_view) { return contracts::ResourceId{91}; }),
+            [](const runtime::PreparedImage &) { return contracts::ResourceId{91}; }),
         [&](std::string_view text, double size) {
             last_shaped = text;
             return Shape(text, size);

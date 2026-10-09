@@ -75,6 +75,7 @@ void CheckMemoryAndPaths()
         [] {
             MemorySourceProvider p({"large"},
                                    {{"x", std::string(SourceProvider::max_bytes + 1, 'x')}});
+            p.Read("x");
         },
         SourceErrorCode::Budget);
     Reject([] { MemorySourceProvider p({"dup"}, {{"./x", "a"}, {"x", "b"}}); },

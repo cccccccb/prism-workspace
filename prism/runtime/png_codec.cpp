@@ -48,13 +48,23 @@ std::optional<ImageDescription> InspectPng(const std::string &path)
         }
         offset += bytes;
     }
-    constexpr std::array<unsigned char, 8> signature{137, 80, 78, 71, 13, 10, 26, 10};
-    if (!std::equal(signature.begin(), signature.end(), header.begin()) ||
-        BigEndian(header.data() + 8) != 13 || BigEndian(header.data() + 12) != 0x49484452) {
+    return InspectPngBytes(
+        std::string_view(reinterpret_cast<const char *>(header.data()), header.size()));
+}
+
+std::optional<ImageDescription> InspectPngBytes(std::string_view bytes)
+{
+    if (bytes.size() < 33 || bytes.size() > 16 * 1024 * 1024) {
         return {};
     }
-    const auto width = BigEndian(header.data() + 16);
-    const auto height = BigEndian(header.data() + 20);
+    const auto *header = reinterpret_cast<const unsigned char *>(bytes.data());
+    constexpr std::array<unsigned char, 8> signature{137, 80, 78, 71, 13, 10, 26, 10};
+    if (!std::equal(signature.begin(), signature.end(), header) || BigEndian(header + 8) != 13 ||
+        BigEndian(header + 12) != 0x49484452) {
+        return {};
+    }
+    const auto width = BigEndian(header + 16);
+    const auto height = BigEndian(header + 20);
     if (width == 0 || height == 0 || width > 4096 || height > 4096) {
         return {};
     }
@@ -64,6 +74,37 @@ std::optional<ImageDescription> InspectPng(const std::string &path)
 std::optional<DecodedImage> DecodePng(const std::string &path)
 {
     return DecodePngBounded(path, 64 * 1024 * 1024);
+}
+
+std::optional<DecodedImage> DecodePngBytes(std::string_view bytes, std::size_t max_bytes)
+{
+    const auto description = InspectPngBytes(bytes);
+    if (!description || description->decoded_bytes > max_bytes) {
+        return {};
+    }
+    png_image png{};
+    png.version = PNG_IMAGE_VERSION;
+    if (!png_image_begin_read_from_memory(&png, bytes.data(), bytes.size())) {
+        png_image_free(&png);
+        return {};
+    }
+    png.format = PNG_FORMAT_RGBA;
+    DecodedImage decoded;
+    decoded.width = png.width;
+    decoded.height = png.height;
+    if (decoded.width != description->width || decoded.height != description->height) {
+        png_image_free(&png);
+        return {};
+    }
+    try {
+        decoded.rgba.resize(description->decoded_bytes);
+    } catch (...) {
+        png_image_free(&png);
+        throw;
+    }
+    const auto ok = png_image_finish_read(&png, nullptr, decoded.rgba.data(), 0, nullptr);
+    png_image_free(&png);
+    return ok ? std::optional<DecodedImage>{std::move(decoded)} : std::nullopt;
 }
 
 std::optional<DecodedImage> DecodePngBounded(const std::string &path, std::size_t max_bytes)

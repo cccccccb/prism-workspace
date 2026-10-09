@@ -34,9 +34,9 @@ int main(int argc, char **argv)
     int loaded_images = 0;
     prism::runtime::Scene scene(
         prism::runtime::ParseBlueprint(source,
-                                       [&](std::string_view uri) {
+                                       [&](const prism::runtime::PreparedImage &image) {
                                            ++requested_images;
-                                           return resources.Request(std::string(uri));
+                                           return resources.Request(image.uri);
                                        }),
         [&](std::string_view text, double size) { return shaper.Shape(text, size); },
         shaper.FontId());

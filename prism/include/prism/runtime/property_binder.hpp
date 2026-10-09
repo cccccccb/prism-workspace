@@ -43,6 +43,8 @@ private:
 
 class PropertyBinder {
 public:
+    void CheckResource(const PropertyRef &, const ResourceLease &, SourceSpan = {},
+                       int line = 1) const;
     PropertyBinder(CatalogLease catalog, ComponentSource source);
     PropertyRef Resolve(TypeId owner, std::string_view name, SourceSpan span = {},
                         int line = 1) const;

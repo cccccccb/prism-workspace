@@ -12,6 +12,8 @@ add_library(prism_dsl_schema STATIC
     dsl_catalog.cpp
     dsl_catalog_builder.cpp
     value_contract.cpp
+    resource_contract.cpp
+    resource_reference.cpp
     dsl_value_catalog.cpp
     dsl_standard_values.cpp
     dsl_extension_catalog.cpp
@@ -211,7 +213,7 @@ target_compile_features(prism_load_plan PUBLIC cxx_std_20)
 # Source/module analysis has no Scene, renderer, Wayland or native plugin initialization.
 find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 add_library(prism_dsl_module STATIC
-    dsl_source.cpp dsl_directory_source.cpp dsl_catalog_digest.cpp
+    dsl_source.cpp dsl_directory_source.cpp dsl_resource.cpp dsl_catalog_digest.cpp
     dsl_module_json.cpp dsl_module_index.cpp dsl_module_graph.cpp dsl_module_scope.cpp
     dsl_module_lock.cpp dsl_module_lock_json.cpp dsl_module_lock_validate.cpp)
 target_link_libraries(prism_dsl_module PUBLIC prism_dsl_syntax prism_dsl_schema

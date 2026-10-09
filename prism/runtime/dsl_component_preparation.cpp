@@ -11,7 +11,7 @@ ExpandedComponentCompiler::ExpandedComponentCompiler(ExpandedComponentLease expa
     : expanded_(std::move(expanded)), stop_(stop), limits_(limits)
 {
     if (!expanded_ || !limits.nodes || limits.nodes > 8192 || !limits.depth || limits.depth > 64 ||
-        !limits.retained_bytes || limits.retained_bytes > 8 * 1024 * 1024) {
+        !limits.retained_bytes || limits.retained_bytes > 32 * 1024 * 1024) {
         throw std::invalid_argument("Invalid expanded preparation context/limits");
     }
     module_ = expanded_->Module();
@@ -108,19 +108,20 @@ void ExpandedComponentCompiler::Property(PreparedNode &out, const ExpandedProper
         out.theme_refs.push_back({theme->name, slot});
         return;
     }
-    const auto &value = std::get<PropertyValue>(input.value);
     const auto *descriptor = catalog_->FindProperty(input.property.property);
-    if (descriptor->stored_type == StoredValueType::Resource) {
-        const auto &uri = std::get<std::string>(value);
-        if (uri.empty()) {
-            Fail(input.span, "Image requires a nonempty URI");
+    if (const auto *resource = std::get_if<BoundResourceValue>(&input.value)) {
+        if (!descriptor->resource || !MatchesResource(resource->value, *descriptor->resource)) {
+            Fail(input.span, "Prepared resource violates registered property contract");
         }
-        const auto [position, inserted] = image_keys_.emplace(uri, images_.size());
+        PreparedImage image{resource->value->bytes->uri, out.line, resource->value,
+                            resource->origin, Source(resource->origin)};
+        const auto [position, inserted] = image_keys_.emplace(image.Key(), images_.size());
         if (inserted) {
-            images_.push_back({uri, out.line});
+            images_.push_back(std::move(image));
         }
         out.properties.push_back({slot, ImageReference{position->second}});
     } else {
+        const auto &value = std::get<PropertyValue>(input.value);
         std::visit(
             [&out, slot](const auto &literal) {
                 using T = std::decay_t<decltype(literal)>;

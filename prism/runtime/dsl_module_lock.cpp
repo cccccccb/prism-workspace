@@ -20,10 +20,14 @@ ContentDigest DefinitionDigest(const IndexedModule &definition, ContentDigest ca
         dependencies.push_back(id.value);
     }
     std::sort(dependencies.begin(), dependencies.end());
+    auto mounts = definition.resources;
+    std::sort(mounts.begin(), mounts.end(),
+              [](const auto &a, const auto &b) { return a.authority < b.authority; });
     return DigestContent(Json{
         {"id", definition.id.value},
         {"provider", definition.provider.value},
         {"root", definition.root},
+        {"resources", mounts},
         {"requires",
          dependencies}}.dump());
 }
@@ -83,8 +87,23 @@ ModuleContentLock CreateModuleLock(const ResolvedModuleGraph &graph)
             lock.imports.push_back(
                 {unit.module, unit.source->path, alias, target.module,
                  target.source.value ? graph.Source(target.source)->source->path : ""});
+            lock.imports.back().kind =
+                target.source.value ? SyntaxImportKind::Source : SyntaxImportKind::Module;
+        }
+        for (const auto &[alias, resource] : scope->resources) {
+            const auto &ref = resource.value->reference;
+            lock.imports.push_back({unit.module, unit.source->path, alias, ref.module, ref.path,
+                                    SyntaxImportKind::Resource});
         }
     }
+    for (const auto &resource : graph.DataResources()) {
+        const auto &ref = resource->reference;
+        lock.data.push_back({ref.module, ref.provider, ref.path, ref.content, ref.byte_size,
+                             ref.kind, ref.media_type});
+    }
+    std::sort(lock.data.begin(), lock.data.end(), [](const auto &a, const auto &b) {
+        return std::tie(a.module, a.path) < std::tie(b.module, b.path);
+    });
     std::sort(lock.sources.begin(), lock.sources.end(), [](const auto &a, const auto &b) {
         return std::tie(a.module, a.path) < std::tie(b.module, b.path);
     });
@@ -147,6 +166,12 @@ public:
             }
         }
         auto imports = Json::array();
+        auto data = Json::array();
+        for (const auto &resource : lock_.data) {
+            if (resource.module == id) {
+                data.push_back(Json(resource));
+            }
+        }
         for (const auto &import : lock_.imports) {
             if (import.from_module == id) {
                 imports.push_back(Json(import));
@@ -160,6 +185,7 @@ public:
             {"resources", it->resources},
             {"sources", sources},
             {"imports", imports},
+            {"data", data},
             {"dependencies", dependencies}}.dump());
         active_.erase(id);
         done_.emplace(id, it->implementation);

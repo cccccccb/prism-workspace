@@ -4,6 +4,7 @@
 #include "prism/compiler/source.hpp"
 #include "prism/runtime/dsl_catalog.hpp"
 #include "prism/runtime/gesture_spec.hpp"
+#include "prism/runtime/resource_reference.hpp"
 #include <optional>
 
 #include "prism/runtime/blueprint.hpp"
@@ -44,7 +45,7 @@ private:
     LoadDiagnostic diagnostic_;
 };
 
-// This index addresses the immutable URI table, never a renderer resource ID.
+// This index addresses the immutable image source table, never a renderer resource ID.
 struct ImageReference {
     std::size_t resource_key;
 };
@@ -52,7 +53,21 @@ struct ImageReference {
 struct PreparedImage {
     std::string uri;
     int line{1};
+    ResourceLease resource{};
+    compiler::SourceSpan origin{};
+    ComponentSource source{};
+
+    std::variant<std::string, ResourceRef> Key() const
+    {
+        return resource ? std::variant<std::string, ResourceRef>{resource->reference}
+                        : std::variant<std::string, ResourceRef>{uri};
+    }
 };
+
+using ImageSourceKey = std::variant<std::string, ResourceRef>;
+
+LoadDiagnostic ImageLinkDiagnostic(const PreparedImage &image, const ComponentSource &fallback,
+                                   std::string message);
 
 using PreparedPropertyValue =
     std::variant<double, bool, std::string, contracts::Color, ImageReference>;
@@ -85,7 +100,7 @@ struct PreparedNode {
     bool region_mounted{};
 };
 
-using ResolveImage = std::function<contracts::ResourceId(std::string_view)>;
+using ResolveImage = std::function<contracts::ResourceId(const PreparedImage &)>;
 
 class PreparedComponent {
 public:

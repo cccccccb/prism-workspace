@@ -8,7 +8,7 @@
 
 namespace prism::sdk {
 struct StagedImage {
-    std::string uri;
+    runtime::PreparedImage source;
     contracts::ResourceId id{};
     bool registered{};
     bool uploaded{};
@@ -24,7 +24,7 @@ struct StagedUiInstall {
     bool regions{};
     std::vector<StagedUnit> units;
     std::vector<StagedImage> images;
-    std::map<std::string, contracts::ResourceId, std::less<>> image_ids;
+    std::map<runtime::ImageSourceKey, contracts::ResourceId> image_ids;
     std::set<std::uint64_t> owned_images;
     std::set<std::uint64_t> result_images;
     std::vector<runtime::RegionUpdate> updates;
@@ -37,9 +37,9 @@ struct StagedUiInstall {
     std::size_t requested{};
     std::size_t registered{};
 
-    contracts::ResourceId Resolve(std::string_view uri) const
+    contracts::ResourceId Resolve(const runtime::PreparedImage &image) const
     {
-        const auto found = image_ids.find(uri);
+        const auto found = image_ids.find(image.Key());
         return found == image_ids.end() ? contracts::ResourceId{} : found->second;
     }
 

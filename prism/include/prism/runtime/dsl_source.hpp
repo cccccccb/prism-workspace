@@ -56,24 +56,34 @@ struct SourceBlob {
     std::string uri;
     ContentDigest digest;
     std::string bytes;
+    std::uint64_t provider_instance{};
 };
 
 using SourceLease = std::shared_ptr<const SourceBlob>;
 
 class SourceProvider {
 public:
+    SourceProvider(const SourceProvider &) = delete;
+    SourceProvider &operator=(const SourceProvider &) = delete;
     virtual ~SourceProvider() = default;
     const SourceProviderId &Id() const noexcept;
+    std::uint64_t Instance() const noexcept;
     SourceLease Read(std::string_view path, std::stop_token stop = {}) const;
+    // Opaque bytes: no UTF-8 requirement or implicit DSL execution.
+    SourceLease ReadBinary(std::string_view path, std::size_t byte_limit,
+                           std::stop_token stop = {}) const;
     static constexpr std::size_t max_bytes = 1024 * 1024;
+    static constexpr std::size_t max_binary_bytes = 256 * 1024 * 1024;
 
 protected:
     explicit SourceProvider(SourceProviderId id, std::string uri_prefix);
-    virtual std::string ReadBytes(const std::string &path, std::stop_token stop) const = 0;
+    virtual std::string ReadBytes(const std::string &path, std::size_t byte_limit,
+                                  std::stop_token stop) const = 0;
 
 private:
     SourceProviderId id_;
     std::string uri_prefix_;
+    std::uint64_t instance_;
 };
 
 class MemorySourceProvider final : public SourceProvider {
@@ -82,7 +92,8 @@ public:
                          std::string uri_prefix = "memory://source");
 
 private:
-    std::string ReadBytes(const std::string &path, std::stop_token stop) const override;
+    std::string ReadBytes(const std::string &path, std::size_t byte_limit,
+                          std::stop_token stop) const override;
     std::map<std::string, std::string> files_;
 };
 
@@ -95,6 +106,7 @@ public:
 private:
     struct Root;
     std::shared_ptr<const Root> root_;
-    std::string ReadBytes(const std::string &path, std::stop_token stop) const override;
+    std::string ReadBytes(const std::string &path, std::size_t byte_limit,
+                          std::stop_token stop) const override;
 };
 } // namespace prism::runtime

@@ -34,6 +34,11 @@ std::span<const TypedSource> TypedModuleIR::Sources() const
     return sources_;
 }
 
+const ModuleContentLock &TypedModuleIR::ContentLock() const
+{
+    return lock_;
+}
+
 const TypedDeclaration *TypedModuleIR::Declaration(const DeclarationRef &ref) const
 {
     const auto found = declaration_indices_.find(ref);
@@ -54,6 +59,7 @@ TypedModuleBinder::TypedModuleBinder(ResolvedModuleLease graph, std::stop_token 
     ir_.catalog_ = graph_->Index()->Catalog();
     ir_.catalog_digest_ = graph_->Index()->CatalogDigest();
     ir_.context_ = graph_->Context();
+    ir_.lock_ = CreateModuleLock(*graph_);
 }
 
 DeclarationRef TypedModuleBinder::Ref(const ModuleSymbol &symbol)
@@ -143,11 +149,18 @@ void TypedModuleBinder::Signature(const DeclarationRef &ref, const SyntaxDeclara
             Check(0);
             CountExpression();
             if (scope->declarations.contains(parameter.name.text) ||
-                scope->imports.contains(parameter.name.text)) {
+                scope->imports.contains(parameter.name.text) ||
+                scope->resources.contains(parameter.name.text)) {
                 Fail(ref, parameter.name.span,
                      "Parameter/model shadows file symbol: " + parameter.name.text);
             }
             const auto type = ResolveType(ref, parameter.type);
+            if (declaration.kind == ModuleSymbolKind::Document &&
+                type.contract.stored_type == StoredValueType::Resource) {
+                Fail(ref, parameter.type.span,
+                     "Resource models require an owner resource protocol; use compile-time "
+                     "resource parameters");
+            }
             if (declaration.kind == ModuleSymbolKind::Document &&
                 type.role != ValueTypeRole::Scalar) {
                 Fail(ref, parameter.type.span, "Host models require scalar types");

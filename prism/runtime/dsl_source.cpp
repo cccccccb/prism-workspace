@@ -1,9 +1,27 @@
 #include "prism/runtime/dsl_source.hpp"
 #include <algorithm>
+#include <atomic>
+#include <limits>
 #include <openssl/evp.h>
 #include <utility>
 
 namespace prism::runtime {
+namespace {
+std::uint64_t NextProviderInstance()
+{
+    static std::atomic<std::uint64_t> next{1};
+    auto value = next.load(std::memory_order_relaxed);
+    for (;;) {
+        if (value == std::numeric_limits<std::uint64_t>::max()) {
+            throw SourceError(SourceErrorCode::Budget, "Provider instance identities exhausted");
+        }
+        if (next.compare_exchange_weak(value, value + 1, std::memory_order_relaxed)) {
+            return value;
+        }
+    }
+}
+} // namespace
+
 SourceError::SourceError(SourceErrorCode code, std::string message)
     : std::runtime_error(std::move(message)), code_(code)
 {
@@ -143,7 +161,7 @@ std::string NormalizeSourcePath(std::string_view path, bool allow_root)
 }
 
 SourceProvider::SourceProvider(SourceProviderId id, std::string uri_prefix)
-    : id_(std::move(id)), uri_prefix_(std::move(uri_prefix))
+    : id_(std::move(id)), uri_prefix_(std::move(uri_prefix)), instance_(NextProviderInstance())
 {
     if (id_.value.empty() || id_.value.size() > 128 || !ValidSourceUtf8(id_.value) ||
         uri_prefix_.empty() || uri_prefix_.size() > 4096 || !ValidSourceUtf8(uri_prefix_)) {
@@ -158,20 +176,37 @@ const SourceProviderId &SourceProvider::Id() const noexcept
 
 SourceLease SourceProvider::Read(std::string_view path, std::stop_token stop) const
 {
-    CheckSourceCancellation(stop);
-    auto canonical = NormalizeSourcePath(path);
-    auto bytes = ReadBytes(canonical, stop);
-    CheckSourceCancellation(stop);
-    if (bytes.size() > max_bytes) {
-        throw SourceError(SourceErrorCode::Budget, "Source exceeds 1 MiB");
-    }
-    if (!ValidSourceUtf8(bytes)) {
+    auto source = ReadBinary(path, max_bytes, stop);
+    if (!ValidSourceUtf8(source->bytes)) {
         throw SourceError(SourceErrorCode::InvalidEncoding, "Source must be UTF-8 without NUL");
     }
+    CheckSourceCancellation(stop);
+    return source;
+}
+
+std::uint64_t SourceProvider::Instance() const noexcept
+{
+    return instance_;
+}
+
+SourceLease SourceProvider::ReadBinary(std::string_view path, std::size_t byte_limit,
+                                       std::stop_token stop) const
+{
+    CheckSourceCancellation(stop);
+    if (!byte_limit || byte_limit > max_binary_bytes) {
+        throw SourceError(SourceErrorCode::Budget, "Invalid source byte limit");
+    }
+    auto canonical = NormalizeSourcePath(path);
+    auto bytes = ReadBytes(canonical, byte_limit, stop);
+    CheckSourceCancellation(stop);
+    if (bytes.size() > byte_limit) {
+        throw SourceError(SourceErrorCode::Budget, "Source exceeds byte limit");
+    }
     const auto digest = DigestContent(bytes);
+    CheckSourceCancellation(stop);
     const auto uri = uri_prefix_ + '/' + canonical;
     return std::make_shared<const SourceBlob>(
-        SourceBlob{id_, std::move(canonical), uri, digest, std::move(bytes)});
+        SourceBlob{id_, std::move(canonical), uri, digest, std::move(bytes), instance_});
 }
 
 MemorySourceProvider::MemorySourceProvider(SourceProviderId id,
@@ -180,8 +215,8 @@ MemorySourceProvider::MemorySourceProvider(SourceProviderId id,
     : SourceProvider(std::move(id), std::move(uri_prefix))
 {
     for (auto &[path, bytes] : files) {
-        if (bytes.size() > max_bytes) {
-            throw SourceError(SourceErrorCode::Budget, "Memory source exceeds 1 MiB");
+        if (bytes.size() > max_binary_bytes) {
+            throw SourceError(SourceErrorCode::Budget, "Memory entry exceeds binary limit");
         }
         if (!files_.emplace(NormalizeSourcePath(path), std::move(bytes)).second) {
             throw SourceError(SourceErrorCode::InvalidPath, "Duplicate canonical source path");
@@ -189,12 +224,16 @@ MemorySourceProvider::MemorySourceProvider(SourceProviderId id,
     }
 }
 
-std::string MemorySourceProvider::ReadBytes(const std::string &path, std::stop_token stop) const
+std::string MemorySourceProvider::ReadBytes(const std::string &path, std::size_t byte_limit,
+                                            std::stop_token stop) const
 {
     CheckSourceCancellation(stop);
     const auto found = files_.find(path);
     if (found == files_.end()) {
         throw SourceError(SourceErrorCode::Missing, "Missing source: " + path);
+    }
+    if (found->second.size() > byte_limit) {
+        throw SourceError(SourceErrorCode::Budget, "Memory entry exceeds requested byte limit");
     }
     return found->second;
 }

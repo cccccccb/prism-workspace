@@ -1,6 +1,6 @@
 # DSL 模块与注册体系实施计划
 
-日期：2026-10-09。状态：**D1–D3 与 D4a/b/c 已完成；D4 统一语义绑定已完成；D5a/b 组件展开与 Prepared/owner 契约已实现；D6–D8 待实现**。基线 `74dbbba`。
+日期：2026-10-09。状态：**D1–D3 与 D4a/b/c 已完成；D4 统一语义绑定已完成；D5a/b 组件展开与 Prepared/owner 契约已实现；D6a 来源/路由已实现并验证；D6b 类型化资源与图片 owner 已实现并验证；D6c–D8 待实现**。基线 `74dbbba`。
 根据最新要求，先完成本计划，再继续材质来源/GPU 保留与 Glass 动画。
 遵循[首次 Release 前规则](RELEASE_POLICY.md)：只维护一个当前开发契约，不增加
 版本号，不实现多版本 API、旧属性映射或新旧格式兼容层。
@@ -76,6 +76,11 @@
 
 ### D6 来源与资源
 
+- D6a：有界二进制读取、来源实例/内容身份、当前文件相对路径、authority/直接依赖路由，
+  `res://` DSL 文件导入与内容锁。先确立来源边界，验证后推进下一段。
+- D6b：typed data import、属性期望种类/媒体检查、参数/常量的资源来源保留、
+  AST-free Prepared/组合与 owner 链接、数据资源内容锁；不能再只用 URI 去重。
+- D6c：`.prismres` 只读包、同格式内嵌 Provider 与打包工具，复用前两段的路由/身份。
 - 目录/资源包/内嵌来源产生相同语义，data import 不执行 DSL。
 - 当前索引/条目边界、重叠、重复、摘要、媒体种类、mount 和路径检查。
 - 来源上下文隔离；SourceLease/CatalogLease 与 renderer lease 职责明确。
@@ -1231,3 +1236,121 @@ SceneConstruction construction(std::move(blueprint), ShapeTextResource, font, th
 **下一步 D6**：落实模块 resource authority、来源所属模块与相对 URI、只读资源来源/包内
 访问边界、资源身份/摘要及依赖归属，把声明所属来源交给 owner 链接，禁止把所有相对资源
 默认解释成主入口目录。之后 D7 统一正式 Host/包工具入口、迁移应用与示例，D8 再做实体屏收束。
+
+## 18. D6a：二进制来源、资源路由与 DSL 文件导入
+
+整体 D1–D5b 已提交为 `8f7d8d2`，本段在此基础上实现并通过以下有界验收。
+
+- SourceProvider 的 Read 保留 1 MiB/UTF-8/无 NUL 文本规则；ReadBinary 显式接受
+  byte_limit，允许不透明字节，硬上限 256 MiB。目录与内存来源共用同一规范化路径、
+  内容摘要和不可变 SourceLease。目录读取继续验证根归属、无 symlink、普通文件、
+  大小和读前/读后身份；内存来源在复制条目前先检查本次限额。
+- 每个 Provider 对象有独立 runtime instance；禁止复制对象重用 instance。它只用于
+  运行时资源身份，不进入持久 lock，不充当版本号或 renderer ResourceId。
+- ResourceContext 只持有冻结模块索引与显式 application 定义，没有模块 AST、Scene、
+  Wayland 或 Skia。ApplicationModule 新增 resources，与模块清单 mount 使用同一结构。
+  mount source 相对于所属模块根；相对资源路径始终相对于当前源文档目录。
+- authority 仅从明确 mount 表解析；可访问本模块或直接声明的依赖。拒绝未知 authority、
+  app/index authority 冲突、越界/编码路径及未声明依赖；短 `res://authority` 暂不推断入口，
+  待 D6c 明确目录条目后实现。
+- ResourceRef 保存 module/provider/instance/path/SHA256/size/kind/media；此段仅产生
+  Binary + application/octet-stream，不假称已验证图片格式或支持字体/音频播放。
+  ResourceLease 保留不可变字节，Provider/Context 销毁后字节仍有效；它不是 GPU lease。
+  Read 前后核对相关 manifest；Verify 核对来源实例与当前内容，资源变化不能覆盖旧快照。
+- `import "res://authority/path.prism" as Alias` 进入已有模块解析/导出规则，跨模块读取
+  记录实际依赖，source hash/路径与 mount 参与内容锁和 implementation digest。
+  相同来源/内容的新实例不改变持久 lock；运行时引用仍隔离实例。
+
+```cpp
+const auto graph = ResolveModules(index, application, entries, context);
+const auto &unit = *graph->Source(graph->Entries()[0].symbol.source);
+const auto cover = graph->Resources()->Read(unit.module, unit.source->path,
+                                           "res://org.example.notes/cover.bin", 4 * 1024 * 1024);
+// 完成候选准备后、发布前核对资源；解码/上传仍由相应消费者与 owner 负责。
+graph->Resources()->Verify(cover);
+```
+
+本段没有切换生产 Host。`import resource`、Image 参数/常量的来源保留、Prepared/owner
+typed 链接和数据资源锁留 D6b；`.prismres`/内嵌来源/工具留 D6c。D5b 的图片仍是 URI
+引用，不应把本段的 standalone ResourceRef 当成图片链路已完成。
+
+### D6a 验证记录（2026-10-09）
+
+- WSL GCC14 ARM64 全量构建完成，记录 **240 ELF**；新增 Pi 原生测试与全量构建并行。
+  随后以同一冻结源码执行相关原生 **53/53**，没有在 WSL 运行 ARM 测试。
+- 新测试验证内存/目录的 NUL/非 UTF-8 二进制、文本限制、显式二进制限额、symlink
+  拒绝、路径/authority/直接依赖检查；相同 URI/provider 名/内容的不同实例隔离、不可变
+  字节独立保活、内容改写/增大/缩小/删除、读取后取消、读取中 mount manifest 变化。
+  `res://` 跨模块导入实际经过 Bind → Expand → Prepared → Link；内容锁 round-trip、
+  source 内容变化、依赖/mount 篡改，以及 runtime instance 不污染持久摘要均验证通过。
+- 整轮前后 **71 文件、123,067,258 字节**全量校验一致；单项只校验声明依赖。
+  相关 D1–D5、Scene、任务/加载与主题 CPU 回归通过。这不是完整 CTest、GPU/Wayland、
+  视觉或动画 FPS 验收，也没有替换正式桌面、Pi 原项目/缓存或 Windows 备份。
+- 沿用用户“不管告警位，继续”的私有 RAM 授权，显式记录 power_acknowledged=true。
+  本轮暂存和逐项读数为 0x50000，逐项 current_flags=[0]；保留健康记录和全局默认门禁。
+  这不证明历史供电问题已解决。首次新测试使用早期语法夹具，未限定的 String 无法通过
+  语义绑定；已换为针对来源导入的有效组件夹具，原失败轮与日志保留。
+- 代码规范通过：575 个生产文件、226 个测试文件，最大生产文件 687 行；
+  git diff --check 通过。验证后只补记 Markdown，1122 个非 Markdown 输入逐项未变。
+
+报告：`/home/ss/build/prism/validation/dsl-resource-f04fc7e02f06030f-20261009T133447Z/REPORT.md`。
+冻结指纹：`f04fc7e02f06030f8e445361fdc176c1c072d72875d26dab6a0c9af6633a9f08`。
+后续部署须重新构建，绑定补记后的完整源码/文档指纹。
+
+**下一步 D6b**：将 data import 绑定为类型化资源值，携带字节来源/摘要，按属性 descriptor
+检查期望种类与媒体；保留参数/常量实际声明来源，在 Prepared/组合中按资源身份去重，
+由资源 owner 链接，并把实际读取的数据条目纳入内容锁。随后 D6c 复用同一接口接
+`.prismres` 与内嵌 Provider/工具，完成后才进入 D7 正式 Host/应用入口迁移。
+
+## 19. D6b：类型化数据导入、Prepared 与图片 owner（已实现）
+
+按设计文档 D6b 契约接通显式 data import、注册资源属性、资源常量/参数、内容锁、
+Prepared 来源保留、组合身份去重及异步内存 PNG 解码。所有生产与测试 resolver
+同步迁移为接收完整 PreparedImage，保留单文件入口的文件源；不增加版本号。
+D6c 和 D7 仍未完成；以下记录当前实现与真实 WSL/Pi 验证。
+
+### 实现与示例
+
+- 显式资源 import 形成不可变二进制快照，资源别名独立于模块命名空间。注册的
+  ValueContract/ResourceContract 控制种类、媒体与大小；不判断 Image 等控件名。
+- 资源常量、组件参数、默认值保留来源和 import span。Prepared/组合/SDK preload
+  与 staged install 按完整资源身份去重，owner 直接异步解码快照字节，不重开 URI。
+- 文件来源与资源快照使用同一 PreparedImage resolver 接口；生产单文件入口迁移
+  留 D7。当前图片适配器为 PNG，媒体头通过仍需异步完整解码。
+- 只导入数据不加载目标模块的无关 UI exports；后续模块 import 可以继续加载 exports。
+  内容锁同步记录实际数据条目与 import 种类，不增加 schema/SDK/产品版本。
+- 编码输入计入 Prepared retained budget 和 worker 预留。资源内存计数在不可变 Prepared
+  创建时完成，后续 RetainedBytes 不重新分配集合或执行资源去重。
+- 异步安装失败保留原界面，错误包含资源 import 的 URI/span；资源仍按既有 generation、
+  注册、释放和 decoded lease 生命周期管理。
+- 示例见模块设计的 D6b 小节。资源 document model 与资源 state 更新本步显式拒绝，
+  不把编译期 ResourceLease 当作 Host 动态模型协议。
+
+### D6b 验证记录（2026-10-10）
+
+WSL GCC14 ARM64 **全量构建完成，242 个 ARM64 ELF**；专项 Pi 原生测试与全量
+交叉构建并行，最终使用同一份完整构建执行相关原生 **57/57**。新增测试覆盖资源
+常量/默认值/跨文件参数、最小数据闭包、内容锁、种类/媒体/字节预算、Prepared 独立
+生命周期、组合身份隔离、真实 libpng 内存解码，以及 SDK preload/staged install、
+失败来源、保留原场景和资源释放。没有打开 Wayland、render worker 或 GPU。
+
+整轮前后全量校验的 **75 文件、141,778,674 字节**一致；单项只校验声明的依赖。
+逐项健康读数 0x50000、current_flags=[0]，记录此前用户供电例外授权；全局门禁未改。
+早期暂存曾读到 0x50005，原始记录保留，不据最终读数推断供电问题已解决。
+
+首轮遗漏两个测试 resolver 签名、组合夹具组件名不匹配，已修正并保留原失败记录。
+最终一轮首次暂存因 RAM 容量不足而未执行；仅清理本轮已结束且完整归档到 WSL 的
+旧私有验证副本，随后新轮通过。正式桌面、Pi 原项目/缓存、会话及 Windows 备份未修改。
+
+风格检查通过：579 个生产 C/C++ 文件、229 个测试/fixture/probe；生产最大 687 行。
+冻结源码指纹：
+79c11b0cbcd0146b716809b4f57b43ad9523ba17c3072ff03e7dcf8d194c9fa7。
+验证后只补记 Markdown，1129 个非 Markdown 输入逐项保持一致；后续部署须重建绑定
+完整源码指纹，不能直接沿用补记前的 manifest。
+
+报告：
+/home/ss/build/prism/validation/dsl-resource-binding-79c11b0cbcd0146b-20261009T161323Z/REPORT.md。
+
+**下一步 D6c**：固定当前资源包索引/校验契约，实现只读文件包和同格式内嵌 Provider、
+离线打包工具及畸形包/越界/损坏回归，复用既有来源身份与路由；随后 D7 统一正式
+Host/工具/应用入口。以上 CPU/SDK 测试不代表视觉、真实 GPU、零拷贝或动画 FPS 验收。

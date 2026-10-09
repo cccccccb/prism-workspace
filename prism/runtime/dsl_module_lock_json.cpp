@@ -116,16 +116,45 @@ void to_json(Json &json, const LockedImport &value)
                 {"alias", value.alias},
                 {"to_module", value.to_module.value},
                 {"to_path", value.to_path}};
+    json["kind"] = value.kind;
 }
 
 void from_json(const Json &json, LockedImport &value)
 {
-    Fields(json, {"from_module", "from_path", "alias", "to_module", "to_path"});
+    Fields(json, {"from_module", "from_path", "alias", "to_module", "to_path", "kind"});
     value.from_module.value = String(json.at("from_module"));
     value.from_path = String(json.at("from_path"));
     value.alias = String(json.at("alias"));
     value.to_module.value = String(json.at("to_module"));
     value.to_path = String(json.at("to_path"));
+    const auto kind = Unsigned(json.at("kind"));
+    Require(kind <= static_cast<unsigned>(SyntaxImportKind::Resource), "Invalid import kind");
+    value.kind = static_cast<SyntaxImportKind>(kind);
+}
+
+void to_json(Json &json, const LockedResource &value)
+{
+    json = Json{{"module", value.module.value},
+                {"provider", value.provider.value},
+                {"path", value.path},
+                {"content", DigestHex(value.content)},
+                {"byte_size", value.byte_size},
+                {"kind", value.kind},
+                {"media_type", value.media_type}};
+}
+
+void from_json(const Json &json, LockedResource &value)
+{
+    Fields(json, {"module", "provider", "path", "content", "byte_size", "kind", "media_type"});
+    value.module.value = String(json.at("module"));
+    value.provider.value = String(json.at("provider"));
+    value.path = String(json.at("path"));
+    value.content = ParseDigestHex(Digest(json.at("content")));
+    value.byte_size = Unsigned(json.at("byte_size"));
+    Require(Unsigned(json.at("kind")) == static_cast<unsigned>(ResourceKind::Binary),
+            "Expected opaque data resource");
+    value.kind = ResourceKind::Binary;
+    value.media_type = String(json.at("media_type"));
 }
 
 void to_json(Json &json, const LockedEntry &value)
@@ -153,13 +182,14 @@ void to_json(Json &json, const ModuleContentLock &value)
                 {"modules", value.modules},
                 {"sources", value.sources},
                 {"imports", value.imports},
-                {"entries", value.entries}};
+                {"entries", value.entries},
+                {"data", value.data}};
 }
 
 void from_json(const Json &json, ModuleContentLock &value)
 {
-    Fields(json,
-           {"catalog", "compiler", "capabilities", "modules", "sources", "imports", "entries"});
+    Fields(json, {"catalog", "compiler", "capabilities", "modules", "sources", "imports", "entries",
+                  "data"});
     value.catalog = ParseDigestHex(Digest(json.at("catalog")));
     value.compiler = ParseDigestHex(Digest(json.at("compiler")));
     value.capabilities = Array<std::string>(json.at("capabilities"), 128);
@@ -167,6 +197,7 @@ void from_json(const Json &json, ModuleContentLock &value)
     value.sources = Array<LockedSource>(json.at("sources"), 256);
     value.imports = Array<LockedImport>(json.at("imports"), 2048);
     value.entries = Array<LockedEntry>(json.at("entries"), 32);
+    value.data = Array<LockedResource>(json.at("data"), 256);
 }
 
 std::string EncodeModuleLock(const ModuleContentLock &lock)

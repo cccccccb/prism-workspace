@@ -79,6 +79,16 @@ ModuleIndexLease ResolvedModuleGraph::Index() const
     return index_;
 }
 
+std::shared_ptr<const ResourceContext> ResolvedModuleGraph::Resources() const
+{
+    return resources_;
+}
+
+std::span<const ResourceLease> ResolvedModuleGraph::DataResources() const
+{
+    return data_;
+}
+
 ModuleSymbol ResolvedModuleGraph::Resolve(SourceId source, const SyntaxName &name,
                                           DeclarationId owner) const
 {
@@ -110,6 +120,15 @@ ModuleSymbol ResolvedModuleGraph::Resolve(SourceId source, const SyntaxName &nam
     }
     const auto dot = name.text.find('.');
     if (dot == name.text.npos) {
+        if (const auto resource = scope.resources.find(name.text);
+            resource != scope.resources.end()) {
+            ModuleSymbol symbol;
+            symbol.kind = ModuleSymbolKind::Resource;
+            symbol.module = resource->second.value->reference.module;
+            symbol.source = source;
+            symbol.resource = resource->second;
+            return symbol;
+        }
         const auto declaration = scope.declarations.find(name.text);
         if (declaration != scope.declarations.end()) {
             return declaration->second;

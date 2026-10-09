@@ -1128,13 +1128,15 @@ if(TARGET prism_app_host_runtime)
     add_dependencies(tooltip_native_probe prism_notepad_module)
 endif()
 
-foreach(PRISM_MODULE_TEST dsl_source_test dsl_module_graph_test dsl_module_lock_test)
+foreach(PRISM_MODULE_TEST dsl_source_test dsl_resource_test dsl_module_graph_test dsl_module_lock_test)
     add_executable(${PRISM_MODULE_TEST} ${PRISM_MODULE_TEST}.cpp)
     target_link_libraries(${PRISM_MODULE_TEST} PRIVATE prism_dsl_module nlohmann_json::nlohmann_json)
     target_compile_options(${PRISM_MODULE_TEST} PRIVATE -UNDEBUG)
     add_test(NAME ${PRISM_MODULE_TEST} COMMAND ${PRISM_MODULE_TEST})
     set_tests_properties(${PRISM_MODULE_TEST} PROPERTIES TIMEOUT 15)
 endforeach()
+
+target_link_libraries(dsl_resource_test PRIVATE prism_dsl_preparation)
 
 add_executable(property_binder_test property_binder_test.cpp)
 target_link_libraries(property_binder_test PRIVATE prism_client_dsl prism_dsl_module)
@@ -1195,3 +1197,20 @@ target_link_libraries(dsl_component_preparation_test PRIVATE prism_dsl_preparati
 target_compile_options(dsl_component_preparation_test PRIVATE -UNDEBUG -fno-access-control)
 add_test(NAME dsl_component_preparation_test COMMAND dsl_component_preparation_test)
 set_tests_properties(dsl_component_preparation_test PROPERTIES TIMEOUT 30)
+
+add_executable(dsl_resource_binding_test dsl_resource_binding_test.cpp)
+target_link_libraries(dsl_resource_binding_test PRIVATE prism_dsl_preparation prism_load_plan
+    prism_png_codec prism_client_scene)
+target_compile_options(dsl_resource_binding_test PRIVATE -UNDEBUG)
+add_test(NAME dsl_resource_binding_test COMMAND dsl_resource_binding_test)
+set_tests_properties(dsl_resource_binding_test PROPERTIES TIMEOUT 15)
+
+if(TARGET prism_client_app)
+    add_executable(dsl_resource_install_test dsl_resource_install_test.cpp)
+    target_include_directories(dsl_resource_install_test PRIVATE "${CMAKE_SOURCE_DIR}/prism/runtime")
+    target_link_libraries(dsl_resource_install_test PRIVATE prism_client_app prism_dsl_preparation
+        prism_load_plan)
+    target_compile_options(dsl_resource_install_test PRIVATE -UNDEBUG -fno-access-control)
+    add_test(NAME dsl_resource_install_test COMMAND dsl_resource_install_test)
+    set_tests_properties(dsl_resource_install_test PROPERTIES TIMEOUT 15)
+endif()

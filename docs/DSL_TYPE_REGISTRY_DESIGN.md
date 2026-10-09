@@ -1,6 +1,6 @@
 # DSL 类型注册、属性绑定与统一编译设计
 
-日期：2026-10-09。状态：**D1–D3 与 D4a/b 属性绑定、Scene 契约及 TypedModuleIR 已实现；D4c1 扩展注册已完成，D4c2 几何注册已完成，D4c3a/b/c Loading、Theme、Motion 域已完成；D5a/b 展开与准备/owner 契约已实现；D6 资源/D7 入口待实现**。
+日期：2026-10-09。状态：**D1–D3 与 D4a/b 属性绑定、Scene 契约及 TypedModuleIR 已实现；D4c1 扩展注册已完成，D4c2 几何注册已完成，D4c3a/b/c Loading、Theme、Motion 域已完成；D5a/b 展开与准备/owner 契约已实现；D6a/b 来源、类型化资源与图片 owner 已实现；D6c 资源包/D7 入口待实现**。
 模块/资源语法见[模块设计](DSL_MODULE_SYSTEM_DESIGN.md)；
 分批实施见[执行计划](DSL_MODULE_IMPLEMENTATION_PLAN.md)，当前 C++ 注册接口与示例见其第 6 节。
 本文件描述完整目标接口与职责，不能把全部拟议字段当已实现 API。
@@ -334,4 +334,9 @@ PrepareExpandedComponent 按已绑定 TypeKey/PropertyRef 降低；模型槽和�
 通过预建模型索引检验约束，不查 AST 或控件作者名。初值在节点/编辑器及最终控件树校验前赋值。
 关键组件组合、主题候选、区域替换和协作构造保留契约及来源表；区域提交拒绝模型被默认值
 覆盖或候选过期。原生 label 与单文件入口共用实现，生成节点计入最终预算。相关原生52/52
-通过，证据和正式 Host 尚待 D7 的边界见实施计划第17节；D6 先接资源来源。
+通过，证据和正式 Host 尚待 D7 的边界见实施计划第17节。
+
+D6a 已统一二进制来源与相对路径/authority 路由，`res://` DSL 文件导入进入模块图和
+内容锁，相关原生 53/53。ResourceRef 当前仅为不透明 Binary；typed data import、
+Image 参数/常量来源和 Prepared/owner 链接由 D6b 实现，资源包/内嵌来源由 D6c 实现，
+详见实施计划第18节。解析器继续不按控件名称执行资源逻辑。

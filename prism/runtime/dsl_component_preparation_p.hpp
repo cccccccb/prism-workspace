@@ -34,7 +34,7 @@ private:
     ComponentPreparationLimits limits_;
     std::size_t nodes_{};
     std::vector<PreparedImage> images_;
-    std::map<std::string, std::size_t, std::less<>> image_keys_;
+    std::map<ImageSourceKey, std::size_t> image_keys_;
     std::map<TypeId, std::shared_ptr<const NodePropertyContract>> contracts_;
 };
 } // namespace prism::runtime

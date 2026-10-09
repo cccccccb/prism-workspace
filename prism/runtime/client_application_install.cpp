@@ -37,11 +37,11 @@ bool Reject(runtime::LoadDiagnostic *diagnostic, const runtime::ComponentSource 
 
 void CollectImages(StagedUiInstall &stage)
 {
-    std::set<std::string> uris;
+    std::set<runtime::ImageSourceKey> sources;
     for (const auto &unit : stage.units) {
         for (const auto &image : unit.prepared.Images()) {
-            if (uris.insert(image.uri).second) {
-                stage.images.push_back({image.uri});
+            if (sources.insert(image.Key()).second) {
+                stage.images.push_back({image});
             }
         }
     }
@@ -238,8 +238,8 @@ runtime::UiInstallState ClientApplication::AdvanceUiInstall(const runtime::Bindi
                app.owner_turn_requests < app.config.install_limits.images_per_turn &&
                Clock::now() < app.owner_turn_deadline) {
             auto &image = stage.images[stage.requested++];
-            image.id = app.RequestImage(stage.owned_images, image.uri);
-            stage.image_ids.emplace(image.uri, image.id);
+            image.id = app.RequestImage(stage.owned_images, image.source);
+            stage.image_ids.emplace(image.source.Key(), image.id);
             ++app.owner_turn_requests;
         }
         if (stage.requested != stage.images.size()) {
@@ -249,9 +249,9 @@ runtime::UiInstallState ClientApplication::AdvanceUiInstall(const runtime::Bindi
         for (const auto &image : stage.images) {
             const auto state = app.resources.State(image.id);
             if (state == runtime::ImageState::Failed) {
-                throw runtime::LoadFailure({runtime::LoadStage::ResourceLink,
-                                            stage.units.front().prepared.Source(), 0,
-                                            "Required staged image is unavailable: " + image.uri});
+                throw runtime::LoadFailure(runtime::ImageLinkDiagnostic(
+                    image.source, stage.units.front().prepared.Source(),
+                    "Required staged image is unavailable: " + image.source.uri));
             }
             if (state == runtime::ImageState::Loading) {
                 return runtime::UiInstallState::Pending;

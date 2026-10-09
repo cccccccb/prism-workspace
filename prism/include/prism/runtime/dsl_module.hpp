@@ -4,6 +4,7 @@
 #include "prism/runtime/dsl_catalog.hpp"
 #include "prism/runtime/dsl_source.hpp"
 #include "prism/runtime/dsl_syntax.hpp"
+#include "prism/runtime/resource_reference.hpp"
 #include <map>
 #include <set>
 #include <span>
@@ -49,7 +50,8 @@ enum class ModuleSymbolKind {
     EnumMember,
     Extension,
     Geometry,
-    Domain
+    Domain,
+    Resource
 };
 
 struct ModuleRequirement {
@@ -93,6 +95,7 @@ class ModuleIndexBuilder;
 class ModuleIndex {
 public:
     const IndexedModule *Find(const ModuleId &id) const;
+    const IndexedModule *ResourceOwner(std::string_view authority) const;
     std::shared_ptr<const SourceProvider> Provider(const SourceProviderId &id) const;
     CatalogLease Catalog() const;
     ContentDigest CatalogDigest() const;
@@ -127,6 +130,7 @@ struct ApplicationModule {
     SourceProviderId provider;
     std::string root;
     std::vector<ModuleId> dependencies;
+    std::vector<ModuleResourceMount> resources{};
 };
 
 struct ModuleEntryRequest {
@@ -145,8 +149,16 @@ struct ModuleGraphLimits {
     std::size_t imports{2048};
     std::size_t bytes{8 * 1024 * 1024};
     std::size_t depth{64};
+    std::size_t resources{256};
+    std::size_t resource_bytes{16 * 1024 * 1024};
+    std::size_t resource_entry_bytes{16 * 1024 * 1024};
 };
 using DeclarationId = CatalogId<struct DslDeclarationTag>;
+
+struct ImportedResource {
+    ResourceLease value;
+    SourceSpan origin;
+};
 
 struct ModuleSymbol {
     ModuleSymbolKind kind{ModuleSymbolKind::Document};
@@ -160,6 +172,7 @@ struct ModuleSymbol {
     ExtensionKey extension{};
     GeometryKey geometry{};
     DomainKey domain{};
+    std::optional<ImportedResource> resource{};
 };
 
 struct ModuleSourceUnit {
@@ -181,6 +194,7 @@ struct ModuleNamespace {
 struct ModuleFileScope {
     std::map<std::string, ModuleSymbol, std::less<>> declarations;
     std::map<std::string, ModuleNamespace, std::less<>> imports;
+    std::map<std::string, ImportedResource, std::less<>> resources;
 };
 
 struct ResolvedModuleRecord {
@@ -189,6 +203,7 @@ struct ResolvedModuleRecord {
     std::set<ModuleId> dependencies; // Actual reachable edges, not the allowed dependency list.
 };
 class ModuleGraphBuilder;
+class ResourceContext;
 
 class ResolvedModuleGraph {
 public:
@@ -201,9 +216,13 @@ public:
     const ModuleBuildContext &Context() const;
     ExtensionKey ResolveExtension(SourceId, const SyntaxName &) const;
     ModuleIndexLease Index() const;
+    std::shared_ptr<const ResourceContext> Resources() const;
+    std::span<const ResourceLease> DataResources() const;
 
 private:
     ModuleIndexLease index_;
+    std::shared_ptr<const ResourceContext> resources_;
+    std::vector<ResourceLease> data_;
     ModuleBuildContext context_;
     std::vector<ModuleSourceUnit> sources_;
     std::vector<ModuleFileScope> scopes_;

@@ -136,6 +136,7 @@ void CheckResourceDefaults()
     property.name = "image";
     property.stored_type = StoredValueType::Resource;
     property.type = DslValueType::String;
+    property.resource = ResourceContract{};
     property.default_value = prism::contracts::ResourceId{1};
     builder.AddProperty(property);
     Reject([&] { CatalogContentDigest(*builder.Freeze()); }, ModuleErrorCode::InvalidManifest);

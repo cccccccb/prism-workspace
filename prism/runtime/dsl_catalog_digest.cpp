@@ -91,6 +91,10 @@ void to_json(Json &json, const PropertyDescriptor &value)
                 {"string_limit", value.string_limit},
                 {"empty", value.allow_empty},
                 {"sources", value.sources},
+                {"resource", value.resource ? Json{{"kind", value.resource->kind},
+                                                   {"media", Sorted(value.resource->media_types)},
+                                                   {"max_bytes", value.resource->max_bytes}}
+                                            : Json(nullptr)},
                 {"modifier_default", modifier_default},
                 {"value_type", OptionalKey(value.value_type)},
                 {"default", default_value}};

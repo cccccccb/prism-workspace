@@ -28,6 +28,14 @@ void TypedModuleBinder::BindProperty(const DeclarationRef &owner, TypedNode &nod
             Fail(owner, syntax.span, error.Diagnostic().message);
         }
     }
+    if (const auto *resource = std::get_if<BoundResourceValue>(&value.value)) {
+        try {
+            binder.CheckResource(ref, resource->value, syntax.span,
+                                 static_cast<int>(syntax.span.begin.line));
+        } catch (const LoadFailure &error) {
+            Fail(owner, syntax.span, error.Diagnostic().message);
+        }
+    }
 
     node.properties.push_back({ref, std::move(value)});
 }

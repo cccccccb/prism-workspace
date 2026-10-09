@@ -1,5 +1,38 @@
 # WSL2 ARM64 development and recovery
 
+## 2026-10-10：D6b 类型化资源与图片 owner
+
+WSL 全量交叉构建完成，242 个 ARM64 ELF；专项 Pi 测试与全量构建并行，
+最终相关原生 **57/57** 通过。资源常量/组件参数、Prepared/组合身份、实际数据锁、
+异步内存 PNG 解码和 SDK preload/staged install/失败保留/释放已验证。
+本轮没有打开 Wayland/render worker/GPU，不是视觉或动画 FPS 通过。
+
+75 个部署文件、141,778,674 字节在整轮前后全量校验一致，单项只校验声明依赖。
+逐项读数 0x50000/current_flags=0，记录用户当前供电例外授权；早期暂存 0x50005
+记录保留。仅清理本轮已结束且已归档 WSL 的旧 RAM 副本以释放验证空间。
+正式桌面、原项目/缓存、会话和 Windows 备份未替换或删除。
+
+报告：/home/ss/build/prism/validation/dsl-resource-binding-79c11b0cbcd0146b-20261009T161323Z/REPORT.md。
+冻结指纹 79c11b0cbcd0146b716809b4f57b43ad9523ba17c3072ff03e7dcf8d194c9fa7；
+补记后 1129 个非 Markdown 输入逐项一致。后续部署需重新构建绑定源码指纹。
+D6c 资源包、内嵌来源与工具，以及 D7 正式入口迁移仍待实现。
+
+## 2026-10-09：D6a 二进制来源与资源路由
+
+D1–D5b 已提交为 `8f7d8d2`；其后的 D6a 改动在 WSL 全量交叉构建完成（240 ARM64 ELF），
+新增 Pi 原生测试与 WSL 全量构建并行，随后相关原生 **53/53** 通过。
+来源实例/内容隔离、二进制限额、mount 与相对路径、`res://` DSL 导入及锁校验已覆盖；
+typed data import、图片 owner 与资源包仍待 D6b/c，不代表 GPU/视觉/动画 FPS 通过。
+
+私有 RAM 部署的 71 文件、123,067,258 字节整轮前后全量校验一致，单项只检查声明依赖。
+显式记录用户当前供电例外授权，暂存/逐项读数 0x50000，逐项 current_flags=[0]；全局默认
+门禁保持。早期新增夹具未限定 String 导致语义绑定失败的原始轮已保留，修正夹具后通过。
+正式桌面、Pi 原项目/构建缓存和 Windows 备份未替换或删除。
+
+报告：`/home/ss/build/prism/validation/dsl-resource-f04fc7e02f06030f-20261009T133447Z/REPORT.md`。
+冻结指纹 `f04fc7e02f06030f8e445361fdc176c1c072d72875d26dab6a0c9af6633a9f08`；验证后
+仅补记 Markdown，1122 个非 Markdown 输入逐项一致。后续部署须重新绑定完整构建指纹。
+
 This project was recovered on 2026-10-08 from Raspberry Pi storage with known byte corruption.
 The verified GitHub master checkpoint is `6a6f1cee244aeda9280261120831726766541271`.
 The local `codex/wsl-arm64` branch adds the WSL workflow and updates two stale test assertions

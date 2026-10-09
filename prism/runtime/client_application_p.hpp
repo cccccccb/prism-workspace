@@ -79,7 +79,8 @@ private:
 struct ClientApplication::Impl {
     explicit Impl(ClientConfig value)
         : config(std::move(value)), shaper(config.font_path), commands(config.font_path),
-          resources(runtime::InspectPng, runtime::DecodePngBounded, config.task_scheduler)
+          resources(runtime::InspectPng, runtime::DecodePngBounded, config.task_scheduler,
+                    128 * 1024 * 1024, runtime::InspectPngBytes, runtime::DecodePngBytes)
     {
         if (!config.install_limits.nodes_per_turn || !config.install_limits.images_per_turn ||
             !config.install_limits.upload_bytes_per_turn ||
@@ -129,7 +130,8 @@ struct ClientApplication::Impl {
                      const std::set<std::uint64_t> &images);
     bool OpenWindow(runtime::LoadDiagnostic *diagnostic, const runtime::ComponentSource &source);
     bool CommitInstall(const runtime::BindingValues &bindings, runtime::LoadDiagnostic *diagnostic);
-    contracts::ResourceId RequestImage(std::set<std::uint64_t> &images, std::string_view uri);
+    contracts::ResourceId RequestImage(std::set<std::uint64_t> &images,
+                                       const runtime::PreparedImage &image);
     runtime::ShapedText ShapeText(std::string_view text, double size);
     void ProcessRenderEvents(bool deliver);
     void CollectGestureEvents();

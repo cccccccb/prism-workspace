@@ -3,11 +3,20 @@
 
 namespace prism::sdk {
 contracts::ResourceId ClientApplication::Impl::RequestImage(std::set<std::uint64_t> &images,
-                                                            std::string_view uri)
+                                                            const runtime::PreparedImage &image)
 {
     auto &app = *this;
     ++app.requested_images;
-    std::string path(uri);
+    if (image.resource) {
+        const auto id = app.resources.Request(image.resource);
+        if (!id) {
+            throw runtime::LoadFailure(runtime::ImageLinkDiagnostic(
+                image, {}, "Image resource queue is full or source is invalid"));
+        }
+        images.insert(id.value);
+        return id;
+    }
+    std::string path(image.uri);
     if (!app.config.assets_root.empty()) {
         const std::filesystem::path relative(path);
         if (relative.is_absolute() || path.find('\\') != std::string::npos) {

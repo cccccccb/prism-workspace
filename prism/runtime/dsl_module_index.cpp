@@ -9,6 +9,18 @@ const IndexedModule *ModuleIndex::Find(const ModuleId &id) const
     return it == modules_.end() ? nullptr : &it->second;
 }
 
+const IndexedModule *ModuleIndex::ResourceOwner(std::string_view authority) const
+{
+    for (const auto &[id, module] : modules_) {
+        for (const auto &mount : module.resources) {
+            if (mount.authority == authority) {
+                return &module;
+            }
+        }
+    }
+    return nullptr;
+}
+
 std::shared_ptr<const SourceProvider> ModuleIndex::Provider(const SourceProviderId &id) const
 {
     const auto it = providers_.find(id);

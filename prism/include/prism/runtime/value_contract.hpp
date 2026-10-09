@@ -1,6 +1,7 @@
 #pragma once
 #include "prism/runtime/dsl_value_type.hpp"
 #include "prism/runtime/property.hpp"
+#include "prism/runtime/resource_contract.hpp"
 #include <optional>
 #include <vector>
 
@@ -24,6 +25,7 @@ struct ValueContract {
     bool allow_empty{true};
     unsigned sources{SourceBit(ValueSource::Literal) | SourceBit(ValueSource::Model)};
     std::optional<PropertyValue> default_value;
+    std::optional<ResourceContract> resource{};
 };
 
 bool ValidValueContract(const ValueContract &contract);

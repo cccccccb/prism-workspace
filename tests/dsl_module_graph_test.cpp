@@ -70,7 +70,7 @@ void CheckFailures()
     }
     files["app/ui/Main.prism"] =
         "import \"res://notes/main.prism\" as X; export document Main { X.View() }";
-    Reject([&] { Graph(Index(files)); }, ModuleErrorCode::UnsupportedSource);
+    Reject([&] { Graph(Index(files)); }, ModuleErrorCode::Missing);
     files["app/ui/Main.prism"] =
         "import \"../escape.prism\" as X; export document Main { X.View() }";
     Reject([&] { Graph(Index(files)); }, ModuleErrorCode::InvalidSource);
@@ -203,7 +203,7 @@ public:
     }
 
 private:
-    std::string ReadBytes(const std::string &path, std::stop_token) const override
+    std::string ReadBytes(const std::string &path, std::size_t, std::stop_token) const override
     {
         return path == "Main.prism" ? "import \"./big\" as X; export document Main { X.View() }"
                                     : std::string(max_bytes + 1, 'x');
@@ -232,7 +232,7 @@ public:
 private:
     mutable unsigned reads_{};
 
-    std::string ReadBytes(const std::string &, std::stop_token) const override
+    std::string ReadBytes(const std::string &, std::size_t, std::stop_token) const override
     {
         return ++reads_ == 1 ? "First()" : "Second()";
     }

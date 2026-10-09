@@ -41,8 +41,14 @@ bool ClientApplication::PreloadImages(runtime::UiLoadId load,
     app.preloaded_ui = load;
     try {
         for (const auto &image : prepared.Images()) {
-            app.RequestImage(app.preloaded_images, image.uri);
+            app.RequestImage(app.preloaded_images, image);
         }
+    } catch (const runtime::LoadFailure &error) {
+        app.ClearPreloadedImages();
+        if (diagnostic) {
+            *diagnostic = error.Diagnostic();
+        }
+        return false;
     } catch (const std::exception &error) {
         app.ClearPreloadedImages();
         if (diagnostic) {

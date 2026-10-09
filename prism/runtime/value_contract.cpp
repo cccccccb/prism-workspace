@@ -58,6 +58,11 @@ bool ValidPropertyValue(const ValueContract &property, const PropertyValue &valu
 
 bool ValidValueContract(const ValueContract &contract)
 {
+    if ((contract.stored_type == StoredValueType::Resource &&
+         (!contract.resource || !ValidResourceContract(*contract.resource))) ||
+        (contract.stored_type != StoredValueType::Resource && contract.resource)) {
+        return false;
+    }
     if (!MatchingStorage(contract) || !std::isfinite(contract.min_value) ||
         !std::isfinite(contract.max_value) || contract.min_value > contract.max_value ||
         !contract.sources || (contract.sources & ~7U) ||

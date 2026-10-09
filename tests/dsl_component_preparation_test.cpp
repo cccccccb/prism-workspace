@@ -1,4 +1,5 @@
 #include "fixtures/dsl_module_fixture.hpp"
+#include "fixtures/png_bytes.hpp"
 #include "prism/runtime/dsl_component_preparation.hpp"
 #include "prism/runtime/load_plan.hpp"
 #include "prism/runtime/scene_construction.hpp"
@@ -78,10 +79,11 @@ template <typename F> void Invalid(F operation)
 void CheckPreparationAndLifetime()
 {
     auto expanded = Expand(R"(import "./Button.prism" as B;
+import resource "./image.png" as Art;
 export document Main(title:C.String="Notes") {
-    U.HStack { B.Button($title) B.Button("Other") U.Image("image.png") U.Image("image.png") }
+    U.HStack { B.Button($title) B.Button("Other") U.Image(Art) U.Image(Art) }
 })",
-                           {{"app/Button.prism", Imports + R"(
+                           {{"app/image.png", PngBytes()}, {"app/Button.prism", Imports + R"(
 export component Button(title:C.String) { U.Button($title,"open").width(80).height(32) })"}});
     std::weak_ptr<const TypedModuleIR> module = expanded->Module();
     std::weak_ptr<const ExpandedComponent> weak = expanded;
@@ -102,8 +104,8 @@ export component Button(title:C.String) { U.Button($title,"open").width(80).heig
                                            prepared.Root().component_trace->RetainedBytes());
     Invalid([&] { LinkComponent(prepared); });
     int resolutions{};
-    auto blueprint = LinkComponent(prepared, [&resolutions](std::string_view uri) {
-        assert(uri == "image.png");
+    auto blueprint = LinkComponent(prepared, [&resolutions](const PreparedImage &image) {
+        assert(image.uri == "memory://prepare/app/image.png" && image.resource);
         ++resolutions;
         return contracts::ResourceId{5};
     });

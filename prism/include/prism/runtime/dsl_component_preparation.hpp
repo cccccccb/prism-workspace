@@ -6,7 +6,7 @@ namespace prism::runtime {
 struct ComponentPreparationLimits {
     std::size_t nodes{8192};
     std::size_t depth{64};
-    std::uint64_t retained_bytes{8 * 1024 * 1024};
+    std::uint64_t retained_bytes{32 * 1024 * 1024};
 };
 
 // Pure CPU lowering by resolved identities. No reparsing, IO or live resources.

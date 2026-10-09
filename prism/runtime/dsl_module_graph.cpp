@@ -1,5 +1,6 @@
 #include "dsl_module_graph_p.hpp"
 #include "dsl_module_json_p.hpp"
+#include "prism/runtime/dsl_resource.hpp"
 #include <algorithm>
 #include <tuple>
 
@@ -24,7 +25,10 @@ public:
         }
         Require(limits.modules && limits.modules <= 128 && limits.files && limits.files <= 256 &&
                     limits.imports && limits.imports <= 2048 && limits.bytes &&
-                    limits.bytes <= 8 * 1024 * 1024 && limits.depth <= 64,
+                    limits.bytes <= 8 * 1024 * 1024 && limits.depth <= 64 && limits.resources &&
+                    limits.resources <= 256 && limits.resource_bytes &&
+                    limits.resource_bytes <= 16 * 1024 * 1024 && limits.resource_entry_bytes &&
+                    limits.resource_entry_bytes <= 16 * 1024 * 1024,
                 "Invalid module graph limits");
         graph_.index_ = std::move(index);
         graph_.context_ = std::move(context);
@@ -44,11 +48,16 @@ public:
         Require(!entries.empty() && entries.size() <= 32 && application.dependencies.size() <= 128,
                 "Invalid entry/dependency count");
         graph_.index_->Provider(application.provider);
+        graph_.resources_ = std::make_shared<const ResourceContext>(graph_.index_, application);
         IndexedModule root;
         root.id = application.id;
         root.provider = application.provider;
         root.root = NormalizeSourcePath(application.root, true);
         root.dependencies = application.dependencies;
+        root.resources = application.resources;
+        for (auto &mount : root.resources) {
+            mount.source = NormalizeSourcePath(mount.source, true);
+        }
         std::set<ModuleId> unique;
         for (const auto &id : root.dependencies) {
             Require(unique.insert(id).second && graph_.index_->Find(id),
@@ -99,6 +108,8 @@ private:
     std::map<FileKey, SourceId> files_;
     std::set<FileKey> active_files_;
     std::set<ModuleId> active_modules_;
+    std::set<ModuleId> loaded_modules_;
+    std::map<FileKey, ResourceLease> data_;
     std::vector<std::string> chain_;
 
     std::string Chain(std::string_view target) const
@@ -122,7 +133,7 @@ private:
                                                 : ModuleErrorCode::InvalidSource;
     }
 
-    std::size_t bytes_{}, imports_{};
+    std::size_t bytes_{}, imports_{}, resource_bytes_{};
 
     void Depth(std::size_t depth)
     {
@@ -138,14 +149,14 @@ private:
         if (active_modules_.contains(id)) {
             throw ModuleError(ModuleErrorCode::Cycle, "Import cycle: " + Chain(id.value));
         }
-        if (graph_.modules_.contains(id)) {
+        if (loaded_modules_.contains(id)) {
             return;
         }
         const auto *definition = graph_.index_->Find(id);
         if (!definition) {
             throw ModuleError(ModuleErrorCode::Missing, "Unknown module: " + id.value);
         }
-        if (graph_.modules_.size() >= limits_.modules) {
+        if (!graph_.modules_.contains(id) && graph_.modules_.size() >= limits_.modules) {
             throw ModuleError(ModuleErrorCode::Budget, "Too many reachable modules");
         }
         active_modules_.insert(id);
@@ -219,6 +230,7 @@ private:
             }
         }
         active_modules_.erase(id);
+        loaded_modules_.insert(id);
         chain_.pop_back();
     }
 
@@ -296,7 +308,11 @@ private:
                 throw ModuleError(ModuleErrorCode::Shadowing, "Import shadows file declaration",
                                   unit.document.origin, import.alias.span);
             }
-            scope.imports.emplace(import.alias.text, ModuleNamespace{});
+            if (import.kind == SyntaxImportKind::Resource) {
+                scope.resources.emplace(import.alias.text, ImportedResource{});
+            } else {
+                scope.imports.emplace(import.alias.text, ModuleNamespace{});
+            }
         }
         for (const auto &declaration : unit.document.declarations) {
             const auto *component = std::get_if<SyntaxComponent>(&declaration);
@@ -307,7 +323,8 @@ private:
             const auto &parameters = component ? component->parameters : document->models;
             for (const auto &parameter : parameters) {
                 if (scope.declarations.contains(parameter.name.text) ||
-                    scope.imports.contains(parameter.name.text)) {
+                    scope.imports.contains(parameter.name.text) ||
+                    scope.resources.contains(parameter.name.text)) {
                     throw ModuleError(ModuleErrorCode::Shadowing, "Parameter shadows file symbol",
                                       unit.document.origin, parameter.name.span);
                 }
@@ -334,20 +351,65 @@ private:
             }
             LoadModule(target.module, depth + 1);
             graph_.modules_.at(module).dependencies.insert(target.module);
-        } else if (import.kind == SyntaxImportKind::Source &&
-                   !import.target.text.starts_with("res:")) {
-            target.module = module;
-            target.source = LoadFile(
-                module, JoinPath(ParentPath(unit->source->path), import.target.text), depth + 1);
+        } else if (import.kind == SyntaxImportKind::Source) {
+            const auto location =
+                graph_.resources_->Resolve(module, unit->source->path, import.target.text);
+            target.module = location.module;
+            if (target.module != module) {
+                LoadModule(target.module, depth + 1);
+                graph_.modules_.at(module).dependencies.insert(target.module);
+            }
+            target.source = LoadFile(target.module, location.path, depth + 1);
         } else {
-            throw ModuleError(ModuleErrorCode::UnsupportedSource,
-                              "Resource imports require the resource provider (D6)");
+            LoadData(from, import, depth);
+            return;
         }
         graph_.scopes_[from.value - 1].imports.at(import.alias.text) = std::move(target);
     }
 
+    void LoadData(SourceId from, const SyntaxImport &import, std::size_t depth)
+    {
+        Depth(depth);
+        const auto &unit = *graph_.Source(from);
+        const auto location =
+            graph_.resources_->Resolve(unit.module, unit.source->path, import.target.text);
+        if (!graph_.modules_.contains(location.module)) {
+            if (graph_.modules_.size() >= limits_.modules) {
+                throw ModuleError(ModuleErrorCode::Budget, "Too many resource modules");
+            }
+            // Data imports capture metadata only, without loading a module's UI exports.
+            const auto &definition = *graph_.index_->Find(location.module);
+            graph_.modules_.emplace(location.module, ResolvedModuleRecord{definition, {}, {}});
+        }
+        if (location.module != unit.module) {
+            graph_.modules_.at(unit.module).dependencies.insert(location.module);
+        }
+        const FileKey key{location.module, location.provider->Id(), location.path};
+        auto found = data_.find(key);
+        if (found == data_.end()) {
+            if (data_.size() >= limits_.resources) {
+                throw ModuleError(ModuleErrorCode::Budget, "Too many data resources");
+            }
+            const auto remaining = limits_.resource_bytes - resource_bytes_;
+            auto resource = graph_.resources_->Read(
+                unit.module, unit.source->path, import.target.text,
+                std::max<std::size_t>(1, std::min(remaining, limits_.resource_entry_bytes)), stop_);
+            if (resource->reference.byte_size > remaining) {
+                throw ModuleError(ModuleErrorCode::Budget, "Data resource byte budget exceeded");
+            }
+            resource_bytes_ += resource->reference.byte_size;
+            graph_.data_.push_back(resource);
+            found = data_.emplace(key, std::move(resource)).first;
+        }
+        graph_.scopes_[from.value - 1].resources.at(import.alias.text) =
+            ImportedResource{found->second, import.target.span};
+    }
+
     void VerifySources()
     {
+        for (const auto &resource : graph_.data_) {
+            graph_.resources_->Verify(resource, stop_);
+        }
         for (const auto &unit : graph_.sources_) {
             const auto current =
                 graph_.index_->Provider(unit.source->provider)->Read(unit.source->path, stop_);

@@ -38,6 +38,9 @@ ComponentExpander::Value ComponentExpander::Evaluate(const TypedExpression &expr
     if (const auto *theme = std::get_if<BoundThemeValue>(&value)) {
         return Scalar{expression.type, *theme, expression.span};
     }
+    if (const auto *resource = std::get_if<BoundResourceValue>(&value)) {
+        return Scalar{expression.type, *resource, expression.span};
+    }
     const PropertyValue *literal = std::get_if<PropertyValue>(&value);
     if (const auto *constant = std::get_if<ConstantRef>(&value)) {
         literal = &constant->value;
@@ -68,7 +71,13 @@ void ComponentExpander::ValidateParameter(const Value &value, const TypedParamet
         Fail(*frame, parameter.span, "Expanded parameter type/enum identity differs");
     }
 
-    if (const auto *literal = std::get_if<PropertyValue>(&scalar->value)) {
+    if (const auto *resource = std::get_if<BoundResourceValue>(&scalar->value)) {
+        if (!type->contract.resource ||
+            !(type->contract.sources & SourceBit(ValueSource::Literal)) ||
+            !MatchesResource(resource->value, *type->contract.resource)) {
+            Fail(*frame, scalar->span, "Expanded resource violates parameter kind/media/budget");
+        }
+    } else if (const auto *literal = std::get_if<PropertyValue>(&scalar->value)) {
         if (!(type->contract.sources & SourceBit(ValueSource::Literal)) ||
             !ValidPropertyValue(type->contract, *literal)) {
             Fail(*frame, scalar->span, "Expanded value violates parameter contract");
@@ -123,7 +132,13 @@ ExpandedProperty ComponentExpander::Property(const TypedProperty &input, const F
         if (state) {
             binder.CheckState(input.property, scalar.span);
         }
-        if (const auto *literal = std::get_if<PropertyValue>(&scalar.value)) {
+        if (const auto *resource = std::get_if<BoundResourceValue>(&scalar.value)) {
+            if (state) {
+                Fail(*frame, scalar.span,
+                     "Resource state changes require an owner resource protocol");
+            }
+            binder.CheckResource(input.property, resource->value, scalar.span);
+        } else if (const auto *literal = std::get_if<PropertyValue>(&scalar.value)) {
             binder.Literal(input.property, *literal, scalar.span);
         } else if (const auto *model = std::get_if<ModelSlotRef>(&scalar.value)) {
             if (state || !(property.sources & SourceBit(ValueSource::Model))) {

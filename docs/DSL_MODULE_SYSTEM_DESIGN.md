@@ -1,6 +1,6 @@
 # DSL 模块与资源导入设计（首次 Release 前）
 
-日期：2026-10-09。状态：**D1–D3 与 D4a/b 属性契约及类型化模块 IR 已实现；D4c1/2 注册扩展与几何/附件已实现；D4c3a/b/c Loading、Theme、Motion 域已实现；D5a/b 组件展开与准备/owner 契约已实现；D6 资源/D7 入口待实现**。基线为 `74dbbba`。
+日期：2026-10-09。状态：**D1–D3 与 D4a/b 属性契约及类型化模块 IR 已实现；D4c1/2 注册扩展与几何/附件已实现；D4c3a/b/c Loading、Theme、Motion 域已实现；D5a/b 组件展开与准备/owner 契约已实现；D6a/b 来源、类型化资源与图片 owner 已实现；D6c 资源包/D7 入口待实现**。基线为 `74dbbba`。
 本设计优先于材质保留层与 Glass 动画工作；当前视觉配方保持。
 本设计遵循[首次发布前版本规则](RELEASE_POLICY.md)：只有一个当前开发契约，不新增
 版本号，不实现历史 API 兼容。import/export 语法与来源/符号查询已实现；纯 typed 组件展开和 Prepared/Scene 模型契约已实现；资源来源执行、正式 Host 入口与配套工具仍待实现。
@@ -360,5 +360,53 @@ import 深度 32。实例化栈最多 64 层；拆文件不能绕过整次预算
 
 类型化展开已可降低成 AST-free PreparedComponent，保留来源/实例表、已解析属性契约及模型
 初值/运行时约束，随后接既有 LinkComponent/Scene/协作构造与候选安装。资源仍只保留 URI：
-相对路径和 authority 所属来源的正式解析待 D6；生产 Host 的多文件入口切换待 D7。
+图片来源到 Prepared/owner 的正式解析待 D6b；生产 Host 的多文件入口切换待 D7。
 不能把本步纯编译/CPU Scene 门禁视为所有应用已迁移或 GPU/视觉已完成。参见实施计划第17节。
+
+### D6a 当前执行边界
+
+统一 SourceProvider 已提供有界 ReadBinary；ResourceContext 从冻结模块索引和显式
+application mount 解析当前源文件相对路径、authority 和直接依赖。ResourceRef 以来源
+实例、规范路径、内容摘要等隔离运行时身份，SourceLease 保留不可变不透明字节。
+`res://authority/file.prism` 已接模块图、导出和内容锁；Binary kind/media 只标识不透明
+数据，不代表图片或字体已验证/解码。相关原生 53/53，详见实施计划第18节。
+
+data import、图片属性/参数/常量的来源保留与 Prepared/owner 链接留 D6b；只读
+`.prismres`/同格式内嵌来源/工具和短 authority 的明确目录入口留 D6c。整个 D6 尚未完成。
+
+### D6b：显式数据导入与图片 owner 契约
+
+所有资源 IO 在模块图来源阶段完成；语义绑定、组件展开和 Prepared 构建只读取不可变
+快照，不猜测 URI 字符串、不按控件名称开分支。
+
+```prism
+import Prism.Core as C;
+import Prism.Controls as U;
+import resource "./assets/cover.png" as Cover;
+const DefaultCover:C.ImageResource=Cover;
+export component Album(image:C.ImageResource=DefaultCover) {
+    U.Image($image).width(120).height(120)
+}
+export document Main { Album() }
+```
+
+- 数据别名属于文件作用域，不能当作命名空间或组件调用。相对路径相对于声明 import
+  的文件；`res://authority/path` 检查 mount 和直接依赖。
+- `Prism.Core.Resource` 表示通用二进制；`Prism.Core.ImageResource` 表示当前 PNG 图片。
+  属性描述符注册期望种类、媒体集合与字节限额。泛型二进制常量不能隐式变成图片；
+  原始导入别名在目标契约处分类。URI 字符串不是模块编译入口的资源值。
+- 每图默认最多 256 个不同数据条目、合计 16 MiB、单项 16 MiB。重复别名共享字节；
+  模块/来源实例/路径/内容/分类共同组成运行时身份。内容锁记录实际数据摘要、字节数、
+  来源与 import 边，不记录进程内 provider instance。
+- 只导入模块数据时捕获 manifest/mount，不加载无关 UI exports；后续普通模块 import
+  再加载 exports。Preview 可保持自己的最小来源闭包。
+- 资源常量、组件参数和默认值保留 import span。Prepared 只携带资源 lease、身份和
+  诊断来源，不保留 AST、模块图、IR 或 Provider；编码字节计入 retained budget，
+  Prepared 上限为 32 MiB。组合与安装按完整身份去重，不能只按 URI 合并。
+- owner 线程分配 ResourceId，现有任务调度器异步检查尺寸、解码内存 PNG。上传、
+  generation、取消、释放与 decoded lease 沿用既有流程。媒体头检查不代表解码成功；
+  损坏 payload 在异步解码阶段失败。任务预留包含输入字节，取消后尚在运行的 worker
+  输入不能因 owner entry 释放而漏记。
+- 本步不扩展 Host model 资源协议；document 资源 model 和资源状态替换显式拒绝。
+  编译期资源参数可传递。生产单文件入口仍按文件源加载，D7 统一迁移正式入口；
+  不增加历史兼容层。资源包/内嵌来源及工具在 D6c 实现。

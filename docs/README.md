@@ -41,7 +41,7 @@ Skill 与参考资料只有一份正文，统一在仓库维护。人和 AI 使�
 | Preview/Master 与并行加载 | [MASTER_PARALLEL_LOADING](MASTER_PARALLEL_LOADING.md) |
 | 客户端 SDK 与 Scene | [CLIENT_APP_SDK](CLIENT_APP_SDK.md)、[CLIENT_SCENE_RUNTIME](CLIENT_SCENE_RUNTIME.md) |
 | DSL 与绘制契约 | [DSL_REWRITE_PLAN](DSL_REWRITE_PLAN.md)、[DISPLAY_LIST_CONTRACT](DISPLAY_LIST_CONTRACT.md) |
-| DSL 模块重设计（D1–D3/D4a/b/c1/c2 已完成，D4 已完成，D5a/b 组件展开、准备/链接及 owner 模型契约已实现，D6 资源与 D7 正式入口待实现） | [模块/资源](DSL_MODULE_SYSTEM_DESIGN.md)、[类型注册与编译](DSL_TYPE_REGISTRY_DESIGN.md)、[实施顺序](DSL_MODULE_IMPLEMENTATION_PLAN.md)、[设计示例](design/dsl-modules/README.md) |
+| DSL 模块重设计（D1–D5 已实现，D6a/b 二进制来源、类型化资源绑定和图片 owner 已验证；D6c 资源包与 D7 正式入口待实现） | [模块/资源](DSL_MODULE_SYSTEM_DESIGN.md)、[类型注册与编译](DSL_TYPE_REGISTRY_DESIGN.md)、[实施顺序](DSL_MODULE_IMPLEMENTATION_PLAN.md)、[设计示例](design/dsl-modules/README.md) |
 | 主题编写与切换 | [THEME_AUTHORING](THEME_AUTHORING.md)、[DSL_THEME_RUNTIME](DSL_THEME_RUNTIME.md) |
 | 材质与图片资源 | [SURFACE_MATERIALS](SURFACE_MATERIALS.md)、[IMAGE_RESOURCES](IMAGE_RESOURCES.md) |
 | 渲染调度与失效传播 | [RENDER_SCHEDULING_AND_INVALIDATION](RENDER_SCHEDULING_AND_INVALIDATION.md) |

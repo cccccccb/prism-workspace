@@ -22,7 +22,7 @@ void ValidateLock(const ModuleContentLock &lock)
             "Missing catalog/compiler digest");
     Require(!lock.modules.empty() && lock.modules.size() <= 128 && lock.sources.size() <= 256 &&
                 lock.imports.size() <= 2048 && !lock.entries.empty() && lock.entries.size() <= 32 &&
-                lock.capabilities.size() <= 128,
+                lock.capabilities.size() <= 128 && lock.data.size() <= 256,
             "Invalid lock collection budget");
     std::string previous_capability;
     for (const auto &capability : lock.capabilities) {
@@ -103,6 +103,25 @@ void ValidateLock(const ModuleContentLock &lock)
             previous_export = item.name;
         }
     }
+    std::set<FileKey> data;
+    FileKey previous_data;
+    std::uint64_t data_bytes{};
+    for (const auto &resource : lock.data) {
+        const FileKey key{resource.module, resource.path};
+        Require(key > previous_data && modules.contains(resource.module),
+                "Invalid resource ordering/module");
+        const auto &module = *modules.at(resource.module);
+        Require(!module.native && module.provider == resource.provider &&
+                    Canonical(resource.path) &&
+                    (module.root.empty() || resource.path.starts_with(module.root + '/')) &&
+                    resource.content != ContentDigest{} && resource.kind == ResourceKind::Binary &&
+                    resource.media_type == "application/octet-stream" &&
+                    resource.byte_size <= 16 * 1024 * 1024 - data_bytes,
+                "Invalid data resource provenance/identity/budget");
+        data_bytes += resource.byte_size;
+        data.insert(key);
+        previous_data = key;
+    }
     std::tuple<ModuleId, std::string, std::string> previous_import;
     for (const auto &import : lock.imports) {
         const auto key = std::make_tuple(import.from_module, import.from_path, import.alias);
@@ -110,15 +129,22 @@ void ValidateLock(const ModuleContentLock &lock)
                     sources.contains({import.from_module, import.from_path}) &&
                     modules.contains(import.to_module),
                 "Invalid/duplicate/noncanonical import");
-        if (import.to_path.empty()) {
+        if (import.kind == SyntaxImportKind::Module) {
             const auto &dependencies = modules.at(import.from_module)->dependencies;
-            Require(std::find(dependencies.begin(), dependencies.end(), import.to_module) !=
-                        dependencies.end(),
+            Require(import.to_path.empty() && std::find(dependencies.begin(), dependencies.end(),
+                                                        import.to_module) != dependencies.end(),
                     "Import dependency missing");
         } else {
-            Require(import.to_module == import.from_module &&
-                        sources.contains({import.to_module, import.to_path}),
-                    "File import crosses module boundary");
+            const auto &dependencies = modules.at(import.from_module)->dependencies;
+            Require((import.kind == SyntaxImportKind::Source ||
+                     import.kind == SyntaxImportKind::Resource) &&
+                        (import.kind == SyntaxImportKind::Source
+                             ? sources.contains({import.to_module, import.to_path})
+                             : data.contains({import.to_module, import.to_path})) &&
+                        (import.to_module == import.from_module ||
+                         std::find(dependencies.begin(), dependencies.end(), import.to_module) !=
+                             dependencies.end()),
+                    "File import lacks source or declared dependency");
         }
         previous_import = key;
     }
