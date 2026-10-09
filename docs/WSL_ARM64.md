@@ -246,3 +246,17 @@ from an independent bounded localhost 5901 preview. During the final Windows con
 Pi SSH/Ping stopped responding; a working Windows end-to-end connection and cleanup after that
 disconnect are not confirmed. Original VNC 5900 and installed packages were not replaced.
 The full 7b3 environment-change/damage/fallback matrix and user visual approval remain pending.
+
+
+The user subsequently restored connectivity. Uptime confirmed a reboot, so the exact WSL-held
+verified checkpoint archive was restored to a new private RAM deployment, with all 105 files
+verified again. Current power flags were 0x50005; the user's earlier explicit instruction to
+proceed was recorded with `deploy --acknowledge-current-power`. This exception permits only
+RAM deployment, preserves memory/load checks, and cannot authorize the native/test/debug actions.
+The completed 18 native scenarios belong to the earlier 0x0 round; they were not repeated under
+these flags. Restoration does not promise that hardware or filesystem damage is impossible.
+
+The new isolated localhost 5901 preview and Windows SSH tunnel are up; Windows returned the
+RFB protocol banner and fresh Notepad/shared-file-panel screenshots and input checks succeeded.
+The approximately one-hour preview remains distinct from the original 5900 desktop. User visual
+approval and performance acceptance remain separate; see the report's recovery section for logs.
