@@ -1,3 +1,5 @@
+#include "fixtures/resource_root.hpp"
+
 #include "client_application_p.hpp"
 
 #include "prism/contracts/display_list_validation.hpp"
@@ -29,7 +31,7 @@
 using namespace prism;
 
 namespace {
-const std::filesystem::path source_root{PRISM_SOURCE_ROOT};
+const auto resource_root = tests::ResourceRoot();
 constexpr contracts::WindowId window{1};
 constexpr contracts::InputSource pointer{0, 1, 1};
 constexpr std::uint64_t millisecond = 1'000'000;
@@ -54,10 +56,9 @@ enum class Profile { Timed, Instant, Legacy };
 contracts::ThemeSnapshot Theme(std::string_view material = "square", std::uint64_t generation = 1,
                                Profile profile = Profile::Timed)
 {
-    auto snapshot =
-        theme::LoadTheme(source_root / "resources/themes", material, generation, "light");
+    auto snapshot = theme::LoadTheme(resource_root / "themes", material, generation, "light");
     if (profile == Profile::Instant) {
-        snapshot.motion = theme::LoadMotion(source_root / "resources/motions", "instant");
+        snapshot.motion = theme::LoadMotion(resource_root / "motions", "instant");
     } else if (profile == Profile::Legacy) {
         snapshot.schema_version = 2;
         snapshot.motion = {};
@@ -180,9 +181,9 @@ struct Fixture {
     {
         assert(app.FrontendReady() && app.ApplyTheme(Theme(material, 1, profile)));
         assert(app.ConfigureOwnerTaskPanel(
-            Provider(source_root / "resources/ui/owner-task-panel.prism", profile)));
+            Provider(resource_root / "ui/owner-task-panel.prism", profile)));
         assert(app.ConfigureOwnerFilePanel(
-            Provider(source_root / "resources/ui/owner-file-panel.prism", profile)));
+            Provider(resource_root / "ui/owner-file-panel.prism", profile)));
         auto &impl = *app.impl_;
         impl.binding_values = {{"owner_width", 120.0},
                                {"document", std::string("Current document")}};

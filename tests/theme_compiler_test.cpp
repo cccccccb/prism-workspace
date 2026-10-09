@@ -1,3 +1,5 @@
+#include "fixtures/resource_root.hpp"
+
 #include "prism/theme/compiler.hpp"
 #include <cassert>
 #include <chrono>
@@ -57,7 +59,7 @@ template <class F> void Reject(F callback)
 
 int main()
 {
-    const fs::path root = fs::path(PRISM_SOURCE_ROOT) / "resources/themes";
+    const auto root = tests::ResourceRoot() / "themes";
     const auto glass = theme::LoadTheme(root, "glass", 7);
     assert(glass.id == "glass" && glass.generation == 7 && glass.schema_version == 3 &&
            glass.color_scheme == "dark");

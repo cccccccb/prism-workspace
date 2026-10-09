@@ -1,3 +1,5 @@
+#include "fixtures/resource_root.hpp"
+
 #include "prism/theme/compiler.hpp"
 #include "prism/theme/motion_compiler.hpp"
 #include <array>
@@ -90,7 +92,7 @@ void CheckLegacyTaskTiming(const std::string &source, contracts::ThemeSnapshot s
 
 void CheckPackages()
 {
-    const auto root = std::filesystem::path(PRISM_SOURCE_ROOT) / "resources";
+    const auto root = tests::ResourceRoot();
     const std::array<PackageExpectation, 3> packages{
         {{"prism", 180, 140}, {"subtle", 120, 100}, {"instant", 0, 0}}};
     for (const auto &expected : packages) {
@@ -127,8 +129,9 @@ void CheckPackages()
     Reject([&] { theme::LoadMotion(root / "motions", "../prism"); });
     Reject([&] { theme::LoadMotion(root / "motions", "absent"); });
 
-    char directory[] = "/tmp/prism-motion-package.XXXXXX";
-    assert(mkdtemp(directory));
+    auto directory =
+        (std::filesystem::temp_directory_path() / "prism-motion-package.XXXXXX").string();
+    assert(mkdtemp(directory.data()));
     const std::filesystem::path temp(directory);
     std::filesystem::create_directory_symlink(root / "motions/prism", temp / "escape");
     Reject([&] { theme::LoadMotion(temp, "escape"); });

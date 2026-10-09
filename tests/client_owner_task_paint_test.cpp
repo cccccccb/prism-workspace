@@ -1,3 +1,5 @@
+#include "fixtures/resource_root.hpp"
+
 #include "client_application_p.hpp"
 
 #include "prism/contracts/display_list_validation.hpp"
@@ -27,7 +29,7 @@
 using namespace prism;
 
 namespace {
-const std::filesystem::path source_root{PRISM_SOURCE_ROOT};
+const auto resource_root = tests::ResourceRoot();
 constexpr contracts::WindowId window{1};
 
 // This suite verifies provider/lifecycle policy at zero duration. Nonzero
@@ -122,12 +124,11 @@ struct Fixture {
     Fixture()
     {
         assert(app.FrontendReady());
-        assert(
-            app.ApplyTheme(InstantTheme(source_root / "resources/themes", "square", 1, "light")));
+        assert(app.ApplyTheme(InstantTheme(resource_root / "themes", "square", 1, "light")));
         assert(app.ConfigureOwnerTaskPanel(
-            runtime::PrepareComponent(Read(source_root / "resources/ui/owner-task-panel.prism"))));
+            runtime::PrepareComponent(Read(resource_root / "ui/owner-task-panel.prism"))));
         assert(app.ConfigureOwnerFilePanel(
-            runtime::PrepareComponent(Read(source_root / "resources/ui/owner-file-panel.prism"))));
+            runtime::PrepareComponent(Read(resource_root / "ui/owner-file-panel.prism"))));
 
         auto &impl = *app.impl_;
         impl.opened_once = true;
@@ -543,8 +544,8 @@ void CheckThemeAndGeometryRetirePaint()
             if (geometry) {
                 f.Resize();
             } else {
-                assert(f.app.ApplyTheme(
-                    InstantTheme(source_root / "resources/themes", "square", 2, "dark")));
+                assert(
+                    f.app.ApplyTheme(InstantTheme(resource_root / "themes", "square", 2, "dark")));
             }
             assert(!f.app.impl_->owner_task_paint && !f.app.impl_->ClosingOwnerTaskPaint());
             f.Submit(shown);
@@ -687,8 +688,7 @@ void CheckBackdropUsesImmediateFallback()
 {
     for (const bool file : {false, true}) {
         Fixture f;
-        assert(
-            f.app.ApplyTheme(InstantTheme(source_root / "resources/themes", "glass", 2, "dark")));
+        assert(f.app.ApplyTheme(InstantTheme(resource_root / "themes", "glass", 2, "dark")));
         const auto identity = f.Begin(file);
         const auto shown = f.Current();
         assert(shown->task_presentation && !shown->task_paint_candidate);

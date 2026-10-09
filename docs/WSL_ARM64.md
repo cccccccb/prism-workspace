@@ -65,6 +65,35 @@ or fixtures need a corresponding staging plan; existing source paths on Pi may s
 The tools do not yet provide a complete native/GPU regression harness. Read the repository test docs
 and extend fixture staging before claiming complete regression coverage.
 
+### Relocatable theme and owner-task fixtures
+
+`theme_compiler_test`, `motion_contract_test`, `client_owner_task_motion_test`,
+`client_owner_task_presentation_test` and `client_owner_task_paint_test` use the test-only
+`tests/fixtures/resource_root.hpp` helper. Resources resolve relative to `/proc/self/exe`:
+
+```text
+<build-or-deployment>/tests/<test-binary>
+<build-or-deployment>/share/prism/{themes,motions,ui}/...
+```
+
+This matches `DefaultThemeRoot()` for these binaries and has no source-checkout fallback.
+CMake already stages the authored packages into the build's `share/prism`. The external WSL
+packager must copy installed `usr/share/prism/{themes,motions,ui}` into the test deployment's
+`share/prism` before computing its manifest. Every copied fixture must participate in file-size
+and SHA256 verification after transfer and before each test. Do not redirect these tests to the
+old Pi project. The copies are private test-deployment data, not new production install rules.
+
+The motion-package negative cases use `temp_directory_path()` so their writes honor the isolated
+`TMPDIR`. This migration covers the five named tests; other tests and native/GPU probes still need
+their own explicit fixture/module/argument staging. A successful fresh run of the theme test
+records whether SIGILL reproduces; it does not identify the historical corruption's root cause
+or replace the full 32-test and native/GPU gates.
+
+The 2026-10-09 initial bounded run on `eab2147` passed 7/7 tests with post-run verification of 87
+deployment files. Its WSL evidence is
+`/home/ss/build/prism/validation/pi-native-20261009T013531Z/REPORT.md`; this is a unit/CPU subset,
+not complete native compositor or GPU regression.
+
 ## Codex recovery
 
 Main historical conversation: `01a0d876-1ed3-77f0-a9d5-7ee7e550b3b7`.

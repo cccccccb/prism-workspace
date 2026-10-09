@@ -1,3 +1,5 @@
+#include "fixtures/resource_root.hpp"
+
 #include "client_application_p.hpp"
 
 #include "prism/contracts/display_list_validation.hpp"
@@ -25,7 +27,7 @@
 using namespace prism;
 
 namespace {
-const std::filesystem::path source_root{PRISM_SOURCE_ROOT};
+const auto resource_root = tests::ResourceRoot();
 constexpr contracts::WindowId window{1};
 
 // This suite verifies provider/lifecycle policy at zero duration. Nonzero
@@ -118,11 +120,11 @@ struct Fixture {
     Fixture()
     {
         assert(app.FrontendReady());
-        assert(app.ApplyTheme(InstantTheme(source_root / "resources/themes", "glass", 1)));
+        assert(app.ApplyTheme(InstantTheme(resource_root / "themes", "glass", 1)));
         assert(app.ConfigureOwnerTaskPanel(
-            runtime::PrepareComponent(Read(source_root / "resources/ui/owner-task-panel.prism"))));
+            runtime::PrepareComponent(Read(resource_root / "ui/owner-task-panel.prism"))));
         assert(app.ConfigureOwnerFilePanel(
-            runtime::PrepareComponent(Read(source_root / "resources/ui/owner-file-panel.prism"))));
+            runtime::PrepareComponent(Read(resource_root / "ui/owner-file-panel.prism"))));
 
         auto &impl = *app.impl_;
         impl.opened_once = true;
@@ -549,7 +551,7 @@ void CheckResizeAndThemeReprojectWithoutReopening()
     CheckStamp(f.State(), *resized->task_presentation, runtime::TaskPresentationEndpoint::Open);
 
     const auto before_theme = f.State();
-    assert(f.app.ApplyTheme(InstantTheme(source_root / "resources/themes", "square", 2, "light")));
+    assert(f.app.ApplyTheme(InstantTheme(resource_root / "themes", "square", 2, "light")));
     const auto themed = f.Current();
     assert(f.app.ActiveOwnerTask()->identity == identity);
     assert(f.State().identity == first.identity && f.State().phase == Phase::Open);
@@ -634,8 +636,7 @@ void CheckClosingGeometryAndThemeInterruptImmediately()
         f.Take(identity, runtime::TaskOutcome::Cancelled);
 
         if (theme_change) {
-            assert(f.app.ApplyTheme(
-                InstantTheme(source_root / "resources/themes", "square", 2, "light")));
+            assert(f.app.ApplyTheme(InstantTheme(resource_root / "themes", "square", 2, "light")));
         } else {
             f.Resize(500, 360);
         }
