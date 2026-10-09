@@ -224,3 +224,25 @@ The test deployment archive must also preserve installed directories, including 
 application currently has no assets. A file-only archive loses this directory and prevents shell
 startup. The external packager records directory paths, archives them explicitly, and the target
 checks their existence and containment. Empty directories are runtime package structure, not tests.
+
+### 2026-10-09 real Wayland/V3D recovery result
+
+Commit `1228fc63dc8fe0c04cf6c809b57b997bbaf47b36` passed Provider14 and Notepad4 on the
+actual Pi in one final round `20261009T024941Z-eab14efeae01`. Both native compositors report
+`V3D 4.2.14.0`, with real protocol pointer/keyboard events, adopted input/presentation metadata,
+Notepad business file IO and WM-close/feedback recovery. Full pre/post checks passed for all 105
+files (516,894,361 payload bytes); per-gate SHA checks used the declared dependency closures.
+Both native gate compositors were reclaimed. Native theme was Square Light, not all themes.
+
+The probes recorded 328 opening and 160 closing adopted intermediate samples, with 20 complete
+cycles across scenarios. These are adoption observations, not an FPS benchmark. Original failed
+socket-path and incomplete-directory attempts remain archived; both gates were rerun after the
+packaging fix. Production C++ was unchanged. The preceding related CPU/SDK gate remains its
+separate successful 32/32 round; fresh success does not diagnose historical SIGILL/corruption.
+
+Report and raw evidence: `/home/ss/build/prism/validation/pi-native18-20261009T023236Z/REPORT.md`.
+Actual Notepad and shared file-panel screenshots were captured in Glass Dark and Square Light
+from an independent bounded localhost 5901 preview. During the final Windows connection check,
+Pi SSH/Ping stopped responding; a working Windows end-to-end connection and cleanup after that
+disconnect are not confirmed. Original VNC 5900 and installed packages were not replaced.
+The full 7b3 environment-change/damage/fallback matrix and user visual approval remain pending.
