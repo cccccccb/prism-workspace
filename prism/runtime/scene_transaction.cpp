@@ -32,13 +32,24 @@ void ApplyRegionUpdates(Blueprint &node, std::span<const RegionUpdate> updates,
     }
 }
 
+bool SameContract(const Blueprint &a, const Blueprint &b)
+{
+    if (!a.property_contract || !b.property_contract) {
+        return a.property_contract == b.property_contract;
+    }
+    return a.property_contract->Catalog() == b.property_contract->Catalog() &&
+           a.property_contract->Type() == b.property_contract->Type();
+}
+
 bool SameStructure(const Blueprint &a, const Blueprint &b)
 {
-    if (a.kind != b.kind || a.contour != b.contour || a.contour_recipe != b.contour_recipe ||
-        a.region != b.region || a.region_mounted != b.region_mounted ||
-        a.allowed_properties != b.allowed_properties || a.transitions != b.transitions ||
-        a.state_rules != b.state_rules || a.gesture != b.gesture ||
-        a.bindings.size() != b.bindings.size() || a.children.size() != b.children.size()) {
+    if (!SameContract(a, b) || a.model_contract != b.model_contract ||
+        a.component_trace != b.component_trace || a.origin != b.origin || a.kind != b.kind ||
+        a.contour != b.contour || a.contour_recipe != b.contour_recipe || a.region != b.region ||
+        a.region_mounted != b.region_mounted || a.allowed_properties != b.allowed_properties ||
+        a.transitions != b.transitions || a.state_rules != b.state_rules ||
+        a.gesture != b.gesture || a.bindings.size() != b.bindings.size() ||
+        a.children.size() != b.children.size()) {
         return false;
     }
     for (std::size_t i = 0; i < a.bindings.size(); ++i) {
@@ -185,12 +196,13 @@ void Scene::ValidateCandidate(Scene &candidate, const BindingValues &values) con
         throw std::invalid_argument("Scene candidate has been consumed");
     }
     for (const auto &[name, value] : values) {
-        if (candidate.bindings_.contains(name) && !candidate.AcceptsBinding(name, value)) {
+        if ((candidate.bindings_.contains(name) || candidate.HasModel(name)) &&
+            !candidate.AcceptsBinding(name, value)) {
             throw std::invalid_argument("Invalid mounted binding value: " + name);
         }
     }
     for (const auto &[name, value] : values) {
-        if (candidate.bindings_.contains(name)) {
+        if ((candidate.bindings_.contains(name) || candidate.HasModel(name))) {
             candidate.SetBinding(name, value);
         }
     }
@@ -374,13 +386,14 @@ bool Scene::Preflight(const BindingValues &values, std::string *diagnostic)
         if (!root_) {
             throw std::invalid_argument("Scene candidate has been consumed");
         }
-        Scene candidate(CurrentBlueprint(*root_), shaper_, font_, theme_);
+        Scene candidate(CurrentBlueprint(*root_), shaper_, font_, theme_, MergedModels(values));
         CopyResources(*root_, *candidate.root_);
         ValidateCandidate(candidate, values);
         std::vector<std::pair<Node *, Node *>> pairs;
         CollectPairs(*root_, *candidate.root_, pairs);
 
         CommitValues(pairs);
+        model_values_.swap(candidate.model_values_);
         ReconcileCommittedAnimations(pairs);
         CancelHiddenAnimations();
         ++transaction_revision_;
@@ -401,7 +414,7 @@ bool Scene::MountRegions(std::span<const RegionUpdate> updates, const BindingVal
 {
     try {
         const auto revision = transaction_revision_;
-        Scene candidate(RegionBlueprint(updates), shaper_, font_, theme_);
+        Scene candidate(RegionBlueprint(updates), shaper_, font_, theme_, MergedModels(values));
         return MountRegions(updates, values, candidate, revision, diagnostic);
     } catch (const std::exception &error) {
         return Failure(diagnostic, error);
@@ -413,7 +426,8 @@ bool Scene::ReplaceRegions(std::span<const RegionUpdate> updates, const BindingV
 {
     try {
         const auto revision = transaction_revision_;
-        Scene candidate(BuildRegionBlueprint(updates, true), shaper_, font_, theme_);
+        Scene candidate(BuildRegionBlueprint(updates, true), shaper_, font_, theme_,
+                        MergedModels(values));
         return CommitRegions(updates, values, candidate, revision, true, diagnostic);
     } catch (const std::exception &error) {
         return Failure(diagnostic, error);
@@ -467,6 +481,16 @@ bool Scene::CommitRegions(std::span<const RegionUpdate> updates, const BindingVa
             }
         }
         ValidateCandidate(candidate, values);
+        for (const auto &[name, value] : model_values_) {
+            if (!HasModel(name) || !candidate.HasModel(name)) {
+                continue;
+            }
+            const auto update = values.find(name);
+            const auto &expected_value = update == values.end() ? value : update->second;
+            if (candidate.model_values_.at(name) != expected_value) {
+                throw std::invalid_argument("Region candidate changes retained model: " + name);
+            }
+        }
         ValidateRetainedValues(pairs, values);
 
         auto next_nodes = nodes_;
@@ -548,6 +572,9 @@ bool Scene::CommitRegions(std::span<const RegionUpdate> updates, const BindingVa
         DropAnimationsForNodes(removed);
         CancelHiddenAnimations();
         bindings_.swap(next_bindings);
+        model_contracts_.swap(candidate.model_contracts_);
+        model_slots_.swap(candidate.model_slots_);
+        model_values_.swap(candidate.model_values_);
         regions_.swap(next_regions);
         if (replaces_owner_modal) {
             FinishOwnerModal(OwnerModalCloseReason::Unavailable);

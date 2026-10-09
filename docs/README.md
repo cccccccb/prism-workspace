@@ -35,11 +35,13 @@ Skill 与参考资料只有一份正文，统一在仓库维护。人和 AI 使�
 | 文件业务与异步关闭 | [NOTEPAD_TASK_AND_CLOSE_CONTRACT](NOTEPAD_TASK_AND_CLOSE_CONTRACT.md)（5d Notepad真实读写、保存快照、typed Close ABI与取消恢复） |
 | 值控件交互契约 | [CONTROL_VALUE_CONTRACT](CONTROL_VALUE_CONTRACT.md)（值核心、Checkbox 与 Radio/Segment 已接入；Slider 待实现） |
 | 代码规范 | [CODING_STYLE](CODING_STYLE.md) |
+| 首次发布前开发规则 | [RELEASE_POLICY](RELEASE_POLICY.md)（单一开发契约，不增加版本号或历史兼容层） |
 | 应用启动与进程边界 | [APP_LAUNCH_CONTRACT](APP_LAUNCH_CONTRACT.md)、[PROCESS_CONTRACTS](PROCESS_CONTRACTS.md) |
 | 统一 Host 与业务模块 | [APP_HOST_RUNTIME](APP_HOST_RUNTIME.md) |
 | Preview/Master 与并行加载 | [MASTER_PARALLEL_LOADING](MASTER_PARALLEL_LOADING.md) |
 | 客户端 SDK 与 Scene | [CLIENT_APP_SDK](CLIENT_APP_SDK.md)、[CLIENT_SCENE_RUNTIME](CLIENT_SCENE_RUNTIME.md) |
 | DSL 与绘制契约 | [DSL_REWRITE_PLAN](DSL_REWRITE_PLAN.md)、[DISPLAY_LIST_CONTRACT](DISPLAY_LIST_CONTRACT.md) |
+| DSL 模块重设计（D1–D3/D4a/b/c1/c2 已完成，D4 已完成，D5a/b 组件展开、准备/链接及 owner 模型契约已实现，D6 资源与 D7 正式入口待实现） | [模块/资源](DSL_MODULE_SYSTEM_DESIGN.md)、[类型注册与编译](DSL_TYPE_REGISTRY_DESIGN.md)、[实施顺序](DSL_MODULE_IMPLEMENTATION_PLAN.md)、[设计示例](design/dsl-modules/README.md) |
 | 主题编写与切换 | [THEME_AUTHORING](THEME_AUTHORING.md)、[DSL_THEME_RUNTIME](DSL_THEME_RUNTIME.md) |
 | 材质与图片资源 | [SURFACE_MATERIALS](SURFACE_MATERIALS.md)、[IMAGE_RESOURCES](IMAGE_RESOURCES.md) |
 | 渲染调度与失效传播 | [RENDER_SCHEDULING_AND_INVALIDATION](RENDER_SCHEDULING_AND_INVALIDATION.md) |
@@ -49,7 +51,7 @@ Skill 与参考资料只有一份正文，统一在仓库维护。人和 AI 使�
 | Popup 子层生命周期 | [POPUP_TARGET_LIFECYCLE](POPUP_TARGET_LIFECYCLE.md)（自动 native、可信输入、独立提交与聚合动画许可） |
 | 动画运行时与 DSL 契约 | [ANIMATION_RUNTIME_SPEC](ANIMATION_RUNTIME_SPEC.md)（Paint Transition、StateRule 与装饰呈现；保留层后续实施） |
 | 通用交互状态与桌面控制区 | [INTERACTION_AND_PRESENTATION_SPEC](INTERACTION_AND_PRESENTATION_SPEC.md)（固定 InteractionTarget、Visual、状态规则与 Shell 接入；成功提交输入快照、鼠标组沉浸与恢复；鼠标分隔线及窗口控制见专项计划，触屏交互延期） |
-| 独立动效文件与呈现适配 | [MOTION_PRESENTATION_SPEC](MOTION_PRESENTATION_SPEC.md)（命名 Transition、窗口/组呈现）；[OWNER_TASK_GEOMETRY_CONTRACT](OWNER_TASK_GEOMETRY_CONTRACT.md)（二维呈现边界）；[OWNER_TASK_PROJECTIVE_CONTRACT](OWNER_TASK_PROJECTIVE_CONTRACT.md)（MotionSet v3、Theme schema 5、真实投影与输入/损伤边界） |
+| 独立动效文件与呈现适配 | [MOTION_PRESENTATION_SPEC](MOTION_PRESENTATION_SPEC.md)（命名 Transition、窗口/组呈现）；[OWNER_TASK_GEOMETRY_CONTRACT](OWNER_TASK_GEOMETRY_CONTRACT.md)（二维呈现边界）；[OWNER_TASK_PROJECTIVE_CONTRACT](OWNER_TASK_PROJECTIVE_CONTRACT.md)（当前 Motion 域、Theme schema 5、真实投影与输入/损伤边界） |
 | 动画与渲染优化假设 | [ANIMATION_RENDERING_HYPOTHESES](ANIMATION_RENDERING_HYPOTHESES.md) |
 | 客户端渲染线程迁移 | [CLIENT_RENDER_THREAD_MIGRATION](CLIENT_RENDER_THREAD_MIGRATION.md) |
 | Wayland 生命周期 | [WAYLAND_LIFECYCLE](WAYLAND_LIFECYCLE.md) |

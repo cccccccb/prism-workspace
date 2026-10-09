@@ -38,6 +38,7 @@ struct SnapshotNode;
 struct SceneSnapshot;
 struct SceneRegionShape;
 struct SceneRegionPlacement;
+struct PropertyDescriptor;
 
 struct Style {
     bool visible{true};
@@ -140,7 +141,8 @@ class Scene;
 class Scene {
 public:
     explicit Scene(Blueprint root, ShapeText shaper, contracts::ResourceId font = {},
-                   std::optional<contracts::ThemeSnapshot> theme = {});
+                   std::optional<contracts::ThemeSnapshot> theme = {},
+                   BindingValues initial_models = {});
     ~Scene();
     Scene(const Scene &) = delete;
     Scene &operator=(const Scene &) = delete;
@@ -346,6 +348,13 @@ private:
           std::optional<contracts::ThemeSnapshot>);
     std::unique_ptr<Node> MakeNode(Blueprint blueprint, std::size_t depth = 1);
     std::unique_ptr<Node> MakeShallowNode(Blueprint blueprint, std::size_t depth);
+    bool HasModel(std::string_view) const;
+    bool AcceptsModel(std::string_view, const PropertyValue &) const;
+    void InitializeNodeModels(Blueprint &);
+    BindingValues MergedModels(const BindingValues &) const;
+    BindingValues model_values_;
+    std::map<std::string, std::vector<const ModelSlotContract *>, std::less<>> model_slots_;
+    std::vector<std::shared_ptr<const ComponentModelContract>> model_contracts_;
     void ValidateCandidate(Scene &, const BindingValues &) const;
     void ValidateRetainedValues(const std::vector<std::pair<Node *, Node *>> &,
                                 const BindingValues &) const;
@@ -361,6 +370,11 @@ private:
                        std::uint64_t expected_revision, bool replacement, std::string *diagnostic);
     Node *Find(contracts::NodeId id) const;
     bool IsVisible(const Node &) const;
+    const PropertyDescriptor *NodeProperty(const Node &, DslProperty) const;
+    bool ValidNodeProperty(const Node &, DslProperty, const PropertyValue &) const;
+    bool CanSetNodeProperty(const Node &, DslProperty, const PropertyValue &) const;
+    bool NodeSupportsState(const Node &, DslProperty) const;
+    bool NodeSupportsTransition(const Node &, DslProperty) const;
     bool SetPropertyAt(contracts::NodeId id, DslProperty property, PropertyValue value,
                        std::uint64_t now);
     bool RetargetPresentation(Node &node, DslProperty property, const PropertyValue &previous,

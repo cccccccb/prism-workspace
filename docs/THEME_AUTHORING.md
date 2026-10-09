@@ -1,12 +1,14 @@
 # 主题包编写指南
 
-主题运行时责任与切换协议以 [DSL_THEME_RUNTIME.md](DSL_THEME_RUNTIME.md) 为准。本页说明 schema v1/v2 作者接口；0.1.0-6 的四主题切换及主要点击已现场确认。0.1.0-7 视觉资源已安装，通过四主题物理截图，用户已确认“外观满意，点击正常”。0.1.0-8 最终优化版已安装到 Pi，四材料主题 × light/dark 共八种组合通过实机自动验证，真实 UI 的 Light/Dark 截图检查通过；用户现场确认“布局与配色满意，操作正常”，本轮布局、配色及主要操作验收完成。
+主题运行时责任与切换协议以 [DSL_THEME_RUNTIME.md](DSL_THEME_RUNTIME.md) 为准。本页说明当前单一作者契约；0.1.0-6 的四主题切换及主要点击已现场确认。0.1.0-7 视觉资源已安装，通过四主题物理截图，用户已确认“外观满意，点击正常”。0.1.0-8 最终优化版已安装到 Pi，四材料主题 × light/dark 共八种组合通过实机自动验证，真实 UI 的 Light/Dark 截图检查通过；用户现场确认“布局与配色满意，操作正常”，本轮布局、配色及主要操作验收完成。
 
 ## 包结构和入口
 
-每个包只有一份样式源：`share/prism/themes/<id>/theme.prism`。文件以 `Theme("<id>", name: "显示名称", schemaVersion: 2)` 为根，ID 与目录一致。旧 schemaVersion 1 包继续按 dark 配色加载。ID、token 和材料名使用字母、数字、下划线或连字符，长度 1..64；文件最多 65536 字节。
+每个包只有一份样式源：`share/prism/themes/<id>/theme.prism`。文件以 `Theme("<id>", name: "显示名称", motion: "prism")` 为根，ID 与目录一致。不写作者 `schemaVersion`；当前开发期不保留旧作者格式。输出快照的必要协议编号保持 5。ID、token 和材料名使用字母、数字、下划线或连字符，长度 1..64；文件最多 65536 字节。
 
-`prism::theme::CompileTheme(source, generation, color_scheme)` 编译源码；`LoadTheme(root, id, generation, color_scheme)` 读取并编译包，拒绝路径越界与 ID 不符。generation 默认 0，color_scheme 默认 `"dark"`。`DefaultThemeRoot()` 取运行程序前缀下的 `share/prism/themes`，构建树和安装树使用相同目录结构。编译器只依赖共享 DSL 语法与纯值契约。
+`PrepareTheme(source, catalog, origin)` 通过共享域 Binder 生成不读取资源的不可变 ThemeDefinition；
+`CompileTheme(source, generation, color_scheme, &motion)` 使用实际解析的 MotionSet 编译完整快照；`LoadTheme(root, id, generation, color_scheme)` 读取并编译包，拒绝路径越界与 ID 不符。generation 默认 0，color_scheme 默认 `"dark"`。`DefaultThemeRoot()` 取运行程序前缀下的 `share/prism/themes`，构建树和安装树使用相同目录结构。编译器依赖共享 DSL 语法、目录、DomainBinder 和纯主题处理器，不依赖 Scene 或 GPU。
+`ThemeDomainHandler::Compile` 要求 MotionSet ID 与声明一致，并调用完整快照校验。
 
 6a源码将解析后 `Number` 与 `Color` 的合计预算扩展为 **256**，材料最多32项，
 源码和编码payload仍限65536字节。Palette覆盖既有token，不另增加解析后条目；
@@ -30,7 +32,7 @@ Host/WM仍执行128项上限；超过128项的新主题须随匹配的Host、lau
 主题 ID 决定磨砂、半透明、透明或直角等材料组合；`colorScheme` 独立选择 `light` 或 `dark`，不创建 `glass-light` 等重复包。切换主题保留当前配色，切换配色保留当前主题。四个包使用根 token 作为 dark 基础，并声明完整 `Palette("light")` 覆盖颜色。
 
 ```prism
-Theme("example", name: "Example", schemaVersion: 2) {
+Theme("example", name: "Example", motion: "prism") {
     Color("text", value: #F4F7FCFF)
     Color("panelTint", value: #25314478)
     Palette("light") {
@@ -41,9 +43,39 @@ Theme("example", name: "Example", schemaVersion: 2) {
 }
 ```
 
-Palette 只接受 `Color` 和 `Number`，只能覆写根部已经声明的同类型 token，不能添加未知 token、重复覆写或嵌套其他块。light 必须提供相应 Palette；dark 默认使用根定义，也可显式声明 `Palette("dark")`。选中配色后先合并 token，再重新解析别名、材料、装饰和控件；渲染器收到的快照不包含 Palette 或 DSL 语法。schema v1 只支持 dark，不能假装支持未声明的 light。
+Palette 只接受 `Color` 和 `Number`，只能覆写根部已经声明的同类型 token，不能添加未知 token、重复覆写或嵌套其他块。light 必须提供相应 Palette；dark 默认使用根定义，也可显式声明 `Palette("dark")`。选中配色后先合并 token，再重新解析别名、材料、装饰和控件；渲染器收到的快照不包含 Palette 或 DSL 语法。所有 palette 在准备阶段都要校验引用图及完整材料、装饰、布局和控件数值范围，
+不能用选中配色掩盖未选中配色的错误。缺少 light Palette 时明确拒绝 light。
 
 当前 light 使用透明灰蓝 tint、深色主/辅助文字与深色 indicator；玻璃的模糊、透明度、圆角和各包材料特性仍由包控制。透明主题保留全透明窗口/面板，局部卡片与控件使用可读底色。Square 两种配色都保持直角、无背景模糊、无阴影。四个 light Palette 不覆写数字，保留 BSP/Shell 几何与现有壁纸。
+
+## 注册式 Theme 域
+
+`Prism.Theme` 注册 Theme、Number、Color、Palette、Material、Layout、Controls、Decoration。
+声明、字段和定位参数通过描述符绑定到角色；处理器按 DomainStrategy/DomainFieldRole 工作，
+不按作者控件名称或字段字符串判断。目录别名可以改名并收紧能力，不可放宽 native 范围。
+Scheme、InputShape、DecorationState、DecorationShape 是注册枚举，语义编码在冻结时校验。
+声明字段、定位角色、枚举语义、子声明能力参与 catalog digest 与模块 lock。
+
+模块编译层允许 import、跨文件 const 和有身份的 enum；生产主题文件的 import 读取入口
+待模块挂载阶段统一。以下是模块编译层片段，完整样式内容仍需提供：
+
+```prism
+import Prism.Theme as Style;
+export document Appearance {
+    Style.Theme("example", name: "Example", motion: "prism") {
+        Style.Number("font_body", value: 14)
+        Style.Palette(Style.Scheme.Light) {
+            Style.Number("font_body", value: 15)
+        }
+        // 材料、布局、装饰与控件声明。
+    }
+}
+```
+
+Theme document 不接受 Host models 或组件参数。数值/颜色 `"@token"` 引用在 IR 中拥有
+自身名称、字段范围与注册类型，palette 覆写前不折叠；不会借用 AST 字符串或资源句柄。
+当前共享 Binder 默认限制 32768 节点、65536 标量、64 层与 8 MiB 值字节；单文件读取
+另保留 65536 字节、512 根子声明、128 palette 覆写及 256 最终 token 的预算。
 
 ## 声明原语
 
@@ -51,7 +83,7 @@ Palette 只接受 `Color` 和 `Number`，只能覆写根部已经声明的同类
 - token 可用 `value: "@other_token"` 引用同类型 token，支持前向引用；循环、未知引用和类型不匹配拒绝。
 - `Material("window", ...)` 定义 tint、radius、blur、borderWidth/border、shadowBlur/shadowY/shadow、innerShadowBlur/innerShadowY/innerShadow、inputShape。所有字段必填；必须提供 `window`、`panel`、`card`、`control` 四种语义材料。
 - `Layout(...)` 唯一声明 topbarSurfaceHeight、dockSurfaceHeight、dockMaxWidth、outerGap、innerGap。
-- `Decoration("normal"|"focused"|"fullscreen", ...)` 三种状态都必填，字段为 shape、enabled、borderWidth/border、shadowBlur/shadowY/shadow。schema v1/v2 的 `shape` 都必须是 `"window"`，装饰圆角取同名材料，不能另设半径。
+- `Decoration("normal"|"focused"|"fullscreen", ...)` 三种状态都必填，字段为 shape、enabled、borderWidth/border、shadowBlur/shadowY/shadow。当前 `shape` 必须是 `"window"`，装饰圆角取同名材料，不能另设半径。
 - `Controls(...)` 唯一声明 hover、focus、toggleKnob、focusWidth、toggleInset、toggleKnobRadius、toggleTrackRadius、innerShadowY。
 
 材料和装饰数值/颜色字段接受字面量或 `"@token"`；`inputShape` 为 `"bounds"` 或 `"visible"`。未知字段、重复字段/定义、错误类型、非有限数字及越界值都拒绝，不会静默使用默认值。圆角范围 0..256，背景模糊 0..48，边框宽度 0..32，阴影模糊 0..128，阴影 Y 偏移 -128..128；其余范围由契约校验。

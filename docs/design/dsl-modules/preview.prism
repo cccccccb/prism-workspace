@@ -1,0 +1,7 @@
+import Prism.Controls as UI;
+
+export component Preview() {
+    UI.Card(padding: 20) {
+        UI.Text("Notes", font: 18)
+    }
+}

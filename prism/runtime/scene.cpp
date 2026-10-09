@@ -39,9 +39,10 @@ void Scene::AcknowledgeComposite()
 }
 
 Scene::Scene(Blueprint root, ShapeText shaper, contracts::ResourceId font,
-             std::optional<contracts::ThemeSnapshot> theme)
+             std::optional<contracts::ThemeSnapshot> theme, BindingValues initial_models)
     : Scene(EmptyConstruction{}, std::move(shaper), font, std::move(theme))
 {
+    model_values_ = std::move(initial_models);
     root_ = MakeNode(std::move(root));
     PrepareInteractionTree();
 }
@@ -104,15 +105,17 @@ bool Scene::SetSlot(std::string_view name, std::string value)
 
 bool Scene::AcceptsBinding(std::string_view name, const PropertyValue &value) const
 {
-    auto it = bindings_.find(std::string(name));
-    if (it == bindings_.end()) {
+    if (!AcceptsModel(name, value)) {
         return false;
     }
+    auto it = bindings_.find(std::string(name));
+    if (it == bindings_.end()) {
+        return HasModel(name);
+    }
     for (const auto &target : it->second) {
-        if (!scene_detail::ValidPropertyValue(target.property, value) ||
-            !ValidChoiceAssignment(*target.node, target.property, value) ||
-            (target.property == DslProperty::Text &&
-             !scene_detail::ValidEditorText(target.node->kind, value))) {
+        const auto *property = NodeProperty(*target.node, target.property);
+        if (!property || !(property->sources & SourceBit(ValueSource::Model)) ||
+            !CanSetNodeProperty(*target.node, target.property, value)) {
             return false;
         }
     }
@@ -121,20 +124,23 @@ bool Scene::AcceptsBinding(std::string_view name, const PropertyValue &value) co
 
 bool Scene::SetBinding(std::string_view name, PropertyValue value)
 {
-    auto it = bindings_.find(std::string(name));
-    if (it == bindings_.end()) {
+    if (!AcceptsBinding(name, value)) {
         return false;
     }
-    for (const auto &target : it->second) {
-        if (!scene_detail::ValidPropertyValue(target.property, value) ||
-            !ValidChoiceAssignment(*target.node, target.property, value) ||
-            (target.property == DslProperty::Text &&
-             !scene_detail::ValidEditorText(target.node->kind, value))) {
-            return false;
+    bool changed = false;
+    if (HasModel(name)) {
+        auto &current = model_values_.at(std::string(name));
+        changed = current != value;
+        current = value;
+        if (changed) {
+            ++transaction_revision_;
         }
     }
+    auto it = bindings_.find(std::string(name));
+    if (it == bindings_.end()) {
+        return changed;
+    }
     const auto now = AnimationNowNs();
-    bool changed = false;
     for (const auto &target : it->second) {
         changed = SetPropertyAt(target.node->id, target.property, value, now) || changed;
     }
@@ -150,18 +156,7 @@ bool Scene::SetPropertyAt(contracts::NodeId id, DslProperty property, PropertyVa
                           std::uint64_t now)
 {
     Node *node = Find(id);
-    if (!node || property == DslProperty::Material || property == DslProperty::TooltipFor ||
-        !ValidChoiceAssignment(*node, property, value) ||
-        !(node->allowed_properties & PropertyBit(property)) ||
-        (node->decorative &&
-         (property == DslProperty::Action || property == DslProperty::BackdropBlur ||
-          property == DslProperty::InputShape)) ||
-        (property >= DslProperty::TranslateX && property <= DslProperty::Opacity &&
-         node->kind != Kind::Visual) ||
-        !scene_detail::ValidPropertyValue(property, value)) {
-        return false;
-    }
-    if (property == DslProperty::Text && !scene_detail::ValidEditorText(node->kind, value)) {
+    if (!node || !CanSetNodeProperty(*node, property, value)) {
         return false;
     }
     if (property == DslProperty::Enabled) {
@@ -215,7 +210,7 @@ bool Scene::SetPropertyAt(contracts::NodeId id, DslProperty property, PropertyVa
     } else if (property == DslProperty::Action) {
         RefreshInputGeometry();
     }
-    const Dirty affected = FindProperty(property)->affects;
+    const Dirty affected = NodeProperty(*node, property)->affects;
     const bool input_shape =
         Has(affected, Dirty::Layout) || property == DslProperty::Radius ||
         property == DslProperty::Clip || property == DslProperty::Overflow ||

@@ -28,7 +28,7 @@ Card(background:#1C324EFF,padding:16) {
 '''
 
 GRAPH = '''
-Interface(version:2,layout:"layout.prism") {
+Interface(layout:"layout.prism") {
     Binding(name:"status",type:"string",initial:"Graph initial status")
     Binding(name:"caption",type:"string",initial:"Critical image")
     Binding(name:"progress",type:"number",initial:0.375)

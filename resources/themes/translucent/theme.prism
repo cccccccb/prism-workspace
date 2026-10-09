@@ -1,4 +1,4 @@
-Theme("translucent", name: "Prism Translucent", schemaVersion: 5, motion: "prism") {
+Theme("translucent", name: "Prism Translucent", motion: "prism") {
     Number("topbar_height", value: 30)
     Number("shell_top_height", value: 52)
     Number("topbar_inset", value: 10)

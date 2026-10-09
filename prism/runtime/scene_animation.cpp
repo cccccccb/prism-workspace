@@ -89,11 +89,10 @@ PropertyValue Scene::AnimationState::Track::Interpolate(double progress_value) c
         return target;
     }
 
-    const auto *spec = FindProperty(property);
-    if (spec && spec->stored_type == StoredValueType::Number) {
+    if (std::holds_alternative<double>(from)) {
         return std::lerp(std::get<double>(from), std::get<double>(target), progress_value);
     }
-    if (spec && spec->stored_type == StoredValueType::Color) {
+    if (std::holds_alternative<contracts::Color>(from)) {
         return BlendColor(std::get<contracts::Color>(from), std::get<contracts::Color>(target),
                           progress_value);
     }

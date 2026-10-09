@@ -16,6 +16,13 @@ using ContourNumber = std::variant<double, ContourThemeNumber>;
 
 enum class ContourFallback { Detached };
 
+struct ContourNumberBounds {
+    double minimum{};
+    double maximum{256};
+    bool allow_zero{true};
+    bool operator==(const ContourNumberBounds &) const = default;
+};
+
 // Owning preparation metadata. Theme references resolve on the Scene owner;
 // final placement supplies the geometry used to prepare the canonical contour.
 struct AttachedPanelRecipe {
@@ -24,6 +31,9 @@ struct AttachedPanelRecipe {
     ContourNumber neck_height;
     ContourFallback fallback{ContourFallback::Detached};
     contracts::PanelNeckShape neck_shape{contracts::PanelNeckShape::SoftTab};
+    ContourNumberBounds radius_bounds{};
+    ContourNumberBounds neck_width_bounds{};
+    ContourNumberBounds neck_height_bounds{0, 48, true};
     bool operator==(const AttachedPanelRecipe &) const = default;
 };
 

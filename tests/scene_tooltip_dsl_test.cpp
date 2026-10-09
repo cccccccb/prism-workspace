@@ -79,8 +79,9 @@ void SchemaAndGrammar()
     static_assert(static_cast<unsigned>(DslProperty::Last) < 64);
     const auto prepared = PrepareComponent(Source());
     assert(prepared.Root().children.back().kind == Kind::Tooltip);
-    assert(FindComponent("Tooltip")->positional == DslProperty::TooltipFor);
-    assert(FindProperty("tooltipDelayMs")->id == DslProperty::TooltipDelayMs);
+    assert(FindComponent("Tooltip")->positional.front() ==
+           NativePropertyKey(DslProperty::TooltipFor));
+    assert(FindProperty("tooltipDelayMs")->target == DslProperty::TooltipDelayMs);
     assert(ValidPropertyValue(DslProperty::TooltipDelayMs, 0.0));
     assert(ValidPropertyValue(DslProperty::TooltipDelayMs, 10000.0));
     assert(!ValidPropertyValue(DslProperty::TooltipDelayMs, -1.0));
@@ -326,7 +327,7 @@ void RejectedComposition(const LoadPlan &plan, const PreparedLayout &layout,
 void PendingRegionAnchorComposition()
 {
     const auto plan = CompileLoadPlan(R"(
-Interface(version:2, layout:"layout.prism") {
+Interface( layout:"layout.prism") {
     Component(id:"toolbar", source:"toolbar.prism", phase:"critical")
 }
 )",
@@ -385,7 +386,7 @@ Card {
     RejectedComposition(plan, duplicate_layout, valid_units); // Expansion reveals the ambiguity.
 
     const auto deferred_plan = CompileLoadPlan(R"(
-Interface(version:2, layout:"layout.prism") {
+Interface( layout:"layout.prism") {
     Component(id:"toolbar", source:"toolbar.prism", phase:"critical")
     Component(id:"later", source:"later.prism", phase:"deferred")
 }

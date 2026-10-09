@@ -7,7 +7,7 @@
 ABI、异步任务及包结构请使用本 skill 的主指南和仓库对应规范。
 
 文中尺寸均为逻辑像素。标为“建议”或“当前主题值”的数字不是控件 API 的硬性尺寸。
-示例中的 `@token` 来自现有主题包；带 `$binding` 的片段需要在 Interface v2 声明
+示例中的 `@token` 来自现有主题包；带 `$binding` 的片段需要在 Interface 声明
 相应类型及初值，并由业务模块提供更新。示例 action 是业务约定，DSL 不会自动实现
 同名功能。视觉组件文件只有一个根节点；下文各代码块分别使用，不应串接为多个根。
 
@@ -70,7 +70,7 @@ Shell 角色。应用自己的选中横线表达实际页面/选项状态，运�
 “Glass”写成“Dark”的同义词，也不应通过一个窗口自行改色来假装全局主题已切换。
 选择指示应由实际主题结果更新；请求发出时只表达处理中，拒绝时保留实际选中项。
 
-当前主题 schema 3（兼容 schema 2 配色语义）的根 token 是 dark 基础，`Palette("light")` 覆盖已声明的同
+当前主题不写作者 schemaVersion，输出编号保持5；根 token 是 dark 基础，`Palette("light")` 覆盖已声明的同
 类型 token；材料及其引用随后重新解析。以下是主题文件中的**摘录**，不是完整主题包：
 
 ```prism
@@ -487,7 +487,7 @@ header 与稳定占位；deferred 区域使用 Slot 占位，挂载时不另外�
 | error | error 图标、简短可解释消息、refresh 重试按钮 | 保存可用旧内容；重试不直接显示成功，不隐去真实错误 |
 | ready | 真实内容、适量 check/选中指示、可用动作 | 成功状态由实际完成结果驱动，不由延迟猜测 |
 
-下例是一个可作为内容区组件的状态结构。请在 Interface v2 声明以下 binding；各
+下例是一个可作为内容区组件的状态结构。请在 Interface 声明以下 binding；各
 bool 的互斥关系由业务计算，DSL 不支持 `!pending`、`ready && empty` 之类表达式：
 
 | binding | 类型 | 示例初值 |
@@ -563,7 +563,7 @@ Card(height: 120, material: "card", padding: 8, clip: true) {
 | H/V 流布局、Card 锚定、flex、padding/inset、visible | 已有；不是完整 CSS flexbox |
 | 图标按钮、文字按钮、Progress、Toggle、Separator | 已有；业务状态与动作仍由 module 维护 |
 | hover/pressed/capture/focus、Tab/Shift+Tab、Enter/Space | 源码已有统一状态；主按钮与键盘释放时激活，取消不触发 action；仍非完整无障碍系统 |
-| Interface v2 critical/deferred 与稳定 Slot | 已有；声明式加载顺序不是动画/滚动布局能力 |
+| Interface critical/deferred 与稳定 Slot | 已有；声明式加载顺序不是动画/滚动布局能力 |
 | 水平 Slider | 本轮源码可用；三个 sliderPart Visual、固定数值域，见值控件契约第 11 节 |
 | ScrollView、虚拟列表 | 源码支持纵向ScrollView，见滚动容器契约；不代表已有任意虚拟列表 |
 | TextField / TextArea | 工作区源码已补基础编辑；需新版 Host，v19 不包含；非完整 IME/系统剪贴板 |
@@ -628,7 +628,7 @@ schema 能力；新增能力以源代码与相应测试/发布记录为准。
 
 ## 独立 Motion 引用（2026-10-04）
 
-主题 schema 3 通过根参数 `motion: "prism"` 引用 `motions/prism/motion.prism`。
+主题通过根参数 `motion: "prism"` 引用 `motions/prism/motion.prism`。
 视觉材料与运动参数独立；同一套界面可选 prism、subtle 或 instant 参数包。
 当前选择在主题文件中配置，Preferences 尚无独立动效选择器。
 

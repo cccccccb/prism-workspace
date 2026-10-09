@@ -24,8 +24,8 @@ class Sources {
 public:
     Sources()
     {
-        char path[] = "/tmp/prism-load-session-XXXXXX";
-        const auto result = mkdtemp(path);
+        auto path = (std::filesystem::temp_directory_path() / "prism-load-session-XXXXXX").string();
+        const auto result = mkdtemp(path.data());
         if (!result) {
             throw std::runtime_error("Cannot create source directory");
         }

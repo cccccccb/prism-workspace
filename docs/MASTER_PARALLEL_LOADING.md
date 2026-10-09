@@ -99,7 +99,7 @@ GPU/Wayland 归属，也不要求并发修改 Scene 或递归并行布局。
 入口 `master.prism` 示例：
 
 ```prism
-Interface(version: 2, layout: "ui/layout.prism") {
+Interface(layout: "ui/layout.prism") {
     Binding(name: "playback_icon", type: "string", initial: "play")
     Binding(name: "playback_progress", type: "number", initial: 0)
 

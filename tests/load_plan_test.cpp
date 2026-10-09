@@ -13,7 +13,7 @@ namespace {
 using namespace prism::runtime;
 
 constexpr std::string_view interface_source = R"(
-Interface(version:2,layout:"ui/layout.prism") {
+Interface(layout:"ui/layout.prism") {
     Binding(name:"label",type:"string",initial:"Initial label")
     Binding(name:"progress",type:"number",initial:0.25)
     Binding(name:"ready",type:"bool",initial:false)
@@ -131,7 +131,7 @@ struct LegacyAttempt {
 
 std::string One(std::string_view declaration)
 {
-    return "Interface(version:2,layout:\"layout.prism\") { " + std::string(declaration) + " }";
+    return "Interface(layout:\"layout.prism\") { " + std::string(declaration) + " }";
 }
 
 void CheckEntryRecognition()
@@ -190,14 +190,14 @@ void CheckPlan()
         "Interface(version:1,layout:\"x\") { Component(id:\"a\",source:\"a\",phase:\"critical\") }",
         "Interface(version:true,layout:\"x\") { "
         "Component(id:\"a\",source:\"a\",phase:\"critical\") }",
-        "Interface(version:2,version:2,layout:\"x\") { "
+        "Interface(version:2,layout:\"x\") { "
         "Component(id:\"a\",source:\"a\",phase:\"critical\") }",
-        "Interface(version:2,layout:\"x\",thread:2) { "
+        "Interface(layout:\"x\",thread:2) { "
         "Component(id:\"a\",source:\"a\",phase:\"critical\") }",
-        "Interface(version:2,layout:\"x\") {}",
-        "Interface(version:2,layout:\"../x\") { "
+        "Interface(layout:\"x\") {}",
+        "Interface(layout:\"../x\") { "
         "Component(id:\"a\",source:\"a\",phase:\"critical\") }",
-        "Interface(version:2,layout:\"/x\") { Component(id:\"a\",source:\"a\",phase:\"critical\") "
+        "Interface(layout:\"/x\") { Component(id:\"a\",source:\"a\",phase:\"critical\") "
         "}",
         One("Component(id:\"a\",source:\"../a\",phase:\"critical\")"),
         One("Component(id:\"a\",source:\"./a\",phase:\"critical\")"),
@@ -235,7 +235,7 @@ void CheckPlan()
     for (const auto &text : invalid) {
         Fails(CompileAttempt{text});
     }
-    Fails(CompileAttempt{"Interface(version:2,layout:\"x\") {"}, LoadStage::Syntax);
+    Fails(CompileAttempt{"Interface(layout:\"x\") {"}, LoadStage::Syntax);
 
     std::string many;
     for (int i = 0; i < 129; ++i) {

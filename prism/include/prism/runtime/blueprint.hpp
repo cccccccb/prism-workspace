@@ -1,8 +1,10 @@
 #pragma once
+#include "prism/runtime/component_contract.hpp"
 
 #include "prism/contracts/contour.hpp"
 #include "prism/runtime/contour_recipe.hpp"
 #include "prism/runtime/gesture_spec.hpp"
+#include <memory>
 #include <optional>
 
 #include "prism/runtime/property.hpp"
@@ -13,6 +15,7 @@
 #include <vector>
 
 namespace prism::runtime {
+class NodePropertyContract;
 
 enum class Kind {
     Row,
@@ -92,6 +95,10 @@ struct Blueprint {
     std::optional<GestureSpec> gesture;
     std::uint64_t allowed_properties{UINT64_MAX};
     std::vector<Blueprint> children;
+    std::shared_ptr<const NodePropertyContract> property_contract;
+    std::shared_ptr<const ComponentModelContract> model_contract;
+    std::shared_ptr<const ComponentTrace> component_trace;
+    std::optional<ComponentNodeOrigin> origin;
 };
 
 } // namespace prism::runtime

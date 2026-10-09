@@ -34,6 +34,18 @@ double ResolveNumber(const ContourNumber &number, const contracts::ThemeSnapshot
     return *value;
 }
 
+double ResolveBoundedNumber(const ContourNumber &number, const contracts::ThemeSnapshot *theme,
+                            const ContourNumberBounds &bounds)
+{
+    const double value = ResolveNumber(number, theme);
+    if (!std::isfinite(bounds.minimum) || !std::isfinite(bounds.maximum) ||
+        bounds.minimum > bounds.maximum || !std::isfinite(value) || value < bounds.minimum ||
+        value > bounds.maximum || (!bounds.allow_zero && value == 0)) {
+        throw std::invalid_argument("Contour recipe value exceeds registered number bounds");
+    }
+    return value;
+}
+
 bool ShapeContains(const SnapshotNode &node, contracts::LogicalPoint point)
 {
     return node.contour ? contracts::ContourContains(*node.contour, point)
@@ -92,9 +104,11 @@ contracts::PanelContourSpec ResolveContourRecipe(const AttachedPanelRecipe &reci
     if (recipe.fallback != ContourFallback::Detached) {
         throw std::invalid_argument("Unsupported Contour recipe fallback");
     }
-    contracts::PanelContourSpec spec{ResolveNumber(recipe.radius, theme),
-                                     ResolveNumber(recipe.neck_width, theme),
-                                     ResolveNumber(recipe.neck_height, theme), recipe.neck_shape};
+    contracts::PanelContourSpec spec{
+        ResolveBoundedNumber(recipe.radius, theme, recipe.radius_bounds),
+        ResolveBoundedNumber(recipe.neck_width, theme, recipe.neck_width_bounds),
+        ResolveBoundedNumber(recipe.neck_height, theme, recipe.neck_height_bounds),
+        recipe.neck_shape};
     contracts::ValidatePanelContourSpec(spec);
     return spec;
 }

@@ -1,4 +1,4 @@
-Interface(version: 2, layout: "layout.prism") {
+Interface(layout: "layout.prism") {
     Binding(name: "track_title", type: "string", initial: "Preparing library")
     Binding(name: "track_artist", type: "string", initial: "")
     Binding(name: "playback_elapsed", type: "string", initial: "0:00")

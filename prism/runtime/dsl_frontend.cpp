@@ -1,11 +1,14 @@
 #include "prism/runtime/dsl_frontend.hpp"
-#include "dsl_contour_p.hpp"
 #include "dsl_tooltip_p.hpp"
 #include "prepared_component_p.hpp"
 #include "prism/compiler/error.hpp"
 #include "prism/contracts/motion.hpp"
 #include "prism/runtime/dsl_schema.hpp"
 #include "prism/runtime/dsl_syntax.hpp"
+#include "prism/runtime/extension_binder.hpp"
+#include "prism/runtime/geometry_binder.hpp"
+#include "prism/runtime/node_property_contract.hpp"
+#include "prism/runtime/property_binder.hpp"
 #include <algorithm>
 #include <cmath>
 #include <optional>
@@ -19,85 +22,6 @@ namespace prism::runtime {
 namespace {
 constexpr std::size_t max_source_bytes = 1024 * 1024;
 constexpr std::size_t max_expanded_nodes = 8192;
-
-contracts::Color UnpackColor(std::uint32_t rgba)
-{
-    return {static_cast<std::uint8_t>(rgba >> 24), static_cast<std::uint8_t>(rgba >> 16),
-            static_cast<std::uint8_t>(rgba >> 8), static_cast<std::uint8_t>(rgba)};
-}
-
-bool CorrectType(DslValueType type, const SyntaxValue &value)
-{
-    switch (type) {
-    case DslValueType::Number:
-        return std::holds_alternative<double>(value.data);
-    case DslValueType::Color:
-        return std::holds_alternative<ColorValue>(value.data);
-    case DslValueType::Boolean:
-        return std::holds_alternative<bool>(value.data);
-    case DslValueType::String:
-        return std::holds_alternative<std::string>(value.data);
-    case DslValueType::Text:
-        return std::holds_alternative<std::string>(value.data) ||
-               std::holds_alternative<BindingValue>(value.data);
-    }
-    return false;
-}
-
-std::optional<animation::Easing> ParseEasing(std::string_view name)
-{
-    if (name == "linear") {
-        return animation::Easing::Linear;
-    }
-    if (name == "easeInCubic") {
-        return animation::Easing::EaseInCubic;
-    }
-    if (name == "easeOutCubic") {
-        return animation::Easing::EaseOutCubic;
-    }
-    if (name == "easeInOutCubic") {
-        return animation::Easing::EaseInOutCubic;
-    }
-    return std::nullopt;
-}
-
-std::optional<StateCondition> ParseStateCondition(std::string_view name)
-{
-    if (name == "hovered") {
-        return StateCondition::Hovered;
-    }
-    if (name == "pressed") {
-        return StateCondition::Pressed;
-    }
-    if (name == "captured") {
-        return StateCondition::Captured;
-    }
-    if (name == "dragging") {
-        return StateCondition::Dragging;
-    }
-    if (name == "disabled") {
-        return StateCondition::Disabled;
-    }
-    if (name == "focused") {
-        return StateCondition::Focused;
-    }
-    if (name == "selected") {
-        return StateCondition::Selected;
-    }
-    if (name == "focusVisible") {
-        return StateCondition::FocusVisible;
-    }
-    return std::nullopt;
-}
-
-bool HasStateProperty(const StateRule &rule, DslProperty property)
-{
-    return std::any_of(
-               rule.properties.begin(), rule.properties.end(),
-               [property](const PropertyAssignment &item) { return item.id == property; }) ||
-           std::any_of(rule.theme_refs.begin(), rule.theme_refs.end(),
-                       [property](const ThemeRef &ref) { return ref.target == property; });
-}
 
 bool HasPreparedProperty(const PreparedNode &node, DslProperty property)
 {
@@ -114,7 +38,9 @@ bool HasPreparedProperty(const PreparedNode &node, DslProperty property)
 
 class ComponentCompiler {
 public:
-    explicit ComponentCompiler(const ComponentSource &source) : source_(source)
+    ComponentCompiler(const ComponentSource &source, CatalogLease catalog)
+        : source_(source), catalog_(*catalog), binder_(catalog, source),
+          catalog_lease_(std::move(catalog))
     {
     }
 
@@ -122,19 +48,23 @@ public:
                          bool target = false)
     {
         AddNode(node.line);
-        if (node.name == "Contour") {
-            Error(node.line, "Contour must be a child geometry declaration");
+        if (const auto *geometry = catalog_.FindGeometry(node.name)) {
+            Error(node.line, geometry->strategy == GeometryStrategy::Contour
+                                 ? "Contour must be a child geometry declaration"
+                                 : "Contour commands are only allowed inside Contour");
         }
-        if (node.name == "Move" || node.name == "Line" || node.name == "Cubic") {
-            Error(node.line, "Contour commands are only allowed inside Contour");
-        }
-        const auto *component = FindComponent(node.name);
+        const auto *component = catalog_.FindType(node.name);
         if (!component) {
             Error(node.line, "unsupported client DSL component: " + node.name);
         }
-        const bool has_children =
-            std::any_of(node.children.begin(), node.children.end(),
-                        [](const SyntaxNode &child) { return child.name != "Contour"; });
+        if (component->lowering != TypeLowering::Native) {
+            Error(node.line, "Compile-time content requires module expansion");
+        }
+        const bool has_children = std::any_of(
+            node.children.begin(), node.children.end(), [this](const SyntaxNode &child) {
+                const auto *geometry = catalog_.FindGeometry(child.name);
+                return !geometry || geometry->strategy != GeometryStrategy::Contour;
+            });
         if (!component->allows_children && has_children) {
             Error(node.line, node.name + " cannot have children");
         }
@@ -153,59 +83,48 @@ public:
         out.kind = component->kind;
         out.allowed_properties = component->allowed_properties;
         out.line = node.line;
-        if (component->default_spacing > 0) {
-            out.properties.push_back({DslProperty::Spacing, component->default_spacing});
-        }
-        std::unordered_set<DslProperty> seen;
+        out.property_contract = Contract(*component);
+        PropertyWriteSet seen;
         AssignArguments(out, seen, *component, node);
         AssignModifiers(out, seen, *component, node);
+        binder_.CheckRequired(catalog_.Identity(component->key), seen, node.span, node.line);
+        AssignDefaults(out, seen, *component, node);
+        GeometryBinder geometry(catalog_lease_, source_);
+        LiteralGeometryValues values(catalog_lease_);
         for (const auto &child : node.children) {
-            if (child.name != "Contour") {
+            const auto *descriptor = catalog_.FindGeometry(child.name);
+            if (!descriptor || descriptor->strategy != GeometryStrategy::Contour) {
                 continue;
             }
-            if (!SupportsContour(component->kind)) {
-                Error(child.line, "Contour is not supported on " + node.name);
-            }
-            if (out.contour || out.contour_recipe) {
-                Error(child.line, "duplicate Contour geometry declaration");
-            }
-            if (IsDslContourRecipe(child)) {
-                if (!IsPopupKind(component->kind)) {
-                    Error(child.line, "Contour recipe is only supported on Popup or Menu");
-                }
-                out.contour_recipe = PrepareDslContourRecipe(child, source_);
+            auto bound = geometry.Bind(catalog_.Identity(component->key), child, values);
+            if (const auto *contour = std::get_if<contracts::Contour>(&bound.value)) {
+                out.contour = *contour;
             } else {
-                out.contour = PrepareDslContour(child, source_);
+                out.contour_recipe = std::get<AttachedPanelRecipe>(std::move(bound.value));
             }
         }
         if (out.contour || out.contour_recipe) {
-            if (HasPreparedProperty(out, DslProperty::SliderPart) ||
-                HasPreparedProperty(out, DslProperty::ScrollPart)) {
-                Error(node.line,
-                      "Contour is unsupported on generated Slider/ScrollView Visual parts");
-            }
-            for (const auto &property : out.properties) {
-                if (property.id == DslProperty::Material &&
-                    std::get<std::string>(property.value) == "window") {
-                    Error(node.line, "Contour cannot use the compositor window material");
-                }
-            }
+            const bool generated = HasPreparedProperty(out, DslProperty::SliderPart) ||
+                                   HasPreparedProperty(out, DslProperty::ScrollPart);
+            const bool window_material =
+                std::any_of(out.properties.begin(), out.properties.end(), [](const auto &property) {
+                    return property.id == DslProperty::Material &&
+                           std::get<std::string>(property.value) == "window";
+                });
+            geometry.CheckUsage(generated, window_material, node.span);
         }
 
         ValidatePresentation(out, visual, target);
-        if (component->positional == DslProperty::Source && component->has_positional &&
-            !seen.contains(DslProperty::Source)) {
-            Error(node.line, "Image requires source");
-        }
         CountEffects(out);
 
         for (const auto &child : node.children) {
-            if (child.name != "Contour") {
+            const auto *descriptor = catalog_.FindGeometry(child.name);
+            if (!descriptor || descriptor->strategy != GeometryStrategy::Contour) {
                 out.children.push_back(Convert(child, false, visual, target));
             }
         }
-        if (component->creates_label) {
-            CreateLabel(out);
+        if (component->label_type) {
+            CreateLabel(out, *catalog_.FindType(*component->label_type));
         }
         return out;
     }
@@ -247,274 +166,164 @@ private:
         return {key};
     }
 
-    void Apply(PreparedNode &out, const PropertySpec &spec, const SyntaxValue &value, int line)
+    std::shared_ptr<const NodePropertyContract> Contract(const TypeDescriptor &type)
     {
-        if (const auto *binding = std::get_if<BindingValue>(&value.data)) {
-            if (spec.id == DslProperty::Material) {
-                Error(line, "material is a static style reference");
-            }
-            if (binding->name.empty()) {
-                Error(line, "empty binding");
-            }
-            out.bindings.push_back({binding->name, spec.id});
-            return;
+        const auto id = catalog_.Identity(type.key);
+        auto &contract = contracts_[id];
+        if (!contract) {
+            contract = std::make_shared<const NodePropertyContract>(catalog_lease_, id);
         }
-        if (const auto *token = std::get_if<std::string>(&value.data);
-            token && token->starts_with("@")) {
-            if (token->size() == 1 ||
-                (spec.type != DslValueType::Number && spec.type != DslValueType::Color)) {
-                Error(line, "theme references require a numeric or color property");
-            }
-            out.theme_refs.push_back({token->substr(1), spec.id});
-            return;
-        }
-        if (!CorrectType(spec.type, value)) {
-            Error(line, "wrong value type for '" + std::string(spec.name) + "'");
-        }
+        return contract;
+    }
 
-        if (const auto *number = std::get_if<double>(&value.data)) {
-            if (!ValidPropertyValue(spec.id, PropertyValue{*number})) {
-                Error(line, "invalid numeric value for '" + std::string(spec.name) + "'");
-            }
-            out.properties.push_back({spec.id, *number});
-        } else if (const auto *color = std::get_if<ColorValue>(&value.data)) {
-            out.properties.push_back({spec.id, UnpackColor(color->rgba)});
-        } else if (spec.id == DslProperty::Source) {
-            out.properties.push_back({spec.id, Image(std::get<std::string>(value.data), line)});
-        } else if (const auto *boolean = std::get_if<bool>(&value.data)) {
-            out.properties.push_back({spec.id, *boolean});
-        } else if (const auto *text = std::get_if<std::string>(&value.data)) {
-            if (!ValidPropertyValue(spec.id, PropertyValue{*text})) {
-                Error(line, "invalid string value for '" + std::string(spec.name) + "'");
-            }
-            out.properties.push_back({spec.id, *text});
-        } else {
-            Error(line, "unsupported property");
+    void Apply(PreparedNode &out, BoundProperty bound, int line)
+    {
+        const auto &spec = binder_.Descriptor(bound.property);
+        if (!bound.property.native_slot) {
+            Error(line, "property has no runtime lowering: " + spec.name);
+        }
+        const auto slot = *bound.property.native_slot;
+        if (auto *model = std::get_if<BoundModelValue>(&bound.value)) {
+            out.bindings.push_back({std::move(model->name), slot});
+            return;
+        }
+        if (auto *theme = std::get_if<BoundThemeValue>(&bound.value)) {
+            out.theme_refs.push_back({std::move(theme->name), slot});
+            return;
+        }
+        auto &value = std::get<PropertyValue>(bound.value);
+        if (spec.stored_type == StoredValueType::Resource) {
+            out.properties.push_back({slot, Image(std::get<std::string>(value), line)});
+        } else if (auto *number = std::get_if<double>(&value)) {
+            out.properties.push_back({slot, *number});
+        } else if (auto *color = std::get_if<contracts::Color>(&value)) {
+            out.properties.push_back({slot, *color});
+        } else if (auto *boolean = std::get_if<bool>(&value)) {
+            out.properties.push_back({slot, *boolean});
+        } else if (auto *text = std::get_if<std::string>(&value)) {
+            out.properties.push_back({slot, std::move(*text)});
         }
     }
 
-    void AssignProperty(PreparedNode &out, std::unordered_set<DslProperty> &seen,
-                        const ComponentSpec &component, const SyntaxNode &node,
-                        std::string_view name, const SyntaxValue &value, int line)
+    void AssignProperty(PreparedNode &out, PropertyWriteSet &seen, const PropertyRef &property,
+                        const SyntaxValue &value, int line)
     {
-        const auto *spec = FindProperty(name);
-        if (!spec) {
-            Error(line, "unknown property: " + std::string(name));
+        if (!seen.Insert(property)) {
+            binder_.Error(value.span, line,
+                          "duplicate property: " + binder_.Descriptor(property).name);
         }
-        if (!seen.insert(spec->id).second) {
-            Error(line, "duplicate property: " + std::string(name));
-        }
-        if ((component.allowed_properties & PropertyBit(spec->id)) == 0) {
-            Error(line, "property not allowed on " + node.name + ": " + std::string(name));
-        }
-        if (spec->id == DslProperty::Minimum || spec->id == DslProperty::Maximum ||
-            spec->id == DslProperty::Step) {
-            if (!std::holds_alternative<double>(value.data)) {
-                Error(line, "Slider domain requires numeric literals");
-            }
-        }
-        if (component.kind == Kind::Progress && spec->id == DslProperty::Value) {
-            if (const auto *number = std::get_if<double>(&value.data);
-                number && (*number < 0 || *number > 1)) {
-                Error(line, "Progress value must be within 0..1");
-            }
-        }
-        if (spec->id == DslProperty::SliderPart || spec->id == DslProperty::ScrollPart ||
-            spec->id == DslProperty::PopupFor || spec->id == DslProperty::TooltipFor) {
-            const auto *part = std::get_if<std::string>(&value.data);
-            if (!part || part->empty() || part->front() == '@') {
-                Error(line, "Visual part requires a literal role");
-            }
-        }
-        if (spec->id == DslProperty::OptionKey) {
-            const auto *key = std::get_if<std::string>(&value.data);
-            if (!key || key->empty() || key->front() == '@') {
-                Error(line, "option key requires a nonempty literal string");
-            }
-        }
-        Apply(out, *spec, value, line);
+        Apply(out, binder_.Bind(property, value, line), line);
     }
 
-    void AssignArguments(PreparedNode &out, std::unordered_set<DslProperty> &seen,
-                         const ComponentSpec &component, const SyntaxNode &node)
+    void AssignArguments(PreparedNode &out, PropertyWriteSet &seen, const TypeDescriptor &component,
+                         const SyntaxNode &node)
     {
-        unsigned positional_count = 0;
+        std::size_t positional = 0;
+        const auto owner = catalog_.Identity(component.key);
         for (const auto &argument : node.arguments) {
-            if (!argument.name.empty()) {
-                AssignProperty(out, seen, component, node, argument.name, argument.value,
-                               argument.line);
-                continue;
-            }
-            if (!component.has_positional) {
-                Error(argument.line, node.name + " has no positional argument");
-            }
-            ++positional_count;
-            const bool supports_action =
-                component.creates_label || component.kind == Kind::IconButton;
-            if (positional_count > (supports_action ? 2U : 1U)) {
-                Error(argument.line, "too many positional arguments for " + node.name);
-            }
-            const auto *spec =
-                positional_count == 2 ? FindProperty("action") : FindProperty(component.positional);
-            AssignProperty(out, seen, component, node, spec->name, argument.value, argument.line);
+            const auto property =
+                argument.name.empty()
+                    ? binder_.Positional(owner, positional++, argument.span, argument.line)
+                    : binder_.Resolve(owner, argument.name, argument.span, argument.line);
+            AssignProperty(out, seen, property, argument.value, argument.line);
         }
     }
 
-    void AssignModifiers(PreparedNode &out, std::unordered_set<DslProperty> &seen,
-                         const ComponentSpec &component, const SyntaxNode &node)
+    void AssignDefaults(PreparedNode &out, const PropertyWriteSet &seen,
+                        const TypeDescriptor &component, const SyntaxNode &node)
     {
+        const auto owner = catalog_.Identity(component.key);
+        for (const auto &key : component.properties) {
+            const auto ref = binder_.Resolve(owner, key, node.span, node.line);
+            const auto &property = binder_.Descriptor(ref);
+            if (seen.Contains(ref)) {
+                continue;
+            }
+            if (property.default_value) {
+                Apply(out, binder_.Literal(ref, *property.default_value, node.span, node.line),
+                      node.line);
+            } else if (ref.native_slot == DslProperty::Spacing && component.default_spacing > 0) {
+                Apply(out, binder_.Literal(ref, component.default_spacing, node.span, node.line),
+                      node.line);
+            }
+        }
+    }
+
+    void AssignModifiers(PreparedNode &out, PropertyWriteSet &seen, const TypeDescriptor &component,
+                         const SyntaxNode &node)
+    {
+        const auto owner = catalog_.Identity(component.key);
+        ExtensionBinder extensions(catalog_lease_, source_);
+        LiteralExtensionValues values;
         for (const auto &modifier : node.modifiers) {
-            if (modifier.name == "gesture") {
-                AssignGesture(out, component, modifier);
+            if (const auto *extension = catalog_.FindExtension(modifier.name)) {
+                AssignExtension(out, extensions.Bind(owner, extension->key, modifier, values),
+                                extensions, modifier);
                 continue;
             }
-            if (modifier.name == "state") {
-                AssignState(out, component, node, modifier);
-                continue;
-            }
-            if (modifier.name == "transition") {
-                AssignTransition(out, component, node, modifier);
-                continue;
-            }
-            if (modifier.name == "clip" && modifier.arguments.empty()) {
-                AssignProperty(out, seen, component, node, "clip", SyntaxValue{{true}},
-                               modifier.line);
-                continue;
-            }
-            if (!FindProperty(modifier.name)) {
+            if (!catalog_.FindProperty(owner, modifier.name) &&
+                !catalog_.FindProperty(modifier.name)) {
                 Error(modifier.line, "unsupported client DSL modifier: " + modifier.name);
+            }
+            const auto ref = binder_.Resolve(owner, modifier.name, modifier.span, modifier.line);
+            if (modifier.arguments.empty()) {
+                const auto value = binder_.ModifierDefault(ref);
+                if (!value) {
+                    Error(modifier.line,
+                          "modifier requires one positional value: " + modifier.name);
+                }
+                if (!seen.Insert(ref)) {
+                    binder_.Error(modifier.span, modifier.line,
+                                  "duplicate property: " + modifier.name);
+                }
+                Apply(out, binder_.Literal(ref, *value, modifier.span, modifier.line),
+                      modifier.line);
+                continue;
             }
             if (modifier.arguments.size() != 1 || !modifier.arguments.front().name.empty()) {
                 Error(modifier.line, "modifier requires one positional value: " + modifier.name);
             }
-            AssignProperty(out, seen, component, node, modifier.name,
-                           modifier.arguments.front().value, modifier.line);
+            AssignProperty(out, seen, ref, modifier.arguments.front().value, modifier.line);
         }
     }
 
-    void AssignGesture(PreparedNode &out, const ComponentSpec &component,
-                       const SyntaxModifier &modifier)
+    void AssignExtension(PreparedNode &out, const BoundExtension &extension,
+                         ExtensionBinder &extensions, const SyntaxModifier &modifier)
     {
-        if (component.kind != Kind::InteractionTarget || out.gesture) {
-            Error(modifier.line, "gesture requires one InteractionTarget declaration");
-        }
-        GestureSpec spec;
-        bool action_seen = false;
-        bool threshold_seen = false;
-        for (const auto &argument : modifier.arguments) {
-            if (argument.name == "action" && !action_seen) {
-                const auto *action = std::get_if<std::string>(&argument.value.data);
-                if (!action) {
-                    Error(argument.line, "gesture action requires a literal string");
+        if (const auto *state = std::get_if<BoundStateExtension>(&extension.value)) {
+            StateRule rule{state->condition, {}, {}};
+            std::vector<PropertyRef> references;
+            for (const auto &input : state->properties) {
+                const auto &argument = *input.argument;
+                if (std::holds_alternative<BindingValue>(argument.value.data)) {
+                    binder_.Error(argument.value.span, argument.line,
+                                  "state values require literals or theme references");
                 }
-                spec.action = *action;
-                action_seen = true;
-            } else if (argument.name == "threshold" && !threshold_seen) {
-                const auto *threshold = std::get_if<double>(&argument.value.data);
-                if (!threshold) {
-                    Error(argument.line, "gesture threshold requires a numeric literal");
+                const auto bound = binder_.Bind(input.property, argument.value, argument.line);
+                if (const auto *theme = std::get_if<BoundThemeValue>(&bound.value)) {
+                    rule.theme_refs.push_back({theme->name, *input.property.native_slot});
+                } else if (const auto *value = std::get_if<PropertyValue>(&bound.value)) {
+                    if (!std::holds_alternative<double>(*value) &&
+                        !std::holds_alternative<contracts::Color>(*value)) {
+                        binder_.Error(argument.value.span, argument.line,
+                                      "state values require numeric or color values");
+                    }
+                    rule.properties.push_back({*input.property.native_slot, *value});
+                } else {
+                    binder_.Error(argument.value.span, argument.line,
+                                  "state values require literals or theme references");
                 }
-                spec.threshold = *threshold;
-                threshold_seen = true;
-            } else {
-                Error(argument.line, "unknown or duplicate gesture argument: " + argument.name);
+                references.push_back(input.property);
             }
-        }
-        if (!action_seen || !ValidGestureSpec(spec)) {
-            Error(modifier.line, "gesture requires an action and threshold in [0, 1024]");
-        }
-        out.gesture = std::move(spec);
-    }
-
-    void AssignState(PreparedNode &out, const ComponentSpec &component, const SyntaxNode &node,
-                     const SyntaxModifier &modifier)
-    {
-        const SyntaxArgument *when_arg = nullptr;
-        const SyntaxArgument *scope_arg = nullptr;
-        for (const auto &argument : modifier.arguments) {
-            const SyntaxArgument **slot = nullptr;
-            if (argument.name == "when") {
-                slot = &when_arg;
-            } else if (argument.name == "scope") {
-                slot = &scope_arg;
-            }
-            if (slot) {
-                if (*slot) {
-                    Error(argument.line, "duplicate state argument: " + argument.name);
-                }
-                *slot = &argument;
-            }
-        }
-        if (!when_arg || !scope_arg) {
-            Error(modifier.line, "state requires when, scope and at least one property");
-        }
-        const auto *when = std::get_if<std::string>(&when_arg->value.data);
-        const auto condition = when ? ParseStateCondition(*when) : std::nullopt;
-        if (!condition) {
-            Error(when_arg->line, "unknown state condition");
-        }
-        const auto *scope = std::get_if<std::string>(&scope_arg->value.data);
-        if (!scope || *scope != "target") {
-            Error(scope_arg->line, "state scope must be the literal target");
-        }
-
-        StateRule rule{*condition, {}, {}};
-        std::unordered_set<DslProperty> seen;
-        for (const auto &argument : modifier.arguments) {
-            if (argument.name == "when" || argument.name == "scope") {
-                continue;
-            }
-            AssignStateProperty(rule, seen, component, node, argument);
-        }
-        if (seen.empty()) {
-            Error(modifier.line, "state requires at least one property");
-        }
-        for (const auto &existing : out.state_rules) {
-            for (const auto property : seen) {
-                if (!HasStateProperty(existing, property)) {
-                    continue;
-                }
-                if (existing.condition == rule.condition) {
-                    Error(modifier.line, "duplicate state condition property");
-                }
-                if (IsFocusCondition(existing.condition) || IsFocusCondition(rule.condition)) {
-                    Error(modifier.line, "focus state property conflicts with another condition");
-                }
-            }
-        }
-        out.state_rules.push_back(std::move(rule));
-    }
-
-    void AssignStateProperty(StateRule &rule, std::unordered_set<DslProperty> &seen,
-                             const ComponentSpec &component, const SyntaxNode &node,
-                             const SyntaxArgument &argument)
-    {
-        const auto *spec = FindProperty(argument.name);
-        if (!spec || !SupportsState(component.kind, spec->id) ||
-            !(component.allowed_properties & PropertyBit(spec->id))) {
-            Error(argument.line,
-                  "state property not supported on " + node.name + ": " + argument.name);
-        }
-        if (!seen.insert(spec->id).second) {
-            Error(argument.line, "duplicate state property: " + argument.name);
-        }
-        if (std::holds_alternative<BindingValue>(argument.value.data)) {
-            Error(argument.line, "state values require literals or theme references");
-        }
-
-        PreparedNode value;
-        Apply(value, *spec, argument.value, argument.line);
-        if (!value.theme_refs.empty()) {
-            rule.theme_refs.push_back(std::move(value.theme_refs.front()));
-            return;
-        }
-        const auto &prepared = value.properties.front().value;
-        if (const auto *number = std::get_if<double>(&prepared)) {
-            rule.properties.push_back({spec->id, *number});
-        } else if (const auto *color = std::get_if<contracts::Color>(&prepared)) {
-            rule.properties.push_back({spec->id, *color});
+            extensions.ClaimState(state->condition, references, modifier.span);
+            out.state_rules.push_back(std::move(rule));
+        } else if (const auto *transition =
+                       std::get_if<BoundTransitionExtension>(&extension.value)) {
+            extensions.ClaimTransition(transition->property, modifier.span);
+            out.transitions.push_back(transition->spec);
         } else {
-            Error(argument.line, "state values require numeric or color values");
+            extensions.ClaimGesture(modifier.span);
+            out.gesture = std::get<GestureSpec>(extension.value);
         }
     }
 
@@ -536,119 +345,10 @@ private:
         }
     }
 
-    void AssignTransition(PreparedNode &out, const ComponentSpec &component, const SyntaxNode &node,
-                          const SyntaxModifier &modifier)
-    {
-        const SyntaxArgument *property_arg = nullptr;
-        const SyntaxArgument *duration_arg = nullptr;
-        const SyntaxArgument *easing_arg = nullptr;
-        const SyntaxArgument *motion_arg = nullptr;
-
-        for (const auto &argument : modifier.arguments) {
-            const SyntaxArgument **slot = nullptr;
-            if (argument.name == "property") {
-                slot = &property_arg;
-            } else if (argument.name == "durationMs") {
-                slot = &duration_arg;
-            } else if (argument.name == "motion") {
-                slot = &motion_arg;
-            } else if (argument.name == "easing") {
-                slot = &easing_arg;
-            } else {
-                Error(argument.line, "unknown transition argument: " + argument.name);
-            }
-            if (*slot) {
-                Error(argument.line, "duplicate transition argument: " + argument.name);
-            }
-            *slot = &argument;
-        }
-        if (!property_arg ||
-            (motion_arg ? (duration_arg || easing_arg || modifier.arguments.size() != 2)
-                        : (!duration_arg || !easing_arg || modifier.arguments.size() != 3))) {
-            Error(modifier.line,
-                  "transition requires property and either motion or durationMs/easing");
-        }
-
-        const auto *name = std::get_if<std::string>(&property_arg->value.data);
-        const auto *property = name ? FindProperty(*name) : nullptr;
-        if (!property || !SupportsTransition(component.kind, property->id) ||
-            !(component.allowed_properties & PropertyBit(property->id))) {
-            Error(property_arg->line, "property cannot transition on " + node.name);
-        }
-
-        if (motion_arg) {
-            const auto *motion = std::get_if<std::string>(&motion_arg->value.data);
-            if (!motion || !contracts::ValidMotionName(*motion)) {
-                Error(motion_arg->line, "invalid motion reference");
-            }
-            for (const auto &existing : out.transitions) {
-                if (existing.property == property->id) {
-                    Error(modifier.line, "duplicate transition property: " + *name);
-                }
-            }
-            out.transitions.push_back({property->id, 0, animation::Easing::Linear, *motion});
-            return;
-        }
-
-        const auto *milliseconds = std::get_if<double>(&duration_arg->value.data);
-        if (!milliseconds || !std::isfinite(*milliseconds) || *milliseconds < 0 ||
-            *milliseconds > 10000 || std::trunc(*milliseconds) != *milliseconds) {
-            Error(duration_arg->line, "transition durationMs must be an integer from 0 to 10000");
-        }
-
-        const auto *easing_name = std::get_if<std::string>(&easing_arg->value.data);
-        const auto easing = easing_name ? ParseEasing(*easing_name) : std::nullopt;
-        if (!easing) {
-            Error(easing_arg->line, "unknown transition easing");
-        }
-
-        for (const auto &existing : out.transitions) {
-            if (existing.property == property->id) {
-                Error(modifier.line, "duplicate transition property: " + *name);
-            }
-        }
-        out.transitions.push_back(
-            {property->id, static_cast<std::uint32_t>(*milliseconds), *easing, {}});
-    }
-
-    void CreateLabel(PreparedNode &out)
+    void CreateLabel(PreparedNode &out, const TypeDescriptor &type)
     {
         AddNode(out.line);
-        PreparedNode label;
-        label.kind = Kind::Text;
-        label.line = out.line;
-        label.allowed_properties = FindComponent("Text")->allowed_properties;
-        for (auto it = out.properties.begin(); it != out.properties.end();) {
-            if (it->id == DslProperty::Text) {
-                label.properties.push_back(std::move(*it));
-                it = out.properties.erase(it);
-            } else {
-                if (it->id == DslProperty::Font || it->id == DslProperty::LineHeight ||
-                    it->id == DslProperty::Foreground) {
-                    label.properties.push_back(*it);
-                }
-                ++it;
-            }
-        }
-        for (auto it = out.bindings.begin(); it != out.bindings.end();) {
-            if (it->target == DslProperty::Text) {
-                label.bindings.push_back(std::move(*it));
-                it = out.bindings.erase(it);
-            } else {
-                if (it->target == DslProperty::Font || it->target == DslProperty::LineHeight ||
-                    it->target == DslProperty::Foreground) {
-                    label.bindings.push_back(*it);
-                }
-                ++it;
-            }
-        }
-        for (const auto &ref : out.theme_refs) {
-            if (ref.target == DslProperty::Font || ref.target == DslProperty::LineHeight ||
-                ref.target == DslProperty::Foreground) {
-                label.theme_refs.push_back(ref);
-            }
-        }
-        out.children.push_back(std::move(label));
+        AppendPreparedLabel(out, type, Contract(type));
     }
 
     void CountEffects(const PreparedNode &node)
@@ -675,6 +375,10 @@ private:
     }
 
     const ComponentSource &source_;
+    const FrozenCatalog &catalog_;
+    PropertyBinder binder_;
+    CatalogLease catalog_lease_;
+    std::map<TypeId, std::shared_ptr<const NodePropertyContract>> contracts_;
     std::vector<PreparedImage> images_;
     std::unordered_map<std::string, std::size_t> image_keys_;
     std::size_t node_count_{0};
@@ -684,9 +388,10 @@ private:
 
 PreparedComponent PrepareVisualSyntax(const SyntaxNode &syntax, ComponentSource source_info,
                                       std::size_t source_bytes,
-                                      std::span<const PreparedRegionPlaceholder> pending_regions)
+                                      std::span<const PreparedRegionPlaceholder> pending_regions,
+                                      CatalogLease catalog)
 {
-    ComponentCompiler compiler(source_info);
+    ComponentCompiler compiler(source_info, catalog);
     auto root = compiler.Convert(syntax);
 
     for (const auto &placeholder : pending_regions) {
@@ -708,22 +413,31 @@ PreparedComponent PrepareVisualSyntax(const SyntaxNode &syntax, ComponentSource 
 
     ValidatePreparedTooltipTree(root, source_info, !pending_regions.empty());
     return PreparedComponentAccess::Make(std::move(source_info), std::move(root),
-                                         compiler.TakeImages(), source_bytes, compiler.NodeCount());
+                                         compiler.TakeImages(), source_bytes, compiler.NodeCount(),
+                                         std::move(catalog));
 }
 
-PreparedComponent PrepareComponent(std::string_view source, ComponentSource source_info)
+PreparedComponent PrepareComponent(std::string_view source, ComponentSource source_info,
+                                   CatalogLease catalog)
 {
+    if (!catalog) {
+        catalog = StandardDslCatalog();
+    }
     if (source.size() > max_source_bytes) {
         throw LoadFailure({LoadStage::Semantic, source_info, 0, "DSL source exceeds 1 MiB limit"});
     }
     SyntaxNode syntax;
     try {
-        syntax = ParseSyntax(source);
+        syntax = ParseSyntax(
+            source,
+            {SourceId{1}, source_info.source_path.empty() ? "<memory>" : source_info.source_path});
     } catch (const compiler::CompilerError &error) {
-        throw LoadFailure({LoadStage::Syntax, source_info, error.Line(), error.Message()});
+        throw LoadFailure(
+            {LoadStage::Syntax, source_info, error.Line(), error.Message(), error.Span()});
     }
 
-    return PrepareVisualSyntax(syntax, std::move(source_info), source.size());
+    return PrepareVisualSyntax(syntax, std::move(source_info), source.size(), {},
+                               std::move(catalog));
 }
 
 Blueprint ParseBlueprint(std::string_view source, ResolveImage resolve_image)

@@ -181,7 +181,7 @@ token。具体版本、配方和边界见 [行高与状态配方](../../../INTER
 [compact-library.prism](../assets/examples/compact-library.prism) 是单根、无 binding 的
 视觉组件，展示 32px 头部、14px 根留白、8px 分组、18px 标题、固定图标命中和命名反馈。
 它不是完整应用：`library:refresh`、`library:open` 需要业务实现；三个条目是示意数据。
-将其作为 Interface v2 的一个组件使用，或配合 [Counter 完整模板](../assets/starter/)
+将其作为 Interface 的一个组件使用，或配合 [Counter 完整模板](../assets/starter/)
 建立包。应用业务、Preview/Master 及状态接口不要从静态视觉示例推断。
 
 交付设计时给出：区域/字号/间距表、binding/action 表、主题和 motion 依赖、最窄最矮

@@ -17,14 +17,15 @@
 - 图片资源保活、backdrop 效果关联仍未扩展。现有不支持材质继续使用即时路径；
   几何正文中的 backdrop 也必须拒绝，不删除材质来强行动画。
 
-## 主题配方与版本
+## 当前主题配方
 
-MotionSet v2 增加一个 typed TaskPresentation，Theme schema 4 在二进制主题尾部承载
-可选的几何配方。schema 1/2/3 与 MotionSet v1 的既有字节和透明度行为保持；schema 3
-拒绝携带新配方。运行期不解析 DSL，WM 只运输已有主题数据，不解释客户端场景。
+当前 MotionSet 不写作者 version，TaskPresentation 是显式可选能力块；声明时三个
+角色都需齐全。二维效果可将 rotateX 设置为0；完整投影契约见任务投影规范。
+Theme 输出 schema 5 保持现值，既有 wire 检查保留。运行期不解析 DSL，WM 只运输
+已有主题数据，不解释客户端场景。
 
 ```prism
-MotionSet("example", version: 2) {
+MotionSet("example") {
     Timing("enter", durationMs: 180, easing: "easeOutCubic")
     Timing("exit", durationMs: 140, easing: "easeInCubic")
     Transition("task.open", timing: "enter")
@@ -34,14 +35,15 @@ MotionSet("example", version: 2) {
                     originX: 0.5, originY: 1, opacity: 0)
         OwnerOpen(translateX: 0, translateY: -4, scale: 0.98,
                   originX: 0.5, originY: 0.5, opacity: 0.92)
+        PanelProjection(rotateX: 0, distance: 900)
     }
 }
 ```
 
-配方仅声明 SDK 提供的两个呈现角色，不包含应用 ID、控件名或业务动作。
+配方仅声明 SDK 提供的呈现角色，不包含应用 ID、控件名或业务动作。
 所有姿态参数必填，拒绝未知/重复字段、非有限数和越界值。位移为逻辑像素，范围
 [-512,512]；scale 范围 [0.5,1.5]；origin 和 opacity 为 [0,1]；PanelHidden.opacity
-必须为 0。v2 必须恰有一个完整配方；合法 v1 没有几何配方。
+必须为 0。声明时必须恰有一个完整配方；不声明时只使用时序能力。
 
 ## 时间与输入
 
@@ -52,13 +54,13 @@ MotionSet("example", version: 2) {
 - Closing 立即退休业务任务和旧模态输入；如果正文仍在几何恢复，使用独立呈现门禁
   暂停普通正文输入，直到 Closed 终值实际采用。生命周期清理事件仍正常处理。
   这个门禁不保留旧任务、不延迟结果，不伪装 enabled=false 或新的模态任务。
-- v1 透明度退场不移动正文，保持既有正文即时可交互行为。中断/UI 替换释放门禁；
+- 仅透明度的退场不移动正文，保持既有正文即时可交互行为。中断/UI 替换释放门禁；
   几何退化到即时终值时，在终值采用之前仍保持已建立的正文门禁。
 
 ## 实施与验证
 
 本批接入 typed 配方、结构化绘制边界、二维组变换、正文恢复门禁。优先验证主题
-编解码与旧版兼容、固定祖先 clip、正文更新、最后采用值续关、终值采用前门禁、
+编解码与必要 wire 检查、固定祖先 clip、正文更新、最后采用值续关、终值采用前门禁、
 移动阴影的旧/新损伤覆盖。交叉构建和目标执行结果分别记录。
 
 Pi 回归使用冻结产物；WSL 后续开发可与其并行。性能测量独立安排，不作为本批

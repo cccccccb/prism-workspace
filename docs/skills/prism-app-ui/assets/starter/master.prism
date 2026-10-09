@@ -1,4 +1,4 @@
-Interface(version: 2, layout: "layout.prism") {
+Interface(layout: "layout.prism") {
     Binding(name: "count_text", type: "string", initial: "0")
     Binding(name: "count_progress", type: "number", initial: 0)
     Binding(name: "status", type: "string", initial: "Value 0 of 10")

@@ -178,7 +178,7 @@ void Keyboard()
 void Schema()
 {
     for (const auto text : {"Checkbox(checked: 1)", "Checkbox(checked: \"true\")",
-                            "Checkbox.transition(property: \"checked\", durationMs: 100)",
+                            "Checkbox().transition(property: \"checked\", durationMs: 100)",
                             "Card { Visual { Checkbox(action: \"x\") } }"}) {
         bool rejected = false;
         try {

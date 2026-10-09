@@ -1,0 +1,186 @@
+#include "dsl_component_preparation_p.hpp"
+#include "dsl_tooltip_p.hpp"
+#include "prepared_component_p.hpp"
+#include <stdexcept>
+#include <utility>
+
+namespace prism::runtime {
+ExpandedComponentCompiler::ExpandedComponentCompiler(ExpandedComponentLease expanded,
+                                                     std::stop_token stop,
+                                                     ComponentPreparationLimits limits)
+    : expanded_(std::move(expanded)), stop_(stop), limits_(limits)
+{
+    if (!expanded_ || !limits.nodes || limits.nodes > 8192 || !limits.depth || limits.depth > 64 ||
+        !limits.retained_bytes || limits.retained_bytes > 8 * 1024 * 1024) {
+        throw std::invalid_argument("Invalid expanded preparation context/limits");
+    }
+    module_ = expanded_->Module();
+    catalog_ = module_->Catalog();
+    entry_ = module_->Declaration(expanded_->Entry());
+}
+
+ComponentSource ExpandedComponentCompiler::Source(SourceSpan span) const
+{
+    for (const auto &source : module_->Sources()) {
+        if (source.id == span.source) {
+            return {entry_->name, source.source->uri, {}};
+        }
+    }
+    return {entry_->name, {}, {}};
+}
+
+void ExpandedComponentCompiler::Fail(SourceSpan span, std::string message, LoadStage stage) const
+{
+    throw LoadFailure(
+        {stage, Source(span), static_cast<int>(span.begin.line), std::move(message), span});
+}
+
+void ExpandedComponentCompiler::Check(SourceSpan span) const
+{
+    if (stop_.stop_requested()) {
+        Fail(span, "Expanded preparation cancelled", LoadStage::Cancelled);
+    }
+}
+
+void ExpandedComponentCompiler::CountNode(SourceSpan span, std::size_t depth)
+{
+    Check(span);
+    if (++nodes_ > limits_.nodes || depth > limits_.depth) {
+        Fail(span, "Final prepared tree node/depth budget exceeded");
+    }
+}
+
+std::shared_ptr<const NodePropertyContract>
+ExpandedComponentCompiler::Contract(const TypeDescriptor &type)
+{
+    const auto id = catalog_->Identity(type.key);
+    auto &contract = contracts_[id];
+    if (!contract) {
+        contract = std::make_shared<const NodePropertyContract>(catalog_, id);
+    }
+    return contract;
+}
+
+PreparedNode ExpandedComponentCompiler::Node(const ExpandedNode &input, std::size_t depth)
+{
+    CountNode(input.span, depth);
+    const auto *type = catalog_->FindType(input.type);
+    if (!type || type->lowering != TypeLowering::Native) {
+        Fail(input.span, "Unexpanded compile-time type in prepared tree");
+    }
+    PreparedNode out;
+    out.kind = type->kind;
+    out.line = static_cast<int>(input.span.begin.line);
+    out.allowed_properties = type->allowed_properties;
+    out.property_contract = Contract(*type);
+    out.origin = ComponentNodeOrigin{input.span, input.instance.value, input.id.value, false};
+    for (const auto &property : input.properties) {
+        Property(out, property);
+    }
+    Extensions(out, input);
+    if (input.geometry) {
+        if (const auto *contour = std::get_if<contracts::Contour>(&input.geometry->value)) {
+            out.contour = *contour;
+        } else {
+            out.contour_recipe = std::get<AttachedPanelRecipe>(input.geometry->value);
+        }
+    }
+    out.children.reserve(input.children.size() + (type->label_type ? 1 : 0));
+    for (const auto &child : input.children) {
+        out.children.push_back(Node(child, depth + 1));
+    }
+    if (type->label_type) {
+        CountNode(input.span, depth + 1);
+        const auto &label = *catalog_->FindType(*type->label_type);
+        AppendPreparedLabel(out, label, Contract(label));
+    }
+    return out;
+}
+
+void ExpandedComponentCompiler::Property(PreparedNode &out, const ExpandedProperty &input)
+{
+    const auto slot = *input.property.native_slot;
+    if (const auto *model = std::get_if<ModelSlotRef>(&input.value)) {
+        out.bindings.push_back({ModelName(*model), slot});
+        return;
+    }
+    if (const auto *theme = std::get_if<BoundThemeValue>(&input.value)) {
+        out.theme_refs.push_back({theme->name, slot});
+        return;
+    }
+    const auto &value = std::get<PropertyValue>(input.value);
+    const auto *descriptor = catalog_->FindProperty(input.property.property);
+    if (descriptor->stored_type == StoredValueType::Resource) {
+        const auto &uri = std::get<std::string>(value);
+        if (uri.empty()) {
+            Fail(input.span, "Image requires a nonempty URI");
+        }
+        const auto [position, inserted] = image_keys_.emplace(uri, images_.size());
+        if (inserted) {
+            images_.push_back({uri, out.line});
+        }
+        out.properties.push_back({slot, ImageReference{position->second}});
+    } else {
+        std::visit(
+            [&out, slot](const auto &literal) {
+                using T = std::decay_t<decltype(literal)>;
+                if constexpr (!std::is_same_v<T, contracts::ResourceId>) {
+                    out.properties.push_back({slot, literal});
+                }
+            },
+            value);
+    }
+}
+
+void ExpandedComponentCompiler::Extensions(PreparedNode &out, const ExpandedNode &input)
+{
+    for (const auto &extension : input.extensions) {
+        if (const auto *state = std::get_if<ExpandedStateExtension>(&extension.value)) {
+            StateRule rule{state->condition, {}, {}};
+            for (const auto &property : state->properties) {
+                const auto slot = *property.property.native_slot;
+                if (const auto *theme = std::get_if<BoundThemeValue>(&property.value)) {
+                    rule.theme_refs.push_back({theme->name, slot});
+                } else {
+                    rule.properties.push_back({slot, std::get<PropertyValue>(property.value)});
+                }
+            }
+            out.state_rules.push_back(std::move(rule));
+        } else if (const auto *transition =
+                       std::get_if<BoundTransitionExtension>(&extension.value)) {
+            out.transitions.push_back(transition->spec);
+        } else {
+            out.gesture = std::get<GestureSpec>(extension.value);
+        }
+    }
+}
+
+PreparedComponent ExpandedComponentCompiler::Run()
+{
+    Check(entry_->span);
+    auto models = Models();
+    auto trace = Trace();
+    auto root = Node(expanded_->Root(), 1);
+    root.model_contract = std::move(models);
+    root.component_trace = std::move(trace);
+    ValidatePreparedTooltipTree(root, Source(entry_->span));
+
+    std::size_t source_bytes{};
+    for (const auto &source : module_->Sources()) {
+        source_bytes += source.source->bytes.size();
+    }
+    auto result = PreparedComponentAccess::Make(Source(entry_->span), std::move(root),
+                                                std::move(images_), source_bytes, nodes_, catalog_);
+    if (result.RetainedBytes() > limits_.retained_bytes) {
+        Fail(entry_->span, "Prepared retained-byte budget exceeded");
+    }
+    Check(entry_->span);
+    return result;
+}
+
+PreparedComponent PrepareExpandedComponent(ExpandedComponentLease expanded, std::stop_token stop,
+                                           ComponentPreparationLimits limits)
+{
+    return ExpandedComponentCompiler(std::move(expanded), stop, limits).Run();
+}
+} // namespace prism::runtime

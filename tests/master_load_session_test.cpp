@@ -19,8 +19,9 @@ struct Package {
 
     Package()
     {
-        char pattern[] = "/tmp/prism-master-graph-XXXXXX";
-        const auto directory = mkdtemp(pattern);
+        auto pattern =
+            (std::filesystem::temp_directory_path() / "prism-master-graph-XXXXXX").string();
+        const auto directory = mkdtemp(pattern.data());
         assert(directory);
         root = directory;
     }
@@ -110,7 +111,7 @@ void ParallelDependencies()
 {
     Package package;
     package.Write("master.prism", R"(
-Interface(version: 2, layout: "layout.prism") {
+Interface( layout: "layout.prism") {
     Binding(name: "status", type: "string", initial: "Ready")
     Component(id: "a", source: "a.prism", phase: "critical")
     Component(id: "b", source: "b.prism", phase: "critical")
@@ -196,7 +197,7 @@ Slot(component: "f")
 void CancelAfterCritical()
 {
     Package package;
-    package.Write("master.prism", R"(Interface(version: 2, layout: "layout.prism") {
+    package.Write("master.prism", R"(Interface( layout: "layout.prism") {
 Component(id: "main", source: "main.prism", phase: "critical")
 Component(id: "d", source: "d.prism", phase: "deferred")
 Component(id: "e", source: "e.prism", phase: "deferred", after: ["d"])
@@ -262,7 +263,7 @@ void SourceBoundaries()
         assert(result.prepared && result.plan->legacy && !result.diagnostic);
     }
     package.Write("layout.prism", "Slot(component: \"outside\")");
-    package.Write("master.prism", R"(Interface(version: 2, layout: "layout.prism") {
+    package.Write("master.prism", R"(Interface( layout: "layout.prism") {
 Component(id: "outside", source: "outside.prism", phase: "critical")
 })");
     std::filesystem::create_symlink("/etc/passwd", package.root / "outside.prism");
@@ -274,7 +275,7 @@ Component(id: "outside", source: "outside.prism", phase: "critical")
                result.diagnostic->stage == LoadStage::Read);
         assert(result.diagnostic->message.find("escapes") != std::string::npos);
     }
-    std::string plan = "Interface(version: 2, layout: \"layout.prism\") {";
+    std::string plan = "Interface( layout: \"layout.prism\") {";
     std::string layout = "VStack {";
     std::string large = "Text(\"Large\")";
     large.resize(kMaxLoadFileBytes, ' ');

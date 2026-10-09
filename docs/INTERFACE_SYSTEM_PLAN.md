@@ -1706,3 +1706,61 @@ V3D 4.2.14.0，实体鼠标/键盘已接入；显示模式不等于动画FPS通�
 
 每批先写清对应契约再实现；WSL构建与Pi冻结版本验证独立并行。当前待补的有限原生/
 材质环境回归另行保留，不把每一步都变成重复全套性能测量。
+
+## 主线优先级修订：先完成 DSL 模块设计（2026-10-09）
+
+7b4–7c2 已提交 `74dbbba`，用户选择保留当前版本。根据最新要求，材质来源/GPU 保留层
+与 Glass 动画顺延，先推进 [DSL 模块重设计](DSL_MODULE_SYSTEM_DESIGN.md)。
+
+本轮只完成设计规范：多文件/导出组件、多模块、资源包导入、当前 SDK 唯一实现与
+内容 lock，以及注册式类型/属性/域编译，不修改现有运行包。
+完整 [D1–D8 执行计划](DSL_MODULE_IMPLEMENTATION_PLAN.md) 从注册目录与冻结开始，
+随后是文档语法、来源解析、typed binder、复用组件、资源来源与 Host/工具/包迁移。
+遵循[首次 Release 前规则](RELEASE_POLICY.md)：只维护当前开发契约，直接迁移全部
+生产方/消费方，不增加版本号、旧 API 视图或双格式回退。多版本及兼容工作在首次
+Release 后根据实际发布契约安排；内容摘要与运行时 generation 不属于发布版本号。
+
+本轮没有实施新 import 语法、没有新增目标测试结果，也没有重新部署 Pi。
+
+
+### D1：当前 DSL 注册目录与冻结（2026-10-09）
+
+已实现 owned Descriptor、typed 模块/符号/属性身份、CatalogBuilder/Freeze、依赖/继承/
+冲突校验与并行只读快照。标准 schema 迁入模块贡献，现有查询与 Prepare 使用唯一
+目录；位置参数/spacing/允许属性/能力由元数据提供，Prepared 保活对应目录。
+130 属性与新增注册类型的行为验证通过；当前 native Scene mask 仍仅表示内部执行槽。
+扩展属性的完整 typed binder/lowering、Document/import/export 等仍按 D2–D7 实施。
+
+WSL 全量 ARM64 构建与规范检查通过；Pi 独立 RAM 同轮相关 **9/9**，19 文件整轮前后
+校验通过。WSL 构建和 Pi 测试并行；没有切换正式桌面或新增版本号，也没有声称 GPU/
+Wayland/视觉/FPS 通过。当前接口、示例、精确证据及范围见
+[DSL 实施计划第 6 节](DSL_MODULE_IMPLEMENTATION_PLAN.md#6-d1-实施记录2026-10-09)。
+下一步 D2 为文档级语法与 AST，再由 D3 解析来源和模块图。
+
+
+### D2：文档语法与源码范围（2026-10-09）
+
+已接入 owned Document AST、import/export、限定名、参数/纯常量默认值与调用值。
+单根简写和多声明使用同一 parser；单根消费入口明确拒绝尚未绑定的模块声明。
+SourceSpan 保留来源 ID、UTF-8 字节 offset/行列，语法诊断沿 Prepare/LoadDiagnostic 传递。
+裸节点的 modifier 统一写 `Visual().state(...)`，不通过控件名猜测限定名边界。
+
+WSL ARM64 全量构建记录 225 ELF；Pi 最终同轮 **14/14**，含五份设计语法夹具和
+Contour/recipe/Checkbox/加载/主题/动效回归。30 文件整轮前后核对通过，WSL 构建与
+Pi 测试并行；正式桌面未切换，未递增版本，也未宣称 GPU/视觉/FPS 验收。
+详细 API、词法规则、失败记录与证据见[实施计划第 7 节](DSL_MODULE_IMPLEMENTATION_PLAN.md#7-d2-实施记录2026-10-09)。
+下一步 D3 实现统一来源、模块图、词法作用域、当前唯一实现与内容 lock，再接 typed binder。
+
+
+### D3：来源、词法模块图与内容锁（2026-10-09）
+
+Memory/目录来源拥有 SourceLease 与 SHA256；SDK 导出由冻结目录的描述符生成。
+显式索引与应用依赖白名单解析当前唯一实现，文件作用域隔离私有声明/参数/import，
+依赖环保留完整路径。Preview 只解析自己的闭包；不可变图不含 Scene、Wayland 或 GPU。
+typed 内容锁包含 SDK/编译器/能力、来源/模块/清单/源码/导出/import/入口与 mount 元数据，
+严格 JSON 和实际图比对共同控制失效。组件展开、资源包读取和 Host 接入仍按 D5–D7。
+
+WSL 全量 ARM64 228 ELF；Pi 独立 RAM 同轮 **17/17**，33 文件整轮前后校验通过，
+WSL/Pi 并行。未切正式桌面、未递增版本，不作为 GPU/视觉/FPS 结果。
+完整 API、示例及证据见[实施计划第 8 节](DSL_MODULE_IMPLEMENTATION_PLAN.md#8-d3-实施记录2026-10-09)。
+下一步 D4 从当前图与 Catalog 绑定类型、属性、参数/常量/表达式、enum 与注册域 handler。

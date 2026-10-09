@@ -11,16 +11,15 @@
 
 ## 1. 文件与职责
 
-任务真实投影新增 MotionSet v3 / Theme schema 5，见
-[任务投影呈现](OWNER_TASK_PROJECTIVE_CONTRACT.md)。CPU/GLES共用3×3回放；时钟与快照不变。
+当前作者契约不填写 `MotionSet.version` 或 `Theme.schemaVersion`。任务二维与投影
+配方见[二维呈现](OWNER_TASK_GEOMETRY_CONTRACT.md)和[投影呈现](OWNER_TASK_PROJECTIVE_CONTRACT.md)，
+主题输出仍使用现有 schema 5，必要 wire 检查保留。
 
-任务二维运动新增 MotionSet v2 / Theme schema 4，见
-[任务二维几何呈现](OWNER_TASK_GEOMETRY_CONTRACT.md)。既有 v1/schema 3 时序规则继续兼容。
-
-`share/prism/motions/<id>/motion.prism` 定义独立运动参数。Theme schema 3 的根参数
-`motion: "prism"` 引用该包；schema 1/2 保持旧格式及 WM 面板立即开合，已有客户端
-字面量 Transition 继续生效。主题加载器在准备期读取、校验并解析全部引用，输出 ThemeSnapshot 中的 typed motion 集合，沿原有主题事务
-交给 WM 和 Host。WM 不解析客户端 DSL；运行期不读 Motion 文件或执行脚本。
+`share/prism/motions/<id>/motion.prism` 定义独立运动参数，Theme 根的 `motion: "prism"`
+引用该包。主题加载器在准备期读取、校验并解析全部引用，输出 ThemeSnapshot 中的 typed
+MotionSet，沿原有事务交给 WM 和 Host。WM 不解析客户端 DSL；运行期不读 Motion 文件
+或执行脚本。TaskPresentation 是显式可选能力块；声明时三个角色必须齐全，未声明则仅
+提供时序。instant 的零时长和无几何配方就是当前能力，不按历史版本切换 parser。
 
 ```mermaid
 flowchart LR
@@ -34,7 +33,7 @@ flowchart LR
 ```
 
 ```prism
-MotionSet("prism", version: 1) {
+MotionSet("prism") {
     Timing("spatial", durationMs: 240, easing: "easeInOutCubic")
     Timing("feedback", durationMs: 120, easing: "easeOutCubic")
     Transition("window.geometry", timing: "spatial")
@@ -43,7 +42,7 @@ MotionSet("prism", version: 1) {
 }
 ```
 
-Timing 是命名时长曲线；Transition 是宿主声明的语义接口。MotionSet v1 无任意代码、
+Timing 是命名时长曲线；Transition 是宿主声明的语义接口。MotionSet 无任意代码、
 重复、关键帧、弹簧或对象查找；支持现有四条 easing，时长 0..10000 整数毫秒，零时长
 立即归位。最多 64 个 Timing 和 64 个 Transition，引用和重复项严格检查。整包不超过
 64 KiB；包 ID 与目录匹配，路径解析不得逃逸 motion 根。默认根是 themes 根的同级 motions。
@@ -53,11 +52,51 @@ Timing 是命名时长曲线；Transition 是宿主声明的语义接口。Motio
 已有的 durationMs/easing 字面量形式；两种形式互斥。缺少命名接口必须在主题安装/Scene
 准备时失败，不能静默选另一条曲线。主题切换原子验证后取消旧动画并归位。
 
+### 注册与准备接口
+
+Prism.Motion 注册 MotionSet、Timing、Transition、TaskPresentation、PanelHidden、OwnerOpen、
+PanelProjection 和 Easing。共享 DomainBinder 按 descriptor 绑定位置/命名字段、契约与 enum
+语义编码；MotionDomainHandler 按 strategy/role 处理，不识别作者声明名或字段字符串。
+目录可注册声明/属性/枚举别名并收紧范围，不可放宽 native 能力。目录内容参与 digest/lock。
+
+`PrepareMotion(source, catalog, origin)` 返回拥有 bound tree、catalog 和已验证 MotionSet 的
+纯 MotionDefinition；`CompileMotion(source)` 返回其完整值；`LoadMotion(root,id)` 安全读取
+包并保留文件 URI/span。处理器没有资源读取、Scene、GPU、timer 或业务初始化。
+
+模块编译层可以导入静态常量与强 enum，Motion document 不接受 Host models 或组件参数。
+Motion 数值不接受 `"@token"`，语义名称与 Timing 引用也是准备期静态值。实际导入生产
+Motion 文件的入口待 D6/D7；以下是模块编译层完整的时序示例：
+
+```prism
+// Values.prism
+import Prism.Core as Core;
+export const Duration: Core.Number = 180;
+```
+
+```prism
+// Main.prism
+import Prism.Motion as Motion;
+import "./Values.prism" as Values;
+export document MotionStyle {
+    Motion.MotionSet("example") {
+        Motion.Transition("task.open", timing: "enter")
+        Motion.Timing("enter", durationMs: Values.Duration,
+                      easing: Motion.Easing.EaseOutCubic)
+    }
+}
+```
+
+时序可前向引用，未被 Transition 使用的 Timing 也需有效。根至多128子声明、Timing/Transition
+各至多64；TaskPresentation 至多三个角色，且每个角色恰一次。PanelHidden.opacity 固定0；
+scale 为[0.5,1.5]，位移为[-512,512]，origin/owner opacity 为[0,1]，投影 rotateX 为[-45,45]，
+distance 为[256,8192]。durationMs 超范围、非整数、重复、未知引用或非法上下文在准备阶段
+失败。共享 Binder 与模块 IR 保留各自的节点、表达式、字节、深度与取消预算。
+
 ## 2. 几何呈现契约
 
 逻辑目标由所有者确认；呈现轨迹只消费起点与目标，不回写业务、焦点、BSP 或配置尺寸。
 GeometryTimeline 将一个矩形作为同一代轨迹，四条边使用同一个时钟样本。新目标从当前
-呈现值重定向；v1 duration 轨迹保证值连续，不承诺反向时速度连续，弹簧/速度衔接另行扩展。
+呈现值重定向；时长轨迹保证值连续，不承诺反向时速度连续，弹簧/速度衔接另行扩展。
 拒绝非有限/非正尺寸。Sample 同时给出几何和终态，逆映射使用实际已提交
 几何，不以实时采样替代上一帧呈现值。旧 buffer 可短暂映射到新几何，最终 buffer 交接、
 圆角/阴影/模糊以及输入捕获要在 native 适配层形成一致提交。
@@ -97,15 +136,15 @@ wlroots buffer，不回读像素、不启动客户端、不接收输入。材料
 它们是文件内容，不是引擎里的主题名称分支。Theme 根的使用示例：
 
 ```prism
-Theme("glass", name: "Glass", schemaVersion: 3, motion: "subtle") {
+Theme("glass", name: "Glass", motion: "subtle") {
     // 继续保留该主题已有的颜色、Palette、材料、Layout、Controls 与 Decoration 定义。
 }
 ```
 
 此片段仅展示根参数，不是完整主题。当前通过主题文件选择 Motion 包；Preferences
 尚无单独的动效选择器。作者新增同结构 motion 包后，CMake 自动收集并安装；无需给 WM
-添加主题名称判断。Theme schema 3 的 WM 安装检查要求 `panel.visibility`；客户端则
-校验各自 Scene 使用的语义名。旧 schema 1/2 仍能解码，但不能承载命名 motion 引用。
+添加主题名称判断。当前 Theme 的 WM 安装检查要求 `panel.visibility`；客户端则
+校验各自 Scene 使用的语义名。作者不写 Theme schemaVersion；当前输出编号保持 5，既有 wire codec 的必要检查保留。
 
 ## 6. 资源与输入约束
 
@@ -121,8 +160,8 @@ Theme("glass", name: "Glass", schemaVersion: 3, motion: "subtle") {
 
 ## 7. 验证方法
 
-- `motion_contract_test`：参数/引用/包路径边界、三套 Motion、主题 schema 3 编解码。
-- `theme_protocol_test`：schema 1/2 字节兼容与 schema 3 的现有 launch/control/worker 通路。
+- `motion_contract_test`：参数/引用/包路径边界、三套 Motion、当前主题输出 schema 5 编解码。
+- `theme_protocol_test`：当前快照、必要 wire 检查及现有 launch/control/worker 通路。
 - `scene_transition_test`：命名曲线、失效主题回滚、零时长及旧字面量形式。
 - `animation_geometry_test`：不均匀采样、反向连续、重置代数、非法矩形、提交坐标逆映射。
 - `native_window_control_test`：真实 Wayland 鼠标和键盘、开合/反向/输入撤销/空闲停止。

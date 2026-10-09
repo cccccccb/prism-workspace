@@ -4,7 +4,7 @@
 [呈现生命周期与只读绘制值](OWNER_TASK_PRESENTATION_CONTRACT.md)，对应设计图05。
 本阶段分三步实施：7b1协议与时序核心；7b2单调采样、输入门禁与受支持面板的像素组合；
 7b3原生交互、降级和视觉验证。正式VNC仍为0.1.0-26。
-后续7b4的二维呈现边界、MotionSet v2配方及正文恢复输入策略见
+后续7b4的二维呈现边界、TaskPresentation配方及正文恢复输入策略见
 [任务二维几何呈现](OWNER_TASK_GEOMETRY_CONTRACT.md)。本文的固定几何描述保留为7b2范围，
 不代表7b4继续限制所有受支持来源为纯透明度。
 2026-10-09恢复后，相关32项与原生Provider14/Notepad4已各自同轮通过；实际截图已取得，
@@ -28,11 +28,12 @@
 
 ## 2. 主题和独立.prism时序
 
-沿用MotionSet v1及Theme schema 3，不增加脚本、业务ABI或应用节点。主题准备阶段
+使用当前注册式 MotionSet（无作者 version）及现有 Theme 输出 schema 5，
+不增加脚本、业务ABI或应用节点。主题准备阶段
 读取独立文件并产生typed MotionSet；运行期不读取文件。WM仍不解析客户端DSL。
 
 ```prism
-MotionSet("example", version: 1) {
+MotionSet("example") {
     Timing("taskEnter", durationMs: 180, easing: "easeOutCubic")
     Timing("taskExit", durationMs: 140, easing: "easeInCubic")
     Transition("task.open", timing: "taskEnter")
@@ -75,7 +76,7 @@ reveal的范围是[0,1]。它是呈现数值，不是任务准备进度或文件
 关闭中途从实际看到的值开始，不从更晚排队的值或尚未采用的当前轨迹起点重新推算。
 
 采样次数不参与计算；按有效单调时间取样，相同轨迹在相同时刻得到相同值。已经完成
-的轨迹保持精确终值，迟到的更早时间戳不复活运动。MotionSet v1解析不含delay；无延迟
+的轨迹保持精确终值，迟到的更早时间戳不复活运动。当前Motion解析不含delay；无延迟
 的零时长在开始时求得终值，
 但仍须后续匹配帧实际采用才能推进呈现phase。时间使用CLOCK_MONOTONIC纳秒，继承
 ScalarTimeline的期限饱和规则；饱和deadline不表示已到终值，仍以Sample的kind判断。

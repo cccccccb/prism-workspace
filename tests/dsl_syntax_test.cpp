@@ -76,45 +76,45 @@ void CheckStateRules()
     assert(composed.children.front().state_rules.size() == 2);
 
     RejectStateSource("Visual(width:40,height:4)", "Visual cannot be a component root");
-    RejectStateSource("Card { Visual.state(when:\"hovered\",scope:\"target\",scaleX:1.1) }",
+    RejectStateSource("Card { Visual().state(when:\"hovered\",scope:\"target\",scaleX:1.1) }",
                       "state requires a Visual subtree inside an InteractionTarget");
     RejectStateSource("InteractionTarget { Icon(\"play\")"
                       ".state(when:\"hovered\",scope:\"target\",foreground:#FFFFFFFF) }",
                       "state requires a Visual subtree inside an InteractionTarget");
-    RejectStateSource("InteractionTarget { Visual.state(scope:\"target\",scaleX:1.1) }",
+    RejectStateSource("InteractionTarget { Visual().state(scope:\"target\",scaleX:1.1) }",
                       "state requires when, scope");
-    RejectStateSource("InteractionTarget { Visual.state(when:\"hovered\",scaleX:1.1) }",
+    RejectStateSource("InteractionTarget { Visual().state(when:\"hovered\",scaleX:1.1) }",
                       "state requires when, scope");
-    RejectStateSource("InteractionTarget { Visual.state(when:\"hovered\",scope:\"target\") }",
+    RejectStateSource("InteractionTarget { Visual().state(when:\"hovered\",scope:\"target\") }",
                       "state requires at least one property");
-    RejectStateSource("InteractionTarget { Visual.state(when:\"unknownState\",scope:\"target\","
+    RejectStateSource("InteractionTarget { Visual().state(when:\"unknownState\",scope:\"target\","
                       "scaleX:1.1) }",
                       "unknown state condition");
-    RejectStateSource("InteractionTarget { Visual.state(when:$condition,scope:\"target\","
+    RejectStateSource("InteractionTarget { Visual().state(when:$condition,scope:\"target\","
                       "scaleX:1.1) }",
                       "unknown state condition");
-    RejectStateSource("InteractionTarget { Visual.state(when:\"hovered\",scope:$scope,"
+    RejectStateSource("InteractionTarget { Visual().state(when:\"hovered\",scope:$scope,"
                       "scaleX:1.1) }",
                       "state scope must be the literal target");
-    RejectStateSource("InteractionTarget { Visual.state(when:\"hovered\",scope:\"parent\","
+    RejectStateSource("InteractionTarget { Visual().state(when:\"hovered\",scope:\"parent\","
                       "scaleX:1.1) }",
                       "state scope must be the literal target");
-    RejectStateSource("InteractionTarget { Visual.state(when:\"hovered\",scope:\"target\","
+    RejectStateSource("InteractionTarget { Visual().state(when:\"hovered\",scope:\"target\","
                       "scaleX:$scale) }",
                       "state values require literals or theme references");
-    RejectStateSource("InteractionTarget { Visual.state(when:\"hovered\",scope:\"target\","
+    RejectStateSource("InteractionTarget { Visual().state(when:\"hovered\",scope:\"target\","
                       "width:40) }",
                       "state property not supported");
-    RejectStateSource("InteractionTarget { Visual.state(when:\"hovered\",when:\"pressed\","
+    RejectStateSource("InteractionTarget { Visual().state(when:\"hovered\",when:\"pressed\","
                       "scope:\"target\",scaleX:1.1) }",
                       "duplicate state argument");
-    RejectStateSource("InteractionTarget { Visual.state(when:\"hovered\",scope:\"target\","
+    RejectStateSource("InteractionTarget { Visual().state(when:\"hovered\",scope:\"target\","
                       "scaleX:1.1,scaleX:1.2) }",
                       "duplicate state property");
-    RejectStateSource("InteractionTarget { Visual.state(when:\"hovered\",scope:\"target\","
+    RejectStateSource("InteractionTarget { Visual().state(when:\"hovered\",scope:\"target\","
                       "scaleX:1.1).state(when:\"hovered\",scope:\"target\",scaleX:1.2) }",
                       "duplicate state condition property");
-    RejectStateSource("InteractionTarget { Visual.state(when:\"hovered\",scope:\"target\","
+    RejectStateSource("InteractionTarget { Visual().state(when:\"hovered\",scope:\"target\","
                       "scaleX:1.1).state(when:\"focusVisible\",scope:\"target\",scaleX:1.2) }",
                       "focus state property conflicts");
     RejectStateSource("InteractionTarget { Visual { Card(action:\"go\") } }",
@@ -135,7 +135,7 @@ void CheckStateRules()
     RejectStateSource("InteractionTarget { Visual(opacity:1.1) }", "invalid numeric value");
     RejectStateSource("InteractionTarget { Visual(originX:-0.1) }", "invalid numeric value");
     RejectStateSource("InteractionTarget { Visual(translateX:8193) }", "invalid numeric value");
-    RejectStateSource("InteractionTarget { Visual.transition(property:\"originX\","
+    RejectStateSource("InteractionTarget { Visual().transition(property:\"originX\","
                       "durationMs:100,easing:\"linear\") }",
                       "property cannot transition");
 }

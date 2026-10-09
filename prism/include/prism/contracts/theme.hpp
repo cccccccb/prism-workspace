@@ -78,6 +78,8 @@ std::optional<double> ThemeNumberValue(const ThemeSnapshot &, std::string_view);
 std::optional<Color> ThemeColorValue(const ThemeSnapshot &, std::string_view);
 const ThemeMaterial *FindThemeMaterial(const ThemeSnapshot &, std::string_view);
 // Throws invalid_argument before any state mutation on an invalid or oversized snapshot.
+// Validates appearance independently of MotionSet preparation and wire schema.
+void ValidateThemeAppearance(const ThemeSnapshot &);
 void ValidateTheme(const ThemeSnapshot &);
 std::vector<std::uint8_t> EncodeTheme(const ThemeSnapshot &);
 ThemeSnapshot DecodeTheme(std::span<const std::uint8_t>);

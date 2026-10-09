@@ -81,3 +81,114 @@ Ganesh 上下文创建、保留并 flush/submit 实际纹理；CPU 图片注册�
 才能产生像素提交及真实呈现。大图片原子超额和不可抢占的预检/库/驱动调用仍须计数
 与说明，不宣称硬实时或性能收益。具体默认预算与接口见
 [APP_HOST_RUNTIME.md 第 13 节](APP_HOST_RUNTIME.md#13-第四步安装事务与所有者线程预算)。
+
+## 2026-10-09：模块、资源导入与 API 注册重设计（D1/D2 已实现）
+
+现有通用语法、schema、Prepare/Link 与 Master 并行加载作为基础继续复用。新一轮
+优先设计文档级 import/export、多文件多模块、资源来源与类型/属性注册，不以增加
+几个字符串分支冒充模块机制。当前材质动画主线顺延，已提交视觉基线 `74dbbba` 保留。
+
+- [模块/资源契约](DSL_MODULE_SYSTEM_DESIGN.md)：当前 SDK 唯一实现、内容锁定、词法作用域、
+  资源包与线程/并行边界，不增加版本选择器。
+- [类型注册与统一编译](DSL_TYPE_REGISTRY_DESIGN.md)：CatalogBuilder/Freeze、Descriptor、
+  typed 身份/IR、当前属性契约、具名 handler、绑定热路径及各域迁移。
+- [分批执行计划](DSL_MODULE_IMPLEMENTATION_PLAN.md)：D1–D8 的交付/回归/旧路径删除点。
+- [设计示例](design/dsl-modules/README.md)：声明、组件参数、加载单元和资源引用。
+
+D1 注册与 D2 文档 AST/语法已实现，来源/符号绑定/组件展开/资源包执行仍待 D3–D7；
+现有应用继续按当前入口/schema 开发，不能将设计夹具当已支持 starter。遵循[首次 Release 前规则](RELEASE_POLICY.md)：内部修改同步迁移当前契约，
+不增加版本号或历史兼容层。多版本模块/属性引用待首次 Release 后再设计实施；
+运行时 generation、sequence、内容哈希及必要外部协议校验继续保留。
+
+
+D2 的语法入口、最长限定名规则、SourceSpan、常量限制和验证结果见
+[实施计划第 7 节](DSL_MODULE_IMPLEMENTATION_PLAN.md#7-d2-实施记录2026-10-09)。
+单根简写和多声明经同一 parser；当前消费入口不会忽略未绑定的 import/声明。
+WSL ARM64 全量构建通过，Pi 最终同轮相关 14/14；下一步进入 D3 来源与模块图。
+
+### D3：来源、模块图与内容锁（2026-10-09）
+
+已实现 Memory/目录 SourceProvider、冻结 SDK/显式源模块索引、import 闭包、文件词法
+查询和 typed 内容 lock；同名实现、私有/参数作用域、路径/依赖环/预算与摘要明确检查。
+模块解析不初始化 Scene/GPU/业务库，Preview 不解析未引用 Master。资源 mount 只登记
+元数据，实际 res:// 与资源包在 D6，组件展开在 D5，Host 切换在 D7。
+
+WSL ARM64 全量构建 228 ELF，Pi 最终独立同轮 **17/17**，33 文件整轮前后核对。
+接口、示例、失败轮与证据见[实施计划第 8 节](DSL_MODULE_IMPLEMENTATION_PLAN.md#8-d3-实施记录2026-10-09)。
+下一步 D4 统一 typed binder 与域 handler，不增加版本号、控件名称分支或读取回退。
+
+
+### D4a：当前属性绑定与 Scene 契约（2026-10-09）
+
+已实现 ValueContract/PropertyBinder、canonical 属性引用、默认/必填/来源与继承范围，
+并让节点契约贯穿 Prepare/Link/Scene。Model 全目标预检、theme/state/transition 和
+事务重建使用节点所属目录；原生槽的实际存储、来源、动画与失效能力在 Freeze 校验。
+WSL ARM64 全量构建 230 ELF，Pi 冻结快照 25/25，测试独立于正式桌面。
+D4 整体仍在进行：下一批 D4b 绑定模块声明/参数/常量/enum 与显式 model 槽，
+D4c 再迁移扩展和域 handler；详情及失败/成功证据见
+[实施计划第 9 节](DSL_MODULE_IMPLEMENTATION_PLAN.md#9-d4-分批实现统一语义绑定2026-10-09)。
+
+
+### D4b：值类型与模块 IR（2026-10-09）
+
+已注册 scalar/enum、声明签名、常量/默认值、组件参数和显式 document model 槽，
+输出保留注册身份/来源且脱离解析图的不可变 TypedModuleIR。不存在控件名称 dispatcher、
+AST 改名或版本兼容分支。WSL 全量 ARM64 构建 232 ELF，Pi 原生冻结包 27/27。
+D4c 扩展/域 handler、D5 实例化和 D7 Host/工具生产入口仍须继续。示例和验收证据见
+[实施计划第 10 节](DSL_MODULE_IMPLEMENTATION_PLAN.md#10-d4b声明值类型与不可变模块-ir)。
+
+
+### D4c1：注册状态、过渡和手势扩展（2026-10-09）
+
+ExtensionDescriptor/字段 role、注册 enum 语义映射及共享 ExtensionBinder 已接入 Prepare
+与 TypedModuleIR；扩展名与参数名通过目录查找，运行策略按注册身份派发。canonical
+PropertyRef 保证扩展别名不能绕过重复和冲突检查。WSL 全量构建 233 ELF，Pi 原生
+同轮 29/29；首轮拒绝用例失败及修复证据保留。
+下一批 D4c2 接 Contour/路径/附件，D4c3 接域；D5 代入与 D7 Host 入口仍待实现。
+契约、语法示例和验收详见[实施计划第 11 节](DSL_MODULE_IMPLEMENTATION_PLAN.md#11-d4c注册扩展与域分批执行)。
+
+
+### D4c2：注册几何与附件（2026-10-09）
+
+Contour/Move/Line/Cubic/attached-panel recipe 现通过 GeometryDescriptor/field role
+及共享 GeometryBinder 绑定，删除独立几何名称分支。模块 IR 持有 canonical 轮廓/recipe
+与注册身份，附件注册范围随值保留到 Scene 并在主题切换时验证。WSL 全量构建 234
+ARM64 ELF；Pi 冻结包同轮相关原生回归 33/33。下一批 D4c3 接 Loading/Theme/Motion。
+契约、示例和验收边界见[实施计划第 12 节](DSL_MODULE_IMPLEMENTATION_PLAN.md#12-d4c2注册几何与附件-recipe)。
+
+
+## 2026-10-09：D4c3a 注册域与 Loading
+
+共享 DomainBinder 将注册字段/枚举/cases 绑定成拥有自身值的不可变域树；
+LoadingDomainHandler 按语义角色生成纯 LoadDefinition。单文件 LoadPlan 与模块 IR
+共用 binder/handler，作者 Interface.version 已删除且资源/starter/probe/测试同步。
+WSL 全量交叉构建及 Pi 独立 RAM 原生 37/37 通过；未替换正式会话，没有视觉/GPU/FPS
+验收。Theme/Motion 继续由 D4c3b/c 迁移，正式包 import 入口仍待 D7。
+
+
+## 2026-10-09：D4c3b 注册式 Theme 域
+
+主题声明及枚举集中注册，处理器不按作者声明/字段名判断。共享 Binder 保留定位角色
+和 token 的拥有型范围/注册类型契约；ThemeDefinition 先验证所有配色外观，实际
+MotionSet 匹配并通过完整验证后才产生快照。四主题、示例、技能引用及测试移除作者
+schemaVersion，输出5保持不变。WSL全量构建及Pi独立RAM相关原生39/39通过，未改
+正式桌面，未声称视觉/GPU/FPS验收。Motion域与正式模块入口分别待D4c3c、D6/D7。
+
+
+## 2026-10-09：D4c3c 注册式 Motion 域
+
+Motion声明/字段/Easing通过共享目录绑定，MotionDomainHandler按角色降低时序和完整
+可选呈现配方。MotionDefinition拥有纯准备结果；跨文件const/强enum与单文件资源共用
+Binder/handler。三包资源及当前示例移除作者version，输出/ABI值和必要wire检查保持。
+WSL全量构建及Pi独立RAM相关原生44/44通过，未替换正式会话或声称视觉/GPU/FPS结果。
+D4统一语义绑定完成，接下来实施D5组件实例化/展开，再接D6来源、D7正式入口与D8实机。
+
+
+## 2026-10-09：D5a typed 组件展开
+
+ExpandComponent 按 DeclarationRef/TypeKey 展开跨文件/模块组件，Core.Content 为注册的
+编译期投影角色；参数、children、默认值和词法作用域不按作者控件名判断。每个投影有
+独立实例/节点身份，保留模型参数约束，实际值代入后复核最终属性。纯准备无 IO/Scene/GPU。
+WSL全量238 ELF，Pi冻结RAM相关45/45；用户明确要求忽略当前告警继续，本轮保留全部
+供电读数和失败前置记录，未宣称电源稳定/GPU/视觉/FPS。具体契约与报告见实施计划第16节。
+下一批D5b降低PreparedComponent、保留实例/模型约束并接owner安装更新及最终生成树预算。

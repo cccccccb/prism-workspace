@@ -67,7 +67,7 @@ runtime::PreparedComponent Master()
 {
     const auto plan =
         runtime::CompileLoadPlan(R"(
-Interface(version:2, layout:"ui/layout.prism") {
+Interface( layout:"ui/layout.prism") {
     Binding(name:"owner_label", type:"string", initial:"Current document")
     Component(id:"content", source:"ui/content.prism", phase:"critical")
     Component(id:"later", source:"ui/later.prism", phase:"deferred", after:["content"])

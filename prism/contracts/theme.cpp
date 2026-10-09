@@ -265,23 +265,11 @@ const ThemeMaterial *FindThemeMaterial(const ThemeSnapshot &t, std::string_view 
     return nullptr;
 }
 
-void ValidateTheme(const ThemeSnapshot &t)
+void ValidateThemeAppearance(const ThemeSnapshot &t)
 {
-    Check((t.schema_version >= 1 && t.schema_version <= 5) && Identifier(t.id) && !t.name.empty() &&
-              t.name.size() <= 256 && Utf8(t.name),
-          "Invalid theme identity or schema");
-    Check(ColorScheme(t.color_scheme) && (t.schema_version != 1 || t.color_scheme == "dark"),
-          "Unsupported theme color scheme or schema");
-    if (t.schema_version >= 3) {
-        ValidateMotion(t.motion);
-        Check(t.schema_version >= 4 || !t.motion.task_geometry,
-              "Task geometry requires theme schema 4");
-        Check(t.schema_version >= 5 || !t.motion.task_geometry ||
-                  !t.motion.task_geometry->panel_projection,
-              "Panel projection requires theme schema 5");
-    } else {
-        Check(t.motion == MotionSet{}, "Legacy themes cannot carry motion");
-    }
+    Check(Identifier(t.id) && !t.name.empty() && t.name.size() <= 256 && Utf8(t.name),
+          "Invalid theme identity");
+    Check(ColorScheme(t.color_scheme), "Unsupported theme color scheme");
     Check(t.numbers.size() <= kMaxThemeTokens &&
               t.colors.size() <= kMaxThemeTokens - t.numbers.size() && t.materials.size() <= 32,
           "Theme exceeds item limits");
@@ -321,6 +309,24 @@ void ValidateTheme(const ThemeSnapshot &t)
     Range(c.toggle_knob_radius, 0, 256);
     Range(c.toggle_track_radius, 0, 256);
     Range(c.inner_shadow_y, -128, 128);
+}
+
+void ValidateTheme(const ThemeSnapshot &t)
+{
+    Check((t.schema_version >= 1 && t.schema_version <= 5), "Invalid theme identity or schema");
+    Check(ColorScheme(t.color_scheme) && (t.schema_version != 1 || t.color_scheme == "dark"),
+          "Unsupported theme color scheme or schema");
+    if (t.schema_version >= 3) {
+        ValidateMotion(t.motion);
+        Check(t.schema_version >= 4 || !t.motion.task_geometry,
+              "Task geometry requires theme schema 4");
+        Check(t.schema_version >= 5 || !t.motion.task_geometry ||
+                  !t.motion.task_geometry->panel_projection,
+              "Panel projection requires theme schema 5");
+    } else {
+        Check(t.motion == MotionSet{}, "Legacy themes cannot carry motion");
+    }
+    ValidateThemeAppearance(t);
 }
 
 std::vector<std::uint8_t> EncodeTheme(const ThemeSnapshot &t)

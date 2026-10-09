@@ -135,6 +135,10 @@ private:
         Count(node, owner.Source(), depth);
         PreparedNode out;
         out.kind = node.kind;
+        out.property_contract = node.property_contract;
+        out.model_contract = node.model_contract;
+        out.component_trace = node.component_trace;
+        out.origin = node.origin;
         out.bindings = node.bindings;
         out.theme_refs = node.theme_refs;
         out.transitions = node.transitions;

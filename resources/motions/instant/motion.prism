@@ -1,4 +1,4 @@
-MotionSet("instant", version: 1) {
+MotionSet("instant") {
     Timing("spatial", durationMs: 0, easing: "easeInOutCubic")
     Timing("feedback", durationMs: 0, easing: "easeOutCubic")
     Timing("taskEnter", durationMs: 0, easing: "easeOutCubic")

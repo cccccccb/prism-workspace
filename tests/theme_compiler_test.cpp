@@ -57,10 +57,19 @@ template <class F> void Reject(F callback)
     assert(rejected);
 }
 
+contracts::MotionSet test_motion;
+
+contracts::ThemeSnapshot Compile(std::string_view source, std::uint64_t generation = 0,
+                                 std::string_view scheme = "dark")
+{
+    return theme::CompileTheme(source, generation, scheme, &test_motion);
+}
+
 int main()
 {
     const auto root = tests::ResourceRoot() / "themes";
     const auto glass = theme::LoadTheme(root, "glass", 7);
+    test_motion = glass.motion;
     assert(glass.id == "glass" && glass.generation == 7 && glass.schema_version == 5 &&
            glass.color_scheme == "dark");
     const auto *window = contracts::FindThemeMaterial(glass, "window");
@@ -98,62 +107,47 @@ int main()
                contracts::ThemeColorValue(snapshot, "text"));
         assert(contracts::DecodeTheme(contracts::EncodeTheme(light)) == light);
     }
-    const auto source = Replace(Read(root / "glass/theme.prism"),
-                                "schemaVersion: 5, motion: \"prism\"", "schemaVersion: 2");
-    Reject([&] { theme::CompileTheme(Replace(source, "schemaVersion: 2", "schemaVersion: 3")); });
+    const auto source = Read(root / "glass/theme.prism");
+    Reject([&] { theme::CompileTheme(source); });
+    Reject([&] { Compile(Replace(source, "name:", "schemaVersion: 5, name:")); });
+    Reject([&] { Compile(Replace(source, "motion: \"prism\"", "motion: \"other\"")); });
+    Reject([&] { Compile(Replace(source, "blur: \"@blur_radius\"", "unknownBlur: 12")); });
     Reject([&] {
-        theme::CompileTheme(
-            Replace(source, "schemaVersion: 2", "schemaVersion: 2, schemaVersion: 2"));
+        Compile(Replace(source, "Number(\"blur_radius\", value: 16)",
+                        "Number(\"blur_radius\", value: 49)"));
     });
     Reject(
-        [&] { theme::CompileTheme(Replace(source, "blur: \"@blur_radius\"", "unknownBlur: 12")); });
+        [&] { Compile(Replace(source, "inputShape: \"bounds\"", "inputShape: \"automatic\"")); });
+    Reject([&] { Compile(Replace(source, "tint: \"@windowTint\"", "tint: \"@font_body\"")); });
+    Reject([&] { Compile(Replace(source, "tint: \"@windowTint\"", "tint: \"@missing\"")); });
+    Reject([&] { Compile(Replace(source, "shape: \"window\"", "shape: \"missing\"")); });
+    Reject([&] { Compile(Replace(source, "shape: \"window\"", "shape: \"panel\"")); });
     Reject([&] {
-        theme::CompileTheme(Replace(source, "Number(\"blur_radius\", value: 16)",
-                                    "Number(\"blur_radius\", value: 49)"));
+        Compile(Replace(source, "Number(\"font_body\", value: 14)",
+                        "Number(\"font_body\", value: \"@text\")"));
     });
     Reject([&] {
-        theme::CompileTheme(Replace(source, "inputShape: \"bounds\"", "inputShape: \"automatic\""));
-    });
-    Reject([&] {
-        theme::CompileTheme(Replace(source, "tint: \"@windowTint\"", "tint: \"@font_body\""));
-    });
-    Reject([&] {
-        theme::CompileTheme(Replace(source, "tint: \"@windowTint\"", "tint: \"@missing\""));
-    });
-    Reject(
-        [&] { theme::CompileTheme(Replace(source, "shape: \"window\"", "shape: \"missing\"")); });
-    Reject([&] { theme::CompileTheme(Replace(source, "shape: \"window\"", "shape: \"panel\"")); });
-    Reject([&] {
-        theme::CompileTheme(Replace(source, "Number(\"font_body\", value: 14)",
-                                    "Number(\"font_body\", value: \"@text\")"));
-    });
-    Reject([&] {
-        theme::CompileTheme(Replace(Replace(source, "Number(\"font_body\", value: 14)",
-                                            "Number(\"font_body\", value: \"@font_caption\")"),
-                                    "Number(\"font_caption\", value: 11)",
-                                    "Number(\"font_caption\", value: \"@font_body\")"));
+        Compile(Replace(Replace(source, "Number(\"font_body\", value: 14)",
+                                "Number(\"font_body\", value: \"@font_caption\")"),
+                        "Number(\"font_caption\", value: 11)",
+                        "Number(\"font_caption\", value: \"@font_body\")"));
     });
     auto duplicate = source;
     duplicate.insert(duplicate.rfind('}'), "Number(\"font_body\", value: 14)\n");
-    Reject([&] { theme::CompileTheme(duplicate); });
+    Reject([&] { Compile(duplicate); });
     auto unknown = source;
     unknown.insert(unknown.rfind('}'), "Unknown()\n");
-    Reject([&] { theme::CompileTheme(unknown); });
+    Reject([&] { Compile(unknown); });
     auto alias = source;
     alias.insert(alias.rfind('}'), "Number(\"alias\", value: \"@font_body\")\n");
-    assert(contracts::ThemeNumberValue(theme::CompileTheme(alias), "alias") == 14);
+    assert(contracts::ThemeNumberValue(Compile(alias), "alias") == 14);
 
-    // A schema-1 package keeps its original dark representation and cannot
-    // silently substitute it for a requested light palette.
     const auto base = WithoutPalettes(source);
-    const auto legacy = Replace(base, "schemaVersion: 2", "schemaVersion: 1");
-    const auto old = theme::CompileTheme(legacy, 5);
-    assert(old.schema_version == 1 && old.color_scheme == "dark");
-    assert(contracts::DecodeTheme(contracts::EncodeTheme(old)) == old);
-    Reject([&] { theme::CompileTheme(legacy, 5, "light"); });
-    Reject([&] { theme::CompileTheme(Replace(source, "schemaVersion: 2", "schemaVersion: 1")); });
-    Reject([&] { theme::CompileTheme(base, 5, "light"); });
-    Reject([&] { theme::CompileTheme(source, 5, "auto"); });
+    const auto dark_only = Compile(base, 5);
+    assert(dark_only.schema_version == 5 && dark_only.color_scheme == "dark");
+    assert(contracts::DecodeTheme(contracts::EncodeTheme(dark_only)) == dark_only);
+    Reject([&] { Compile(base, 5, "light"); });
+    Reject([&] { Compile(source, 5, "auto"); });
 
     auto palette_source = Replace(base, "tint: \"@windowTint\"", "tint: \"@windowAlias\"");
     palette_source.insert(palette_source.rfind('}'), R"(
@@ -168,8 +162,8 @@ int main()
             Number("font_body",value:16)
         }
     )");
-    const auto dark_alias = theme::CompileTheme(palette_source, 10);
-    const auto light_alias = theme::CompileTheme(palette_source, 11, "light");
+    const auto dark_alias = Compile(palette_source, 10);
+    const auto light_alias = Compile(palette_source, 11, "light");
     const contracts::Color light_window{244, 247, 252, 170};
     assert(contracts::FindThemeMaterial(light_alias, "window")->tint == light_window);
     assert(contracts::ThemeColorValue(light_alias, "windowAlias") == light_window);
@@ -185,7 +179,7 @@ int main()
     const auto invalid_palette = [&](std::string_view declaration) {
         auto candidate = base;
         candidate.insert(candidate.rfind('}'), declaration);
-        Reject([&] { theme::CompileTheme(candidate); });
+        Reject([&] { Compile(candidate); });
     };
     invalid_palette("Palette(\"auto\") {}\n");
     invalid_palette("Palette(\"light\") { Color(\"missing\",value:#FFFFFFFF) }\n");
@@ -198,14 +192,15 @@ int main()
                     "Color(\"text\",value:#000000FF) } }\n");
     invalid_palette("Palette(\"light\") { Color(\"text\",value:\"@missing\") }\n");
     invalid_palette("Palette(\"light\") { Number(\"font_body\",value:20000) }\n");
+    invalid_palette("Palette(\"light\") { Number(\"blur_radius\",value:49) }\n");
     auto explicit_dark = base;
     explicit_dark.insert(explicit_dark.rfind('}'),
                          "Palette(\"dark\") { Number(\"font_body\",value:15) }\n");
-    assert(contracts::ThemeNumberValue(theme::CompileTheme(explicit_dark), "font_body") == 15);
+    assert(contracts::ThemeNumberValue(Compile(explicit_dark), "font_body") == 15);
     auto negative = Replace(source, "Number(\"shadow_offset_y\", value: 4)",
                             "Number(\"shadow_offset_y\", value: -4)");
-    assert(theme::CompileTheme(negative).normal.shadow_y == -4);
-    Reject([&] { theme::CompileTheme(std::string(contracts::kMaxThemePayload + 1, 'A')); });
+    assert(Compile(negative).normal.shadow_y == -4);
+    Reject([&] { Compile(std::string(contracts::kMaxThemePayload + 1, 'A')); });
     Reject([&] { theme::LoadTheme(root, "../glass"); });
     Reject([&] { theme::LoadTheme(root, "does_not_exist"); });
 

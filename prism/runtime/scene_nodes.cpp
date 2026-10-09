@@ -20,6 +20,8 @@ std::unique_ptr<Scene::Node> Scene::MakeNode(Blueprint blueprint, std::size_t de
 
 std::unique_ptr<Scene::Node> Scene::MakeShallowNode(Blueprint blueprint, std::size_t depth)
 {
+    InitializeNodeModels(blueprint);
+
     auto node = std::make_unique<Node>();
     if (nodes_.size() >= 8192 || depth > 64) {
         throw std::length_error("Scene node limit");
@@ -32,6 +34,15 @@ std::unique_ptr<Scene::Node> Scene::MakeShallowNode(Blueprint blueprint, std::si
         throw std::invalid_argument("Invalid Blueprint node kind");
     }
     node->kind = blueprint.kind;
+    node->property_contract = std::move(blueprint.property_contract);
+    node->model_contract = std::move(blueprint.model_contract);
+    node->component_trace = std::move(blueprint.component_trace);
+    node->origin = blueprint.origin;
+    if (node->property_contract &&
+        node->property_contract->Catalog()->FindType(node->property_contract->Type())->kind !=
+            node->kind) {
+        throw std::invalid_argument("Blueprint primitive does not match its registered type");
+    }
     if (blueprint.contour_recipe) {
         if (blueprint.contour || !IsPopupKind(node->kind)) {
             throw std::invalid_argument(
@@ -42,7 +53,9 @@ std::unique_ptr<Scene::Node> Scene::MakeShallowNode(Blueprint blueprint, std::si
         node->contour_recipe = std::move(blueprint.contour_recipe);
     }
     if (blueprint.contour) {
-        if (!SupportsContour(node->kind)) {
+        if (!(node->property_contract
+                  ? node->property_contract->Catalog()->SupportsContour(node->kind)
+                  : SupportsContour(node->kind))) {
             throw std::invalid_argument("Contour is not supported by this component");
         }
         contracts::ValidateContour(*blueprint.contour);
@@ -50,7 +63,7 @@ std::unique_ptr<Scene::Node> Scene::MakeShallowNode(Blueprint blueprint, std::si
             std::make_shared<const contracts::Contour>(std::move(*blueprint.contour));
     }
     for (const auto &transition : blueprint.transitions) {
-        if (!SupportsTransition(node->kind, transition.property) ||
+        if (!NodeSupportsTransition(*node, transition.property) ||
             !(blueprint.allowed_properties & PropertyBit(transition.property)) ||
             transition.duration_ms > 10000 ||
             std::any_of(node->transitions.begin(), node->transitions.end(),
@@ -118,7 +131,7 @@ std::unique_ptr<Scene::Node> Scene::MakeShallowNode(Blueprint blueprint, std::si
                                  : "visible")}};
             for (const auto &value : values) {
                 if (!(node->allowed_properties & PropertyBit(value.id)) ||
-                    !scene_detail::ValidPropertyValue(value.id, value.value)) {
+                    !ValidNodeProperty(*node, value.id, value.value)) {
                     throw std::invalid_argument("Material is not supported by this component");
                 }
                 node->properties[value.id] = value.value;
@@ -127,7 +140,7 @@ std::unique_ptr<Scene::Node> Scene::MakeShallowNode(Blueprint blueprint, std::si
         }
     }
     for (auto &property : blueprint.properties) {
-        if (!scene_detail::ValidPropertyValue(property.id, property.value) ||
+        if (!ValidNodeProperty(*node, property.id, property.value) ||
             !(node->allowed_properties & PropertyBit(property.id))) {
             throw std::invalid_argument("Invalid Blueprint property");
         }
@@ -140,7 +153,9 @@ std::unique_ptr<Scene::Node> Scene::MakeShallowNode(Blueprint blueprint, std::si
             throw std::invalid_argument("Theme reference requires a theme snapshot: " + ref.name);
         }
         const auto value = ResolveThemeToken(*theme_, ref.name);
-        if (!value || !scene_detail::ValidPropertyValue(ref.target, *value) ||
+        const auto *descriptor = NodeProperty(*node, ref.target);
+        if (!descriptor || !(descriptor->sources & SourceBit(ValueSource::Theme)) || !value ||
+            !ValidNodeProperty(*node, ref.target, *value) ||
             !(node->allowed_properties & PropertyBit(ref.target))) {
             throw std::invalid_argument("Invalid theme token for property: " + ref.name);
         }
@@ -150,7 +165,9 @@ std::unique_ptr<Scene::Node> Scene::MakeShallowNode(Blueprint blueprint, std::si
         node->theme_refs.push_back(ref);
     }
     for (auto &binding : blueprint.bindings) {
-        if (binding.name.empty() || !FindProperty(binding.target) ||
+        const auto *descriptor = NodeProperty(*node, binding.target);
+        if (binding.name.empty() || !descriptor ||
+            !(descriptor->sources & SourceBit(ValueSource::Model)) ||
             !(node->allowed_properties & PropertyBit(binding.target))) {
             throw std::invalid_argument("Invalid Blueprint binding");
         }
@@ -191,6 +208,10 @@ Blueprint Scene::CurrentBlueprint(const Node &node) const
     result.state_rules = node.state_rules;
     result.gesture = node.gesture;
     result.allowed_properties = node.allowed_properties;
+    result.property_contract = node.property_contract;
+    result.model_contract = node.model_contract;
+    result.component_trace = node.component_trace;
+    result.origin = node.origin;
     result.theme_refs = node.theme_refs;
     for (const auto id : node.explicit_properties) {
         if (std::any_of(node.theme_refs.begin(), node.theme_refs.end(),
@@ -198,7 +219,7 @@ Blueprint Scene::CurrentBlueprint(const Node &node) const
             continue;
         }
         auto value = CurrentProperty(node, id);
-        if (scene_detail::ValidPropertyValue(id, value)) {
+        if (ValidNodeProperty(node, id, value)) {
             result.properties.push_back({id, std::move(value)});
         }
     }

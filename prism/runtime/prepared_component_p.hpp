@@ -7,10 +7,12 @@ namespace prism::runtime {
 
 struct PreparedComponent::Data {
     ComponentSource source;
+    CatalogLease catalog;
     PreparedNode root;
     std::vector<PreparedImage> images;
     std::size_t source_bytes{0};
     std::size_t node_count{0};
+    std::uint64_t property_contract_bytes{0};
 };
 
 struct SyntaxNode;
@@ -26,20 +28,15 @@ struct PreparedRegionPlaceholder {
 struct PreparedComponentAccess {
     static PreparedComponent Make(ComponentSource source, PreparedNode root,
                                   std::vector<PreparedImage> images, std::size_t bytes,
-                                  std::size_t nodes)
-    {
-        auto data = std::make_shared<PreparedComponent::Data>();
-        data->source = std::move(source);
-        data->root = std::move(root);
-        data->images = std::move(images);
-        data->source_bytes = bytes;
-        data->node_count = nodes;
-        return PreparedComponent(std::move(data));
-    }
+                                  std::size_t nodes, CatalogLease catalog = StandardDslCatalog());
 };
+
+void AppendPreparedLabel(PreparedNode &, const TypeDescriptor &,
+                         std::shared_ptr<const NodePropertyContract>);
 
 PreparedComponent
 PrepareVisualSyntax(const SyntaxNode &, ComponentSource, std::size_t bytes,
-                    std::span<const PreparedRegionPlaceholder> pending_regions = {});
+                    std::span<const PreparedRegionPlaceholder> pending_regions = {},
+                    CatalogLease catalog = StandardDslCatalog());
 
 } // namespace prism::runtime

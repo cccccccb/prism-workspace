@@ -1,0 +1,24 @@
+import Prism.Core as Core;
+import Prism.Controls as UI;
+import Prism.Loading as Load;
+import "./ui/Layout.prism" as Layout;
+import "./ui/Toolbar.prism" as Toolbar;
+import "res://org.prism.notes.widgets" as Notes;
+import resource "res://org.prism.notes/assets/cover.png" as Cover;
+
+component Content() {
+    Notes.Section(title: "Workspace") {
+        UI.Image(Cover, width: 240, height: 160)
+        UI.Text("Your notes stay in this workspace.", font: 14)
+    }
+}
+
+export document Master {
+    Load.Interface(layout: Layout.Root) {
+        Load.Binding(name: "document_title", type: Core.String, initial: "Notes")
+        Load.Unit(id: "toolbar",
+                  component: Toolbar.Toolbar(title: $document_title, saveAction: "save"),
+                  phase: Load.Critical)
+        Load.Unit(id: "content", component: Content(), phase: Load.Deferred)
+    }
+}

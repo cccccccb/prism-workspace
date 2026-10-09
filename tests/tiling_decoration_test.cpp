@@ -8,7 +8,9 @@
 #include "prism/decoration/tiling_window_decorator.hpp"
 #include "prism/wm/window.hpp"
 #include <cassert>
+#include <filesystem>
 #include <iostream>
+#include <unistd.h>
 #include <vector>
 
 using namespace prism;
@@ -171,7 +173,9 @@ void TestThemeAotCompilationAndLoading()
 
     // 2. Generate AOT binary
     compiler::BinaryGenerator gen;
-    std::string test_bin_path = "/tmp/test_amber.prismb";
+    const auto test_bin_path = (std::filesystem::temp_directory_path() /
+                                ("prism-test-amber-" + std::to_string(getpid()) + ".prismb"))
+                                   .string();
     assert(gen.WriteToFile(ast, test_bin_path));
 
     // 3. Load via BinaryThemeLoader
@@ -204,6 +208,8 @@ void TestThemeAotCompilationAndLoading()
     decorator->ApplyGeometry(b);
     assert(decorator->GetHeaderBounds().height == 36.0f);
     assert(decorator->GetHeaderBounds().x == 3.0f); // border width
+
+    assert(std::filesystem::remove(test_bin_path));
 
     std::cout << "  -> AOT Theme DSL Compilation & Zero-Copy Loading PASSED\n";
 }

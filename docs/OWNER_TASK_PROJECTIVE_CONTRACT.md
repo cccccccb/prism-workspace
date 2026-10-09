@@ -40,12 +40,13 @@ CPU与GLES共用同一Skia回放和完整3×3矩阵转换。祖先clip先建立�
 模糊半径。非矩形保持变换下的硬矩形clip仍完整修复。透视opacity层不提供未经证明的
 逆矩形提示，让Skia按当前clip分配；禁止用过小saveLayer bounds裁掉面板或阴影。
 
-## 4. DSL与版本兼容
+## 4. 当前 DSL 与投影契约
 
-MotionSet v3在v2的TaskPresentation中要求一个PanelProjection：
+当前 MotionSet 不写作者 version。可选 TaskPresentation 一旦声明，必须包含
+PanelHidden、OwnerOpen 和 PanelProjection 三个角色：
 
 ```prism
-MotionSet("prism", version: 3) {
+MotionSet("prism") {
     Timing("enter", durationMs: 180, easing: "easeOutCubic")
     Timing("exit", durationMs: 140, easing: "easeInCubic")
     Transition("task.open", timing: "enter")
@@ -65,9 +66,9 @@ rotateX按`angle = hiddenAngle * (1 - reveal)`回到0；distance固定。正角�
 部分远离观察者，形成上窄下宽的翻起。先绕PanelHidden的origin旋转并透视，再施加
 已有二维缩放/平移。Open Terminal为原始二维布局，无透视残留。
 
-Theme schema 5在schema 4尾部之后追加投影presence及两个double。旧schema 1–4
-编码字节不变；低版本明确拒绝新投影字段，禁止静默丢弃。v1/v2不允许PanelProjection，
-v3禁止缺失、重复或未知参数；instant仍可用v1、零时长和无几何配方。
+Theme 当前输出 schema 5 承载投影 presence 和两个 double；既有 wire codec 的必要
+检查保留，不新增协议编号。作者语法只使用当前契约，不按 MotionSet 版本选择规则。
+声明的 TaskPresentation 禁止角色缺失、重复及未知参数；instant 使用零时长且不声明几何。
 
 ## 5. 输入与验收边界
 

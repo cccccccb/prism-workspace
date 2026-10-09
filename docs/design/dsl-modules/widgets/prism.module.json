@@ -1,0 +1,18 @@
+{
+  "id": "org.prism.notes.widgets",
+  "requires": [
+    { "module": "Prism.Core" },
+    { "module": "Prism.Controls" }
+  ],
+  "exports": [
+    {
+      "name": "Section",
+      "kind": "component",
+      "source": "ui/Section.prism",
+      "symbol": "Section"
+    }
+  ],
+  "resources": [
+    { "authority": "org.prism.notes.widgets", "source": "." }
+  ]
+}

@@ -1,0 +1,11 @@
+import Prism.Core as Core;
+import Prism.Controls as UI;
+
+export component Section(title: Core.String, children: Core.Nodes = []) {
+    UI.Card(padding: 16, cornerRadius: 12) {
+        UI.VStack(spacing: 12) {
+            UI.Text($title, font: 16)
+            Core.Content($children)
+        }
+    }
+}

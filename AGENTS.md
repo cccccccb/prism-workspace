@@ -14,6 +14,14 @@ Read [docs/CODING_STYLE.md](docs/CODING_STYLE.md) before changing production cod
 - Run `python3 tools/check-code-style.py` and the tests relevant to changed behavior. Keep tests and
   probes out of production sources and packages.
 
+## Pre-release development
+
+Prism has not published a Release. Maintain one current development contract: do not add or bump
+product, SDK, module API, grammar, schema, package or ABI versions for internal refactors. Migrate
+producers, consumers, resources and tests together; do not add historical compatibility layers.
+Keep existing version values and required external protocol checks. Runtime generations, sequences
+and content hashes remain necessary identities. See [docs/RELEASE_POLICY.md](docs/RELEASE_POLICY.md).
+
 For third-party Prism application UI/package work, use the project skill at
 [docs/skills/prism-app-ui/SKILL.md](docs/skills/prism-app-ui/SKILL.md). It routes to current visual,
 Host/DSL/module contracts and a standalone starter; see [docs/README.md](docs/README.md) for the

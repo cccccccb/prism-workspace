@@ -87,10 +87,12 @@ struct PreparedUnit {
 // Syntax and semantic compilation only: no filesystem reads, Scene, theme,
 // platform handles or resource registration. Ordinary visual input is legacy.
 LoadPlan CompileLoadPlan(std::string_view source, ComponentSource metadata,
-                         std::filesystem::path package_root);
-// Header recognition never parses the visual body. Legacy preparation can run
-// through the same compiler adapter exactly once before creating its plan.
-bool IsInterfaceSource(std::string_view source, ComponentSource metadata = {});
+                         std::filesystem::path package_root,
+                         CatalogLease catalog = StandardDslCatalog());
+// Shorthand header recognition avoids parsing the visual body. Explicit document
+// declarations pass through the same document parser and single-root extraction.
+bool IsInterfaceSource(std::string_view source, ComponentSource metadata = {},
+                       CatalogLease catalog = StandardDslCatalog());
 // Metadata identifies the read request; cached IR may carry a different origin.
 LoadPlan CompileLegacyLoadPlan(const PreparedComponent &, ComponentSource metadata,
                                std::filesystem::path package_root);

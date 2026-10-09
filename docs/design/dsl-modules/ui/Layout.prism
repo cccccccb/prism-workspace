@@ -1,0 +1,9 @@
+import Prism.Controls as UI;
+import Prism.Loading as Load;
+
+export component Root() {
+    UI.VStack(spacing: 12, padding: 16) {
+        Load.Slot(component: "toolbar", height: 60)
+        Load.Slot(component: "content", flex: 1)
+    }
+}

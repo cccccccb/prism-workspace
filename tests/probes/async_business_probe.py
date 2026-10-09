@@ -15,7 +15,7 @@ import time
 
 
 INTERFACE = '''
-Interface(version:2,layout:"layout.prism") {
+Interface(layout:"layout.prism") {
     Binding(name:"status",type:"string",initial:"Business starting")
     Binding(name:"progress",type:"number",initial:0)
     Component(id:"main",source:"main.prism",phase:"critical")

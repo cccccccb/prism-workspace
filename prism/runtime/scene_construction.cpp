@@ -19,11 +19,13 @@ struct SceneConstruction::Impl {
 };
 
 SceneConstruction::SceneConstruction(Blueprint root, ShapeText shaper, contracts::ResourceId font,
-                                     std::optional<contracts::ThemeSnapshot> theme)
+                                     std::optional<contracts::ThemeSnapshot> theme,
+                                     BindingValues initial_models)
     : impl_(std::make_unique<Impl>())
 {
     impl_->scene.reset(
         new Scene(Scene::EmptyConstruction{}, std::move(shaper), font, std::move(theme)));
+    impl_->scene->model_values_ = std::move(initial_models);
     impl_->pending.push_back({std::move(root), nullptr, 1});
 }
 

@@ -1,0 +1,9 @@
+import Prism.Core as Core;
+import Prism.Controls as UI;
+
+export component Toolbar(title: Core.String, saveAction: Core.Action) {
+    UI.HStack(spacing: 12, padding: 12) {
+        UI.Text($title, font: 18)
+        UI.IconButton("save", action: $saveAction, width: 36, height: 36)
+    }
+}

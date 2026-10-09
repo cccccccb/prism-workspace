@@ -76,8 +76,9 @@ Wayland/EGL/Skia 前端、不运行第二个 SDK 主循环。若框架缺通用�
 | 动画/交互源码 | Paint Transition + 连续手势 | `.transition`、InteractionTarget/Visual、受限 `.state` 与 `.gesture`；发布包是否包含以实际构建为准 |
 | manifest `format_version` | 整数 `1` | 应用目录包结构 |
 | manifest `runtime_abi` | 整数 `1` | 业务 C ABI；可选尾字段靠 struct_size 协商 |
-| Interface `version` | 数字 `2` | 多区域加载声明 |
-| Theme `schemaVersion` | `2` | 材料与独立 Palette；旧 v1 主题仅 dark |
+| Interface 作者语法 | 无 `version` 参数 | 当前域描述符定义多区域加载声明；输出编号保持现值 |
+| MotionSet 作者语法 | 无 `version` 参数 | 注册式静态 Timing/Transition；可选完整 TaskPresentation |
+| Theme 作者语法 | 无 `schemaVersion` 参数 | 注册式材料与 Palette；必须声明实际 MotionSet；输出编号保持 5 |
 | 应用 `version` | 应用自定非空字符串 | 当前不强制 SemVer；建议遵循清晰的版本约定 |
 
 **当前可使用：** HStack/VStack/Card、Text、Image、Icon、Button、IconButton、Separator、
@@ -137,7 +138,7 @@ counter_app/
 ├── manifest.json
 ├── counter.so
 ├── preview.prism
-├── master.prism          Interface v2：状态和加载图
+├── master.prism          Interface：状态和加载图
 ├── layout.prism          稳定外部结构和 Slot
 ├── ui/
 │   ├── header.prism
@@ -191,7 +192,7 @@ manifest 最大 64 KiB、深度不超过 16，拒绝重复键、未知字段、�
 
 ### 5.1 三种文件各自表达什么
 
-- `master.prism` 声明 Interface v2 的 binding 和 Component。
+- `master.prism` 声明 Interface 的 binding 和 Component。
 - `layout.prism` 定义外部结构、尺寸约束、稳定 Slot 与占位内容。
 - `ui/*.prism` 每个提供一棵普通视觉树，使用声明过的 binding 和主题引用。
 - `preview.prism` 提供轻量普通视觉树，不依赖业务模块完成初始化。
@@ -202,7 +203,7 @@ manifest 最大 64 KiB、深度不超过 16，拒绝重复键、未知字段、�
 ### 5.2 typed binding
 
 ```prism
-Interface(version: 2, layout: "layout.prism") {
+Interface(layout: "layout.prism") {
     Binding(name: "status", type: "string", initial: "Preparing")
     Binding(name: "progress", type: "number", initial: 0)
     Binding(name: "busy", type: "bool", initial: true)
@@ -296,7 +297,7 @@ Host 当前同步读取/准备轻量 Preview，因此其文件与内容应保持
 创建一个任务。critical 是可操作首屏需要的区域，deferred 是首屏之后可挂载的区域。
 
 ```prism
-Interface(version: 2, layout: "layout.prism") {
+Interface(layout: "layout.prism") {
     Binding(name: "status", type: "string", initial: "Preparing")
     Component(id: "header", source: "ui/header.prism", phase: "critical")
     Component(id: "controls", source: "ui/controls.prism", phase: "critical")
@@ -674,7 +675,7 @@ prism-invoker counter_app --new
 现有仓库依据包括 `tests/client_app_templates_test.cpp`、`tests/load_plan_test.cpp`、
 `tests/module_work_test.cpp` 和 `tests/probes/`。它们不是现成任意应用命令行校验器，
 按实际接口编写对应 app 验证。旧 `prism-compiler` 属于独立 AOT 工具，不能作为
-Interface v2 的统一验证命令。
+Interface 的统一验证命令。
 
 测试/fixture/probe 放开发者的 tests 或独立诊断目录，生产包只包含实际模块、DSL
 与资源。这个 SKILL 和其模板也不加入 Prism deb。构建及 CPU 验证按需要运行，

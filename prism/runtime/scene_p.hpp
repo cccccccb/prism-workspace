@@ -2,6 +2,7 @@
 #include "prism/animation/timeline.hpp"
 #include "prism/contracts/panel_contour.hpp"
 #include "prism/runtime/dsl_schema.hpp"
+#include "prism/runtime/node_property_contract.hpp"
 #include "prism/runtime/presentation.hpp"
 #include "prism/runtime/scene.hpp"
 #include "prism/runtime/text_buffer.hpp"
@@ -37,6 +38,10 @@ struct Scene::Node {
     std::set<DslProperty> explicit_properties;
     std::vector<ThemeRef> theme_refs;
     std::uint64_t allowed_properties{UINT64_MAX};
+    std::shared_ptr<const NodePropertyContract> property_contract;
+    std::shared_ptr<const ComponentModelContract> model_contract;
+    std::shared_ptr<const ComponentTrace> component_trace;
+    std::optional<ComponentNodeOrigin> origin;
     TextBuffer editor;
     std::vector<std::pair<std::size_t, contracts::LogicalRect>> text_cells;
     std::string text;

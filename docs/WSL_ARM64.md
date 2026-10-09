@@ -302,3 +302,19 @@ as the next development baseline; no additional per-case visual or FPS result wa
 
 Evidence and explicit stop/VT restoration commands:
 `/home/ss/build/prism/validation/physical-2fb9bf89ba34899a-20261009T041557Z/REPORT.md`.
+
+
+### 2026-10-09 D5b typed preparation and owner model contracts
+
+WSL GCC14 full build completed with 239 ARM64 ELF artifacts. The new target gate ran on the Pi
+in parallel with that full build; the same frozen source then passed 52/52 relevant native CPU gates.
+The private RAM payload verified 70 files / 120,571,474 bytes before and after the round, with only
+case dependencies checked before each case. No installed desktop/service, original checkout, old
+build cache or Windows backup was replaced. The user-authorized current-power acknowledgement is
+recorded explicitly in the private runner, without changing global tool defaults; health samples are
+retained. This is not full CTest, Wayland/V3D, visual or animation FPS acceptance.
+
+Evidence: `/home/ss/build/prism/validation/dsl-preparation-b601b442c524bbda-20261009T130929Z/REPORT.md`.
+Frozen source: `b601b442c524bbda12a7af51853349306aef10058e58d45da32aae4d5d90d510`.
+Only Markdown evidence was added after acceptance; non-Markdown inputs were verified unchanged.
+A later deployment needs a fresh build record including those documentation changes.

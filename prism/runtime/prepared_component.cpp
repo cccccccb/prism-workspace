@@ -1,13 +1,26 @@
 #include "prism/runtime/prepared_component.hpp"
 #include "prepared_component_p.hpp"
+#include "prism/runtime/node_property_contract.hpp"
 #include <initializer_list>
+#include <set>
 #include <utility>
 #include <variant>
 
 namespace prism::runtime {
+CatalogLease PreparedComponent::Catalog() const
+{
+    return GetData().catalog;
+}
+
 namespace {
 std::string DiagnosticText(const LoadDiagnostic &diagnostic)
 {
+    if (diagnostic.span) {
+        const auto &begin = diagnostic.span->begin;
+        const auto &path = diagnostic.source.source_path;
+        return (path.empty() ? "<memory>" : path) + ":" + std::to_string(begin.line) + ":" +
+               std::to_string(begin.column) + ": " + diagnostic.message;
+    }
     if (diagnostic.line > 0) {
         return "DSL line " + std::to_string(diagnostic.line) + ": " + diagnostic.message;
     }
@@ -44,6 +57,10 @@ Blueprint LinkNode(const PreparedNode &node, const std::vector<contracts::Resour
     result.region = node.region;
     result.region_mounted = node.region_mounted;
     result.allowed_properties = node.allowed_properties;
+    result.property_contract = node.property_contract;
+    result.model_contract = node.model_contract;
+    result.component_trace = node.component_trace;
+    result.origin = node.origin;
     result.bindings = node.bindings;
     result.theme_refs = node.theme_refs;
     result.transitions = node.transitions;
@@ -123,11 +140,63 @@ std::uint64_t NodeBytes(const PreparedNode &node) noexcept
     return bytes;
 }
 
+void CountContracts(const PreparedNode &node, std::set<const NodePropertyContract *> &contracts)
+{
+    if (node.property_contract) {
+        contracts.insert(node.property_contract.get());
+    }
+    for (const auto &child : node.children) {
+        CountContracts(child, contracts);
+    }
+}
+
+void CountComponentContracts(const PreparedNode &node,
+                             std::set<const ComponentModelContract *> &models,
+                             std::set<const ComponentTrace *> &traces)
+{
+    if (node.model_contract) {
+        models.insert(node.model_contract.get());
+    }
+    if (node.component_trace) {
+        traces.insert(node.component_trace.get());
+    }
+    for (const auto &child : node.children) {
+        CountComponentContracts(child, models, traces);
+    }
+}
+
 struct RetentionPair {
     std::shared_ptr<const void> previous;
     std::shared_ptr<const void> current;
 };
 } // namespace
+
+PreparedComponent PreparedComponentAccess::Make(ComponentSource source, PreparedNode root,
+                                                std::vector<PreparedImage> images,
+                                                std::size_t bytes, std::size_t nodes,
+                                                CatalogLease catalog)
+{
+    std::set<const NodePropertyContract *> contracts;
+    CountContracts(root, contracts);
+    auto data = std::make_shared<PreparedComponent::Data>();
+    data->source = std::move(source);
+    data->catalog = std::move(catalog);
+    data->root = std::move(root);
+    data->images = std::move(images);
+    data->source_bytes = bytes;
+    data->node_count = nodes;
+    data->property_contract_bytes = contracts.size() * (sizeof(NodePropertyContract) + 32);
+    std::set<const ComponentModelContract *> models;
+    std::set<const ComponentTrace *> traces;
+    CountComponentContracts(data->root, models, traces);
+    for (const auto *model : models) {
+        data->property_contract_bytes += model->RetainedBytes();
+    }
+    for (const auto *trace : traces) {
+        data->property_contract_bytes += trace->RetainedBytes();
+    }
+    return PreparedComponent(std::move(data));
+}
 
 LoadFailure::LoadFailure(LoadDiagnostic diagnostic)
     : std::runtime_error(DiagnosticText(diagnostic)), diagnostic_(std::move(diagnostic))
@@ -187,7 +256,8 @@ std::uint64_t PreparedComponent::RetainedBytes() const noexcept
         return 0;
     }
     std::uint64_t bytes = sizeof(Data) + 256 + MetadataBytes(data_->source) +
-                          NodeBytes(data_->root) + data_->images.capacity() * sizeof(PreparedImage);
+                          NodeBytes(data_->root) + data_->property_contract_bytes +
+                          data_->images.capacity() * sizeof(PreparedImage);
     for (const auto &image : data_->images) {
         bytes += image.uri.capacity();
     }

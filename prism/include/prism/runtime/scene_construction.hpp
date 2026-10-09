@@ -11,7 +11,8 @@ namespace prism::runtime {
 class SceneConstruction {
 public:
     SceneConstruction(Blueprint, ShapeText, contracts::ResourceId font = {},
-                      std::optional<contracts::ThemeSnapshot> theme = {});
+                      std::optional<contracts::ThemeSnapshot> theme = {},
+                      BindingValues initial_models = {});
     ~SceneConstruction();
     SceneConstruction(const SceneConstruction &) = delete;
     SceneConstruction &operator=(const SceneConstruction &) = delete;

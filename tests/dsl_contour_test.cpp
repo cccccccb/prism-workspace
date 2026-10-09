@@ -36,7 +36,8 @@ std::string Card(std::string_view contour)
     return "Card(width:80,height:64) { " + std::string(contour) + " Text(\"Body\") }";
 }
 
-void Reject(std::string_view source, std::string_view expected, int line = 0)
+void Reject(std::string_view source, std::string_view expected, int line = 0,
+            LoadStage stage = LoadStage::Semantic)
 {
     bool rejected = false;
     try {
@@ -44,7 +45,11 @@ void Reject(std::string_view source, std::string_view expected, int line = 0)
     } catch (const LoadFailure &error) {
         rejected = true;
         const auto &diagnostic = error.Diagnostic();
-        assert(diagnostic.stage == LoadStage::Semantic);
+        if (diagnostic.stage != stage) {
+            std::fprintf(stderr, "source: %.*s\nactual: %s\n", int(source.size()), source.data(),
+                         error.what());
+        }
+        assert(diagnostic.stage == stage);
         assert(diagnostic.source.component_id == origin.component_id);
         assert(diagnostic.source.source_path == origin.source_path);
         assert(diagnostic.source.source_version == origin.source_version);
@@ -180,11 +185,12 @@ void CheckRejections()
     Reject("ScrollView { Visual(scrollPart:\"thumb\") { " + std::string(rectangle) + " } }",
            "generated Slider/ScrollView Visual parts");
     Reject(Card(std::string(rectangle) + std::string(rectangle)), "duplicate Contour");
-    Reject("Card.contour($path)", "unsupported client DSL modifier: contour");
-    Reject("InteractionTarget { Visual.state(when:\"hovered\",scope:\"target\",contour:0) }",
-           "state property not supported");
+    Reject("Card().contour($path)", "unsupported client DSL modifier: contour");
+    // State properties now use the ordinary binder's unknown-property diagnostic.
+    Reject("InteractionTarget { Visual().state(when:\"hovered\",scope:\"target\",contour:0) }",
+           "unknown property: contour");
     Reject("InteractionTarget { "
-           "Visual.transition(property:\"contour\",durationMs:100,easing:\"linear\") }",
+           "Visual().transition(property:\"contour\",durationMs:100,easing:\"linear\") }",
            "property cannot transition");
     Reject(Card("Contour(space:\"normalized\") { Move(x:0,y:0) Line(x:1,y:0) Line(x:0,y:1) }"),
            "normalized is unsupported");
@@ -195,7 +201,7 @@ void CheckRejections()
     Reject(Card("Contour(foo:1) {}"), "unknown or positional Contour field");
     Reject(Card("Contour(\"local\") {}"), "unknown or positional Contour field");
     Reject(Card("Contour(space:\"local\",space:\"local\") {}"), "duplicate Contour field");
-    Reject(Card("Contour.background(#FFFFFFFF)"), "do not accept modifiers");
+    Reject(Card("Contour().background(#FFFFFFFF)"), "do not accept modifiers");
     Reject(Card("Contour {}"), "initial Move and path segments");
     Reject(Card("Contour { Line(x:0,y:0) }"), "must start with Move");
     Reject(Card("Contour { Move(x:0,y:0) Move(x:1,y:1) }"), "exactly one initial Move");
@@ -222,7 +228,7 @@ void CheckRejections()
     }
     Reject(
         Card("Contour { Move(x:" + std::string(400, '9') + ",y:0) Line(x:4,y:0) Line(x:0,y:4) }"),
-        "finite numeric literal");
+        "out-of-range number", 0, LoadStage::Syntax);
     Reject("Card {\n Contour {\n Move(x:$point,y:0)\n Line(x:4,y:0)\n Line(x:0,y:4)\n }\n}",
            "finite numeric literal", 3);
     Reject(Card("Contour { Move(x:0,y:0) Line(x:4,y:4) Line(x:0,y:4) Line(x:4,y:0) }"),
@@ -241,7 +247,7 @@ void CheckRejections()
 void CheckComposition(bool geometry_before)
 {
     const auto plan = CompileLoadPlan(R"(
-        Interface(version:2,layout:"ui/layout.prism") {
+        Interface(layout:"ui/layout.prism") {
             Component(id:"first",source:"ui/first.prism",phase:"critical")
             Component(id:"second",source:"ui/second.prism",phase:"critical")
         }

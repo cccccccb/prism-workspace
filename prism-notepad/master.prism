@@ -1,4 +1,4 @@
-Interface(version: 2, layout: "layout.prism") {
+Interface(layout: "layout.prism") {
     Binding(name: "title", type: "string", initial: "")
     Binding(name: "path", type: "string", initial: "")
     Binding(name: "status", type: "string", initial: "")

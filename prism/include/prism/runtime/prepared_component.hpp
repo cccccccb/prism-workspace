@@ -1,5 +1,8 @@
 #pragma once
+#include "prism/runtime/component_contract.hpp"
 
+#include "prism/compiler/source.hpp"
+#include "prism/runtime/dsl_catalog.hpp"
 #include "prism/runtime/gesture_spec.hpp"
 #include <optional>
 
@@ -29,6 +32,7 @@ struct LoadDiagnostic {
     ComponentSource source;
     int line{0};
     std::string message;
+    std::optional<compiler::SourceSpan> span{};
 };
 
 class LoadFailure : public std::runtime_error {
@@ -70,6 +74,10 @@ struct PreparedNode {
     std::optional<AttachedPanelRecipe> contour_recipe;
     std::uint64_t allowed_properties{UINT64_MAX};
     std::vector<PreparedNode> children;
+    std::shared_ptr<const NodePropertyContract> property_contract;
+    std::shared_ptr<const ComponentModelContract> model_contract;
+    std::shared_ptr<const ComponentTrace> component_trace;
+    std::optional<ComponentNodeOrigin> origin;
     int line{1};
     // Named mount wrapper. Only the layout compiler/composer assigns this;
     // ordinary visual DSL cannot invent a region or a live node identity.
@@ -90,6 +98,7 @@ public:
     const ComponentSource &Source() const;
     const PreparedNode &Root() const;
     std::span<const PreparedImage> Images() const;
+    CatalogLease Catalog() const;
     std::size_t SourceBytes() const;
     std::size_t NodeCount() const;
     std::uint64_t RetainedBytes() const noexcept;
@@ -102,12 +111,13 @@ private:
     std::shared_ptr<const Data> data_;
     std::shared_ptr<const void> retention_;
 
-    friend PreparedComponent PrepareComponent(std::string_view, ComponentSource);
+    friend PreparedComponent PrepareComponent(std::string_view, ComponentSource, CatalogLease);
     friend struct PreparedComponentAccess;
 };
 
 // CPU-only, owning and immutable. Theme names remain references until installation.
-PreparedComponent PrepareComponent(std::string_view source, ComponentSource source_info = {});
+PreparedComponent PrepareComponent(std::string_view source, ComponentSource source_info = {},
+                                   CatalogLease catalog = {});
 
 // Call on the resource owner's thread after preparation has succeeded completely.
 Blueprint LinkComponent(const PreparedComponent &prepared, ResolveImage resolve_image = {});

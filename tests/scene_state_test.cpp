@@ -509,7 +509,7 @@ void CheckRegionStateLifetimes()
 void CheckMalformedBlueprint()
 {
     auto source = ParseBlueprint(R"(
-        InteractionTarget { Visual.state(when:"hovered",scope:"target",scaleX:1.2) }
+        InteractionTarget { Visual().state(when:"hovered",scope:"target",scaleX:1.2) }
     )");
     source.children[0].state_rules[0].condition = static_cast<StateCondition>(999);
     bool rejected = false;

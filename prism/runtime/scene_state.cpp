@@ -52,16 +52,17 @@ void Scene::PrepareNodeStates(Node &node, std::vector<StateRule> rules)
                 throw std::invalid_argument("State theme reference requires a theme snapshot");
             }
             const auto value = ResolveThemeToken(*theme_, ref.name);
-            if (!value) {
+            const auto *descriptor = NodeProperty(node, ref.target);
+            if (!descriptor || !(descriptor->sources & SourceBit(ValueSource::Theme)) || !value) {
                 throw std::invalid_argument("Unknown state theme token: " + ref.name);
             }
             resolved.properties.push_back({ref.target, *value});
         }
         for (const auto &assignment : resolved.properties) {
             const auto property = assignment.id;
-            if (!SupportsState(node.kind, property) ||
+            if (!NodeSupportsState(node, property) ||
                 !(node.allowed_properties & PropertyBit(property)) ||
-                !scene_detail::ValidPropertyValue(property, assignment.value)) {
+                !ValidNodeProperty(node, property, assignment.value)) {
                 throw std::invalid_argument("Invalid Blueprint state property");
             }
             auto &conditions = writers[property];

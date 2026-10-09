@@ -7,7 +7,25 @@ target_link_libraries(prism_task_budget PUBLIC Threads::Threads)
 target_include_directories(prism_task_budget PUBLIC "${CMAKE_CURRENT_LIST_DIR}/../include")
 target_compile_features(prism_task_budget PUBLIC cxx_std_20)
 
-add_library(prism_dsl_schema STATIC dsl_schema.cpp)
+add_library(prism_dsl_schema STATIC
+    dsl_schema.cpp
+    dsl_catalog.cpp
+    dsl_catalog_builder.cpp
+    value_contract.cpp
+    dsl_value_catalog.cpp
+    dsl_standard_values.cpp
+    dsl_extension_catalog.cpp
+    dsl_standard_extensions.cpp
+    dsl_geometry_catalog.cpp
+    dsl_standard_geometry.cpp
+    dsl_domain_catalog.cpp
+    dsl_standard_domains.cpp
+    dsl_standard_theme.cpp
+    dsl_standard_motion.cpp
+    node_property_contract.cpp
+    component_contract.cpp
+    dsl_standard_properties.cpp
+    dsl_standard_types.cpp)
 target_link_libraries(prism_dsl_schema PUBLIC prism_contracts)
 target_include_directories(prism_dsl_schema PUBLIC "${CMAKE_CURRENT_LIST_DIR}/../include")
 target_compile_features(prism_dsl_schema PUBLIC cxx_std_20)
@@ -70,6 +88,7 @@ add_library(prism_client_scene STATIC
     scene_text.cpp
     scene_text_layout.cpp
     scene.cpp
+    scene_models.cpp
     scene_contour.cpp
     scene_contour_recipe.cpp
     scene_input.cpp
@@ -84,6 +103,7 @@ add_library(prism_client_scene STATIC
     scene_construction.cpp
     scene_transaction.cpp
     scene_properties.cpp
+    scene_property_contract.cpp
     scene_regions.cpp
     scene_task_paint.cpp
     scene_snapshot.cpp
@@ -102,10 +122,12 @@ target_compile_features(prism_client_scene PUBLIC cxx_std_20)
 # renderer never need to include AST, parser, or legacy prism_core headers.
 add_library(prism_client_dsl STATIC
     dsl_frontend.cpp
+    property_binder.cpp
+    extension_binder.cpp
     dsl_tooltip.cpp
-    dsl_contour.cpp
-    dsl_contour_recipe.cpp
-    prepared_component.cpp)
+    geometry_fields.cpp
+    geometry_binder.cpp
+    prepared_component.cpp prepared_label.cpp)
 target_link_libraries(prism_client_dsl PUBLIC prism_dsl_schema prism_dsl_syntax prism_theme_contract prism_contour_contract)
 target_include_directories(prism_client_dsl PUBLIC "${CMAKE_CURRENT_LIST_DIR}/../include")
 
@@ -177,7 +199,36 @@ if(PRISM_ENABLE_GLES AND PRISM_SKIA_ROOT)
 endif()
 
 # Pure Interface/Slot compilation and immutable critical composition.
-add_library(prism_load_plan STATIC load_plan.cpp load_layout.cpp load_composition.cpp)
-target_link_libraries(prism_load_plan PUBLIC prism_client_dsl)
+add_library(prism_dsl_domain STATIC domain_binder.cpp)
+target_link_libraries(prism_dsl_domain PUBLIC prism_dsl_schema prism_dsl_syntax)
+target_compile_features(prism_dsl_domain PUBLIC cxx_std_20)
+
+add_library(prism_load_plan STATIC load_plan.cpp loading_domain_handler.cpp load_layout.cpp load_composition.cpp)
+target_link_libraries(prism_load_plan PUBLIC prism_client_dsl prism_dsl_domain)
 target_include_directories(prism_load_plan PUBLIC "${CMAKE_CURRENT_LIST_DIR}/../include")
 target_compile_features(prism_load_plan PUBLIC cxx_std_20)
+
+# Source/module analysis has no Scene, renderer, Wayland or native plugin initialization.
+find_package(OpenSSL REQUIRED COMPONENTS Crypto)
+add_library(prism_dsl_module STATIC
+    dsl_source.cpp dsl_directory_source.cpp dsl_catalog_digest.cpp
+    dsl_module_json.cpp dsl_module_index.cpp dsl_module_graph.cpp dsl_module_scope.cpp
+    dsl_module_lock.cpp dsl_module_lock_json.cpp dsl_module_lock_validate.cpp)
+target_link_libraries(prism_dsl_module PUBLIC prism_dsl_syntax prism_dsl_schema
+    PRIVATE nlohmann_json::nlohmann_json OpenSSL::Crypto)
+target_compile_features(prism_dsl_module PUBLIC cxx_std_20)
+
+# Immutable module semantics; lowering/template expansion is a separate stage.
+add_library(prism_dsl_semantic STATIC dsl_typed_module.cpp dsl_typed_expression.cpp dsl_typed_node.cpp dsl_typed_content.cpp dsl_typed_extension.cpp dsl_typed_geometry.cpp dsl_typed_domain.cpp)
+target_link_libraries(prism_dsl_semantic PUBLIC prism_dsl_module prism_client_dsl prism_load_plan prism_theme_domain prism_motion_domain)
+target_compile_features(prism_dsl_semantic PUBLIC cxx_std_20)
+
+# Pure typed template expansion; live Scene/resource linking is a later owner stage.
+add_library(prism_dsl_expansion STATIC dsl_component_expansion.cpp dsl_component_values.cpp dsl_component_nodes.cpp)
+target_link_libraries(prism_dsl_expansion PUBLIC prism_dsl_semantic)
+target_compile_features(prism_dsl_expansion PUBLIC cxx_std_20)
+
+# AST-free prepared output; no Scene, Wayland, renderer or resource owner.
+add_library(prism_dsl_preparation STATIC dsl_component_preparation.cpp dsl_component_models.cpp)
+target_link_libraries(prism_dsl_preparation PUBLIC prism_dsl_expansion prism_client_dsl)
+target_compile_features(prism_dsl_preparation PUBLIC cxx_std_20)

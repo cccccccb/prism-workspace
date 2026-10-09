@@ -15,7 +15,7 @@ bool Scene::ApplyTheme(const contracts::ThemeSnapshot &theme, std::string *diagn
             }
             return true;
         }
-        Scene candidate(CurrentBlueprint(*root_), shaper_, font_, theme);
+        Scene candidate(CurrentBlueprint(*root_), shaper_, font_, theme, model_values_);
         CopyResources(*root_, *candidate.root_);
         ValidateCandidate(candidate, {});
         std::vector<std::pair<Node *, Node *>> pairs;
@@ -34,7 +34,10 @@ bool Scene::ApplyTheme(const contracts::ThemeSnapshot &theme, std::string *diagn
                 if (property != DslProperty::Material &&
                     CurrentProperty(*live, property) !=
                         candidate.CurrentProperty(*prepared, property)) {
-                    affected = affected | FindProperty(property)->affects;
+                    const auto *descriptor = NodeProperty(*live, property);
+                    if (descriptor) {
+                        affected = affected | descriptor->affects;
+                    }
                 }
             }
         }

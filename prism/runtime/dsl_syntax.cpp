@@ -1,188 +1,132 @@
-#include "prism/runtime/dsl_syntax.hpp"
-#include "prism/compiler/error.hpp"
-#include "prism/compiler/lexer.hpp"
-#include <stdexcept>
-#include <string>
+#include "dsl_syntax_p.hpp"
 #include <utility>
 
-namespace prism::runtime {
-namespace {
-using compiler::Token;
+namespace prism::runtime::syntax_detail {
 using compiler::TokenType;
 
-class SyntaxParser {
-public:
-    explicit SyntaxParser(std::vector<Token> tokens) : tokens_(std::move(tokens))
-    {
+SyntaxValue DocumentParser::ParseValue(unsigned depth, bool constant)
+{
+    if (++value_count_ > 65536 || depth > 64) {
+        Error("value nesting or count exceeds limit");
     }
-
-    SyntaxNode Parse()
-    {
-        auto root = ParseNode();
-        Require(TokenType::EndOfFile, "unexpected input after root component");
-        return root;
-    }
-
-private:
-    const Token &Current() const
-    {
-        return tokens_.at(index_);
-    }
-
-    const Token &Next() const
-    {
-        return tokens_.at(index_ + 1);
-    }
-
-    bool Is(TokenType type) const
-    {
-        return Current().type == type;
-    }
-
-    bool Match(TokenType type)
-    {
-        if (!Is(type)) {
-            return false;
+    const auto start = Current().span;
+    SyntaxValue result;
+    if (Is(TokenType::StringLiteral)) {
+        result.data = Require(TokenType::StringLiteral, "string expected").text;
+    } else if (Is(TokenType::DollarIdentifier)) {
+        if (constant) {
+            Error("constant expression cannot contain a binding");
         }
-        ++index_;
-        return true;
-    }
-
-    [[noreturn]] void Error(const std::string &message) const
-    {
-        throw compiler::CompilerError(Current().line, message);
-    }
-
-    Token Require(TokenType type, const std::string &message)
-    {
-        if (!Is(type)) {
-            Error(message);
+        const auto token = Require(TokenType::DollarIdentifier, "binding expected");
+        SyntaxName name{token.text, token.span};
+        ParseNameTail(name);
+        result.data = BindingValue{std::move(name.text)};
+    } else if (Keyword("true") || Keyword("false")) {
+        result.data = MatchKeyword("true");
+        if (!std::get<bool>(result.data)) {
+            RequireKeyword("false");
         }
-        return tokens_[index_++];
-    }
-
-    SyntaxValue ParseValue(unsigned depth = 0)
-    {
-        if (++value_count_ > 65536) {
-            Error("AST value count exceeds limit of 65536");
-        }
-        if (depth > 64) {
-            Error("value nesting exceeds limit");
-        }
-        if (Is(TokenType::StringLiteral)) {
-            return {{Require(TokenType::StringLiteral, "string expected").text}};
-        }
-        if (Is(TokenType::DollarIdentifier)) {
-            auto token = Require(TokenType::DollarIdentifier, "binding expected");
-            if (token.text.empty()) {
-                Error("empty binding");
+    } else if (Is(TokenType::Identifier)) {
+        const auto name = ParseName();
+        if (Is(TokenType::OpenParen)) {
+            if (constant) {
+                Error("constant expression cannot contain a call");
             }
-            return {{BindingValue{token.text}}};
+            auto arguments = ParseArguments(depth + 1);
+            result.data = std::make_shared<const SyntaxCall>(
+                SyntaxCall{name.text, std::move(arguments), ThroughPrevious(start), name.span});
+        } else {
+            result.data = IdentifierValue{name.text};
         }
-        if (Is(TokenType::Identifier)) {
-            auto token = Require(TokenType::Identifier, "identifier expected");
-            if (token.text == "true") {
-                return {{true}};
-            }
-            if (token.text == "false") {
-                return {{false}};
-            }
-            return {{IdentifierValue{token.text}}};
+    } else if (Is(TokenType::NumberLiteral)) {
+        const auto token = Require(TokenType::NumberLiteral, "number expected");
+        if (token.text.starts_with('#')) {
+            result.data = ColorValue{static_cast<std::uint32_t>(token.number_value)};
+        } else {
+            result.data = token.number_value;
         }
-        if (Is(TokenType::NumberLiteral)) {
-            auto token = Require(TokenType::NumberLiteral, "number expected");
-            if (!token.text.empty() && token.text.front() == '#') {
-                const auto digits = token.text.size() - 1;
-                if (digits != 6 && digits != 8) {
-                    Error("color must have 6 or 8 hex digits");
-                }
-                auto packed =
-                    static_cast<std::uint32_t>(std::stoul(token.text.substr(1), nullptr, 16));
-                if (digits == 6) {
-                    packed = (packed << 8) | 0xff;
-                }
-                return {{ColorValue{packed}}};
-            }
-            return {{token.number_value}};
+    } else if (Match(TokenType::OpenBracket)) {
+        SyntaxValue::List values;
+        if (!Is(TokenType::CloseBracket)) {
+            do {
+                values.push_back(ParseValue(depth + 1, constant));
+            } while (Match(TokenType::Comma) && !Is(TokenType::CloseBracket));
         }
-        if (Match(TokenType::OpenBracket)) {
-            SyntaxValue::List values;
-            if (!Is(TokenType::CloseBracket)) {
-                do {
-                    values.push_back(ParseValue(depth + 1));
-                } while (Match(TokenType::Comma) && !Is(TokenType::CloseBracket));
-            }
-            Require(TokenType::CloseBracket, "expected ']' after list");
-            return {{std::move(values)}};
-        }
+        Require(TokenType::CloseBracket, "expected ']' after list");
+        result.data = std::move(values);
+    } else {
         Error("expected a value");
     }
-
-    std::vector<SyntaxArgument> ParseArguments()
-    {
-        std::vector<SyntaxArgument> result;
-        if (!Match(TokenType::OpenParen)) {
-            return result;
-        }
-        while (!Is(TokenType::CloseParen)) {
-            if (Is(TokenType::EndOfFile)) {
-                Error("expected ')' after arguments");
-            }
-            if (++argument_count_ > 65536) {
-                Error("AST argument count exceeds limit of 65536");
-            }
-            SyntaxArgument arg;
-            arg.line = Current().line;
-            if (Is(TokenType::Identifier) && Next().type == TokenType::Colon) {
-                arg.name = Require(TokenType::Identifier, "argument name expected").text;
-                Require(TokenType::Colon, "expected ':' after argument name");
-            }
-            arg.value = ParseValue();
-            result.push_back(std::move(arg));
-            if (!Match(TokenType::Comma)) {
-                break;
-            }
-        }
-        Require(TokenType::CloseParen, "expected ')' after arguments");
-        return result;
-    }
-
-    SyntaxNode ParseNode(unsigned depth = 0)
-    {
-        if (depth > 64 || ++node_count_ > 8192) {
-            Error("component nesting or count exceeds limit");
-        }
-        auto name = Require(TokenType::Identifier, "expected component name");
-        SyntaxNode node;
-        node.name = std::move(name.text);
-        node.line = name.line;
-        node.arguments = ParseArguments();
-        if (Match(TokenType::OpenBrace)) {
-            while (!Is(TokenType::CloseBrace)) {
-                if (Is(TokenType::EndOfFile)) {
-                    Error("expected '}' after children");
-                }
-                node.children.push_back(ParseNode(depth + 1));
-            }
-            Require(TokenType::CloseBrace, "expected '}' after children");
-        }
-        while (Match(TokenType::Dot)) {
-            auto modifier = Require(TokenType::Identifier, "expected modifier name");
-            node.modifiers.push_back({std::move(modifier.text), ParseArguments(), modifier.line});
-        }
-        return node;
-    }
-
-    std::vector<Token> tokens_;
-    std::size_t index_{0};
-    std::size_t node_count_{0};
-    std::size_t argument_count_{0};
-    std::size_t value_count_{0};
-};
-} // namespace
-
-SyntaxNode ParseSyntax(std::string_view source)
-{
-    return SyntaxParser(compiler::Lexer(std::string(source), true).Tokenize()).Parse();
+    result.span = ThroughPrevious(start);
+    return result;
 }
-} // namespace prism::runtime
+
+std::vector<SyntaxArgument> DocumentParser::ParseArguments(unsigned depth)
+{
+    Require(TokenType::OpenParen, "expected '(' before arguments");
+    std::vector<SyntaxArgument> arguments;
+    while (!Is(TokenType::CloseParen)) {
+        if (Is(TokenType::EndOfFile)) {
+            Error("expected ')' after arguments");
+        }
+        if (++argument_count_ > 65536) {
+            Error("AST argument count exceeds limit of 65536");
+        }
+        const auto start = Current().span;
+        SyntaxArgument argument;
+        argument.line = Current().line;
+        if (Is(TokenType::Identifier) && Next().type == TokenType::Colon) {
+            const auto name = ParseIdentifier();
+            argument.name = name.text;
+            argument.name_span = name.span;
+            Require(TokenType::Colon, "expected ':' after argument name");
+        }
+        argument.value = ParseValue(depth, false);
+        argument.span = ThroughPrevious(start);
+        arguments.push_back(std::move(argument));
+        if (!Match(TokenType::Comma)) {
+            break;
+        }
+    }
+    Require(TokenType::CloseParen, "expected ')' after arguments");
+    return arguments;
+}
+
+SyntaxNode DocumentParser::ParseNode(unsigned depth)
+{
+    if (depth > 64 || ++node_count_ > 8192) {
+        Error("component nesting or count exceeds limit");
+    }
+    const auto name = ParseName();
+    SyntaxNode node;
+    node.name = name.text;
+    node.line = static_cast<int>(name.span.begin.line);
+    node.name_span = name.span;
+    if (Is(TokenType::OpenParen)) {
+        node.arguments = ParseArguments(0);
+    }
+    if (Match(TokenType::OpenBrace)) {
+        node.has_child_block = true;
+        while (!Is(TokenType::CloseBrace)) {
+            if (Is(TokenType::EndOfFile)) {
+                Error("expected '}' after children");
+            }
+            node.children.push_back(ParseNode(depth + 1));
+        }
+        Require(TokenType::CloseBrace, "expected '}' after children");
+    }
+    while (Match(TokenType::Dot)) {
+        const auto start = tokens_[index_ - 1].span;
+        const auto modifier_name = ParseName();
+        SyntaxModifier modifier;
+        modifier.name = modifier_name.text;
+        modifier.line = static_cast<int>(start.begin.line);
+        modifier.name_span = modifier_name.span;
+        modifier.arguments = ParseArguments(0);
+        modifier.span = ThroughPrevious(start);
+        node.modifiers.push_back(std::move(modifier));
+    }
+    node.span = ThroughPrevious(name.span);
+    return node;
+}
+} // namespace prism::runtime::syntax_detail

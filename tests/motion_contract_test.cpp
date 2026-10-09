@@ -49,7 +49,7 @@ void Reject(const std::function<void()> &call)
 void CheckSource()
 {
     const auto set = theme::CompileMotion(R"(
-        MotionSet("fixture", version:1) {
+        MotionSet("fixture") {
             Transition("panel.visibility", timing:"later")
             Timing("later", durationMs:120, easing:"easeOutCubic")
         })");
@@ -66,30 +66,31 @@ void CheckSource()
           "Transition(\"x\",timing:\"absent\")",
           "Transition(\"x\",timing:\"base\") Transition(\"x\",timing:\"base\")", "Unknown()"}) {
         Reject([&] {
-            theme::CompileMotion(std::string("MotionSet(\"test\",version:1) {") +
+            theme::CompileMotion(std::string("MotionSet(\"test\") {") +
                                  "Timing(\"base\",durationMs:0,easing:\"linear\") " + body + "}");
         });
     }
-    Reject([] { theme::CompileMotion("MotionSet(\"x\",version:2){}"); });
+    Reject([] { theme::CompileMotion("MotionSet(\"x\"){}"); });
     Reject([] { theme::CompileMotion(std::string(65537, ' ')); });
 }
 
 void CheckGeometrySource()
 {
     const std::string source = R"(
-MotionSet("fixture", version:2) {
+MotionSet("fixture") {
     Timing("enter",durationMs:180,easing:"easeOutCubic")
     Transition("task.open",timing:"enter")
     TaskPresentation {
         PanelHidden(translateX:0,translateY:14,scale:0.98,originX:0.5,originY:1,opacity:0)
         OwnerOpen(translateX:0,translateY:-4,scale:0.98,originX:0.5,originY:0.5,opacity:0.92)
+        PanelProjection(rotateX:0,distance:900)
     }
 })";
     const auto set = theme::CompileMotion(source);
     assert(set.task_geometry && set.task_geometry->panel_hidden.translate_y == 14);
     assert(set.task_geometry->owner_open.opacity == .92);
     const std::array mutations{
-        std::pair{"version:2", "version:1"},
+        std::pair{"MotionSet(\"fixture\")", "MotionSet(\"fixture\",version:2)"},
         std::pair{"translateY:14", "translateY:513"},
         std::pair{"translateY:-4", "translateY:-513"},
         std::pair{"scale:0.98", "scale:0"},
@@ -110,8 +111,8 @@ MotionSet("fixture", version:2) {
     }
 }
 
-void CheckLegacyTaskTiming(const std::string &source, contracts::ThemeSnapshot snapshot,
-                           contracts::MotionSet motion)
+void CheckTimingOnlyCapability(const std::string &source, contracts::ThemeSnapshot snapshot,
+                               contracts::MotionSet motion)
 {
     std::erase_if(motion.transitions, [](const contracts::MotionTransition &entry) {
         return entry.name == "task.open" || entry.name == "task.close";
@@ -130,7 +131,7 @@ void CheckLegacyTaskTiming(const std::string &source, contracts::ThemeSnapshot s
 void CheckProjectionSource()
 {
     const std::string source = R"(
-MotionSet("fixture", version:3) {
+MotionSet("fixture") {
     Timing("enter",durationMs:180,easing:"easeOutCubic")
     Transition("task.open",timing:"enter")
     TaskPresentation {
@@ -144,8 +145,7 @@ MotionSet("fixture", version:3) {
     assert(motion.task_geometry->panel_projection->rotate_x_degrees == 16);
     assert(motion.task_geometry->panel_projection->distance == 900);
     const std::array mutations{
-        std::pair{"version:3", "version:2"},
-        std::pair{"version:3", "version:1"},
+        std::pair{"MotionSet(\"fixture\")", "MotionSet(\"fixture\",version:3)"},
         std::pair{"rotateX:16", "rotateX:46"},
         std::pair{"rotateX:16", "rotateX:-46"},
         std::pair{"distance:900", "distance:255"},
@@ -175,6 +175,17 @@ void CheckPackages()
         const auto motion = theme::LoadMotion(root / "motions", id);
         assert(contracts::FindMotion(motion, "group.geometry"));
         CheckTaskTiming(motion, expected);
+        if (std::string_view(id) == "instant") {
+            assert(!motion.task_geometry);
+            for (const auto &entry : motion.transitions) {
+                assert(entry.duration_ms == 0);
+            }
+        } else {
+            assert(motion.task_geometry && motion.task_geometry->panel_projection);
+            const auto &projection = *motion.task_geometry->panel_projection;
+            assert(projection.rotate_x_degrees == (std::string_view(id) == "prism" ? 16 : 8));
+            assert(projection.distance == (std::string_view(id) == "prism" ? 900 : 1200));
+        }
         auto snapshot = theme::LoadTheme(root / "themes", "glass", 1);
         std::ifstream input(root / "themes/glass/theme.prism");
         std::string source((std::istreambuf_iterator<char>(input)), {});
@@ -190,7 +201,7 @@ void CheckPackages()
         const auto decoded = contracts::DecodeTheme(bytes);
         assert(decoded == snapshot);
         CheckTaskTiming(decoded.motion, expected);
-        CheckLegacyTaskTiming(source, snapshot, motion);
+        CheckTimingOnlyCapability(source, snapshot, motion);
         for (std::size_t i = bytes.size() - 10; i < bytes.size(); ++i) {
             Reject([&] { contracts::DecodeTheme(std::span(bytes).first(i)); });
         }

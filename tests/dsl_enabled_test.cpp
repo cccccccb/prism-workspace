@@ -128,6 +128,6 @@ int main()
     Reject("Button(\"Save\", enabled: 1)");
     Reject("Button(\"Save\", enabled: \"false\")");
     Reject(
-        R"(InteractionTarget { Visual.state(when: "disabled", scope: "target", enabled: true) })");
+        R"(InteractionTarget { Visual().state(when: "disabled", scope: "target", enabled: true) })");
     Reject("Button(\"Save\").transition(property: \"enabled\", durationMs: 100)");
 }

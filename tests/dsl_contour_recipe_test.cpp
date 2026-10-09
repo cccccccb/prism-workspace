@@ -48,7 +48,8 @@ std::string Numbers(std::string_view radius, std::string_view width, std::string
                   ",neckHeight:" + std::string(height) + ",fallback:\"detached\"");
 }
 
-void Reject(std::string_view source, std::string_view expected, int line = 0)
+void Reject(std::string_view source, std::string_view expected, int line = 0,
+            LoadStage stage = LoadStage::Semantic)
 {
     bool rejected = false;
     try {
@@ -56,7 +57,11 @@ void Reject(std::string_view source, std::string_view expected, int line = 0)
     } catch (const LoadFailure &error) {
         rejected = true;
         const auto &diagnostic = error.Diagnostic();
-        assert(diagnostic.stage == LoadStage::Semantic);
+        if (diagnostic.stage != stage) {
+            std::fprintf(stderr, "source: %.*s\nactual: %s\n", int(source.size()), source.data(),
+                         error.what());
+        }
+        assert(diagnostic.stage == stage);
         assert(diagnostic.source.component_id == origin.component_id);
         assert(diagnostic.source.source_path == origin.source_path);
         assert(diagnostic.source.source_version == origin.source_version);
@@ -262,7 +267,8 @@ void CheckRejections()
     Reject(Popup(Numbers("12", "24", "48.001")), "within 0..48");
     Reject(Popup(Numbers("12", "-0.001", "8")), "within 0..256");
     Reject(Popup(Numbers("12", "24", "-0.001")), "within 0..48");
-    Reject(Popup(Numbers(std::string(400, '9'), "24", "8")), "finite numeric literal");
+    Reject(Popup(Numbers(std::string(400, '9'), "24", "8")), "out-of-range number", 0,
+           LoadStage::Syntax);
     constexpr std::array invalid_references{"\"@\"", "\"@panel.radius\"", "\"@panel radius\"",
                                             "\"@panel/radius\"", "\"@圆角\""};
     for (const auto value : invalid_references) {
@@ -277,7 +283,7 @@ void CheckRejections()
 void CheckComposition(bool geometry_before)
 {
     const auto plan = CompileLoadPlan(R"(
-        Interface(version:2,layout:"ui/layout.prism") {
+        Interface(layout:"ui/layout.prism") {
             Component(id:"body",source:"ui/body.prism",phase:"critical")
         }
     )",

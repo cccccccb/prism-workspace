@@ -1,4 +1,4 @@
-MotionSet("prism", version: 3) {
+MotionSet("prism") {
     Timing("spatial", durationMs: 240, easing: "easeInOutCubic")
     Timing("feedback", durationMs: 120, easing: "easeOutCubic")
     Timing("taskEnter", durationMs: 180, easing: "easeOutCubic")

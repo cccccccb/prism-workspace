@@ -1,23 +1,40 @@
 #include "prism/compiler/lexer.hpp"
 #include "prism/compiler/error.hpp"
-#include <algorithm>
-#include <cctype>
+#include <charconv>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
-#include <stdexcept>
+#include <utility>
 
 namespace prism::compiler {
-
-Lexer::Lexer(std::string source, bool strict) : source_(std::move(source)), strict_(strict)
+namespace {
+bool IsAlpha(char c)
 {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+}
+
+bool IsDigit(char c)
+{
+    return c >= '0' && c <= '9';
+}
+
+bool IsHexDigit(char c)
+{
+    return IsDigit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+}
+} // namespace
+
+Lexer::Lexer(std::string source, bool strict, SourceOrigin origin)
+    : source_(std::move(source)), strict_(strict), origin_(std::move(origin))
+{
+    if (strict_ && source_.size() > 1024 * 1024) {
+        Error(Position(), "DSL source exceeds limit of 1 MiB");
+    }
 }
 
 char Lexer::Peek() const
 {
-    if (IsAtEnd()) {
-        return '\0';
-    }
-    return source_[cursor_];
+    return IsAtEnd() ? '\0' : source_[cursor_];
 }
 
 char Lexer::Advance()
@@ -25,9 +42,12 @@ char Lexer::Advance()
     if (IsAtEnd()) {
         return '\0';
     }
-    char c = source_[cursor_++];
-    if (c == '\n') {
-        line_++;
+    const char c = source_[cursor_++];
+    if (c == '\r' || (c == '\n' && (cursor_ < 2 || source_[cursor_ - 2] != '\r'))) {
+        ++line_;
+        column_ = 1;
+    } else if (c != '\n') {
+        ++column_;
     }
     return c;
 }
@@ -37,15 +57,33 @@ bool Lexer::IsAtEnd() const
     return cursor_ >= source_.size();
 }
 
+SourcePosition Lexer::Position() const
+{
+    return {cursor_, static_cast<std::uint32_t>(line_), column_};
+}
+
+Token Lexer::MakeToken(TokenType type, SourcePosition start, std::string text, double number) const
+{
+    return {type,
+            std::move(text),
+            number,
+            static_cast<int>(start.line),
+            {origin_.id, start, Position()}};
+}
+
+[[noreturn]] void Lexer::Error(SourcePosition start, const std::string &message) const
+{
+    throw CompilerError(origin_, {origin_.id, start, Position()}, message);
+}
+
 void Lexer::SkipWhitespaceAndComments()
 {
     while (!IsAtEnd()) {
-        char c = Peek();
+        const char c = Peek();
         if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
             Advance();
         } else if (c == '/' && cursor_ + 1 < source_.size() && source_[cursor_ + 1] == '/') {
-            // Line comment: skip until newline
-            while (!IsAtEnd() && Peek() != '\n') {
+            while (!IsAtEnd() && Peek() != '\n' && Peek() != '\r') {
                 Advance();
             }
         } else {
@@ -56,120 +94,147 @@ void Lexer::SkipWhitespaceAndComments()
 
 Token Lexer::ScanIdentifierOrKeyword()
 {
-    size_t start = cursor_;
-    while (!IsAtEnd() && (std::isalnum(Peek()) || Peek() == '_')) {
+    const auto start = Position();
+    while (!IsAtEnd() && (IsAlpha(Peek()) || IsDigit(Peek()) || Peek() == '_')) {
         Advance();
     }
-    std::string text = source_.substr(start, cursor_ - start);
-    return Token{TokenType::Identifier, text, 0.0, line_};
+    return MakeToken(TokenType::Identifier, start,
+                     source_.substr(start.offset, cursor_ - start.offset));
 }
 
 Token Lexer::ReadRootIdentifier()
 {
     SkipWhitespaceAndComments();
-    if (IsAtEnd() || (!std::isalpha(static_cast<unsigned char>(Peek())) && Peek() != '_')) {
-        throw CompilerError(line_, "expected root component identifier");
+    if (IsAtEnd() || (!IsAlpha(Peek()) && Peek() != '_')) {
+        Error(Position(), "expected root component identifier");
     }
     return ScanIdentifierOrKeyword();
 }
 
 Token Lexer::ScanDollarIdentifier()
 {
-    Advance(); // Consume '$'
-    size_t start = cursor_;
-    while (!IsAtEnd() && (std::isalnum(Peek()) || Peek() == '_')) {
+    const auto start = Position();
+    Advance();
+    if (strict_ && !IsAlpha(Peek()) && Peek() != '_') {
+        Error(start, "expected identifier after '$'");
+    }
+    const auto name_start = cursor_;
+    while (!IsAtEnd() && (IsAlpha(Peek()) || IsDigit(Peek()) || Peek() == '_')) {
         Advance();
     }
-    std::string text = source_.substr(start, cursor_ - start);
-    return Token{TokenType::DollarIdentifier, text, 0.0, line_};
+    return MakeToken(TokenType::DollarIdentifier, start,
+                     source_.substr(name_start, cursor_ - name_start));
 }
 
 Token Lexer::ScanString()
 {
-    const int start_line = line_;
-    Advance(); // Consume leading '"'
+    const auto start = Position();
+    Advance();
     std::string text;
     while (!IsAtEnd() && Peek() != '"') {
-        if (Peek() == '\\' && cursor_ + 1 < source_.size()) {
-            Advance(); // skip '\'
-            char next = Advance();
-            if (next == 'n') {
+        if (Peek() == '\\') {
+            const auto escape_start = Position();
+            Advance();
+            if (IsAtEnd()) {
+                break;
+            }
+            const char escaped = Advance();
+            switch (escaped) {
+            case 'n':
                 text += '\n';
-            } else if (next == 'r') {
+                break;
+            case 'r':
                 text += '\r';
-            } else if (next == 't') {
+                break;
+            case 't':
                 text += '\t';
-            } else {
-                text += next;
+                break;
+            case '"':
+                text += '"';
+                break;
+            case '\\':
+                text += '\\';
+                break;
+            default:
+                if (strict_) {
+                    Error(escape_start, "unsupported string escape");
+                }
+                text += escaped;
             }
         } else {
+            if (strict_ && static_cast<unsigned char>(Peek()) < 0x20) {
+                Error(Position(), "unescaped control character in string");
+            }
             text += Advance();
         }
     }
     if (IsAtEnd() && strict_) {
-        throw CompilerError(line_, "unterminated string");
+        Error(start, "unterminated string");
     }
     if (!IsAtEnd()) {
-        Advance(); // Consume closing '"'
+        Advance();
     }
-    return Token{TokenType::StringLiteral, text, 0.0, start_line};
+    return MakeToken(TokenType::StringLiteral, start, std::move(text));
 }
 
 Token Lexer::ScanNumber()
 {
-    size_t start = cursor_;
+    const auto start = Position();
     const bool negative = Peek() == '-';
     if (negative) {
         Advance();
     }
     const auto numeric_start = cursor_;
-    if (Peek() == '0' && cursor_ + 1 < source_.size() &&
-        (source_[cursor_ + 1] == 'x' || source_[cursor_ + 1] == 'X')) {
-        Advance(); // '0'
-        Advance(); // 'x'
-        while (!IsAtEnd() && std::isxdigit(Peek())) {
+    const bool hex = Peek() == '0' && cursor_ + 1 < source_.size() &&
+                     (source_[cursor_ + 1] == 'x' || source_[cursor_ + 1] == 'X');
+    if (hex) {
+        Advance();
+        Advance();
+        while (!IsAtEnd() && IsHexDigit(Peek())) {
             Advance();
         }
         if (strict_ && cursor_ == numeric_start + 2) {
-            throw CompilerError(line_, "invalid hex number");
+            Error(start, "invalid hex number");
         }
-        std::string text = source_.substr(start, cursor_ - start);
-        double val =
-            static_cast<double>(std::strtoull(text.c_str() + (negative ? 1 : 0), nullptr, 16)) *
-            (negative ? -1 : 1);
-        return Token{TokenType::NumberLiteral, text, val, line_};
+    } else {
+        while (!IsAtEnd() && (IsDigit(Peek()) || Peek() == '.')) {
+            Advance();
+        }
     }
-    while (!IsAtEnd() && (std::isdigit(Peek()) || Peek() == '.')) {
-        Advance();
+    const auto text = source_.substr(start.offset, cursor_ - start.offset);
+    const auto *end = text.data() + text.size();
+    double value = 0;
+    std::from_chars_result parsed;
+    if (hex) {
+        std::uint64_t integer = 0;
+        parsed = std::from_chars(text.data() + (negative ? 3 : 2), end, integer, 16);
+        value = static_cast<double>(integer) * (negative ? -1 : 1);
+    } else {
+        parsed = std::from_chars(text.data(), end, value, std::chars_format::fixed);
     }
-    std::string text = source_.substr(start, cursor_ - start);
-    if (strict_ && std::count(text.begin(), text.end(), '.') > 1) {
-        throw CompilerError(line_, "invalid number");
+    if (strict_ && (parsed.ec != std::errc{} || !std::isfinite(value) || parsed.ptr != end)) {
+        Error(start, "invalid or out-of-range number");
     }
-    double val = std::strtod(text.c_str(), nullptr);
-    return Token{TokenType::NumberLiteral, text, val, line_};
+    return MakeToken(TokenType::NumberLiteral, start, text, value);
 }
 
 Token Lexer::ScanHexColor()
 {
-    Advance(); // Consume '#'
-    size_t start = cursor_;
-    while (!IsAtEnd() && std::isxdigit(Peek())) {
+    const auto start = Position();
+    Advance();
+    const auto digits_start = cursor_;
+    while (!IsAtEnd() && IsHexDigit(Peek())) {
         Advance();
     }
-    std::string hex_str = source_.substr(start, cursor_ - start);
-    if (strict_ && hex_str.size() != 6 && hex_str.size() != 8) {
-        throw CompilerError(line_, "color must have 6 or 8 hex digits");
+    const auto hex = source_.substr(digits_start, cursor_ - digits_start);
+    if (strict_ && hex.size() != 6 && hex.size() != 8) {
+        Error(start, "color must have 6 or 8 hex digits");
     }
-    uint32_t val = 0;
-    if (hex_str.size() == 6) {
-        val = (static_cast<uint32_t>(std::strtoul(hex_str.c_str(), nullptr, 16)) << 8) | 0xFF;
-    } else if (hex_str.size() == 8) {
-        val = static_cast<uint32_t>(std::strtoul(hex_str.c_str(), nullptr, 16));
-    } else {
-        val = static_cast<uint32_t>(std::strtoul(hex_str.c_str(), nullptr, 16));
+    auto value = static_cast<std::uint32_t>(std::strtoul(hex.c_str(), nullptr, 16));
+    if (hex.size() == 6) {
+        value = (value << 8) | 0xff;
     }
-    return Token{TokenType::NumberLiteral, "#" + hex_str, static_cast<double>(val), line_};
+    return MakeToken(TokenType::NumberLiteral, start, "#" + hex, value);
 }
 
 std::vector<Token> Lexer::Tokenize()
@@ -181,11 +246,11 @@ std::vector<Token> Lexer::Tokenize()
             break;
         }
         if (strict_ && tokens.size() >= 65535) {
-            throw CompilerError(line_, "DSL token count exceeds limit of 65536");
+            Error(Position(), "DSL token count exceeds limit of 65536");
         }
 
-        char c = Peek();
-        if (std::isalpha(c) || c == '_') {
+        const char c = Peek();
+        if (IsAlpha(c) || c == '_') {
             tokens.push_back(ScanIdentifierOrKeyword());
         } else if (c == '$') {
             tokens.push_back(ScanDollarIdentifier());
@@ -193,48 +258,57 @@ std::vector<Token> Lexer::Tokenize()
             tokens.push_back(ScanString());
         } else if (c == '#') {
             tokens.push_back(ScanHexColor());
-        } else if (std::isdigit(c) || (c == '-' && cursor_ + 1 < source_.size() &&
-                                       std::isdigit(source_[cursor_ + 1]))) {
+        } else if (IsDigit(c) ||
+                   (c == '-' && cursor_ + 1 < source_.size() && IsDigit(source_[cursor_ + 1]))) {
             tokens.push_back(ScanNumber());
         } else {
+            const auto start = Position();
             Advance();
+            TokenType type;
             switch (c) {
             case '.':
-                tokens.push_back(Token{TokenType::Dot, ".", 0.0, line_});
+                type = TokenType::Dot;
                 break;
             case '{':
-                tokens.push_back(Token{TokenType::OpenBrace, "{", 0.0, line_});
+                type = TokenType::OpenBrace;
                 break;
             case '}':
-                tokens.push_back(Token{TokenType::CloseBrace, "}", 0.0, line_});
+                type = TokenType::CloseBrace;
                 break;
             case '(':
-                tokens.push_back(Token{TokenType::OpenParen, "(", 0.0, line_});
+                type = TokenType::OpenParen;
                 break;
             case ')':
-                tokens.push_back(Token{TokenType::CloseParen, ")", 0.0, line_});
+                type = TokenType::CloseParen;
                 break;
             case '[':
-                tokens.push_back(Token{TokenType::OpenBracket, "[", 0.0, line_});
+                type = TokenType::OpenBracket;
                 break;
             case ']':
-                tokens.push_back(Token{TokenType::CloseBracket, "]", 0.0, line_});
+                type = TokenType::CloseBracket;
                 break;
             case ':':
-                tokens.push_back(Token{TokenType::Colon, ":", 0.0, line_});
+                type = TokenType::Colon;
                 break;
             case ',':
-                tokens.push_back(Token{TokenType::Comma, ",", 0.0, line_});
+                type = TokenType::Comma;
+                break;
+            case ';':
+                type = TokenType::Semicolon;
+                break;
+            case '=':
+                type = TokenType::Equal;
                 break;
             default:
                 if (strict_) {
-                    throw CompilerError(line_, std::string("unexpected character '") + c + "'");
+                    Error(start, "unexpected character in DSL source");
                 }
-                break;
+                continue;
             }
+            tokens.push_back(MakeToken(type, start, std::string(1, c)));
         }
     }
-    tokens.push_back(Token{TokenType::EndOfFile, "", 0.0, line_});
+    tokens.push_back(MakeToken(TokenType::EndOfFile, Position(), ""));
     return tokens;
 }
 
