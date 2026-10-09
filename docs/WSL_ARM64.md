@@ -260,3 +260,7 @@ The new isolated localhost 5901 preview and Windows SSH tunnel are up; Windows r
 RFB protocol banner and fresh Notepad/shared-file-panel screenshots and input checks succeeded.
 The approximately one-hour preview remains distinct from the original 5900 desktop. User visual
 approval and performance acceptance remain separate; see the report's recovery section for logs.
+
+The user has now confirmed the restored Windows TigerVNC 5901 Notepad view and operations as
+normal: shared file panel, fonts/spacing/buttons, Cancel, text input and reopening Save as.
+This scoped visual/interaction review passed; full 7b3 matrix and performance acceptance remain.
