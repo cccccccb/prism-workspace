@@ -30,13 +30,18 @@ contracts::DisplayList Body(contracts::Color content)
 
 runtime::TaskPaintFragment Paint()
 {
-    return {Source(),
-            {contracts::PushTransform{{1, 0, 0, 0, 1, 0}}, contracts::PushOpacity{.85},
-             contracts::RoundedRectShadow{{145, 52, 64, 48}, 9, 8, 4, {0, 0, 0, 150}, false},
-             contracts::FillRoundedRect{{145, 52, 64, 48}, 9, {70, 95, 130, 240}},
-             contracts::StrokeRoundedRect{{145, 52, 64, 48}, 9, 2, {160, 190, 220, 180}},
-             contracts::RoundedRectShadow{{145, 52, 64, 48}, 9, 2, 1, {0, 0, 0, 80}, true},
-             contracts::PopOpacity{}, contracts::PopTransform{}}};
+    runtime::TaskPaintFragment paint;
+    paint.source = Source();
+    paint.commands = {
+        contracts::PushTransform{{1, 0, 0, 0, 1, 0}},
+        contracts::PushOpacity{.85},
+        contracts::RoundedRectShadow{{145, 52, 64, 48}, 9, 8, 4, {0, 0, 0, 150}, false},
+        contracts::FillRoundedRect{{145, 52, 64, 48}, 9, {70, 95, 130, 240}},
+        contracts::StrokeRoundedRect{{145, 52, 64, 48}, 9, 2, {160, 190, 220, 180}},
+        contracts::RoundedRectShadow{{145, 52, 64, 48}, 9, 2, 1, {0, 0, 0, 80}, true},
+        contracts::PopOpacity{},
+        contracts::PopTransform{}};
+    return paint;
 }
 
 bool Covers(const contracts::DamageRegion &damage, int x, int y)

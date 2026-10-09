@@ -402,6 +402,109 @@ void CheckUnsupportedTargetsAndInvalidOpacity()
     assert(ComposeTaskPaint(body, {}, .5).commands == body.commands);
 }
 
+void CheckScopedGeometryKeepsAncestorClipFixed()
+{
+    const auto tree = PanelTree();
+    const auto captured = DisplayListBuilder::CaptureSubtree(tree, task, font);
+    assert(captured && !captured->context_before.empty());
+    TaskPaintFragment paint;
+    static_cast<SubtreePaint &>(paint) = *captured;
+    VisualPresentation motion;
+    motion.translate_x = 80;
+    motion.opacity = .5;
+    const auto actual = ComposeTaskPaint({window, 1, {}}, paint, motion);
+    // Independently specify the stationary ancestor scopes and local movement.
+    contracts::DisplayList expected{
+        window,
+        1,
+        {contracts::PushClipRoundedRect{{0, 0, width, height}, 12},
+         contracts::PushTransform{{1, 0, 3, 0, 1, 2}}, contracts::PushOpacity{.75},
+         contracts::PushClipRoundedRect{{104, 18, 130, 112}, 12},
+         contracts::PushTransform{{1, 0, 80, 0, 1, 0}}, contracts::PushOpacity{.5}}};
+    expected.commands.insert(expected.commands.end(), captured->commands.begin(),
+                             captured->commands.end());
+    expected.commands.emplace_back(contracts::PopOpacity{});
+    expected.commands.emplace_back(contracts::PopTransform{});
+    expected.commands.emplace_back(contracts::PopClip{});
+    expected.commands.emplace_back(contracts::PopOpacity{});
+    expected.commands.emplace_back(contracts::PopTransform{});
+    expected.commands.emplace_back(contracts::PopClip{});
+    assert(actual.commands == expected.commands);
+
+    render_skia::RasterRenderer renderer("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf");
+    assert(renderer.Ready());
+    const auto pixels = Render(renderer, actual);
+    assert(pixels == Render(renderer, expected));
+    assert(Pixel(pixels, 245, 65) == 0); // Moving the ancestor clip would leak here.
+    assert(Pixel(pixels, 220, 65) != 0);
+    assert(paint.context_before == captured->context_before &&
+           paint.commands == captured->commands);
+}
+
+void CheckOwnerAndPanelGeometryDamage()
+{
+    auto tree = PanelTree();
+    tree.nodes[0].children = {{1, 1}, task, {6, 1}};
+    const auto normal = DisplayListBuilder::Build(tree, window, font, 1);
+    const auto identity =
+        DisplayListBuilder::BuildOwnerTaskFrame(tree, task, {}, {}, window, font, 1);
+    assert(identity && identity->commands == normal.commands);
+    const auto retained = DisplayListBuilder::CaptureSubtree(tree, task, font);
+    assert(retained);
+    assert(
+        DisplayListBuilder::BuildOwnerTaskFrame(tree, task, {}, {}, window, font, 1, &*retained));
+    tree.nodes[0].clip_radius = 20;
+    assert(
+        !DisplayListBuilder::BuildOwnerTaskFrame(tree, task, {}, {}, window, font, 1, &*retained));
+    tree.nodes[0].clip_radius = 12;
+    VisualPresentation owner;
+    owner.translate_x = 20;
+    owner.opacity = .7;
+    VisualPresentation panel;
+    panel.translate_y = 10;
+    panel.scale_x = panel.scale_y = .9;
+    panel.opacity = .5;
+    const auto moved =
+        DisplayListBuilder::BuildOwnerTaskFrame(tree, task, panel, owner, window, font, 1);
+    assert(moved);
+    render_skia::RasterRenderer renderer("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf");
+    assert(renderer.Ready());
+    const auto before = Render(renderer, normal);
+    const auto after = Render(renderer, *moved);
+    assert(Pixel(before, 5, 10) == Pixel(after, 5, 10));     // Window background is stable.
+    assert(Pixel(before, 151, 50) == Pixel(after, 151, 50)); // Later sibling stays above panel.
+    assert(Pixel(before, 25, 30) != Pixel(after, 25, 30));   // Owner moved away.
+    const auto damage =
+        renderer.CompareDamage(&normal, *moved, width, height, renderer.ResourceEpoch());
+    auto repaired = before;
+    assert(renderer.Render(*moved, repaired.data(), width, height, width * 4, damage));
+    assert(repaired == after);
+    std::size_t changed = 0;
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            if (Pixel(before, x, y) != Pixel(after, x, y)) {
+                assert(Covers(damage, x, y));
+                ++changed;
+            }
+        }
+    }
+    assert(changed > 0);
+    tree.nodes[1].visuals = {RectVisual{{25, 210, 95, 255}}};
+    const auto fresh =
+        DisplayListBuilder::BuildOwnerTaskFrame(tree, task, panel, owner, window, font, 1);
+    assert(fresh && Pixel(Render(renderer, *fresh), 55, 30) != Pixel(after, 55, 30));
+    tree.nodes[1].backdrop_blur = 8;
+    assert(!DisplayListBuilder::BuildOwnerTaskFrame(tree, task, panel, owner, window, font, 1));
+    tree.nodes[1].backdrop_blur = 0;
+    tree.nodes[3].visible = false;
+    const auto body =
+        DisplayListBuilder::BuildOwnerTaskFrame(tree, task, {}, owner, window, font, 1);
+    assert(body);
+    panel.opacity = 0;
+    assert(DisplayListBuilder::BuildOwnerTaskFrame(tree, task, panel, owner, window, font, 1)
+               ->commands == body->commands);
+}
+
 void Run(std::string_view name, void (*check)())
 {
     check();
@@ -417,4 +520,7 @@ int main()
     Run("readonly Scene capture and unsupported fallback", CheckSceneReadonlyCaptureAndFallback);
     Run("unsupported resources and atomic invalid opacity",
         CheckUnsupportedTargetsAndInvalidOpacity);
+    Run("scoped geometry keeps ancestor clips stationary",
+        CheckScopedGeometryKeepsAncestorClipFixed);
+    Run("independent owner/panel geometry and damage repair", CheckOwnerAndPanelGeometryDamage);
 }

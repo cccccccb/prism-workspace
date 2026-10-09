@@ -13,6 +13,8 @@ SkPaint StrokePaint(const contracts::StrokeRoundedRect &rect);
 SkPaint ShadowPaint(const contracts::RoundedRectShadow &shadow);
 SkRect ToSkRect(contracts::LogicalRect rect);
 SkMatrix TransformMatrix(const contracts::PushTransform &transform);
+SkMatrix TransformMatrix(const contracts::PushProjectiveTransform &transform);
+bool MapDeviceBounds(const SkMatrix &matrix, const SkRect &local, SkRect *device);
 SkRect HardClipBounds(contracts::LogicalRect bounds, const SkMatrix &matrix);
 bool InkBounds(const contracts::DrawCommand &command, const ResourceTable &resources, SkRect *ink);
 bool DeviceInkBounds(const contracts::DrawCommand &command, const ResourceTable &resources,

@@ -227,6 +227,9 @@ InteractionResult Scene::DispatchInput(const contracts::WindowEvent &event,
 {
     InteractionResult result;
     const auto previous_pixels = pixels_revision_;
+    if (owner_presentation_input_blocked_ && !IsInputCleanupEvent(event)) {
+        return result;
+    }
     ObserveTooltipInput(event, snapshot, submitted);
     if (HandleOwnerModalInput(event, snapshot, submitted)) {
         result.changed = ReconcileInput() || pixels_revision_ != previous_pixels;

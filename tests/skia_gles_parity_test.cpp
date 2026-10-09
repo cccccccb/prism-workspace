@@ -183,6 +183,72 @@ void CheckContourRepair(RasterRenderer &cpu, GlesRenderer &gpu, int width, int h
               << " preserved_pixels=" << preserved_pixels << " max_channel_delta=" << maximum_delta
               << " transparent_exact=true\n";
 }
+
+void CheckProjectiveCases(RasterRenderer &cpu, GlesRenderer &gpu, int width, int height)
+{
+    DisplayList before{{1},
+                       40,
+                       {PushClipRoundedRect{{1, 1, 30, 22}, 2},
+                        PushProjectiveTransform{{{1, 0, 3, 0, 1, 2, .015, -.005, 1}}},
+                        PushOpacity{.5}, PushClipRoundedRect{{3, 3, 20, 16}, 2},
+                        FillRect{{3, 3, 20, 16}, {200, 80, 40, 255}},
+                        FillRect{{10, 3, 13, 16}, {40, 180, 80, 255}}, PopClip{}, PopOpacity{},
+                        PopTransform{}, PopClip{}}};
+    std::vector<std::uint8_t> cpu_pixels(width * height * 4), gpu_pixels;
+    RenderContourPair(before, cpu, gpu, width, height, cpu_pixels, gpu_pixels);
+    for (const auto point :
+         {std::pair{9, 12}, std::pair{16, 12}, std::pair{0, 0}, std::pair{31, 23}}) {
+        CompareContourPoint(cpu_pixels, gpu_pixels, width, height, point.first, point.second, 0);
+    }
+    assert(cpu_pixels[(12 * width + 16) * 4 + 3] == 128);
+    assert(gpu_pixels[((height - 12 - 1) * width + 16) * 4 + 3] == 128);
+
+    auto after = before;
+    std::get<PushProjectiveTransform>(after.commands[1]).matrix.values[6] = .005;
+    const auto repair = cpu.CompareDamage(&before, after, width, height, cpu.ResourceEpoch());
+    assert(!repair.full && !repair.rects.empty());
+    const auto previous = gpu_pixels;
+    const auto stats = gpu.GetRenderStats();
+    assert(gpu.Render(after, width, height, repair));
+    const auto partial = ReadGpu(width, height);
+    assert(gpu.GetRenderStats().partial_renders == stats.partial_renders + 1);
+    assert(gpu.Render(after, width, height));
+    const auto full = ReadGpu(width, height);
+    std::size_t changed = 0;
+    int maximum_delta = 0;
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            const auto offset = ((height - y - 1) * width + x) * 4;
+            bool different = false;
+            for (int channel = 0; channel < 4; ++channel) {
+                different |= previous[offset + channel] != full[offset + channel];
+                const auto delta =
+                    std::abs(int(partial[offset + channel]) - int(full[offset + channel]));
+                assert(delta <= (partial[offset + 3] && full[offset + 3] ? 1 : 0));
+                maximum_delta = std::max(maximum_delta, delta);
+                if (!RepairContains(repair, x, y)) {
+                    assert(previous[offset + channel] == partial[offset + channel]);
+                    assert(previous[offset + channel] == full[offset + channel]);
+                }
+            }
+            if (different) {
+                assert(RepairContains(repair, x, y));
+                ++changed;
+            }
+        }
+    }
+    assert(changed > 0);
+    auto shadow = before;
+    shadow.commands.insert(shadow.commands.begin() + 3,
+                           RoundedRectShadow{{3, 3, 20, 16}, 2, 1, 1, {0, 0, 0, 180}, false});
+    auto moved_shadow = shadow;
+    std::get<PushProjectiveTransform>(moved_shadow.commands[1]).matrix.values[6] = .005;
+    assert(cpu.CompareDamage(&shadow, moved_shadow, width, height, cpu.ResourceEpoch()).full);
+    assert(gpu.Render(moved_shadow, width, height));
+    std::cout << "projective GLES: full 3x3, grouped alpha exact interior; repair changed_pixels="
+              << changed << " max_channel_delta=" << maximum_delta
+              << "; mask blur uses full repair\n";
+}
 } // namespace
 
 int main()
@@ -284,6 +350,7 @@ int main()
     }
     CheckContourCases(cpu, gpu, width, height);
     CheckContourRepair(cpu, gpu, width, height);
+    CheckProjectiveCases(cpu, gpu, width, height);
     gpu.Close();
     assert(eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT));
     assert(eglDestroyContext(display, context));

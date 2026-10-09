@@ -54,6 +54,51 @@ void Instant(const animation::DurationSpec &spec)
     assert(!spec.duration_ns && !spec.delay_ns && spec.easing == Easing::Linear);
 }
 
+void CheckGeometricPresentationValues()
+{
+    runtime::TaskMotionSpec spec;
+    spec.geometry =
+        contracts::TaskMotionGeometry{{10, 20, .8, .25, 1, 0}, {-8, -4, .9, .5, .5, .6}};
+    const auto hidden = runtime::EvaluateTaskMotionPresentation(spec, 0);
+    Near(hidden.panel.translate_x, 10);
+    Near(hidden.panel.translate_y, 20);
+    Near(hidden.panel.scale_x, .8);
+    Near(hidden.panel.opacity, 0);
+    Near(hidden.owner.scale_x, 1);
+    Near(hidden.owner.opacity, 1);
+    const auto middle = runtime::EvaluateTaskMotionPresentation(spec, .5);
+    Near(middle.panel.translate_x, 5);
+    Near(middle.panel.scale_x, .9);
+    Near(middle.panel.opacity, .5);
+    Near(middle.owner.translate_y, -2);
+    Near(middle.owner.scale_x, .95);
+    Near(middle.owner.opacity, .8);
+    const auto open = runtime::EvaluateTaskMotionPresentation(spec, 1);
+    Near(open.panel.translate_y, 0);
+    Near(open.panel.scale_x, 1);
+    Near(open.panel.opacity, 1);
+    Near(open.owner.translate_x, -8);
+    Near(open.owner.opacity, .6);
+    assert(runtime::EvaluateTaskMotionPresentation(spec, 0).owner == runtime::VisualPresentation{});
+    spec.geometry->panel_projection = contracts::TaskMotionGeometry::PanelProjection{16, 1200};
+    Near(runtime::EvaluateTaskMotionPresentation(spec, 0).panel.rotate_x_degrees, 16);
+    Near(runtime::EvaluateTaskMotionPresentation(spec, .5).panel.rotate_x_degrees, 8);
+    Near(runtime::EvaluateTaskMotionPresentation(spec, 1).panel.rotate_x_degrees, 0);
+    Near(runtime::EvaluateTaskMotionPresentation(spec, .5).panel.perspective_distance, 1200);
+    spec.geometry.reset();
+    assert(runtime::EvaluateTaskMotionPresentation(spec, .5).owner ==
+           runtime::VisualPresentation{});
+    for (const auto invalid : {-1.0, 2.0, std::numeric_limits<double>::quiet_NaN()}) {
+        bool rejected = false;
+        try {
+            runtime::EvaluateTaskMotionPresentation(spec, invalid);
+        } catch (const std::invalid_argument &) {
+            rejected = true;
+        }
+        assert(rejected);
+    }
+}
+
 void CheckNamedRecipeResolution()
 {
     const contracts::MotionSet set{"custom",
@@ -392,6 +437,7 @@ void Run(std::string_view name, void (*check)())
 int main()
 {
     Run("named task recipes resolve independently", CheckNamedRecipeResolution);
+    Run("typed geometry endpoints and intermediate values", CheckGeometricPresentationValues);
     Run("missing task entries and legacy are instant", CheckMissingRecipesAndLegacyAreInstant);
     Run("profile identity never selects duration", CheckProfileIdentityDoesNotSelectMotion);
     Run("malformed nonempty motion contracts reject", CheckMalformedRecipeContractsAreRejected);

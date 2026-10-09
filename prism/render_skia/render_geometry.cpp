@@ -150,6 +150,37 @@ SkMatrix TransformMatrix(const contracts::PushTransform &transform)
     return matrix;
 }
 
+SkMatrix TransformMatrix(const contracts::PushProjectiveTransform &transform)
+{
+    const auto &m = transform.matrix.values;
+    SkMatrix matrix;
+    matrix.setAll(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8]);
+    return matrix;
+}
+
+bool MapDeviceBounds(const SkMatrix &matrix, const SkRect &local, SkRect *device)
+{
+    if (!matrix.isFinite() || !local.isFinite()) {
+        return false;
+    }
+    if (!matrix.hasPerspective()) {
+        *device = matrix.mapRect(local);
+        return device->isFinite();
+    }
+
+    contracts::ProjectiveTransform transform;
+    for (std::size_t i = 0; i < transform.values.size(); ++i) {
+        transform.values[i] = matrix[i];
+    }
+    const auto mapped = contracts::MapProjectiveBounds(
+        transform, {local.x(), local.y(), local.width(), local.height()});
+    if (!mapped) {
+        return false;
+    }
+    *device = ToSkRect(*mapped);
+    return device->isFinite();
+}
+
 bool DeviceInkBounds(const contracts::DrawCommand &command, const ResourceTable &resources,
                      const SkMatrix &matrix, SkRect *ink)
 {
@@ -161,7 +192,9 @@ bool DeviceInkBounds(const contracts::DrawCommand &command, const ResourceTable 
         *ink = SkRect::MakeEmpty();
         return true;
     }
-    *ink = matrix.mapRect(local);
+    if (!MapDeviceBounds(matrix, local, ink)) {
+        return false;
+    }
 
     SkRect raw;
     bool outer_blur = false;

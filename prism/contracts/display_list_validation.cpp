@@ -100,6 +100,10 @@ void ValidateDisplayList(const DisplayList &list)
                       "invalid affine transform value");
             }
             stack.push_back(Scope::Transform);
+        } else if (const auto *transform = std::get_if<PushProjectiveTransform>(&command)) {
+            Check(stack.size() < 256 && InvertProjectiveTransform(transform->matrix).has_value(),
+                  index, "invalid projective transform/depth");
+            stack.push_back(Scope::Transform);
         } else if (const auto *opacity = std::get_if<PushOpacity>(&command)) {
             Check(stack.size() < 256 && std::isfinite(opacity->opacity) && opacity->opacity >= 0 &&
                       opacity->opacity <= 1,

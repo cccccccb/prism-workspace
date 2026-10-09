@@ -242,7 +242,7 @@ void CheckSource(const runtime::TaskPaintFragment &fragment, const runtime::Fram
     assert(source.theme_generation == frame.theme_generation);
     assert(source.resource_epoch == frame.resource_epoch);
 
-    contracts::DisplayList list{window, frame.sequence, fragment.commands};
+    const auto list = runtime::ComposeTaskPaint({window, frame.sequence, {}}, fragment);
     contracts::ValidateDisplayList(list);
     assert(!list.commands.empty());
     assert(std::none_of(list.commands.begin(), list.commands.end(), [](const auto &command) {

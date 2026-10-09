@@ -51,7 +51,7 @@ public:
     std::uint64_t now{};
 };
 
-enum class Profile { Timed, Instant, Legacy };
+enum class Profile { Timed, Geometry, Projection, Instant, Legacy };
 
 contracts::ThemeSnapshot Theme(std::string_view material = "square", std::uint64_t generation = 1,
                                Profile profile = Profile::Timed)
@@ -63,10 +63,17 @@ contracts::ThemeSnapshot Theme(std::string_view material = "square", std::uint64
         snapshot.schema_version = 2;
         snapshot.motion = {};
     } else {
+        const auto geometry = snapshot.motion.task_geometry;
         snapshot.motion = {"task-motion-fixture",
                            {{"task.open", 100, contracts::MotionEasing::Linear},
                             {"task.close", 100, contracts::MotionEasing::Linear},
                             {"control.feedback", 0, contracts::MotionEasing::Linear}}};
+        if (profile == Profile::Geometry || profile == Profile::Projection) {
+            snapshot.motion.task_geometry = geometry;
+            if (profile == Profile::Geometry) {
+                snapshot.motion.task_geometry->panel_projection.reset();
+            }
+        }
     }
     contracts::ValidateTheme(snapshot);
     return snapshot;
@@ -876,6 +883,121 @@ void CheckEarlyCancellationCannotResurrectOpening()
     assert(!f.app.impl_->HasActiveAnimations());
 }
 
+void CheckGeometricBodyRestorationWaitsForAdoption()
+{
+    Fixture f{"square", Profile::Geometry};
+    const auto identity = f.Begin();
+    const auto seen = f.Tick(25);
+    f.Submit(seen);
+    const auto unseen = f.Tick(75);
+    assert(unseen->display_list->commands != seen->display_list->commands);
+    assert(f.app.CancelOwnerTask(identity));
+    f.Take(identity, runtime::TaskOutcome::Cancelled);
+    const auto closing = f.Current();
+    Sample(closing, .25, Endpoint::Closed, Kind::Intermediate);
+    assert(!f.Scene().OwnerModalToken() && !f.app.ActiveOwnerTask());
+    assert(f.Scene().owner_presentation_input_blocked_);
+    f.Submit(closing);
+    f.Click("owner", closing);
+    assert(f.actions.empty());
+
+    const auto frozen = f.app.impl_->owner_task_paint;
+    assert(frozen);
+    assert(f.app.SetBinding("document", std::string("Fresh body during geometric restoration")));
+    const auto fresh = f.Current();
+    assert(fresh->display_list->commands != closing->display_list->commands);
+    assert(f.app.impl_->owner_task_paint == frozen);
+    f.Submit(fresh);
+    const auto terminal = f.Tick(175);
+    Sample(terminal, 0, Endpoint::Closed, Kind::Terminal);
+    assert(terminal->display_list->commands == f.app.impl_->last_list->commands);
+    assert(f.Scene().owner_presentation_input_blocked_);
+    f.Submit(terminal, false);
+    assert(f.Scene().owner_presentation_input_blocked_);
+    f.Submit(terminal);
+    assert(f.State().phase == Phase::Closed && !f.Scene().owner_presentation_input_blocked_);
+    f.Click("owner", terminal);
+    assert(f.actions == std::vector<std::string>{"owner"});
+}
+
+void CheckGeometryFallbackAndSuccessorReleaseBarrier()
+{
+    for (const bool successor : {false, true}) {
+        Fixture f{"square", Profile::Geometry};
+        const auto identity = f.Begin();
+        f.Submit(f.Tick(100));
+        assert(f.app.CancelOwnerTask(identity));
+        f.Take(identity, runtime::TaskOutcome::Cancelled);
+        f.Submit(f.Current());
+        assert(f.Scene().owner_presentation_input_blocked_);
+        if (successor) {
+            f.Begin(true);
+            assert(!f.Scene().owner_presentation_input_blocked_);
+            const auto terminal = f.Tick(200);
+            f.Submit(terminal);
+            assert(f.State().phase == Phase::Open);
+        } else {
+            const auto input = f.Current()->input_snapshot;
+            const auto action =
+                std::find_if(input->nodes.begin(), input->nodes.end(),
+                             [](const auto &node) { return node.action == "owner"; });
+            assert(action != input->nodes.end());
+            assert(f.Scene().SetProperty(action->id, runtime::DslProperty::BackdropBlur, 8.0));
+            const auto fallback = f.Current();
+            Sample(fallback, 0, Endpoint::Closed, Kind::Terminal);
+            assert(f.Scene().owner_presentation_input_blocked_);
+            assert(!f.app.impl_->owner_task_paint);
+            f.Submit(fallback);
+            assert(f.State().phase == Phase::Closed &&
+                   !f.Scene().owner_presentation_input_blocked_);
+        }
+    }
+}
+
+bool HasProjection(const Frame &frame)
+{
+    return std::any_of(frame->display_list->commands.begin(), frame->display_list->commands.end(),
+                       [](const auto &command) {
+                           return std::holds_alternative<contracts::PushProjectiveTransform>(
+                               command);
+                       });
+}
+
+void CheckProjectionUsesAdoptedRevealAndInputGates()
+{
+    Fixture f{"square", Profile::Projection};
+    const auto identity = f.Begin();
+    const auto seen = f.Tick(25);
+    assert(HasProjection(seen));
+    contracts::ValidateDisplayList(*seen->display_list);
+    f.Submit(seen);
+    f.Click(runtime::kOwnerTaskChoiceActions[0], seen);
+    assert(f.actions.empty());
+    assert(f.Raster(*seen->display_list) != f.Raster(*f.app.impl_->last_list));
+    const auto unseen = f.Tick(75);
+    assert(HasProjection(unseen));
+    assert(f.app.CancelOwnerTask(identity));
+    f.Take(identity, runtime::TaskOutcome::Cancelled);
+    const auto closing = f.Current();
+    Sample(closing, .25, Endpoint::Closed, Kind::Intermediate);
+    assert(HasProjection(closing) && f.Scene().owner_presentation_input_blocked_);
+    f.Submit(closing);
+    f.Click("owner", closing);
+    assert(f.actions.empty());
+    const auto closed = f.Tick(175);
+    assert(!HasProjection(closed));
+    f.Submit(closed);
+    assert(!f.Scene().owner_presentation_input_blocked_);
+
+    f.Begin();
+    const auto open = f.Tick(275);
+    Sample(open, 1, Endpoint::Open, Kind::Terminal);
+    assert(!HasProjection(open));
+    f.Submit(open);
+    f.Click(runtime::kOwnerTaskChoiceActions[0], open);
+    assert(f.actions == std::vector<std::string>{std::string(runtime::kOwnerTaskChoiceActions[0])});
+}
+
 void Run(std::string_view name, void (*check)())
 {
     check();
@@ -885,6 +1007,8 @@ void Run(std::string_view name, void (*check)())
 
 int main()
 {
+    Run("projected task uses adopted reveal and terminal input gates",
+        CheckProjectionUsesAdoptedRevealAndInputGates);
     Run("task-only motion uses unified opportunity", CheckTaskOnlyMotionUsesUnifiedOpportunity);
     Run("unchanged opportunity retains hard deadline", CheckIdleOpportunityKeepsHardDeadline);
     Run("opening business readiness and mouse gate differ",
@@ -911,4 +1035,8 @@ int main()
     Run("initial unsupported decision persists until a new cycle",
         CheckInitialUnsupportedDecisionLastsForTheCycle);
     Run("early cancellation cannot resurrect motion", CheckEarlyCancellationCannotResurrectOpening);
+    Run("geometric body restoration waits for actual adoption",
+        CheckGeometricBodyRestorationWaitsForAdoption);
+    Run("geometry fallback and successor release restoration barrier",
+        CheckGeometryFallbackAndSuccessorReleaseBarrier);
 }

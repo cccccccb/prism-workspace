@@ -49,7 +49,7 @@ Skill 与参考资料只有一份正文，统一在仓库维护。人和 AI 使�
 | Popup 子层生命周期 | [POPUP_TARGET_LIFECYCLE](POPUP_TARGET_LIFECYCLE.md)（自动 native、可信输入、独立提交与聚合动画许可） |
 | 动画运行时与 DSL 契约 | [ANIMATION_RUNTIME_SPEC](ANIMATION_RUNTIME_SPEC.md)（Paint Transition、StateRule 与装饰呈现；保留层后续实施） |
 | 通用交互状态与桌面控制区 | [INTERACTION_AND_PRESENTATION_SPEC](INTERACTION_AND_PRESENTATION_SPEC.md)（固定 InteractionTarget、Visual、状态规则与 Shell 接入；成功提交输入快照、鼠标组沉浸与恢复；鼠标分隔线及窗口控制见专项计划，触屏交互延期） |
-| 独立动效文件与呈现适配 | [MOTION_PRESENTATION_SPEC](MOTION_PRESENTATION_SPEC.md)（MotionSet、Theme schema 3、命名 Transition、面板开合、单窗全屏/恢复及鼠标映射；共享边界协调与原生组沉浸过渡） |
+| 独立动效文件与呈现适配 | [MOTION_PRESENTATION_SPEC](MOTION_PRESENTATION_SPEC.md)（命名 Transition、窗口/组呈现）；[OWNER_TASK_GEOMETRY_CONTRACT](OWNER_TASK_GEOMETRY_CONTRACT.md)（二维呈现边界）；[OWNER_TASK_PROJECTIVE_CONTRACT](OWNER_TASK_PROJECTIVE_CONTRACT.md)（MotionSet v3、Theme schema 5、真实投影与输入/损伤边界） |
 | 动画与渲染优化假设 | [ANIMATION_RENDERING_HYPOTHESES](ANIMATION_RENDERING_HYPOTHESES.md) |
 | 客户端渲染线程迁移 | [CLIENT_RENDER_THREAD_MIGRATION](CLIENT_RENDER_THREAD_MIGRATION.md) |
 | Wayland 生命周期 | [WAYLAND_LIFECYCLE](WAYLAND_LIFECYCLE.md) |

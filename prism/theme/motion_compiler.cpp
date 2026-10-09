@@ -56,7 +56,51 @@ struct Args {
         }
         return static_cast<unsigned>(*value);
     }
+
+    double Real(const char *key) const
+    {
+        const auto *value = std::get_if<double>(&values.at(key)->data);
+        if (!value || !std::isfinite(*value)) {
+            Error(node.line, std::string("invalid number: ") + key);
+        }
+        return *value;
+    }
 };
+
+contracts::MotionPose2D Pose(const runtime::SyntaxNode &node)
+{
+    const Args args(node, {"translateX", "translateY", "scale", "originX", "originY", "opacity"});
+    return {args.Real("translateX"), args.Real("translateY"), args.Real("scale"),
+            args.Real("originX"),    args.Real("originY"),    args.Real("opacity")};
+}
+
+contracts::TaskMotionGeometry Geometry(const runtime::SyntaxNode &node, unsigned version)
+{
+    const Args args(node, {}, true);
+    contracts::TaskMotionGeometry result;
+    bool panel = false;
+    bool owner = false;
+    for (const auto &child : node.children) {
+        if (child.name == "PanelHidden" && !panel) {
+            result.panel_hidden = Pose(child);
+            panel = true;
+        } else if (child.name == "OwnerOpen" && !owner) {
+            result.owner_open = Pose(child);
+            owner = true;
+        } else if (child.name == "PanelProjection" && version == 3 && !result.panel_projection) {
+            const Args projection(child, {"rotateX", "distance"});
+            result.panel_projection = contracts::TaskMotionGeometry::PanelProjection{
+                projection.Real("rotateX"), projection.Real("distance")};
+        } else {
+            Error(child.line, "unknown or duplicate task presentation role");
+        }
+    }
+    if (!panel || !owner || (version == 3 && !result.panel_projection)) {
+        Error(node.line, "task presentation requires all versioned roles");
+    }
+    contracts::ValidateTaskMotionGeometry(result);
+    return result;
+}
 
 contracts::MotionEasing Easing(const Args &args)
 {
@@ -80,7 +124,8 @@ contracts::MotionSet CompileMotion(std::string_view source)
         Error(root.line, "expected bounded MotionSet");
     }
     const Args header(root, {"$name", "version"}, true);
-    if (header.Number("version", 1) != 1) {
+    const auto version = header.Number("version", 3);
+    if (version < 1 || version > 3) {
         Error(root.line, "unsupported MotionSet version");
     }
     contracts::MotionSet result{header.Text("$name"), {}};
@@ -97,9 +142,14 @@ contracts::MotionSet CompileMotion(std::string_view source)
                      .second) {
                 Error(node.line, "duplicate or excessive timings");
             }
+        } else if (node.name == "TaskPresentation" && version >= 2 && !result.task_geometry) {
+            result.task_geometry = Geometry(node, version);
         } else if (node.name != "Transition") {
             Error(node.line, "unknown motion component");
         }
+    }
+    if (version >= 2 && !result.task_geometry) {
+        Error(root.line, "MotionSet v2/v3 requires task presentation");
     }
     for (const auto &node : root.children) {
         if (node.name == "Transition") {

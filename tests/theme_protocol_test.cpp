@@ -99,7 +99,46 @@ int main()
     CheckTokenBudget(t);
     const auto encoded = contracts::EncodeTheme(t);
     assert(contracts::DecodeTheme(encoded) == t);
-    assert(t.schema_version == 3 && t.color_scheme == "dark");
+    assert(t.schema_version == 5 && t.color_scheme == "dark");
+    assert(t.motion.task_geometry);
+    assert(t.motion.task_geometry->panel_projection);
+    auto v4 = t;
+    v4.schema_version = 4;
+    Reject([&] { contracts::EncodeTheme(v4); });
+    v4.motion.task_geometry->panel_projection.reset();
+    const auto v4_bytes = contracts::EncodeTheme(v4);
+    assert(contracts::DecodeTheme(v4_bytes) == v4);
+    auto empty_v5 = v4;
+    empty_v5.schema_version = 5;
+    const auto empty_v5_bytes = contracts::EncodeTheme(empty_v5);
+    assert(empty_v5_bytes.size() == v4_bytes.size() + 1);
+    assert(std::equal(v4_bytes.begin() + 4, v4_bytes.end(), empty_v5_bytes.begin() + 4));
+    assert(contracts::DecodeTheme(empty_v5_bytes) == empty_v5);
+    auto bad_projection = empty_v5_bytes;
+    bad_projection.back() = 2;
+    Reject([&] { contracts::DecodeTheme(bad_projection); });
+    auto v3 = t;
+    v3.schema_version = 3;
+    Reject([&] { contracts::EncodeTheme(v3); });
+    v3.motion.task_geometry.reset();
+    const auto v3_bytes = contracts::EncodeTheme(v3);
+    assert(contracts::DecodeTheme(v3_bytes) == v3);
+    auto empty_v4 = v3;
+    empty_v4.schema_version = 4;
+    const auto empty_v4_bytes = contracts::EncodeTheme(empty_v4);
+    assert(empty_v4_bytes.size() == v3_bytes.size() + 1);
+    assert(std::equal(v3_bytes.begin() + 4, v3_bytes.end(), empty_v4_bytes.begin() + 4));
+    assert(contracts::DecodeTheme(empty_v4_bytes) == empty_v4);
+    auto bad_presence = empty_v4_bytes;
+    bad_presence.back() = 2;
+    Reject([&] { contracts::DecodeTheme(bad_presence); });
+    for (std::size_t size = encoded.size() - 114; size < encoded.size(); ++size) {
+        Reject([&] { contracts::DecodeTheme(std::span(encoded).first(size)); });
+    }
+    auto truncated_v4 = v4_bytes;
+    for (std::size_t size = truncated_v4.size() - 97; size < truncated_v4.size(); ++size) {
+        Reject([&] { contracts::DecodeTheme(std::span(truncated_v4).first(size)); });
+    }
     auto light = theme::LoadTheme(root, "glass", 42, "light");
     assert(contracts::DecodeTheme(contracts::EncodeTheme(light)) == light);
     assert(contracts::ThemeColorValue(light, "text") != contracts::ThemeColorValue(t, "text"));

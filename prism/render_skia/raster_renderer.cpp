@@ -359,6 +359,9 @@ bool RasterRenderer::Replay(const contracts::DisplayList &list, SkCanvas *canvas
         } else if (auto *transform = std::get_if<contracts::PushTransform>(&command)) {
             canvas->save();
             canvas->concat(detail::TransformMatrix(*transform));
+        } else if (auto *transform = std::get_if<contracts::PushProjectiveTransform>(&command)) {
+            canvas->save();
+            canvas->concat(detail::TransformMatrix(*transform));
         } else if (auto *opacity = std::get_if<contracts::PushOpacity>(&command)) {
             if (opacity->opacity > 0 && opacity->opacity < 1) {
                 const auto &hint = layer_hints[layer_index];

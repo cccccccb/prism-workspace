@@ -61,7 +61,7 @@ int main()
 {
     const auto root = tests::ResourceRoot() / "themes";
     const auto glass = theme::LoadTheme(root, "glass", 7);
-    assert(glass.id == "glass" && glass.generation == 7 && glass.schema_version == 3 &&
+    assert(glass.id == "glass" && glass.generation == 7 && glass.schema_version == 5 &&
            glass.color_scheme == "dark");
     const auto *window = contracts::FindThemeMaterial(glass, "window");
     assert(window);
@@ -99,7 +99,7 @@ int main()
         assert(contracts::DecodeTheme(contracts::EncodeTheme(light)) == light);
     }
     const auto source = Replace(Read(root / "glass/theme.prism"),
-                                "schemaVersion: 3, motion: \"prism\"", "schemaVersion: 2");
+                                "schemaVersion: 5, motion: \"prism\"", "schemaVersion: 2");
     Reject([&] { theme::CompileTheme(Replace(source, "schemaVersion: 2", "schemaVersion: 3")); });
     Reject([&] {
         theme::CompileTheme(

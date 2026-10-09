@@ -74,12 +74,49 @@ void CheckSource()
     Reject([] { theme::CompileMotion(std::string(65537, ' ')); });
 }
 
+void CheckGeometrySource()
+{
+    const std::string source = R"(
+MotionSet("fixture", version:2) {
+    Timing("enter",durationMs:180,easing:"easeOutCubic")
+    Transition("task.open",timing:"enter")
+    TaskPresentation {
+        PanelHidden(translateX:0,translateY:14,scale:0.98,originX:0.5,originY:1,opacity:0)
+        OwnerOpen(translateX:0,translateY:-4,scale:0.98,originX:0.5,originY:0.5,opacity:0.92)
+    }
+})";
+    const auto set = theme::CompileMotion(source);
+    assert(set.task_geometry && set.task_geometry->panel_hidden.translate_y == 14);
+    assert(set.task_geometry->owner_open.opacity == .92);
+    const std::array mutations{
+        std::pair{"version:2", "version:1"},
+        std::pair{"translateY:14", "translateY:513"},
+        std::pair{"translateY:-4", "translateY:-513"},
+        std::pair{"scale:0.98", "scale:0"},
+        std::pair{"originX:0.5", "originX:1.1"},
+        std::pair{"opacity:0)", "opacity:0.1)"},
+        std::pair{"opacity:0.92", "opacity:2"},
+        std::pair{"translateX:0,", ""},
+        std::pair{"translateX:0,", "translateX:0,translateX:1,"},
+        std::pair{"OwnerOpen", "PanelHidden"},
+        std::pair{"TaskPresentation {", "TaskPresentation(extra:1) {"},
+    };
+    for (const auto &[before, after] : mutations) {
+        auto invalid = source;
+        const auto position = invalid.find(before);
+        assert(position != std::string::npos);
+        invalid.replace(position, std::char_traits<char>::length(before), after);
+        Reject([&] { theme::CompileMotion(invalid); });
+    }
+}
+
 void CheckLegacyTaskTiming(const std::string &source, contracts::ThemeSnapshot snapshot,
                            contracts::MotionSet motion)
 {
     std::erase_if(motion.transitions, [](const contracts::MotionTransition &entry) {
         return entry.name == "task.open" || entry.name == "task.close";
     });
+    motion.task_geometry.reset();
     contracts::ValidateMotion(motion);
     assert(theme::CompileTheme(source, 1, "dark", &motion).motion == motion);
 
@@ -88,6 +125,44 @@ void CheckLegacyTaskTiming(const std::string &source, contracts::ThemeSnapshot s
     assert(decoded == snapshot);
     assert(!contracts::FindMotion(decoded.motion, "task.open"));
     assert(!contracts::FindMotion(decoded.motion, "task.close"));
+}
+
+void CheckProjectionSource()
+{
+    const std::string source = R"(
+MotionSet("fixture", version:3) {
+    Timing("enter",durationMs:180,easing:"easeOutCubic")
+    Transition("task.open",timing:"enter")
+    TaskPresentation {
+        PanelHidden(translateX:0,translateY:14,scale:0.98,originX:0.5,originY:1,opacity:0)
+        OwnerOpen(translateX:0,translateY:-4,scale:0.98,originX:0.5,originY:0.5,opacity:0.92)
+        PanelProjection(rotateX:16,distance:900)
+    }
+})";
+    const auto motion = theme::CompileMotion(source);
+    assert(motion.task_geometry && motion.task_geometry->panel_projection);
+    assert(motion.task_geometry->panel_projection->rotate_x_degrees == 16);
+    assert(motion.task_geometry->panel_projection->distance == 900);
+    const std::array mutations{
+        std::pair{"version:3", "version:2"},
+        std::pair{"version:3", "version:1"},
+        std::pair{"rotateX:16", "rotateX:46"},
+        std::pair{"rotateX:16", "rotateX:-46"},
+        std::pair{"distance:900", "distance:255"},
+        std::pair{"distance:900", "distance:8193"},
+        std::pair{"rotateX:16,", ""},
+        std::pair{"rotateX:16,", "rotateX:16,rotateX:1,"},
+        std::pair{"PanelProjection(rotateX:16,distance:900)", ""},
+        std::pair{
+            "PanelProjection(rotateX:16,distance:900)",
+            "PanelProjection(rotateX:16,distance:900) PanelProjection(rotateX:0,distance:900)"}};
+    for (const auto &[before, after] : mutations) {
+        auto invalid = source;
+        const auto at = invalid.find(before);
+        assert(at != std::string::npos);
+        invalid.replace(at, std::char_traits<char>::length(before), after);
+        Reject([&] { theme::CompileMotion(invalid); });
+    }
 }
 
 void CheckPackages()
@@ -145,5 +220,7 @@ void CheckPackages()
 int main()
 {
     CheckSource();
+    CheckGeometrySource();
+    CheckProjectionSource();
     CheckPackages();
 }

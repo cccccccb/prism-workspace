@@ -29,6 +29,9 @@ bool ClientApplication::Impl::IsStandardOwnerTask() const
 
 void ClientApplication::Impl::ResetOwnerTaskMotion()
 {
+    if (scene) {
+        scene->SetOwnerPresentationInputBlocked(false);
+    }
     owner_task_motion.reset();
     owner_task_instant.reset();
     last_task_motion_list.reset();
@@ -131,6 +134,12 @@ void ClientApplication::Impl::BeginClosingOwnerTaskMotion()
         owner_task_motion->identity != state->identity || !scene) {
         ResetOwnerTaskMotion();
         return;
+    }
+    // EndModal has already retired business input. A separate barrier prevents
+    // clicks against final layout while the still-visible body restores.
+    if (owner_task_motion->spec.geometry && owner_task_motion->adopted &&
+        owner_task_motion->adopted->sample.reveal > 0) {
+        scene->SetOwnerPresentationInputBlocked(true);
     }
     if (!ClosingOwnerTaskPaint() || !owner_task_motion->adopted) {
         FallBackOwnerTaskMotion();

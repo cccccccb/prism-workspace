@@ -26,17 +26,40 @@ contracts::DisplayList ComposeTaskPaint(const contracts::DisplayList &body,
         throw std::invalid_argument("Task paint opacity must be finite and in [0,1]");
     }
 
+    VisualPresentation presentation;
+    presentation.opacity = opacity;
+    return ComposeTaskPaint(body, paint, presentation);
+}
+
+contracts::DisplayList ComposeTaskPaint(const contracts::DisplayList &body,
+                                        const TaskPaintFragment &paint,
+                                        const VisualPresentation &presentation)
+{
+    ValidatePaintPresentation(presentation);
+
     auto result = body;
+    const auto opacity = presentation.opacity;
     if (opacity == 0 || paint.commands.empty()) {
         return result;
     }
-    if (opacity < 1) {
+    result.commands.insert(result.commands.end(), paint.context_before.begin(),
+                           paint.context_before.end());
+    // Preserve the v1 group's command structure for opacity-only sources.
+    const bool geometry = presentation.translate_x != 0 || presentation.translate_y != 0 ||
+                          presentation.scale_x != 1 || presentation.scale_y != 1 ||
+                          presentation.rotate_x_degrees != 0;
+    const bool pushed =
+        geometry && PushPaintPresentation(result.commands, paint.bounds, presentation);
+    if (!geometry && opacity < 1) {
         result.commands.emplace_back(contracts::PushOpacity{opacity});
     }
     result.commands.insert(result.commands.end(), paint.commands.begin(), paint.commands.end());
-    if (opacity < 1) {
+    if (!geometry && opacity < 1) {
         result.commands.emplace_back(contracts::PopOpacity{});
     }
+    PopPaintPresentation(result.commands, pushed);
+    result.commands.insert(result.commands.end(), paint.context_after.begin(),
+                           paint.context_after.end());
     return result;
 }
 

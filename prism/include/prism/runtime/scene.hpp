@@ -12,6 +12,7 @@
 #include "prism/runtime/animation_sample.hpp"
 #include "prism/runtime/blueprint.hpp"
 #include "prism/runtime/input_snapshot.hpp"
+#include "prism/runtime/subtree_paint.hpp"
 #include "prism/runtime/ui_install.hpp"
 #include <cstddef>
 #include <cstdint>
@@ -222,6 +223,11 @@ public:
     // Value-owned paint from the latest resolved build, without actions or input.
     // Dirty geometry/paint and unsupported resource dependencies return no fragment.
     std::optional<contracts::DisplayList> CaptureTaskPaint(contracts::NodeId root) const;
+    std::optional<SubtreePaint> CaptureTaskLayer(contracts::NodeId root) const;
+    std::optional<contracts::DisplayList>
+    CaptureOwnerTaskFrame(contracts::NodeId task, const VisualPresentation &panel,
+                          const VisualPresentation &owner,
+                          const SubtreePaint *retained = nullptr) const;
     std::optional<contracts::DisplayList> CaptureTaskOpacityFrame(contracts::NodeId root,
                                                                   double reveal) const;
     std::optional<std::string> ActionAt(contracts::LogicalPoint point) const;
@@ -251,6 +257,9 @@ public:
     std::optional<std::uint64_t> RefreshOwnerModal(std::uint64_t expected_token);
     // Blocks ordinary input without disabling the scope or its adopted geometry.
     bool SetOwnerModalInputReady(std::uint64_t expected_token, bool ready);
+    // A geometric restoration barrier independent of the retired business modal.
+    // The owner releases it only after adopting the restored endpoint or interrupting.
+    void SetOwnerPresentationInputBlocked(bool blocked);
     bool EndOwnerModal(std::uint64_t expected_token);
     std::uint64_t OwnerModalToken() const noexcept;
     std::uint64_t OwnerModalEpoch() const noexcept;
@@ -561,6 +570,7 @@ private:
     std::uint64_t owner_modal_epoch_{};
     std::vector<OwnerModalClosure> owner_modal_closures_;
     std::vector<contracts::InputSource> owner_modal_escape_;
+    bool owner_presentation_input_blocked_{};
     std::shared_ptr<const InputSnapshot> input_snapshot_;
     std::shared_ptr<const InputSnapshot> root_surface_input_snapshot_;
     std::shared_ptr<const InputSnapshot> root_surface_input_source_;

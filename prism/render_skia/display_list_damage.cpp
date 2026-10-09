@@ -30,6 +30,11 @@ public:
             return state_.matrix.isFinite() && state_.matrix.isScaleTranslate() &&
                    state_.matrix.getScaleX() > 0 && state_.matrix.getScaleY() > 0;
         }
+        if (const auto *transform = std::get_if<contracts::PushProjectiveTransform>(&command)) {
+            state_.matrix = SkMatrix::Concat(state_.matrix, TransformMatrix(*transform));
+            SkMatrix inverse;
+            return state_.matrix.isFinite() && state_.matrix.invert(&inverse);
+        }
         if (const auto *opacity = std::get_if<contracts::PushOpacity>(&command)) {
             state_.transparent = state_.transparent || opacity->opacity == 0;
             return true;
@@ -44,11 +49,16 @@ public:
             }
             clip = HardClipBounds(rect->bounds, state_.matrix);
         } else if (const auto *rounded = std::get_if<contracts::PushClipRoundedRect>(&command)) {
-            clip = state_.matrix.mapRect(ToSkRect(rounded->bounds));
+            if (!MapDeviceBounds(state_.matrix, ToSkRect(rounded->bounds), &clip)) {
+                return false;
+            }
             clip.outset(2, 2);
         } else {
             const auto &contour = std::get<contracts::PushClipContour>(command);
-            clip = state_.matrix.mapRect(ToSkRect(contracts::ContourBounds(contour.contour)));
+            if (!MapDeviceBounds(state_.matrix, ToSkRect(contracts::ContourBounds(contour.contour)),
+                                 &clip)) {
+                return false;
+            }
             clip.outset(2, 2);
         }
         if (!clip.isFinite()) {
@@ -125,6 +135,7 @@ contracts::DamageRegion CompareDisplayListDamage(const contracts::DisplayList &p
             return contracts::DamageRegion::Full();
         }
         if (clip || std::holds_alternative<contracts::PushTransform>(current) ||
+            std::holds_alternative<contracts::PushProjectiveTransform>(current) ||
             std::holds_alternative<contracts::PushOpacity>(current)) {
             if (!old_state.Push(old, old != current) || !new_state.Push(current, old != current)) {
                 return contracts::DamageRegion::Full();

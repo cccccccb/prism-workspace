@@ -267,13 +267,18 @@ const ThemeMaterial *FindThemeMaterial(const ThemeSnapshot &t, std::string_view 
 
 void ValidateTheme(const ThemeSnapshot &t)
 {
-    Check((t.schema_version >= 1 && t.schema_version <= 3) && Identifier(t.id) && !t.name.empty() &&
+    Check((t.schema_version >= 1 && t.schema_version <= 5) && Identifier(t.id) && !t.name.empty() &&
               t.name.size() <= 256 && Utf8(t.name),
           "Invalid theme identity or schema");
     Check(ColorScheme(t.color_scheme) && (t.schema_version != 1 || t.color_scheme == "dark"),
           "Unsupported theme color scheme or schema");
     if (t.schema_version >= 3) {
         ValidateMotion(t.motion);
+        Check(t.schema_version >= 4 || !t.motion.task_geometry,
+              "Task geometry requires theme schema 4");
+        Check(t.schema_version >= 5 || !t.motion.task_geometry ||
+                  !t.motion.task_geometry->panel_projection,
+              "Panel projection requires theme schema 5");
     } else {
         Check(t.motion == MotionSet{}, "Legacy themes cannot carry motion");
     }
@@ -382,6 +387,29 @@ std::vector<std::uint8_t> EncodeTheme(const ThemeSnapshot &t)
             w.U(static_cast<unsigned>(entry.easing), 1);
         }
     }
+    if (t.schema_version >= 4) {
+        w.U(t.motion.task_geometry.has_value(), 1);
+        if (t.motion.task_geometry) {
+            for (const auto *pose :
+                 {&t.motion.task_geometry->panel_hidden, &t.motion.task_geometry->owner_open}) {
+                w.Number(pose->translate_x);
+                w.Number(pose->translate_y);
+                w.Number(pose->scale);
+                w.Number(pose->origin_x);
+                w.Number(pose->origin_y);
+                w.Number(pose->opacity);
+            }
+        }
+    }
+    if (t.schema_version >= 5) {
+        const auto projection =
+            t.motion.task_geometry ? t.motion.task_geometry->panel_projection : std::nullopt;
+        w.U(projection.has_value(), 1);
+        if (projection) {
+            w.Number(projection->rotate_x_degrees);
+            w.Number(projection->distance);
+        }
+    }
     Check(w.bytes.size() <= kMaxThemePayload, "Theme payload too large");
     return w.bytes;
 }
@@ -453,6 +481,31 @@ ThemeSnapshot DecodeTheme(std::span<const std::uint8_t> bytes)
         while (count--) {
             t.motion.transitions.push_back(
                 {r.Text(), static_cast<std::uint32_t>(r.U(4)), static_cast<MotionEasing>(r.U(1))});
+        }
+    }
+    if (t.schema_version >= 4) {
+        const auto present = r.U(1);
+        Check(present <= 1, "Invalid task geometry presence");
+        if (present) {
+            TaskMotionGeometry geometry;
+            for (auto *pose : {&geometry.panel_hidden, &geometry.owner_open}) {
+                pose->translate_x = r.Number();
+                pose->translate_y = r.Number();
+                pose->scale = r.Number();
+                pose->origin_x = r.Number();
+                pose->origin_y = r.Number();
+                pose->opacity = r.Number();
+            }
+            t.motion.task_geometry = geometry;
+        }
+    }
+    if (t.schema_version >= 5) {
+        const auto present = r.U(1);
+        Check(present <= 1 && (!present || t.motion.task_geometry),
+              "Invalid panel projection presence or missing geometry");
+        if (present) {
+            t.motion.task_geometry->panel_projection =
+                TaskMotionGeometry::PanelProjection{r.Number(), r.Number()};
         }
     }
     r.Done();

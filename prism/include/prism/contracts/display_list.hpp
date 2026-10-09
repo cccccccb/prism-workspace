@@ -1,6 +1,7 @@
 #pragma once
 
 #include "prism/contracts/contour.hpp"
+#include "prism/contracts/projective.hpp"
 #include "prism/contracts/types.hpp"
 #include <array>
 #include <cstdint>
@@ -151,6 +152,11 @@ struct PopTransform {
     bool operator==(const PopTransform &) const noexcept = default;
 };
 
+struct PushProjectiveTransform {
+    ProjectiveTransform matrix;
+    bool operator==(const PushProjectiveTransform &) const noexcept = default;
+};
+
 // Composite the complete enclosed subtree once at this opacity. Overlapping
 // children retain their own source-over result before the group is blended.
 struct PushOpacity {
@@ -194,7 +200,7 @@ using DrawCommand =
     std::variant<FillRect, FillRoundedRect, StrokeRoundedRect, RoundedRectShadow, DrawIcon,
                  DrawImage, DrawGlyphRun, PushClipRect, PushClipRoundedRect, PopClip, PushTransform,
                  PopTransform, PushOpacity, PopOpacity, FillContour, StrokeContour, ContourShadow,
-                 PushClipContour>;
+                 PushClipContour, PushProjectiveTransform>;
 
 // In-process, ordered renderer input. Logical coordinates map to the target canvas;
 // caller owns any output scale. Clips/transforms/opacity use matched, nested pairs.

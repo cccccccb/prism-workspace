@@ -1,4 +1,5 @@
 #include "client_application_p.hpp"
+#include "prism/runtime/owner_task_panel.hpp"
 
 #include <cmath>
 
@@ -18,7 +19,23 @@ void ClientApplication::Impl::ApplyOwnerTaskMotionPaint(runtime::FramePacket &pa
     std::optional<contracts::DisplayList> list;
     bool unsupported = false;
     try {
-        if (state->phase == runtime::TaskPresentationPhase::Closing) {
+        const auto presentation =
+            runtime::EvaluateTaskMotionPresentation(owner_task_motion->spec, reveal);
+        const bool closing = state->phase == runtime::TaskPresentationPhase::Closing;
+        if (owner_task_motion->spec.geometry && !owner_task_motion->fallback) {
+            // The trusted provider slot persists in the Scene while hidden.
+            // Its preceding body stays live; only the closing task is retained.
+            const auto root = scene->RegionId(runtime::kOwnerTaskPanelRegion);
+            const auto paint = closing && reveal > 0 ? ClosingOwnerTaskPaint() : nullptr;
+            if (!closing || reveal == 0 || paint) {
+                list = scene->CaptureOwnerTaskFrame(root, presentation.panel, presentation.owner,
+                                                    paint.get());
+            }
+            unsupported = !list;
+            if (!unsupported && closing && reveal > 0) {
+                list = runtime::ComposeTaskPaint(*list, *paint, presentation.panel);
+            }
+        } else if (closing) {
             if (const auto paint = ClosingOwnerTaskPaint(); paint && reveal > 0) {
                 list = runtime::ComposeTaskPaint(*last_list, *paint, reveal);
             }

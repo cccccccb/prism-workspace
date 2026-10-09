@@ -1,6 +1,7 @@
 #pragma once
 
 #include "prism/contracts/display_list.hpp"
+#include "prism/runtime/subtree_paint.hpp"
 #include "prism/runtime/task_presentation.hpp"
 
 #include <cstdint>
@@ -26,9 +27,8 @@ struct TaskPaintSource {
 // Image/backdrop leases are not implemented. Glyphs use the application's
 // fixed font lifetime; changing UI/geometry/theme/resource state retires this
 // value. Publishing it through shared_ptr<const> makes it readonly.
-struct TaskPaintFragment {
+struct TaskPaintFragment : SubtreePaint {
     TaskPaintSource source;
-    std::vector<contracts::DrawCommand> commands;
 };
 
 // A pending refresh may still close from the last adopted source in the same
@@ -42,5 +42,8 @@ bool MatchesTaskPaintEnvironment(const TaskPaintSource &, const TaskPaintSource 
 // Invalid opacity throws without changing either input value.
 contracts::DisplayList ComposeTaskPaint(const contracts::DisplayList &body,
                                         const TaskPaintFragment &paint, double opacity = 1);
+contracts::DisplayList ComposeTaskPaint(const contracts::DisplayList &body,
+                                        const TaskPaintFragment &paint,
+                                        const VisualPresentation &presentation);
 
 } // namespace prism::runtime

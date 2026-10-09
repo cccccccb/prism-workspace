@@ -198,6 +198,37 @@ bool Scene::SetOwnerModalInputReady(std::uint64_t expected_token, bool ready)
     return true;
 }
 
+void Scene::SetOwnerPresentationInputBlocked(bool blocked)
+{
+    if (blocked == owner_presentation_input_blocked_) {
+        return;
+    }
+    if (!blocked) {
+        owner_presentation_input_blocked_ = false;
+        return;
+    }
+
+    input_state_->active.reserve(input_state_->active.size() + input_state_->focus.size());
+    auto focus = std::move(input_state_->focus);
+    try {
+        CancelInput();
+    } catch (...) {
+        input_state_->focus = std::move(focus);
+        for (const auto &saved : input_state_->focus) {
+            TrackInputTarget(saved.node);
+        }
+        RefreshInputStates();
+        throw;
+    }
+    input_state_->focus = std::move(focus);
+    for (const auto &saved : input_state_->focus) {
+        TrackInputTarget(saved.node);
+    }
+    owner_presentation_input_blocked_ = true;
+    RefreshInputStates();
+    ResolveInteractionStyles();
+}
+
 std::optional<std::uint64_t> Scene::RefreshOwnerModal(std::uint64_t expected_token)
 {
     ReconcileOwnerModal();

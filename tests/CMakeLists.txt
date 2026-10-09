@@ -173,6 +173,10 @@ add_executable(wayland_lifecycle_probe probes/wayland_lifecycle_probe.cpp)
 target_link_libraries(wayland_lifecycle_probe PRIVATE prism_wayland_client)
 
 if(TARGET prism_skia_raster)
+    add_executable(projective_paint_test projective_paint_test.cpp)
+    target_link_libraries(projective_paint_test PRIVATE prism_skia_raster prism_task_motion_core)
+    target_compile_options(projective_paint_test PRIVATE -UNDEBUG)
+    add_test(NAME projective_paint_test COMMAND projective_paint_test)
     add_executable(skia_raster_test skia_raster_test.cpp)
     target_link_libraries(skia_raster_test PRIVATE prism_skia_raster prism_text_shaper prism_png_codec prism_client_dsl prism_client_scene)
     target_compile_definitions(skia_raster_test PRIVATE

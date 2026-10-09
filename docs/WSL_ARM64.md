@@ -31,6 +31,27 @@ Use `configure.sh prod` and `build.sh prod` when preparing a production configur
 Completed builds record the Git revision, source fingerprint, CMake cache and ELF hashes.
 Commit source changes and rebuild before a commit-named deployment. Do not use a stale manifest.
 
+## Concurrent WSL build and Pi validation
+
+Run the two machines concurrently whenever the next work is independent: while Pi validates
+deployed version N, develop and cross-build version N+1 in WSL. Do not wait for the entire Pi
+round before starting the next WSL build.
+
+- Finish and preserve N's standalone package, manifest and tooling snapshots before reusing its
+  WSL build directory. Pi runs only that verified deployment, never a live WSL build directory.
+- Bind every test result and visual review to its build commit, manifest and file hashes. Keep
+  deployed binaries, resources and captured runner/probe scripts fixed throughout that round.
+- Each WSL build still needs a stable source snapshot. If development must continue during a
+  build, use a separate worktree and build directory; do not edit the running build's source.
+- Package N+1 only after its build completes. Deploy and switch the Pi validation session after
+  N's round closes and its final full verification and evidence archival finish. Visual review
+  also finishes before replacing the version the user is reviewing.
+- A failed round keeps its original package and evidence for diagnosis. Independent WSL work
+  may continue, but a newer successful build cannot replace or erase that failure result.
+
+Full checks remain at the start and end of each Pi round; per-case checks cover only the case's
+declared dependencies. Parallel WSL compilation does not count as a Pi test or visual pass.
+
 ## Pi testing and debugging
 
 The pre-migration baseline was **31/32**, with `theme_compiler_test` receiving **SIGILL**.
@@ -264,3 +285,20 @@ approval and performance acceptance remain separate; see the report's recovery s
 The user has now confirmed the restored Windows TigerVNC 5901 Notepad view and operations as
 normal: shared file panel, fonts/spacing/buttons, Cancel, text input and reopening Save as.
 This scoped visual/interaction review passed; full 7b3 matrix and performance acceptance remain.
+
+### 2026-10-09 physical DRM preview for 7c1
+
+The Pi now has an HDMI display. A private working-tree runtime snapshot from the completed WSL
+7c1 build runs directly on seat0/tty8, using DRM/libinput and V3D 4.2.14.0. The physical output is
+HDMI-A-1 at 1920x1080/60Hz; both WM and Notepad report the hardware renderer. This refresh mode
+is not an animation FPS result. No new VNC preview or persistent installation was used.
+
+The transient service is bounded to two hours; existing installed programs, the old project and
+remote session are preserved. Runtime files live in private tmpfs, including short socket paths
+and empty assets directories. Before/after startup checks passed for 76 files, 18,808,535 bytes.
+Power was 0x50000 with current flags zero. Tint Dark exercises the existing default projective
+recipe; Glass backdrop export still falls back immediately. The user chose to retain this version
+as the next development baseline; no additional per-case visual or FPS result was supplied.
+
+Evidence and explicit stop/VT restoration commands:
+`/home/ss/build/prism/validation/physical-2fb9bf89ba34899a-20261009T041557Z/REPORT.md`.

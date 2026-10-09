@@ -11,6 +11,12 @@
 
 ## 1. 文件与职责
 
+任务真实投影新增 MotionSet v3 / Theme schema 5，见
+[任务投影呈现](OWNER_TASK_PROJECTIVE_CONTRACT.md)。CPU/GLES共用3×3回放；时钟与快照不变。
+
+任务二维运动新增 MotionSet v2 / Theme schema 4，见
+[任务二维几何呈现](OWNER_TASK_GEOMETRY_CONTRACT.md)。既有 v1/schema 3 时序规则继续兼容。
+
 `share/prism/motions/<id>/motion.prism` 定义独立运动参数。Theme schema 3 的根参数
 `motion: "prism"` 引用该包；schema 1/2 保持旧格式及 WM 面板立即开合，已有客户端
 字面量 Transition 继续生效。主题加载器在准备期读取、校验并解析全部引用，输出 ThemeSnapshot 中的 typed motion 集合，沿原有主题事务

@@ -263,7 +263,8 @@ public:
         out.name = args.Text("name");
         out.generation = generation;
         const auto *version = std::get_if<double>(&args.Get("schemaVersion").data);
-        if (!version || (*version != 1 && *version != 2 && *version != 3)) {
+        if (!version ||
+            (*version != 1 && *version != 2 && *version != 3 && *version != 4 && *version != 5)) {
             Error(root.line, "unsupported theme schema version");
         }
         out.schema_version = static_cast<std::uint32_t>(*version);

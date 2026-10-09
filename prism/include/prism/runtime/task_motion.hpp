@@ -2,6 +2,7 @@
 
 #include "prism/animation/timeline.hpp"
 #include "prism/contracts/motion.hpp"
+#include "prism/runtime/presentation.hpp"
 #include "prism/runtime/task_presentation.hpp"
 
 #include <cstdint>
@@ -12,7 +13,15 @@ namespace prism::runtime {
 struct TaskMotionSpec {
     animation::DurationSpec opening;
     animation::DurationSpec closing;
+    std::optional<contracts::TaskMotionGeometry> geometry{};
 };
+
+struct TaskMotionPresentation {
+    VisualPresentation panel;
+    VisualPresentation owner;
+};
+
+TaskMotionPresentation EvaluateTaskMotionPresentation(const TaskMotionSpec &, double reveal);
 
 // Resolve only task.open/task.close. Each missing entry is instant, including
 // the completely empty legacy MotionSet. A nonempty malformed set is rejected

@@ -1,4 +1,4 @@
-MotionSet("prism", version: 1) {
+MotionSet("prism", version: 3) {
     Timing("spatial", durationMs: 240, easing: "easeInOutCubic")
     Timing("feedback", durationMs: 120, easing: "easeOutCubic")
     Timing("taskEnter", durationMs: 180, easing: "easeOutCubic")
@@ -9,4 +9,11 @@ MotionSet("prism", version: 1) {
     Transition("control.feedback", timing: "feedback")
     Transition("task.open", timing: "taskEnter")
     Transition("task.close", timing: "taskExit")
+    TaskPresentation {
+        PanelHidden(translateX: 0, translateY: 14, scale: 0.98,
+                    originX: 0.5, originY: 1, opacity: 0)
+        OwnerOpen(translateX: 0, translateY: -4, scale: 0.98,
+                  originX: 0.5, originY: 0.5, opacity: 0.92)
+        PanelProjection(rotateX: 16, distance: 900)
+    }
 }

@@ -10,6 +10,8 @@ namespace {
 struct SubtreeOpacity {
     contracts::NodeId root;
     double value;
+    const VisualPresentation *panel{};
+    const VisualPresentation *owner{};
 };
 
 void EmitShadow(const RenderNode &node, const ShadowVisual &shadow, contracts::DisplayList &list)
@@ -70,11 +72,7 @@ void PushPresentation(const RenderNode &node, contracts::DisplayList &list)
         return;
     }
     const auto &value = node.presentation;
-    const auto origin_x = node.bounds.x + node.bounds.width * value.origin_x;
-    const auto origin_y = node.bounds.y + node.bounds.height * value.origin_y;
-    list.commands.emplace_back(contracts::PushTransform{
-        {value.scale_x, 0, value.translate_x + origin_x * (1 - value.scale_x), 0, value.scale_y,
-         value.translate_y + origin_y * (1 - value.scale_y)}});
+    list.commands.emplace_back(PaintTransform(node.bounds, value));
     // Keep scopes even at their identity values. Animation samples then
     // change values without repeatedly changing DisplayList structure.
     list.commands.emplace_back(contracts::PushOpacity{value.opacity});
@@ -104,6 +102,8 @@ void Emit(const RenderTree &tree, contracts::NodeId id, contracts::ResourceId fo
     if (selected && opacity->value < 1) {
         list.commands.emplace_back(contracts::PushOpacity{opacity->value});
     }
+    const bool panel_scope = selected && opacity->panel &&
+                             PushPaintPresentation(list.commands, node.bounds, *opacity->panel);
     PushPresentation(node, list);
     for (const auto &visual : node.visuals) {
         if (const auto *shadow = std::get_if<ShadowVisual>(&visual); shadow && !shadow->inset) {
@@ -168,9 +168,20 @@ void Emit(const RenderTree &tree, contracts::NodeId id, contracts::ResourceId fo
             list.commands.emplace_back(std::move(run));
         }
     }
+    // Only a trusted direct task slot supplies owner presentation. All earlier
+    // children share one layer, preserving overlap and original child order.
+    bool owner_scope = false;
+    if (opacity && opacity->owner && id == tree.root) {
+        owner_scope = PushPaintPresentation(list.commands, node.bounds, *opacity->owner);
+    }
     for (auto child : node.children) {
+        if (opacity && opacity->owner && id == tree.root && child == opacity->root) {
+            PopPaintPresentation(list.commands, owner_scope);
+            owner_scope = false;
+        }
         Emit(tree, child, font, list, opacity);
     }
+    PopPaintPresentation(list.commands, owner_scope);
     // Frame accents belong above contents; children cannot cover the edge.
     for (const auto &visual : node.visuals) {
         if (const auto *shadow = std::get_if<ShadowVisual>(&visual); shadow && shadow->inset) {
@@ -180,6 +191,7 @@ void Emit(const RenderTree &tree, contracts::NodeId id, contracts::ResourceId fo
         }
     }
     PopContext(node, list);
+    PopPaintPresentation(list.commands, panel_scope);
     if (selected && opacity->value < 1) {
         list.commands.emplace_back(contracts::PopOpacity{});
     }
@@ -273,6 +285,99 @@ contracts::DisplayList DisplayListBuilder::Build(const RenderTree &tree, contrac
     return list;
 }
 
+std::optional<SubtreePaint> DisplayListBuilder::CaptureSubtree(const RenderTree &tree,
+                                                               contracts::NodeId root,
+                                                               contracts::ResourceId font)
+{
+    std::vector<contracts::NodeId> path;
+    if (!FindExportablePath(tree, root, path)) {
+        return std::nullopt;
+    }
+
+    SubtreePaint paint;
+    paint.bounds = tree.Get(root).bounds;
+    contracts::DisplayList context;
+    for (std::size_t i = 0; i + 1 < path.size(); ++i) {
+        const auto &ancestor = tree.Get(path[i]);
+        PushPresentation(ancestor, context);
+        if (ancestor.clip) {
+            EmitClip(ancestor, context);
+        }
+    }
+    paint.context_before = std::move(context.commands);
+    context.commands.clear();
+    Emit(tree, root, font, context);
+    paint.commands = std::move(context.commands);
+    // A moved-from vector is valid but its size is unspecified.
+    context.commands.clear();
+    for (std::size_t i = path.size() - 1; i > 0; --i) {
+        PopContext(tree.Get(path[i - 1]), context);
+    }
+    paint.context_after = std::move(context.commands);
+    return paint;
+}
+
+std::optional<contracts::DisplayList> DisplayListBuilder::BuildOwnerTaskFrame(
+    const RenderTree &tree, contracts::NodeId task, const VisualPresentation &panel,
+    const VisualPresentation &owner, contracts::WindowId window, contracts::ResourceId font,
+    std::uint64_t generation, const SubtreePaint *retained)
+{
+    ValidatePaintPresentation(panel);
+    ValidatePaintPresentation(owner);
+    const auto *root = FindNode(tree, tree.root);
+    const auto *target = FindNode(tree, task);
+    if (!window || !root || !target || root->backdrop_blur > 0 ||
+        std::find(root->children.begin(), root->children.end(), task) == root->children.end()) {
+        return std::nullopt;
+    }
+    if (retained) {
+        contracts::DisplayList before;
+        PushPresentation(*root, before);
+        if (root->clip) {
+            EmitClip(*root, before);
+        }
+        contracts::DisplayList after;
+        PopContext(*root, after);
+        if (before.commands != retained->context_before ||
+            after.commands != retained->context_after) {
+            return std::nullopt;
+        }
+    }
+    // Live body image resources remain in the frame's usual resource set.
+    // Backdrop effects cannot yet follow this paint-only body transform.
+    std::vector<contracts::NodeId> pending;
+    for (const auto child : root->children) {
+        if (child == task) {
+            break;
+        }
+        pending.push_back(child);
+    }
+    while (!pending.empty()) {
+        const auto &node = tree.Get(pending.back());
+        pending.pop_back();
+        if (!Drawable(node)) {
+            continue;
+        }
+        if (node.backdrop_blur > 0) {
+            return std::nullopt;
+        }
+        pending.insert(pending.end(), node.children.begin(), node.children.end());
+    }
+    if (Drawable(*target)) {
+        std::vector<contracts::NodeId> path;
+        if (!FindExportablePath(tree, task, path)) {
+            return std::nullopt;
+        }
+    }
+
+    contracts::DisplayList list{window, generation, {}};
+    // The panel presentation already contains its group opacity.
+    const SubtreeOpacity selected{task, panel.opacity == 0 ? 0.0 : 1.0, &panel, &owner};
+    Emit(tree, tree.root, font, list, &selected);
+    contracts::ValidateDisplayList(list);
+    return list;
+}
+
 std::optional<contracts::DisplayList> DisplayListBuilder::BuildSubtree(const RenderTree &tree,
                                                                        contracts::NodeId root,
                                                                        contracts::WindowId window,
@@ -282,25 +387,18 @@ std::optional<contracts::DisplayList> DisplayListBuilder::BuildSubtree(const Ren
     if (!window) {
         return std::nullopt;
     }
-    std::vector<contracts::NodeId> path;
-    if (!FindExportablePath(tree, root, path)) {
-        return std::nullopt;
-    }
 
     contracts::DisplayList list;
     list.window = window;
     list.generation = generation;
-    for (std::size_t i = 0; i + 1 < path.size(); ++i) {
-        const auto &ancestor = tree.Get(path[i]);
-        PushPresentation(ancestor, list);
-        if (ancestor.clip) {
-            EmitClip(ancestor, list);
-        }
+    const auto paint = CaptureSubtree(tree, root, font);
+    if (!paint) {
+        return std::nullopt;
     }
-    Emit(tree, root, font, list);
-    for (std::size_t i = path.size() - 1; i > 0; --i) {
-        PopContext(tree.Get(path[i - 1]), list);
-    }
+    list.commands = paint->context_before;
+    list.commands.insert(list.commands.end(), paint->commands.begin(), paint->commands.end());
+    list.commands.insert(list.commands.end(), paint->context_after.begin(),
+                         paint->context_after.end());
 
     try {
         contracts::ValidateDisplayList(list);

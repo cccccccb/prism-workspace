@@ -52,13 +52,13 @@ ClientApplication::Impl::CaptureOwnerTaskPaint(const runtime::FramePacket &packe
     // can introduce backdrop dependencies without changing pixels_revision,
     // so that revision alone is insufficient to reuse an earlier candidate.
     try {
-        auto exported = scene->CaptureTaskPaint(owner_task_scope->root);
+        auto exported = scene->CaptureTaskLayer(owner_task_scope->root);
         if (!exported || !UsesFixedFontOnly(exported->commands, shaper.FontId())) {
             return std::nullopt;
         }
         runtime::TaskPaintFragment paint;
+        static_cast<runtime::SubtreePaint &>(paint) = std::move(*exported);
         paint.source = source;
-        paint.commands = std::move(exported->commands);
         return paint;
     } catch (...) {
         // Retained paint is optional. Unsupported/failed capture cannot keep

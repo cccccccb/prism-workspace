@@ -42,6 +42,10 @@ std::vector<std::optional<SkRect>> OpacityLayerHints(const contracts::DisplayLis
         if (const auto *transform = std::get_if<contracts::PushTransform>(&command)) {
             transforms.push_back(matrix);
             matrix = SkMatrix::Concat(matrix, TransformMatrix(*transform));
+        } else if (const auto *transform =
+                       std::get_if<contracts::PushProjectiveTransform>(&command)) {
+            transforms.push_back(matrix);
+            matrix = SkMatrix::Concat(matrix, TransformMatrix(*transform));
         } else if (std::holds_alternative<contracts::PopTransform>(command)) {
             matrix = transforms.back();
             transforms.pop_back();
@@ -75,7 +79,7 @@ std::vector<std::optional<SkRect>> OpacityLayerHints(const contracts::DisplayLis
     result.reserve(layers.size());
     for (const auto &layer : layers) {
         SkMatrix inverse;
-        if (!layer.known || !layer.matrix.invert(&inverse)) {
+        if (!layer.known || layer.matrix.hasPerspective() || !layer.matrix.invert(&inverse)) {
             result.emplace_back();
             continue;
         }

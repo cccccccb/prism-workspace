@@ -51,6 +51,53 @@ std::optional<contracts::DisplayList> Scene::CaptureTaskPaint(contracts::NodeId 
                                             generation_);
 }
 
+std::optional<SubtreePaint> Scene::CaptureTaskLayer(contracts::NodeId root) const
+{
+    if (!CanCaptureTaskPaint(root)) {
+        return std::nullopt;
+    }
+    return DisplayListBuilder::CaptureSubtree(*render_tree_, root, font_);
+}
+
+std::optional<contracts::DisplayList>
+Scene::CaptureOwnerTaskFrame(contracts::NodeId task, const VisualPresentation &panel,
+                             const VisualPresentation &owner, const SubtreePaint *retained) const
+{
+    ValidatePaintPresentation(panel);
+    ValidatePaintPresentation(owner);
+    const auto *target = Find(task);
+    if (!target || target->parent != root_.get() || !render_tree_ || Has(dirty_, Dirty::Layout) ||
+        Has(dirty_, Dirty::Paint) || HasPopupSurfaceAdoption() || root_->style.backdrop_blur > 0) {
+        return std::nullopt;
+    }
+    if (IsVisible(*target) && !CanCaptureTaskPaint(task)) {
+        return std::nullopt;
+    }
+    // Check live composite-only backdrop edits as well as the cached tree.
+    std::vector<const Node *> pending;
+    for (const auto &child : root_->children) {
+        if (child.get() == target) {
+            break;
+        }
+        pending.push_back(child.get());
+    }
+    while (!pending.empty()) {
+        const auto *node = pending.back();
+        pending.pop_back();
+        if (!IsVisible(*node)) {
+            continue;
+        }
+        if (node->style.backdrop_blur > 0) {
+            return std::nullopt;
+        }
+        for (const auto &child : node->children) {
+            pending.push_back(child.get());
+        }
+    }
+    return DisplayListBuilder::BuildOwnerTaskFrame(
+        *render_tree_, task, panel, owner, popup_snapshot_window_, font_, generation_, retained);
+}
+
 std::optional<contracts::DisplayList> Scene::CaptureTaskOpacityFrame(contracts::NodeId root,
                                                                      double opacity) const
 {
