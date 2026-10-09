@@ -220,8 +220,7 @@ public:
         config.socket = socket;
         config.request = {instance};
         config.instance = {instance};
-        config.initial_theme =
-            prism::theme::LoadTheme(source / "resources/themes", "square", 1, "light");
+        config.initial_theme = prism::theme::LoadTheme(source / "themes", "square", 1, "light");
         return config;
     }
 

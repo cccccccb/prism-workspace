@@ -100,8 +100,7 @@ prism::sdk::HostConfig Config(const char *socket, const std::filesystem::path &s
     config.socket = socket;
     config.request = {instance};
     config.instance = {instance};
-    config.initial_theme =
-        prism::theme::LoadTheme(source / "resources/themes", "square", 1, "light");
+    config.initial_theme = prism::theme::LoadTheme(source / "themes", "square", 1, "light");
     return config;
 }
 
@@ -1473,8 +1472,9 @@ int main(int argc, char **argv)
 {
     Report report;
     try {
-        Require(argc == 5,
-                "Usage: owner_task_provider_probe <socket> <packages> <source-root> <report.json>");
+        Require(
+            argc == 5,
+            "Usage: owner_task_provider_probe <socket> <packages> <resource-root> <report.json>");
         Input input;
         input.Connect(argv[1]);
         const std::filesystem::path packages(argv[2]);

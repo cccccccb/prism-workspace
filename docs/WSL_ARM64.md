@@ -184,3 +184,32 @@ The local Codex launcher supplies a WSL loopback bridge to the existing Windows 
 It does not modify the account credentials or system-wide proxy configuration.
 Read these instructions and the tooling README after resuming; prior chat statements may refer to
 Pi-native paths, stale build artifacts or unfinished tests.
+
+### Isolated real Wayland/V3D Provider and Notepad gates
+
+The two native harnesses now resolve themes from a staged `share/prism` resource root rather
+than a source checkout. Their optional `--resources` argument overrides that root explicitly;
+the C++ probe's resource argument names this root, not a repository. The default build layout
+and the private deployment layout are identical. No old Pi source or build cache is consulted.
+
+```sh
+bash /home/ss/opt/prism-wsl-tooling/deploy.sh --mode dev --native-owner-tasks
+bash /home/ss/opt/prism-wsl-tooling/pi-test.sh suite \
+  --commit "$(git rev-parse HEAD)" --suite tests/suites/native_owner_tasks.json \
+  --native-owner-tasks --output-dir /home/ss/build/prism/validation/<unique-native-round>
+```
+
+This explicit dev staging includes the completed build's compositor, both probe ELFs, the
+Provider fixture DSO, the actual Notepad package, harness scripts and themes/motions/shared UI.
+Probes remain outside installation rules and production packages. The native action requires
+an active verification round and manifest-bound arguments and timeout (270 seconds Provider,
+150 seconds Notepad); ordinary unit tests retain their 60-second maximum. Each gate verifies
+only its declared dependency closure; the round verifies all deployment files before and after.
+
+Each harness creates its own private Wayland socket, headless GLES compositor and test files,
+selects the V3D render node, exercises virtual pointer/keyboard protocol input, records actual
+worker adoption and pixel commits, and reclaims the compositor. Provider covers 14 scenarios;
+Notepad covers 4 actual business/file/close flows. Exit status, scenario coverage, adopted
+receipts and compositor reclamation must all pass. Archive the complete native JSON and logs
+in WSL; successful cross compilation alone is not a result. These gates do not approve visual
+appearance, all themes, touch input, animation FPS or the installed VNC session.

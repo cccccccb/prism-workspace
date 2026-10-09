@@ -10,9 +10,9 @@ import tempfile
 import time
 
 
-def run(build, evidence):
+def run(build, evidence, resource_root=None):
     evidence.mkdir(parents=True, exist_ok=True)
-    source = Path(__file__).resolve().parents[2]
+    source = (resource_root or build / "share/prism").resolve()
     report = {
         "gate": "native-notepad-owner-tasks", "passed": False, "wm_reclaimed": False,
         "expected_scenarios": 4,
@@ -124,8 +124,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("build", type=Path)
     parser.add_argument("--evidence", required=True, type=Path)
+    parser.add_argument("--resources", type=Path, help="Staged share/prism resource root")
     args = parser.parse_args()
-    print(json.dumps(run(args.build.resolve(), args.evidence.resolve()), indent=2))
+    print(json.dumps(run(args.build.resolve(), args.evidence.resolve(), args.resources), indent=2))
 
 
 if __name__ == "__main__":
