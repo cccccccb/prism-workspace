@@ -94,6 +94,42 @@ deployment files. Its WSL evidence is
 `/home/ss/build/prism/validation/pi-native-20261009T013531Z/REPORT.md`; this is a unit/CPU subset,
 not complete native compositor or GPU regression.
 
+### Owner-task motion regression selection (32 tests)
+
+`tests/suites/owner_task_motion.json` preserves the exact 7b2 selection: the original 27 tests
+plus `scene_interaction_test`, `control_value_test`, `slider_test`, `scroll_view_test` and
+`scene_gesture_test`. It is a related regression gate, not all 162 current CTest entries.
+The list was recovered from the pre-migration session's original selection commands; do not
+replace it with an arbitrary set of 32 or combine successful subsets from different rounds.
+
+The three additional clients `client_confirmation_test`, `client_feedback_test` and
+`client_owner_file_panel_test` now use the same executable-relative resource helper. Their
+production provider code and test assertions are unchanged. Other repository tests outside this
+selection may still need separate relocation work.
+
+```sh
+bash /home/ss/opt/prism-wsl-tooling/deploy.sh --mode dev \
+  --suite tests/suites/owner_task_motion.json
+# After deployment, run each selected name with pi-test.sh test and the build's full commit.
+```
+
+The WSL packager reads CTest command metadata with `--show-only=json-v1`; this lists commands
+without executing ARM64 programs. Selected module arguments must be checksummed artifacts from
+that completed build's `tests/` directory; resource arguments must map to staged themes, motions
+or UI. The manifest binds their relative paths to each selected test. The Pi runner resolves
+arguments under its private deployment and rejects overrides of bound arguments. Missing,
+unsupported or unverified arguments fail staging/validation rather than using old Pi files.
+
+Keep manifests, CTest metadata, exact commands, full output, exit/signal/timeout results, tooling
+snapshots and post-run checks in WSL validation storage. If the full debug build exceeds available
+RAM alongside previous temporary deployments, first archive and verify those deployments' logs
+and manifests in WSL, verify their artifacts remain in WSL bundles, then explicitly reclaim only
+those owned temporary RAM deployments. Preserve the original Pi project, recovery sessions,
+installed desktop and Windows backups. Do not automatically remove deployments in the runner.
+
+A successful 32-test round does not replace the pending real Wayland/GPU Provider14 and Notepad4
+regressions. The historical SIGILL record remains useful even when the fresh build passes.
+
 ## Codex recovery
 
 Main historical conversation: `01a0d876-1ed3-77f0-a9d5-7ee7e550b3b7`.

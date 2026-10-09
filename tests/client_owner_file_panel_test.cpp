@@ -1,4 +1,5 @@
 #include "client_application_p.hpp"
+#include "fixtures/resource_root.hpp"
 
 #include "prism/theme/compiler.hpp"
 #include "prism/theme/motion_compiler.hpp"
@@ -17,7 +18,7 @@
 
 namespace {
 using namespace prism;
-const std::filesystem::path root{PRISM_SOURCE_ROOT};
+const auto resource_root = tests::ResourceRoot();
 constexpr contracts::WindowId window{1};
 
 // This suite verifies provider/lifecycle policy at zero duration. Nonzero
@@ -33,7 +34,7 @@ contracts::ThemeSnapshot InstantTheme(const std::filesystem::path &theme_root, s
 
 runtime::PreparedComponent Panel(std::string_view name)
 {
-    std::ifstream input(root / "resources/ui" / name);
+    std::ifstream input(resource_root / "ui" / name);
     assert(input);
     return runtime::PrepareComponent(std::string{std::istreambuf_iterator<char>(input), {}});
 }
@@ -97,7 +98,7 @@ Card(material:"window", padding:14) {
             blueprint.properties.push_back({runtime::DslProperty::Clip, true});
             blueprint.contour = std::move(clip_contour);
         }
-        const auto theme = InstantTheme(root / "resources/themes", "glass", 1);
+        const auto theme = InstantTheme(resource_root / "themes", "glass", 1);
         impl.theme = theme;
         impl.scene = std::make_unique<runtime::Scene>(
             impl.ComposeOwnerPanels(std::move(blueprint)),

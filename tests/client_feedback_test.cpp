@@ -1,4 +1,5 @@
 #include "client_application_p.hpp"
+#include "fixtures/resource_root.hpp"
 #include "prism/contracts/display_list_validation.hpp"
 #include "prism/runtime/owner_task_panel.hpp"
 #include "prism/theme/compiler.hpp"
@@ -17,7 +18,7 @@
 using namespace prism;
 
 namespace {
-const std::filesystem::path source_root{PRISM_SOURCE_ROOT};
+const auto resource_root = tests::ResourceRoot();
 constexpr contracts::InputSource pointer{0, 1, 1};
 constexpr contracts::WindowId window{1};
 
@@ -96,11 +97,11 @@ struct Fixture {
 
     Fixture()
     {
-        assert(app.ApplyTheme(InstantTheme(source_root / "resources/themes", "glass", 1)));
-        assert(app.ConfigureOwnerFeedbackPanel(runtime::PrepareComponent(
-            Read(source_root / "resources/ui/owner-feedback-panel.prism"))));
+        assert(app.ApplyTheme(InstantTheme(resource_root / "themes", "glass", 1)));
+        assert(app.ConfigureOwnerFeedbackPanel(
+            runtime::PrepareComponent(Read(resource_root / "ui/owner-feedback-panel.prism"))));
         assert(app.ConfigureOwnerTaskPanel(
-            runtime::PrepareComponent(Read(source_root / "resources/ui/owner-task-panel.prism"))));
+            runtime::PrepareComponent(Read(resource_root / "ui/owner-task-panel.prism"))));
         auto &impl = *app.impl_;
         impl.opened_once = true;
         impl.ui_configure_count = 1;
@@ -356,7 +357,7 @@ void CheckTextResizeAndTheme()
     assert(impl.owner_feedback && impl.owner_feedback->request_id == request_id);
     for (const auto name : {"glass", "translucent", "transparent", "square"}) {
         for (const auto scheme : {"light", "dark"}) {
-            assert(fixture.app.ApplyTheme(InstantTheme(source_root / "resources/themes", name,
+            assert(fixture.app.ApplyTheme(InstantTheme(resource_root / "themes", name,
                                                        fixture.app.ThemeGeneration() + 1, scheme)));
             assert(impl.owner_feedback && impl.owner_feedback->request_id == request_id);
             const auto metrics =

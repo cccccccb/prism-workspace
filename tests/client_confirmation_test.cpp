@@ -1,4 +1,5 @@
 #include "client_application_p.hpp"
+#include "fixtures/resource_root.hpp"
 #include "prism/contracts/display_list_validation.hpp"
 #include "prism/runtime/load_plan.hpp"
 #include "prism/runtime/owner_task_panel.hpp"
@@ -27,7 +28,7 @@
 using namespace prism;
 
 namespace {
-const std::filesystem::path source_root{PRISM_SOURCE_ROOT};
+const auto resource_root = tests::ResourceRoot();
 constexpr contracts::WindowId window{1};
 
 // This suite verifies provider/lifecycle policy at zero duration. Nonzero
@@ -196,10 +197,10 @@ struct Fixture {
     Fixture()
     {
         assert(app.FrontendReady());
-        const auto theme = InstantTheme(source_root / "resources/themes", "glass", 1);
+        const auto theme = InstantTheme(resource_root / "themes", "glass", 1);
         assert(app.ApplyTheme(theme));
         const auto panel =
-            runtime::PrepareComponent(Read(source_root / "resources/ui/owner-task-panel.prism"));
+            runtime::PrepareComponent(Read(resource_root / "ui/owner-task-panel.prism"));
         assert(app.ConfigureOwnerTaskPanel(panel));
 
         auto &impl = *app.impl_;
@@ -385,7 +386,7 @@ void CheckPreviewConfigurationAndBudgetMasterInstall()
 {
     sdk::ClientApplication app(Config());
     assert(app.FrontendReady());
-    assert(app.ApplyTheme(InstantTheme(source_root / "resources/themes", "glass", 1)));
+    assert(app.ApplyTheme(InstantTheme(resource_root / "themes", "glass", 1)));
     auto &impl = *app.impl_;
     impl.opened_once = true;
     impl.ui_configure_count = 1;
@@ -400,8 +401,7 @@ void CheckPreviewConfigurationAndBudgetMasterInstall()
     const auto old = impl.queued_frame;
     assert(old && old->display_list && old->input_snapshot);
 
-    const auto panel =
-        runtime::PrepareComponent(Read(source_root / "resources/ui/owner-task-panel.prism"));
+    const auto panel = runtime::PrepareComponent(Read(resource_root / "ui/owner-task-panel.prism"));
     assert(app.ConfigureOwnerTaskPanel(panel));
     assert(!app.ConfigureOwnerTaskPanel(panel));
     assert(impl.scene.get() == preview && impl.installed_ui == preview_load);
@@ -505,7 +505,7 @@ void CheckLongTextResizeAndTheme()
     // Keep this successful theme projection in the same narrow/short profile.
     f.Resize(320, 204);
     f.CheckText(request);
-    auto theme = InstantTheme(source_root / "resources/themes", "square", 2, "light");
+    auto theme = InstantTheme(resource_root / "themes", "square", 2, "light");
     for (auto &number : theme.numbers) {
         if (number.name == "font_body") {
             number.value = 16;
@@ -562,7 +562,7 @@ void CheckNewRequestResetsTextScroll()
     assert(f.Scene().ScrollInfo(body)->offset == body_info->maximum);
     assert(f.Scene().ScrollInfo(title)->offset == title_info->maximum);
 
-    assert(f.app.ApplyTheme(InstantTheme(source_root / "resources/themes", "glass", 2, "light")));
+    assert(f.app.ApplyTheme(InstantTheme(resource_root / "themes", "glass", 2, "light")));
     assert(f.Scene().ScrollInfo(body)->offset == body_info->maximum);
     assert(f.Scene().ScrollInfo(title)->offset == title_info->maximum);
     f.Resize(500, 420);
