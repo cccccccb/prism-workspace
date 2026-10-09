@@ -1,3 +1,4 @@
+#include "fixtures/resource_root.hpp"
 #include "prism/launch/control_protocol.hpp"
 #include "prism/launch/worker_protocol.hpp"
 #include "prism/theme/compiler.hpp"
@@ -93,12 +94,13 @@ void CheckTokenBudget(const contracts::ThemeSnapshot &base)
 
 int main()
 {
-    auto t = theme::LoadTheme(PRISM_SOURCE_THEMES, "glass", 41);
+    const auto root = tests::ResourceRoot() / "themes";
+    auto t = theme::LoadTheme(root, "glass", 41);
     CheckTokenBudget(t);
     const auto encoded = contracts::EncodeTheme(t);
     assert(contracts::DecodeTheme(encoded) == t);
     assert(t.schema_version == 3 && t.color_scheme == "dark");
-    auto light = theme::LoadTheme(PRISM_SOURCE_THEMES, "glass", 42, "light");
+    auto light = theme::LoadTheme(root, "glass", 42, "light");
     assert(contracts::DecodeTheme(contracts::EncodeTheme(light)) == light);
     assert(contracts::ThemeColorValue(light, "text") != contracts::ThemeColorValue(t, "text"));
     // Schema 1 has no new tail. All bytes after its schema header retain the

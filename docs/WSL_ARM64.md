@@ -130,6 +130,44 @@ installed desktop and Windows backups. Do not automatically remove deployments i
 A successful 32-test round does not replace the pending real Wayland/GPU Provider14 and Notepad4
 regressions. The historical SIGILL record remains useful even when the fresh build passes.
 
+### Round verification and declared per-test dependencies
+
+Use the external WSL suite runner for grouped validation:
+
+```sh
+bash /home/ss/opt/prism-wsl-tooling/pi-test.sh suite \
+  --commit "$(git rev-parse HEAD)" --suite tests/suites/owner_task_motion.json \
+  --output-dir /home/ss/build/prism/validation/<unique-round-directory>
+```
+
+A round verifies the entire deployment before execution and again at the end. It binds the
+manifest SHA256, build commit and selected names to a private active-round record. Before each
+case it verifies only the declared closure: the test ELF, module/file arguments, all files below
+directory arguments and implicit authored resources. SHA256, size, path/ELF checks and direct
+system-library availability remain active for that closure. System libraries are not copied or
+individually SHA-pinned by this mechanism. Font dependencies continue to use the Pi system font.
+
+`tests/suites/owner_task_motion_resources.json` declares the implicit resource roots for all
+32 selected tests, including empty lists for tests without package resource reads. Module and
+resource-directory arguments come from CTest metadata. Themes depend on the sibling motion
+packages, so both roots must be declared. The packager expands these roots into the manifest's
+`test_dependencies` and the runner recomputes the closure to reject missing/extra dependency
+records. Unknown/legacy declarations fall back to full verification, never an empty dependency
+set. Standalone test/debug commands outside a round retain full verification.
+
+The current round's manifest must remain unchanged; closed/expired rounds and tests outside its
+selection cannot use the partial check. The host attempts the final full verification even when
+a case fails. Missing/failed final verification means the round failed. A changed unrelated file
+may be detected when its owning case starts or by the final full verification; it is not guaranteed
+to be detected by another case's smaller pre-check. No background hash scan overlaps execution.
+The logs separate verification bytes/wall/CPU time from the actual test process wall/CPU time.
+
+During the dependency audit, `theme_protocol_test` was found to retain `PRISM_SOURCE_THEMES`,
+which could read the old Pi checkout despite the previous round's passing process exit. It now
+uses the same executable-relative `tests::ResourceRoot()` as the other relocated tests. Preserve
+the prior round's exit results, but do not treat that old case as evidence of complete resource
+isolation. Rebuild and rerun this selection after fixing the path.
+
 ## Codex recovery
 
 Main historical conversation: `01a0d876-1ed3-77f0-a9d5-7ee7e550b3b7`.

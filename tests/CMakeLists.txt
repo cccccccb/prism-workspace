@@ -425,7 +425,6 @@ set_tests_properties(render_scheduling_probe PROPERTIES TIMEOUT 90)
 
 add_executable(theme_protocol_test theme_protocol_test.cpp)
 target_link_libraries(theme_protocol_test PRIVATE prism_launch prism_theme_compiler)
-target_compile_definitions(theme_protocol_test PRIVATE PRISM_SOURCE_THEMES="${CMAKE_SOURCE_DIR}/resources/themes")
 target_compile_options(theme_protocol_test PRIVATE -UNDEBUG)
 add_test(NAME theme_protocol_test COMMAND theme_protocol_test)
 
