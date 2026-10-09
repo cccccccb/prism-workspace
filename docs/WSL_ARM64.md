@@ -213,3 +213,14 @@ Notepad covers 4 actual business/file/close flows. Exit status, scenario coverag
 receipts and compositor reclamation must all pass. Archive the complete native JSON and logs
 in WSL; successful cross compilation alone is not a result. These gates do not approve visual
 appearance, all themes, touch input, animation FPS or the installed VNC session.
+
+Native harness runtime directories must use a short private path inside the owned RAM root.
+Putting the Wayland socket below a full commit/round/evidence path exceeds AF_UNIX path limits.
+The native runner uses the same private tmpfs root for TMPDIR; each harness still creates its own
+private temporary directory. Unit-test HOME/XDG/temp isolation remains unchanged.
+
+The test deployment archive must also preserve installed directories, including empty application
+`assets/` directories. Package validation canonicalizes that declared assets path even when an
+application currently has no assets. A file-only archive loses this directory and prevents shell
+startup. The external packager records directory paths, archives them explicitly, and the target
+checks their existence and containment. Empty directories are runtime package structure, not tests.
