@@ -4,9 +4,63 @@
   "app_id": "counter_app",
   "name": "Prism Counter",
   "version": "0.1.0",
-  "ui": "master.prism",
-  "preview": "preview.prism",
   "module": "counter.so",
   "assets": "assets",
-  "window": {"width": 480, "height": 340}
+  "window": {
+    "width": 480,
+    "height": 340
+  },
+  "frontend": {
+    "master": {
+      "application": "App.counter_app",
+      "provider": "app",
+      "root": "",
+      "entry": "master.prism#Default",
+      "kind": "loading",
+      "requires": [
+        "Prism.Controls",
+        "Prism.Core",
+        "Prism.Loading"
+      ],
+      "sources": [
+        {
+          "id": "app",
+          "kind": "directory",
+          "path": "."
+        }
+      ],
+      "modules": [],
+      "resources": [
+        {
+          "authority": "App.counter_app",
+          "source": "assets"
+        }
+      ]
+    },
+    "preview": {
+      "application": "App.counter_app",
+      "provider": "app",
+      "root": "",
+      "entry": "preview.prism#Default",
+      "kind": "view",
+      "requires": [
+        "Prism.Controls",
+        "Prism.Core"
+      ],
+      "sources": [
+        {
+          "id": "app",
+          "kind": "directory",
+          "path": "."
+        }
+      ],
+      "modules": [],
+      "resources": [
+        {
+          "authority": "App.counter_app",
+          "source": "assets"
+        }
+      ]
+    }
+  }
 }

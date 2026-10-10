@@ -1,4 +1,5 @@
 #include "prism/runtime/dsl_source.hpp"
+#include "retained_bytes_p.hpp"
 #include <algorithm>
 #include <atomic>
 #include <limits>
@@ -174,6 +175,18 @@ const SourceProviderId &SourceProvider::Id() const noexcept
     return id_;
 }
 
+std::uint64_t SourceBlob::RetainedBytes() const noexcept
+{
+    using namespace retained_detail;
+    return sizeof(SourceBlob) + shared_bytes + Text(provider.value) + Text(path) + Text(uri) +
+           Text(bytes) + Text(metadata.media_type);
+}
+
+std::uint64_t SourceProvider::IdentityBytes() const noexcept
+{
+    return retained_detail::Text(id_.value) + retained_detail::Text(uri_prefix_);
+}
+
 SourceLease SourceProvider::Read(std::string_view path, std::stop_token stop) const
 {
     auto source = ReadBinary(path, max_bytes, stop);
@@ -243,5 +256,15 @@ std::string MemorySourceProvider::ReadBytes(const std::string &path, std::size_t
         throw SourceError(SourceErrorCode::Budget, "Memory entry exceeds requested byte limit");
     }
     return found->second;
+}
+
+std::uint64_t MemorySourceProvider::RetainedBytes() const noexcept
+{
+    using namespace retained_detail;
+    auto bytes = sizeof(MemorySourceProvider) + shared_bytes + IdentityBytes();
+    for (const auto &[path, content] : files_) {
+        bytes += sizeof(decltype(files_)::value_type) + map_node_bytes + Text(path) + Text(content);
+    }
+    return bytes;
 }
 } // namespace prism::runtime

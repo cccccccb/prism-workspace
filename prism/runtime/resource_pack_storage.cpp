@@ -1,4 +1,5 @@
 #include "resource_pack_p.hpp"
+#include "retained_bytes_p.hpp"
 #include <algorithm>
 #include <array>
 #include <cerrno>
@@ -76,6 +77,11 @@ public:
         return static_cast<std::size_t>(snapshot_.st_size);
     }
 
+    std::uint64_t RetainedBytes() const noexcept override
+    {
+        return sizeof(FileStorage) + retained_detail::shared_bytes + retained_detail::Text(path_);
+    }
+
     std::string Read(std::uint64_t offset, std::size_t size, std::stop_token stop) const override
     {
         CheckSourceCancellation(stop);
@@ -127,6 +133,11 @@ public:
     std::size_t Size() const noexcept override
     {
         return bytes_.size();
+    }
+
+    std::uint64_t RetainedBytes() const noexcept override
+    {
+        return sizeof(ByteStorage) + retained_detail::shared_bytes + retained_detail::Text(bytes_);
     }
 
     std::string Read(std::uint64_t offset, std::size_t size, std::stop_token stop) const override

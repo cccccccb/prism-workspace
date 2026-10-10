@@ -4,11 +4,37 @@
   "app_id": "prism_topbar",
   "name": "Prism TopBar",
   "version": "0.1.0",
-  "ui": "master.prism",
   "module": "topbar.so",
   "assets": "assets",
   "window": {
     "width": 1280,
     "height": 52
+  },
+  "frontend": {
+    "master": {
+      "application": "App.prism_topbar",
+      "provider": "app",
+      "root": "",
+      "entry": "master.prism#Default",
+      "kind": "view",
+      "requires": [
+        "Prism.Controls",
+        "Prism.Core"
+      ],
+      "sources": [
+        {
+          "id": "app",
+          "kind": "directory",
+          "path": "."
+        }
+      ],
+      "modules": [],
+      "resources": [
+        {
+          "authority": "App.prism_topbar",
+          "source": "assets"
+        }
+      ]
+    }
   }
 }

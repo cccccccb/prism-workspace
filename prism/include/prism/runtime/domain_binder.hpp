@@ -2,6 +2,7 @@
 #include "prism/compiler/error.hpp"
 #include "prism/runtime/dsl_catalog.hpp"
 #include "prism/runtime/dsl_syntax.hpp"
+#include <cstdint>
 #include <map>
 #include <memory>
 #include <string_view>
@@ -34,6 +35,7 @@ struct BoundDomain {
 };
 
 using BoundDomainLease = std::shared_ptr<const BoundDomain>;
+std::uint64_t BoundDomainRetainedBytes(const BoundDomain &) noexcept;
 
 class DomainValueResolver {
 public:

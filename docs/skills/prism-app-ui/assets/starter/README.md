@@ -47,3 +47,7 @@ Do not assume that a running launcher watches package directories for changes.
 This standalone CMake project is deliberately not connected to the Prism repository's
 production build or deb installation. The skill's validation instructions should be
 run after copying or changing the template; this README does not claim a successful build.
+
+The current frontend contract uses independent `frontend.master`/`frontend.preview` metadata,
+explicit imports and `#Default` exports. Images require typed `import resource` identities.
+See `docs/DSL_PACKAGE_FRONTEND.md` in the Prism source tree; no author versions or parser fallback.

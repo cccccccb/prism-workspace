@@ -130,6 +130,42 @@ PreparedLayout PreparedLayout::Legacy()
     return PreparedLayout(std::make_shared<Data>());
 }
 
+PreparedLayout PreparedLayout::FromPrepared(PreparedComponent body, std::vector<PreparedSlot> slots)
+{
+    if (!body || slots.size() > kMaxLoadComponents) {
+        throw std::invalid_argument("Invalid prepared layout");
+    }
+    std::unordered_set<std::string> seen;
+    std::vector<std::vector<std::size_t>> paths;
+    for (const auto &slot : slots) {
+        if (!IsLoadIdentifier(slot.component) || slot.component.size() > 128 ||
+            !seen.insert(slot.component).second || slot.node_path.size() > 64) {
+            LoadSemanticError(body.Source(), slot.line, "Invalid or duplicate layout mount");
+        }
+        const auto *node = &body.Root();
+        for (const auto index : slot.node_path) {
+            if (index >= node->children.size()) {
+                LoadSemanticError(body.Source(), slot.line, "Layout mount path is out of bounds");
+            }
+            node = &node->children[index];
+        }
+        if (node->kind != Kind::Box) {
+            LoadSemanticError(body.Source(), slot.line, "Layout mount requires a box wrapper");
+        }
+        for (const auto &path : paths) {
+            const auto count = std::min(path.size(), slot.node_path.size());
+            if (std::equal(path.begin(), path.begin() + count, slot.node_path.begin())) {
+                LoadSemanticError(body.Source(), slot.line, "Layout mounts overlap");
+            }
+        }
+        paths.push_back(slot.node_path);
+    }
+    auto data = std::make_shared<Data>();
+    data->body = std::move(body);
+    data->slots = std::move(slots);
+    return PreparedLayout(std::move(data));
+}
+
 bool PreparedLayout::IsLegacy() const
 {
     return !data_ || !data_->body;

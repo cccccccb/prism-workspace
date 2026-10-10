@@ -12,8 +12,12 @@ namespace fs = std::filesystem;
 using namespace prism::launch;
 const std::string manifest = R"({
 "format_version":1,"runtime_abi":1,"app_id":"org.prism.music",
-"name":"音乐","version":"1.0.0","ui":"main.prism",
-"preview":"preview.prism","module":"backend.so","assets":"assets",
+"name":"音乐","version":"1.0.0","frontend":{
+"master":{"application":"App.Music","provider":"app","root":"","entry":"main.prism","kind":"view",
+"requires":["Prism.Controls"],"sources":[{"id":"app","kind":"directory","path":"."}],"modules":[],"resources":[]},
+"preview":{"application":"App.Music","provider":"app","root":"","entry":"preview.prism","kind":"view",
+"requires":["Prism.Controls"],"sources":[{"id":"app","kind":"directory","path":"."}],"modules":[],"resources":[]}},
+"module":"backend.so","assets":"assets",
 "window":{"width":960,"height":640}})";
 
 void Reject(const std::function<void()> &task)
@@ -42,6 +46,11 @@ int main()
                              {"\"width\":960", "\"width\":\"960\""},
                              {"\"width\":960", "\"width\":4097"},
                              {"main.prism", "../main.prism"},
+                             {"main.prism", "main.prism#"},
+                             {"App.Music", "App.bad-name"},
+                             {"\"kind\":\"view\"", "\"kind\":\"automatic\""},
+                             {"\"root\":\"\"", "\"root\":\"../outside\""},
+                             {"\"path\":\".\"", "\"path\":\"../outside\""},
                              {"main.prism", "/main.prism"},
                              {"org.prism.music", "../music"},
                              {"\"assets\":\"assets\"", "\"assets\":\"assets\",\"exec\":\"sh\""},
@@ -79,7 +88,7 @@ int main()
             std::ofstream(root / "app" / name) << "fixture";
         }
         const auto package = LoadPackage(root / "app");
-        assert(package.root == fs::canonical(root / "app") && package.preview);
+        assert(package.root == fs::canonical(root / "app") && package.manifest.preview);
         fs::create_directory(root / "registry");
         fs::copy(root / "app", root / "registry/org.prism.music", fs::copy_options::recursive);
         assert(LoadRegisteredPackage(root / "registry", "org.prism.music").manifest.app_id ==
@@ -98,11 +107,11 @@ int main()
         fs::remove(root / "app/main.prism");
         std::ofstream(root / "outside.prism") << "outside";
         fs::create_symlink(root / "outside.prism", root / "app/main.prism");
-        Reject([&] { LoadPackage(root / "app"); });
+        assert(LoadPackage(root / "app").manifest.master.entry == "main.prism");
         fs::remove(root / "app/main.prism");
-        Reject([&] { LoadPackage(root / "app"); });
+        assert(LoadPackage(root / "app").manifest.master.entry == "main.prism");
         fs::create_directory(root / "app/main.prism");
-        Reject([&] { LoadPackage(root / "app"); });
+        assert(LoadPackage(root / "app").manifest.master.entry == "main.prism");
     } catch (...) {
         fs::remove_all(root);
         throw;

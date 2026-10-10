@@ -1,9 +1,10 @@
 # DSL 模块与资源导入设计（首次 Release 前）
 
-日期：2026-10-10。状态：**D1–D4 注册、语义及 Loading/Theme/Motion 域已实现；D5a/b 组件展开与准备/owner 契约已实现；D6a/b/c 来源、类型化资源、图片 owner、只读资源包/内嵌来源和工具已实现并验证；D7 正式入口与 D8 实机收束待实现**。基线为 `74dbbba`。
+日期：2026-10-10。状态：**D1–D6、D7a 统一编译候选及 D7b1 来源/预算/发布任务已实现并验证；D7b2/c 生产 Host/作者入口迁移与 D8 实机收束待实现**。基线为 `74dbbba`。
 本设计优先于材质保留层与 Glass 动画工作；当前视觉配方保持。
 本设计遵循[首次发布前版本规则](RELEASE_POLICY.md)：只有一个当前开发契约，不新增
-版本号，不实现历史 API 兼容。import/export 语法与来源/符号查询已实现；纯 typed 组件展开和 Prepared/Scene 模型契约已实现；资源来源执行、正式 Host 入口与配套工具仍待实现。
+版本号，不实现历史 API 兼容。import/export、来源/符号查询、typed 组件展开和 Prepared/Scene
+模型契约已实现；资源目录/包与 typed 数据导入已实现；正式 Host/作者入口迁移仍待完成。
 当前注册接口见实施计划第 6 节，文档语法与验证见[实施计划第 7 节](DSL_MODULE_IMPLEMENTATION_PLAN.md#7-d2-实施记录2026-10-09)。
 当前来源/模块/锁接口及边界见[实施计划第 8 节](DSL_MODULE_IMPLEMENTATION_PLAN.md#8-d3-实施记录2026-10-09)。
 配套：[注册与编译设计](DSL_TYPE_REGISTRY_DESIGN.md)、

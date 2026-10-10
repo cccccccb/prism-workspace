@@ -1,7 +1,13 @@
-Card(material: "window", padding: "@window_padding", clip: true) {
-    VStack(align: "center", justify: "center", spacing: 10) {
-        Icon("document", width: 32, height: 32, foreground: "@accent")
-        Text("Notepad", font: "@font_title", foreground: "@text")
-        Text("Preparing your writing space", font: "@font_caption", foreground: "@mutedText")
+import Prism.Controls as U;
+import Prism.Core as C;
+
+export document Default {
+U.Card(material: "window", padding: "@window_padding", clip: true) {
+    U.VStack(align: "center", justify: "center", spacing: 10) {
+        U.Icon("document", width: 32, height: 32, foreground: "@accent")
+        U.Text("Notepad", font: "@font_title", foreground: "@text")
+        U.Text("Preparing your writing space", font: "@font_caption", foreground: "@mutedText")
     }
+}
+
 }

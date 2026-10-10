@@ -184,6 +184,26 @@ struct Fixture {
     }
 };
 
+void CheckRestorationBarrier()
+{
+    Fixture fixture;
+    auto &impl = *fixture.app.impl_;
+    assert(fixture.app.ShowOwnerFeedback(Request()));
+    // Simulate a restoration barrier after queuing pixels, before input adoption.
+    fixture.Scene().SetOwnerPresentationInputBlocked(true);
+    fixture.Submit(impl.queued_frame);
+    assert(impl.owner_feedback_wait_adoption && !impl.owner_feedback_session.Adopted());
+    assert(!impl.owner_feedback_session.Deadline());
+    fixture.Click(fixture.FeedbackAction(1));
+    assert(impl.owner_feedback && !fixture.app.TakeOwnerFeedbackAction());
+
+    fixture.Scene().SetOwnerPresentationInputBlocked(false);
+    fixture.Submit(fixture.shown);
+    assert(!impl.owner_feedback_wait_adoption && impl.owner_feedback_session.Adopted());
+    fixture.Click(fixture.FeedbackAction(1));
+    assert(fixture.app.TakeOwnerFeedbackAction() == (contracts::OwnerFeedbackAction{19, 1}));
+}
+
 void CheckAdoptionAndNoFocusGrab()
 {
     Fixture fixture;
@@ -445,6 +465,7 @@ void CheckReservedAndPostCommitFailure()
 
 int main()
 {
+    CheckRestorationBarrier();
     CheckAdoptionAndNoFocusGrab();
     CheckReplacementAndBounds();
     CheckModalAndLifecycle();

@@ -73,6 +73,7 @@ public:
     const ResourcePackIndex &Index() const noexcept;
     ContentDigest ContainerDigest() const noexcept;
     std::size_t Size() const noexcept;
+    std::uint64_t RetainedBytes() const noexcept override;
     // Runtime validates index eagerly and content on each read; tools may verify all content.
     void VerifyAll(std::stop_token stop = {}) const;
 

@@ -31,8 +31,6 @@ struct HostConfig {
     ModuleSession::ControlSink submit_layout_control;
     std::optional<std::size_t> gpu_resource_cache_bytes;
     std::optional<contracts::ThemeSnapshot> initial_theme;
-    // Optional pure CPU compiler adapter; ownership/thread rules match LoadSession.
-    runtime::PrepareFunction prepare_component;
     std::shared_ptr<runtime::SessionTaskBudget> task_budget;
     std::size_t task_workers{2}; // Same pipeline; 1 provides serial preparation.
     runtime::UiInstallLimits install_limits{};

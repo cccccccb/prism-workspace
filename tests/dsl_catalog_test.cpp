@@ -241,7 +241,10 @@ void CheckStandardAndExtension()
         assert(standard->FindProperty(slot) == FindProperty(slot));
         assert(standard->FindProperty(NativePropertyKey(slot))->target == slot);
     }
-    assert(standard->Types().size() == 28);
+    assert(standard->Types().size() == 29);
+    const auto *mount = standard->FindType("Slot");
+    assert(mount && mount->lowering == TypeLowering::Slot && mount->slot_component);
+    assert(!standard->FindProperty(*mount->slot_component)->target);
     assert(FindComponent("Button") == standard->FindType("Button"));
     assert(FindComponent("Button")->positional.size() == 2);
     assert(FindComponent("HStack")->default_spacing == 8);

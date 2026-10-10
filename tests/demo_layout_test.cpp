@@ -1,3 +1,4 @@
+#include "frontend_fixture.hpp"
 #include "prism/contracts/display_list_validation.hpp"
 #include "prism/runtime/dsl_frontend.hpp"
 #include "prism/runtime/load_plan.hpp"
@@ -19,11 +20,6 @@
 using namespace prism;
 
 namespace {
-std::string Read(const std::filesystem::path &path)
-{
-    std::ifstream file(path);
-    return {std::istreambuf_iterator<char>(file), {}};
-}
 
 contracts::ResourceId ResolveImage(const prism::runtime::PreparedImage &)
 {
@@ -215,13 +211,13 @@ void CheckPreferencesMenu(runtime::Scene &scene, contracts::LogicalSize viewport
         shown = Present(scene);
         const auto request = scene.CapturePopupSurfaceRequest(1);
         assert(request && request->trigger == trigger);
-        assert(request->desired_body.width == 280 && request->desired_body.height == 264);
+        assert(request->desired_body.width == 280 && request->desired_body.height == 308);
         if (index == 0) {
             CheckNativePreferencesMenu(scene, *request, viewport);
         }
         const auto menu = request->active_node;
         const auto body = scene.Bounds(menu);
-        assert(body.width <= 280 && body.height <= 264);
+        assert(body.width <= 280 && body.height <= 308);
         assert(body.x >= 0 && body.y >= 0);
         assert(body.x + body.width <= viewport.width + 0.5);
         assert(body.y + body.height <= viewport.height + 0.5);
@@ -266,20 +262,19 @@ int main(int argc, char **argv)
             &runtime::TextShaper::Shape),
         &shaper);
     const auto package = root / "demos/demo_player";
-    const auto plan = runtime::CompileLoadPlan(Read(package / "master.prism"),
-                                               {"master", "master.prism", "test"}, package);
-    const auto layout = runtime::PrepareLayout(Read(package / "layout.prism"), plan);
+    const auto plan = prism::test::PlanFile(package, "master.prism");
+    const auto layout = prism::test::LayoutFile(package, "layout.prism");
     std::vector<runtime::PreparedUnit> units;
     std::vector<runtime::RegionUpdate> deferred;
     for (const auto &unit : plan.components) {
-        auto prepared = runtime::PrepareComponent(Read(package / unit.source_path),
-                                                  {unit.id, unit.source_path.string(), "test"});
+        auto prepared = prism::test::ViewFile(package, unit.source_path.generic_string());
         if (unit.phase == runtime::LoadPhase::Deferred) {
             deferred.push_back({unit.id, runtime::LinkComponent(prepared, ResolveImage)});
         }
         units.push_back({unit.id, std::move(prepared)});
     }
-    const auto composed = runtime::ComposeCritical(plan, layout, units);
+    const auto composed = runtime::ComposeModuleCritical(plan, layout, units);
+    const auto settings = prism::test::ViewFile(root / "demos/demo_settings", "master.prism");
     for (const auto &theme : {"glass", "square", "translucent", "transparent"}) {
         for (const auto &scheme : {"light", "dark"}) {
             const auto snapshot = theme::LoadTheme(root / "resources/themes", theme, 1, scheme);
@@ -292,10 +287,8 @@ int main(int argc, char **argv)
                                     {600, 540},
                                     {900, 640}}) {
                 for (const auto &page : {"performance", "appearance", "system"}) {
-                    runtime::Scene scene(
-                        runtime::ParseBlueprint(Read(root / "demos/demo_settings/master.prism"),
-                                                ResolveImage),
-                        shape, shaper.FontId(), snapshot);
+                    runtime::Scene scene(runtime::LinkComponent(settings, ResolveImage), shape,
+                                         shaper.FontId(), snapshot);
                     scene.SetViewport(size);
                     for (const auto &other : {"performance", "appearance", "system"}) {
                         scene.SetBinding(std::string("page_") + other, false);
@@ -320,9 +313,11 @@ int main(int argc, char **argv)
                     Check(scene);
                 }
                 runtime::Scene player(runtime::LinkComponent(composed, ResolveImage), shape,
-                                      shaper.FontId(), snapshot);
+                                      shaper.FontId(), snapshot,
+                                      prism::test::InitialBindings(plan));
                 auto full = player.RegionBlueprint(deferred);
-                runtime::Scene complete(std::move(full), shape, shaper.FontId(), snapshot);
+                runtime::Scene complete(std::move(full), shape, shaper.FontId(), snapshot,
+                                        prism::test::InitialBindings(plan));
                 for (const auto &binding : plan.bindings) {
                     complete.SetBinding(binding.name, binding.initial);
                 }

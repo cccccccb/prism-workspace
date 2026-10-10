@@ -6,11 +6,17 @@
 namespace prism::runtime {
 class ExpandedComponentCompiler {
 public:
-    ExpandedComponentCompiler(ExpandedComponentLease, std::stop_token, ComponentPreparationLimits);
+    ExpandedComponentCompiler(ExpandedComponentLease, std::stop_token, ComponentPreparationLimits,
+                              bool layout = false);
     PreparedComponent Run();
+    PreparedLayout RunLayout();
 
 private:
-    PreparedNode Node(const ExpandedNode &, std::size_t depth);
+    PreparedNode Node(const ExpandedNode &, std::size_t depth, std::vector<std::size_t> &path,
+                      bool placeholder = false, bool visual = false);
+    void Slot(const ExpandedNode &, const TypeDescriptor &, const std::vector<std::size_t> &,
+              bool placeholder, bool visual);
+    void CheckPlaceholder(const ExpandedNode &, const TypeDescriptor &) const;
     void Property(PreparedNode &, const ExpandedProperty &);
     void Extensions(PreparedNode &, const ExpandedNode &);
     std::shared_ptr<const NodePropertyContract> Contract(const TypeDescriptor &);
@@ -32,6 +38,8 @@ private:
     const TypedDeclaration *entry_{};
     std::stop_token stop_;
     ComponentPreparationLimits limits_;
+    bool layout_{};
+    std::vector<PreparedSlot> slots_;
     std::size_t nodes_{};
     std::vector<PreparedImage> images_;
     std::map<ImageSourceKey, std::size_t> image_keys_;

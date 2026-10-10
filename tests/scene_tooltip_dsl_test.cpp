@@ -1,4 +1,5 @@
 #include "../prism/runtime/scene_p.hpp"
+#include "frontend_fixture.hpp"
 #include "prism/compiler/lexer.hpp"
 #include "prism/compiler/parser.hpp"
 #include "prism/runtime/dsl_frontend.hpp"
@@ -14,6 +15,7 @@
 #include <cassert>
 #include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <iterator>
 #include <stdexcept>
 #include <string>
@@ -38,13 +40,17 @@ std::string Source(std::string_view contents = "Text(\"Save document\", font: 14
            std::string(properties) + ") { " + std::string(contents) + " } }";
 }
 
-void Rejected(std::string_view source)
+void Rejected(std::string_view source, LoadStage expected = LoadStage::Semantic)
 {
     bool rejected = false;
     try {
         PrepareComponent(source);
     } catch (const LoadFailure &error) {
-        assert(error.Diagnostic().stage == LoadStage::Semantic);
+        if (error.Diagnostic().stage != expected) {
+            std::cerr << "Unexpected Tooltip diagnostic: " << error.what() << "\nSource: " << source
+                      << "\n";
+        }
+        assert(error.Diagnostic().stage == expected);
         rejected = true;
     }
     assert(rejected);
@@ -139,7 +145,8 @@ Card {
     Rejected(Source("Text(\"" + std::string(257, 'a') + "\")"));
     Rejected(Source("VStack { Text(\"" + std::string(200, 'a') + "\") Text(\"" +
                     std::string(57, 'b') + "\") }"));
-    Rejected(Source("Text(\"Bad\ttext\")"));
+    Rejected(Source("Text(\"Bad\\ttext\")"));
+    Rejected(Source("Text(\"Bad\ttext\")"), LoadStage::Syntax);
     Rejected(Source("Text(\"" + std::string("\xc0\xaf", 2) + "\")"));
 }
 
@@ -407,23 +414,21 @@ void ActualNotepadCriticalComposition(const std::filesystem::path &root)
 {
     const auto package = root / "prism-notepad";
     const auto master = package / "master.prism";
-    const auto plan = CompileLoadPlan(Read(master), {"master", master.string(), {}}, package);
+    const auto plan = prism::test::PlanFile(package, "master.prism");
     assert(!plan.legacy);
-    const auto path = package / plan.layout_path;
-    const auto layout = PrepareLayout(Read(path), plan, {"layout", path.string(), {}});
+    const auto layout = prism::test::LayoutFile(package, plan.layout_path.generic_string());
     assert(layout.Slots().size() == 3);
-
     std::vector<PreparedUnit> units;
     for (const auto &unit : plan.components) {
         if (unit.phase == LoadPhase::Critical) {
-            const auto source = package / unit.source_path;
             units.push_back(
-                {unit.id, PrepareComponent(Read(source), {unit.id, source.string(), {}})});
+                {unit.id, prism::test::ViewFile(package, unit.source_path.generic_string())});
         }
     }
-    const auto composed = ComposeCritical(plan, layout, units);
+    const auto composed = ComposeModuleCritical(plan, layout, units);
     Scene scene(LinkComponent(composed), Shape, {},
-                theme::LoadTheme(root / "resources/themes", "square", 1, "light"));
+                theme::LoadTheme(root / "resources/themes", "square", 1, "light"),
+                prism::test::InitialBindings(plan));
     assert(scene.RegionMounted("toolbar") && scene.RegionMounted("editor") &&
            scene.RegionMounted("status"));
     std::size_t tooltips{};

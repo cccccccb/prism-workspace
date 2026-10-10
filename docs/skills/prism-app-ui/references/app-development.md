@@ -158,13 +158,67 @@ counter_app/
   "format_version": 1,
   "runtime_abi": 1,
   "app_id": "counter_app",
-  "name": "Counter",
+  "name": "Prism Counter",
   "version": "0.1.0",
-  "ui": "master.prism",
-  "preview": "preview.prism",
   "module": "counter.so",
   "assets": "assets",
-  "window": { "width": 640, "height": 400 }
+  "window": {
+    "width": 480,
+    "height": 340
+  },
+  "frontend": {
+    "master": {
+      "application": "App.counter_app",
+      "provider": "app",
+      "root": "",
+      "entry": "master.prism#Default",
+      "kind": "loading",
+      "requires": [
+        "Prism.Controls",
+        "Prism.Core",
+        "Prism.Loading"
+      ],
+      "sources": [
+        {
+          "id": "app",
+          "kind": "directory",
+          "path": "."
+        }
+      ],
+      "modules": [],
+      "resources": [
+        {
+          "authority": "App.counter_app",
+          "source": "assets"
+        }
+      ]
+    },
+    "preview": {
+      "application": "App.counter_app",
+      "provider": "app",
+      "root": "",
+      "entry": "preview.prism#Default",
+      "kind": "view",
+      "requires": [
+        "Prism.Controls",
+        "Prism.Core"
+      ],
+      "sources": [
+        {
+          "id": "app",
+          "kind": "directory",
+          "path": "."
+        }
+      ],
+      "modules": [],
+      "resources": [
+        {
+          "authority": "App.counter_app",
+          "source": "assets"
+        }
+      ]
+    }
+  }
 }
 ```
 
@@ -173,16 +227,17 @@ counter_app/
 | `format_version`、`runtime_abi` | 必填，整数 1 |
 | `app_id` | 必填；1..128 字节，首字符 ASCII 字母，后续字母/数字/`_-.` |
 | `name`、`version` | 必填，非空 UTF-8 字符串，遵守 manifest 字符串边界 |
-| `ui`、`module`、`assets` | 必填，包根下的相对路径 |
-| `preview` | 可选；存在时为普通文件 |
+| `module`、`assets` | 必填，包根下的业务 DSO 与目录 |
+| `frontend.master` | 必填；当前明确 kind 的模块入口 |
+| `frontend.preview` | 可选；独立来源/依赖的 view 入口 |
 | `window` | 可选；存在时 width/height 都为 1..4096 整数；默认 640×400 |
 
 window 是初始建议/回退尺寸；BSP 的非零 configure 会决定实际尺寸。普通应用不得
 依赖一直获得 manifest 尺寸，也不要自己保留 Topbar/Dock 的屏幕空间。
 
 manifest 最大 64 KiB、深度不超过 16，拒绝重复键、未知字段、错类型、空/NUL 字符串。
-路径拒绝绝对路径、`..`、反斜杠，解析后不得经符号链接逃出包根；UI/module 为普通
-文件，assets 为目录。包正常运行时资源保持稳定，不依赖当前工作目录。
+路径拒绝绝对路径、`..`、反斜杠，解析后不得经符号链接逃出包根；module 为普通文件，assets 为目录。
+前端来源边界在预算准入后由 worker 解析；resources 的 mount 不增加文件系统权限。包正常运行时资源保持稳定，不依赖当前工作目录。
 
 `exec`、`shell_role`、`theme`、`permissions` 等没有出现在当前 manifest schema 的字段
 会被拒绝。普通 app_id 也不授予 Shell 权限；Topbar/Dock/Desktop 是平台可信角色。
@@ -197,18 +252,21 @@ manifest 最大 64 KiB、深度不超过 16，拒绝重复键、未知字段、�
 - `ui/*.prism` 每个提供一棵普通视觉树，使用声明过的 binding 和主题引用。
 - `preview.prism` 提供轻量普通视觉树，不依赖业务模块完成初始化。
 
-普通视觉树仍可直接作为旧单文件 Master，由 Host 归一到同一加载管线。新多区域
-应用优先使用 v2；不要把 Interface 根直接传给低层 SDK 的普通视觉 parser。
+Master 通过 kind 明确选择 view 或 loading，没有 parser 猜测或失败回退。所有入口
+使用显式模块导入、document/export 与 typed 参数；细则见 [包前端契约](../../../DSL_PACKAGE_FRONTEND.md)。
 
 ### 5.2 typed binding
 
 ```prism
-Interface(layout: "layout.prism") {
-    Binding(name: "status", type: "string", initial: "Preparing")
-    Binding(name: "progress", type: "number", initial: 0)
-    Binding(name: "busy", type: "bool", initial: true)
-    Binding(name: "result_color", type: "color", initial: #83B9FFFF)
-    Component(id: "body", source: "ui/body.prism", phase: "critical")
+import Prism.Controls as U; import Prism.Core as C; import Prism.Loading as L;
+export document Default {
+L.Interface(layout: "layout.prism#Default") {
+    L.Binding(name: "status", type: "string", initial: "Preparing")
+    L.Binding(name: "progress", type: "number", initial: 0)
+    L.Binding(name: "busy", type: "bool", initial: true)
+    L.Binding(name: "result_color", type: "color", initial: #83B9FFFF)
+    L.Component(id: "body", source: "ui/body.prism#Default", phase: "critical")
+}
 }
 ```
 
@@ -219,13 +277,16 @@ Interface(layout: "layout.prism") {
 引用方式：
 
 ```prism
-Card(material: "card", padding: 8) {
-    VStack(spacing: 6) {
-        Text($status, font: "@font_caption", foreground: "@mutedText")
-        Progress(value: $progress, height: 4,
+import Prism.Controls as U; import Prism.Core as C; import Prism.Loading as L;
+export document Default(progress: C.Number, status: C.String) {
+U.Card(material: "card", padding: 8) {
+    U.VStack(spacing: 6) {
+        U.Text($status, font: "@font_caption", foreground: "@mutedText")
+        U.Progress(value: $progress, height: 4,
                  foreground: "@accent", background: "@progressTrack")
             .transition(property: "value", durationMs: 180, easing: "easeOutCubic")
     }
+}
 }
 ```
 
@@ -251,10 +312,13 @@ Binding 名称统一使用 `[A-Za-z_][A-Za-z0-9_]*`，保证声明与 `$name` �
 ### 5.3 action
 
 ```prism
-IconButton("refresh", "data:refresh", width: 32, height: 32, padding: 7,
+import Prism.Controls as U; import Prism.Core as C; import Prism.Loading as L;
+export document Default(monitoring: C.Boolean) {
+U.IconButton("refresh", "data:refresh", width: 32, height: 32, padding: 7,
            material: "control", foreground: "@accent")
 Toggle(checked: $monitoring, action: "monitor:toggle", width: 34, height: 18,
        foreground: "@accent", background: "@progressTrack")
+}
 ```
 
 这里 `$monitoring` 需要在 Interface 中声明。控件把动作交给模块，模块验证操作并
@@ -278,18 +342,21 @@ hover/pressed/capture 是 SDK 局部状态，不通过业务 tick 或 binding �
 Preview 只包含应用识别和必要预览提示，例如：
 
 ```prism
-Card(material: "window", padding: "@window_padding", clip: true) {
-    VStack(spacing: 8, align: "center", justify: "center") {
-        Icon("grid", width: 32, height: 32, foreground: "@accent")
-        Text("Counter", font: "@font_title", foreground: "@text")
-        Text("Preparing workspace", font: "@font_caption", foreground: "@mutedText")
+import Prism.Controls as U; import Prism.Core as C; import Prism.Loading as L;
+export document Default {
+U.Card(material: "window", padding: "@window_padding", clip: true) {
+    U.VStack(spacing: 8, align: "center", justify: "center") {
+        U.Icon("grid", width: 32, height: 32, foreground: "@accent")
+        U.Text("Counter", font: "@font_title", foreground: "@text")
+        U.Text("Preparing workspace", font: "@font_caption", foreground: "@mutedText")
     }
+}
 }
 ```
 
 Preview 不能为了显示开屏内容先读完整数据库、建立网络连接或加载全部 Master 资源。
 它仍依赖统一字体、Skia、EGL 与 Wayland，不是没有第三方依赖的第二套绘制器。
-Host 当前同步读取/准备轻量 Preview，因此其文件与内容应保持简单。
+Host 当前在预算准入后的 worker 异步准备并复核 Preview；owner 仅安装发布结果。
 
 ### 6.2 划分加载区域
 
@@ -297,25 +364,31 @@ Host 当前同步读取/准备轻量 Preview，因此其文件与内容应保持
 创建一个任务。critical 是可操作首屏需要的区域，deferred 是首屏之后可挂载的区域。
 
 ```prism
-Interface(layout: "layout.prism") {
-    Binding(name: "status", type: "string", initial: "Preparing")
-    Component(id: "header", source: "ui/header.prism", phase: "critical")
-    Component(id: "controls", source: "ui/controls.prism", phase: "critical")
-    Component(id: "detail", source: "ui/detail.prism", phase: "deferred")
+import Prism.Controls as U; import Prism.Core as C; import Prism.Loading as L;
+export document Default {
+L.Interface(layout: "layout.prism#Default") {
+    L.Binding(name: "status", type: "string", initial: "Preparing")
+    L.Component(id: "header", source: "ui/header.prism#Default", phase: "critical")
+    L.Component(id: "controls", source: "ui/controls.prism#Default", phase: "critical")
+    L.Component(id: "detail", source: "ui/detail.prism#Default", phase: "deferred")
+}
 }
 ```
 
 对应布局示例：
 
 ```prism
-Card(material: "window", padding: "@window_padding", clip: true) {
-    VStack(spacing: 6) {
-        Slot(component: "header", height: 28)
-        Slot(component: "controls", flex: 1)
-        Slot(component: "detail", height: 24) {
-            Text("Preparing details", font: "@font_caption", foreground: "@mutedText")
+import Prism.Controls as U; import Prism.Core as C; import Prism.Loading as L;
+export document Default {
+U.Card(material: "window", padding: "@window_padding", clip: true) {
+    U.VStack(spacing: 6) {
+        U.Slot(component: "header", height: 28)
+        U.Slot(component: "controls", flex: 1)
+        U.Slot(component: "detail", height: 24) {
+            U.Text("Preparing details", font: "@font_caption", foreground: "@mutedText")
         }
     }
+}
 }
 ```
 

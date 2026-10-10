@@ -1,3 +1,10 @@
-Card(background: "@desktopFallback") {
-    Image("wallpapers/anime_girl.png", fit: "cover")
+import resource "res://App.prism_desktop/wallpapers/anime_girl.png" as Asset1;
+import Prism.Controls as U;
+import Prism.Core as C;
+
+export document Default {
+U.Card(background: "@desktopFallback") {
+    U.Image(Asset1, fit: "cover")
+}
+
 }

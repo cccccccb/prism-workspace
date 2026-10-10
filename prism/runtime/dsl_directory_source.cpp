@@ -1,4 +1,5 @@
 #include "prism/runtime/dsl_source.hpp"
+#include "retained_bytes_p.hpp"
 #include <array>
 #include <cerrno>
 #include <fcntl.h>
@@ -89,6 +90,13 @@ DirectorySourceProvider::DirectorySourceProvider(SourceProviderId id, const std:
 }
 
 DirectorySourceProvider::~DirectorySourceProvider() = default;
+
+std::uint64_t DirectorySourceProvider::RetainedBytes() const noexcept
+{
+    using namespace retained_detail;
+    return sizeof(DirectorySourceProvider) + sizeof(Root) + 2 * shared_bytes + IdentityBytes() +
+           Text(root_->path);
+}
 
 std::string DirectorySourceProvider::ReadBytes(const std::string &path, std::size_t byte_limit,
                                                std::stop_token stop) const

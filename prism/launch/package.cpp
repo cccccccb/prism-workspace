@@ -1,4 +1,5 @@
 #include "prism/launch/package.hpp"
+#include "package_frontend_p.hpp"
 #include "prism/launch/error.hpp"
 #include <algorithm>
 #include <fstream>
@@ -134,8 +135,8 @@ struct ManifestDocument {
     std::string app_id;
     std::string name;
     std::string version;
-    std::string ui;
-    std::optional<std::string> preview;
+    PackageFrontend master;
+    std::optional<PackageFrontend> preview;
     std::string module;
     std::string assets;
     std::optional<ManifestWindow> window;
@@ -150,8 +151,8 @@ void from_json(const Json &json, ManifestWindow &window)
 
 void from_json(const Json &json, ManifestDocument &document)
 {
-    Keys(json, {"format_version", "runtime_abi", "app_id", "name", "version", "ui", "preview",
-                "module", "assets", "window"});
+    Keys(json, {"format_version", "runtime_abi", "app_id", "name", "version", "frontend", "module",
+                "assets", "window"});
     Require(json.at("format_version").is_number_unsigned() &&
                 json.at("format_version") == contracts::kAppPackageVersion,
             "Unsupported package format");
@@ -166,14 +167,10 @@ void from_json(const Json &json, ManifestDocument &document)
     Require(ValidAppId(document.app_id), "Invalid application ID");
     document.name = Text(json, "name");
     document.version = Text(json, "version");
-    document.ui = Text(json, "ui");
+    ParsePackageFrontends(json.at("frontend"), document.master, document.preview);
     document.module = Text(json, "module");
     document.assets = Text(json, "assets");
-    if (json.contains("preview")) {
-        document.preview = Text(json, "preview");
-    }
-    Require(Relative(document.ui) && Relative(document.module) && Relative(document.assets) &&
-                (!document.preview || Relative(*document.preview)),
+    Require(Relative(document.module) && Relative(document.assets),
             "Package paths must be relative without traversal");
     if (json.contains("window")) {
         document.window = json.at("window").get<ManifestWindow>();
@@ -186,7 +183,7 @@ AppManifest ToManifest(const ManifestDocument &document)
     manifest.app_id = document.app_id;
     manifest.name = document.name;
     manifest.version = document.version;
-    manifest.ui = document.ui;
+    manifest.master = document.master;
     manifest.preview = document.preview;
     manifest.module = document.module;
     manifest.assets = document.assets;
@@ -231,12 +228,8 @@ static AppPackage LoadPackageChecked(const std::filesystem::path &directory)
     Require(!input.bad(), "Cannot read package manifest");
     text.resize(static_cast<std::size_t>(input.gcount()));
     package.manifest = ParseManifest(text);
-    package.ui = Resolve(package.root, package.manifest.ui, false);
     package.module = Resolve(package.root, package.manifest.module, false);
     package.assets = Resolve(package.root, package.manifest.assets, true);
-    if (package.manifest.preview) {
-        package.preview = Resolve(package.root, *package.manifest.preview, false);
-    }
     return package;
 }
 

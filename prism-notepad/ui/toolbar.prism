@@ -1,44 +1,48 @@
-VStack(spacing: 8, visible: $normal, enabled: $available) {
-    HStack(height: 32, spacing: 4, align: "center") {
-        Text("Notes", flex: 1, font: "@font_title", foreground: "@text", overflow: "clip")
-InteractionTarget(width: 32, height: 32, action: "new", cornerRadius: 8) {
-        Visual(background: "@none", cornerRadius: 8, align: "center", justify: "center") { Icon("document-add", width: 18, height: 18, foreground: "@text") }
+import Prism.Controls as U;
+import Prism.Core as C;
+
+export document Default(available: C.Boolean, label_0: C.String, label_1: C.String, label_2: C.String, label_3: C.String, label_4: C.String, label_5: C.String, label_6: C.String, label_7: C.String, normal: C.Boolean, pages: C.Boolean, selected_0: C.Boolean, selected_1: C.Boolean, selected_2: C.Boolean, selected_3: C.Boolean, selected_4: C.Boolean, selected_5: C.Boolean, selected_6: C.Boolean, selected_7: C.Boolean, tab_0: C.Boolean, tab_1: C.Boolean, tab_2: C.Boolean, tab_3: C.Boolean, tab_4: C.Boolean, tab_5: C.Boolean, tab_6: C.Boolean, tab_7: C.Boolean) {
+U.VStack(spacing: 8, visible: $normal, enabled: $available) {
+    U.HStack(height: 32, spacing: 4, align: "center") {
+        U.Text("Notes", flex: 1, font: "@font_title", foreground: "@text", overflow: "clip")
+U.InteractionTarget(width: 32, height: 32, action: "new", cornerRadius: 8) {
+        U.Visual(background: "@none", cornerRadius: 8, align: "center", justify: "center") { U.Icon("document-add", width: 18, height: 18, foreground: "@text") }
             .state(when: "hovered", scope: "target", background: "@hover")
             .state(when: "pressed", scope: "target", background: "@accentSoft", scaleX: 0.95, scaleY: 0.95)
             .transition(property: "background", motion: "control.feedback")
             .transition(property: "scaleX", motion: "control.feedback")
             .transition(property: "scaleY", motion: "control.feedback")
-        Visual(cornerRadius: 8, borderWidth: 1.5, borderColor: "@accent", opacity: 0)
+        U.Visual(cornerRadius: 8, borderWidth: 1.5, borderColor: "@accent", opacity: 0)
             .state(when: "focusVisible", scope: "target", opacity: 1)
             .transition(property: "opacity", motion: "control.feedback")
     }
-InteractionTarget(width: 32, height: 32, action: "open-panel", cornerRadius: 8) {
-        Visual(background: "@none", cornerRadius: 8, align: "center", justify: "center") { Icon("folder", width: 18, height: 18, foreground: "@text") }
+U.InteractionTarget(width: 32, height: 32, action: "open-panel", cornerRadius: 8) {
+        U.Visual(background: "@none", cornerRadius: 8, align: "center", justify: "center") { U.Icon("folder", width: 18, height: 18, foreground: "@text") }
             .state(when: "hovered", scope: "target", background: "@hover")
             .state(when: "pressed", scope: "target", background: "@accentSoft", scaleX: 0.95, scaleY: 0.95)
             .transition(property: "background", motion: "control.feedback")
             .transition(property: "scaleX", motion: "control.feedback")
             .transition(property: "scaleY", motion: "control.feedback")
-        Visual(cornerRadius: 8, borderWidth: 1.5, borderColor: "@accent", opacity: 0)
+        U.Visual(cornerRadius: 8, borderWidth: 1.5, borderColor: "@accent", opacity: 0)
             .state(when: "focusVisible", scope: "target", opacity: 1)
             .transition(property: "opacity", motion: "control.feedback")
     }
-InteractionTarget(width: 32, height: 32, action: "save", cornerRadius: 8) {
-        Visual(background: "@none", cornerRadius: 8, align: "center", justify: "center") { Icon("save", width: 18, height: 18, foreground: "@text") }
+U.InteractionTarget(width: 32, height: 32, action: "save", cornerRadius: 8) {
+        U.Visual(background: "@none", cornerRadius: 8, align: "center", justify: "center") { U.Icon("save", width: 18, height: 18, foreground: "@text") }
             .state(when: "hovered", scope: "target", background: "@hover")
             .state(when: "pressed", scope: "target", background: "@accentSoft", scaleX: 0.95, scaleY: 0.95)
             .transition(property: "background", motion: "control.feedback")
             .transition(property: "scaleX", motion: "control.feedback")
             .transition(property: "scaleY", motion: "control.feedback")
-        Visual(cornerRadius: 8, borderWidth: 1.5, borderColor: "@accent", opacity: 0)
+        U.Visual(cornerRadius: 8, borderWidth: 1.5, borderColor: "@accent", opacity: 0)
             .state(when: "focusVisible", scope: "target", opacity: 1)
             .transition(property: "opacity", motion: "control.feedback")
     }
-InteractionTarget(width: 72, height: 32, action: "save-as", minViewportWidth: 420, cornerRadius: 8) {
-    Visual(background: "@none", cornerRadius: 8, align: "center", justify: "center") {
-        HStack(spacing: 4, align: "center") {
-            Icon("save", width: 16, height: 16, foreground: "@text")
-            Text("Save as", font: "@font_caption", foreground: "@text")
+U.InteractionTarget(width: 72, height: 32, action: "save-as", minViewportWidth: 420, cornerRadius: 8) {
+    U.Visual(background: "@none", cornerRadius: 8, align: "center", justify: "center") {
+        U.HStack(spacing: 4, align: "center") {
+            U.Icon("save", width: 16, height: 16, foreground: "@text")
+            U.Text("Save as", font: "@font_caption", foreground: "@text")
         }
     }
         .state(when: "hovered", scope: "target", background: "@hover")
@@ -46,275 +50,277 @@ InteractionTarget(width: 72, height: 32, action: "save-as", minViewportWidth: 42
         .transition(property: "background", motion: "control.feedback")
         .transition(property: "scaleX", motion: "control.feedback")
         .transition(property: "scaleY", motion: "control.feedback")
-    Visual(cornerRadius: 8, borderWidth: 1.5, borderColor: "@accent", opacity: 0)
+    U.Visual(cornerRadius: 8, borderWidth: 1.5, borderColor: "@accent", opacity: 0)
         .state(when: "focusVisible", scope: "target", opacity: 1)
         .transition(property: "opacity", motion: "control.feedback")
 }
-InteractionTarget(width: 32, height: 32, action: "documents", cornerRadius: 8) {
-        Visual(background: "@none", cornerRadius: 8, align: "center", justify: "center") { Icon("layers", width: 18, height: 18, foreground: "@text") }
+U.InteractionTarget(width: 32, height: 32, action: "documents", cornerRadius: 8) {
+        U.Visual(background: "@none", cornerRadius: 8, align: "center", justify: "center") { U.Icon("layers", width: 18, height: 18, foreground: "@text") }
             .state(when: "hovered", scope: "target", background: "@hover")
             .state(when: "pressed", scope: "target", background: "@accentSoft", scaleX: 0.95, scaleY: 0.95)
             .transition(property: "background", motion: "control.feedback")
             .transition(property: "scaleX", motion: "control.feedback")
             .transition(property: "scaleY", motion: "control.feedback")
-        Visual(cornerRadius: 8, borderWidth: 1.5, borderColor: "@accent", opacity: 0)
+        U.Visual(cornerRadius: 8, borderWidth: 1.5, borderColor: "@accent", opacity: 0)
             .state(when: "focusVisible", scope: "target", opacity: 1)
             .transition(property: "opacity", motion: "control.feedback")
     }
 }
-HStack(height: 36, spacing: 4) {
-InteractionTarget(width: 24, height: 32, action: "page-previous", cornerRadius: 8, visible: $pages) {
-        Visual(background: "@none", cornerRadius: 8, align: "center", justify: "center") { Icon("arrow-left", width: 18, height: 18, foreground: "@text") }
+U.HStack(height: 36, spacing: 4) {
+U.InteractionTarget(width: 24, height: 32, action: "page-previous", cornerRadius: 8, visible: $pages) {
+        U.Visual(background: "@none", cornerRadius: 8, align: "center", justify: "center") { U.Icon("arrow-left", width: 18, height: 18, foreground: "@text") }
             .state(when: "hovered", scope: "target", background: "@hover")
             .state(when: "pressed", scope: "target", background: "@accentSoft", scaleX: 0.95, scaleY: 0.95)
             .transition(property: "background", motion: "control.feedback")
             .transition(property: "scaleX", motion: "control.feedback")
             .transition(property: "scaleY", motion: "control.feedback")
-        Visual(cornerRadius: 8, borderWidth: 1.5, borderColor: "@accent", opacity: 0)
+        U.Visual(cornerRadius: 8, borderWidth: 1.5, borderColor: "@accent", opacity: 0)
             .state(when: "focusVisible", scope: "target", opacity: 1)
             .transition(property: "opacity", motion: "control.feedback")
     }
-Card(flex: 1, height: 36, visible: $tab_0, background: "@controlTint", cornerRadius: 8) {
-        VStack(spacing: 0) {
-            HStack(height: 32, spacing: 0) {
-                InteractionTarget(flex: 1, height: 32, action: "select:0") {
-                    Visual(paddingX: 6, justify: "center", cornerRadius: 8) {
-                        Text($label_0, font: "@font_caption", foreground: "@text", overflow: "clip")
+U.Card(flex: 1, height: 36, visible: $tab_0, background: "@controlTint", cornerRadius: 8) {
+        U.VStack(spacing: 0) {
+            U.HStack(height: 32, spacing: 0) {
+                U.InteractionTarget(flex: 1, height: 32, action: "select:0") {
+                    U.Visual(paddingX: 6, justify: "center", cornerRadius: 8) {
+                        U.Text($label_0, font: "@font_caption", foreground: "@text", overflow: "clip")
                     }
                         .state(when: "hovered", scope: "target", background: "@hover")
                         .transition(property: "background", motion: "control.feedback")
-                    Visual(cornerRadius: 8, borderWidth: 1.5, borderColor: "@accent", opacity: 0)
+                    U.Visual(cornerRadius: 8, borderWidth: 1.5, borderColor: "@accent", opacity: 0)
                         .state(when: "focusVisible", scope: "target", opacity: 1)
                 }
-                InteractionTarget(width: 24, height: 32, action: "close:0", cornerRadius: 8) {
-        Visual(background: "@none", cornerRadius: 8, align: "center", justify: "center") { Icon("close", width: 18, height: 18, foreground: "@text") }
+                U.InteractionTarget(width: 24, height: 32, action: "close:0", cornerRadius: 8) {
+        U.Visual(background: "@none", cornerRadius: 8, align: "center", justify: "center") { U.Icon("close", width: 18, height: 18, foreground: "@text") }
             .state(when: "hovered", scope: "target", background: "@hover")
             .state(when: "pressed", scope: "target", background: "@accentSoft", scaleX: 0.95, scaleY: 0.95)
             .transition(property: "background", motion: "control.feedback")
             .transition(property: "scaleX", motion: "control.feedback")
             .transition(property: "scaleY", motion: "control.feedback")
-        Visual(cornerRadius: 8, borderWidth: 1.5, borderColor: "@accent", opacity: 0)
+        U.Visual(cornerRadius: 8, borderWidth: 1.5, borderColor: "@accent", opacity: 0)
             .state(when: "focusVisible", scope: "target", opacity: 1)
             .transition(property: "opacity", motion: "control.feedback")
     }
             }
-            Card(height: 4, align: "center") {
-                Card(width: 20, height: 4, cornerRadius: 2, background: "@accent", visible: $selected_0)
+            U.Card(height: 4, align: "center") {
+                U.Card(width: 20, height: 4, cornerRadius: 2, background: "@accent", visible: $selected_0)
             }
         }
     }
-Card(flex: 1, height: 36, visible: $tab_1, background: "@controlTint", cornerRadius: 8) {
-        VStack(spacing: 0) {
-            HStack(height: 32, spacing: 0) {
-                InteractionTarget(flex: 1, height: 32, action: "select:1") {
-                    Visual(paddingX: 6, justify: "center", cornerRadius: 8) {
-                        Text($label_1, font: "@font_caption", foreground: "@text", overflow: "clip")
+U.Card(flex: 1, height: 36, visible: $tab_1, background: "@controlTint", cornerRadius: 8) {
+        U.VStack(spacing: 0) {
+            U.HStack(height: 32, spacing: 0) {
+                U.InteractionTarget(flex: 1, height: 32, action: "select:1") {
+                    U.Visual(paddingX: 6, justify: "center", cornerRadius: 8) {
+                        U.Text($label_1, font: "@font_caption", foreground: "@text", overflow: "clip")
                     }
                         .state(when: "hovered", scope: "target", background: "@hover")
                         .transition(property: "background", motion: "control.feedback")
-                    Visual(cornerRadius: 8, borderWidth: 1.5, borderColor: "@accent", opacity: 0)
+                    U.Visual(cornerRadius: 8, borderWidth: 1.5, borderColor: "@accent", opacity: 0)
                         .state(when: "focusVisible", scope: "target", opacity: 1)
                 }
-                InteractionTarget(width: 24, height: 32, action: "close:1", cornerRadius: 8) {
-        Visual(background: "@none", cornerRadius: 8, align: "center", justify: "center") { Icon("close", width: 18, height: 18, foreground: "@text") }
+                U.InteractionTarget(width: 24, height: 32, action: "close:1", cornerRadius: 8) {
+        U.Visual(background: "@none", cornerRadius: 8, align: "center", justify: "center") { U.Icon("close", width: 18, height: 18, foreground: "@text") }
             .state(when: "hovered", scope: "target", background: "@hover")
             .state(when: "pressed", scope: "target", background: "@accentSoft", scaleX: 0.95, scaleY: 0.95)
             .transition(property: "background", motion: "control.feedback")
             .transition(property: "scaleX", motion: "control.feedback")
             .transition(property: "scaleY", motion: "control.feedback")
-        Visual(cornerRadius: 8, borderWidth: 1.5, borderColor: "@accent", opacity: 0)
+        U.Visual(cornerRadius: 8, borderWidth: 1.5, borderColor: "@accent", opacity: 0)
             .state(when: "focusVisible", scope: "target", opacity: 1)
             .transition(property: "opacity", motion: "control.feedback")
     }
             }
-            Card(height: 4, align: "center") {
-                Card(width: 20, height: 4, cornerRadius: 2, background: "@accent", visible: $selected_1)
+            U.Card(height: 4, align: "center") {
+                U.Card(width: 20, height: 4, cornerRadius: 2, background: "@accent", visible: $selected_1)
             }
         }
     }
-Card(flex: 1, height: 36, visible: $tab_2, background: "@controlTint", cornerRadius: 8) {
-        VStack(spacing: 0) {
-            HStack(height: 32, spacing: 0) {
-                InteractionTarget(flex: 1, height: 32, action: "select:2") {
-                    Visual(paddingX: 6, justify: "center", cornerRadius: 8) {
-                        Text($label_2, font: "@font_caption", foreground: "@text", overflow: "clip")
+U.Card(flex: 1, height: 36, visible: $tab_2, background: "@controlTint", cornerRadius: 8) {
+        U.VStack(spacing: 0) {
+            U.HStack(height: 32, spacing: 0) {
+                U.InteractionTarget(flex: 1, height: 32, action: "select:2") {
+                    U.Visual(paddingX: 6, justify: "center", cornerRadius: 8) {
+                        U.Text($label_2, font: "@font_caption", foreground: "@text", overflow: "clip")
                     }
                         .state(when: "hovered", scope: "target", background: "@hover")
                         .transition(property: "background", motion: "control.feedback")
-                    Visual(cornerRadius: 8, borderWidth: 1.5, borderColor: "@accent", opacity: 0)
+                    U.Visual(cornerRadius: 8, borderWidth: 1.5, borderColor: "@accent", opacity: 0)
                         .state(when: "focusVisible", scope: "target", opacity: 1)
                 }
-                InteractionTarget(width: 24, height: 32, action: "close:2", cornerRadius: 8) {
-        Visual(background: "@none", cornerRadius: 8, align: "center", justify: "center") { Icon("close", width: 18, height: 18, foreground: "@text") }
+                U.InteractionTarget(width: 24, height: 32, action: "close:2", cornerRadius: 8) {
+        U.Visual(background: "@none", cornerRadius: 8, align: "center", justify: "center") { U.Icon("close", width: 18, height: 18, foreground: "@text") }
             .state(when: "hovered", scope: "target", background: "@hover")
             .state(when: "pressed", scope: "target", background: "@accentSoft", scaleX: 0.95, scaleY: 0.95)
             .transition(property: "background", motion: "control.feedback")
             .transition(property: "scaleX", motion: "control.feedback")
             .transition(property: "scaleY", motion: "control.feedback")
-        Visual(cornerRadius: 8, borderWidth: 1.5, borderColor: "@accent", opacity: 0)
+        U.Visual(cornerRadius: 8, borderWidth: 1.5, borderColor: "@accent", opacity: 0)
             .state(when: "focusVisible", scope: "target", opacity: 1)
             .transition(property: "opacity", motion: "control.feedback")
     }
             }
-            Card(height: 4, align: "center") {
-                Card(width: 20, height: 4, cornerRadius: 2, background: "@accent", visible: $selected_2)
+            U.Card(height: 4, align: "center") {
+                U.Card(width: 20, height: 4, cornerRadius: 2, background: "@accent", visible: $selected_2)
             }
         }
     }
-Card(flex: 1, height: 36, visible: $tab_3, background: "@controlTint", cornerRadius: 8) {
-        VStack(spacing: 0) {
-            HStack(height: 32, spacing: 0) {
-                InteractionTarget(flex: 1, height: 32, action: "select:3") {
-                    Visual(paddingX: 6, justify: "center", cornerRadius: 8) {
-                        Text($label_3, font: "@font_caption", foreground: "@text", overflow: "clip")
+U.Card(flex: 1, height: 36, visible: $tab_3, background: "@controlTint", cornerRadius: 8) {
+        U.VStack(spacing: 0) {
+            U.HStack(height: 32, spacing: 0) {
+                U.InteractionTarget(flex: 1, height: 32, action: "select:3") {
+                    U.Visual(paddingX: 6, justify: "center", cornerRadius: 8) {
+                        U.Text($label_3, font: "@font_caption", foreground: "@text", overflow: "clip")
                     }
                         .state(when: "hovered", scope: "target", background: "@hover")
                         .transition(property: "background", motion: "control.feedback")
-                    Visual(cornerRadius: 8, borderWidth: 1.5, borderColor: "@accent", opacity: 0)
+                    U.Visual(cornerRadius: 8, borderWidth: 1.5, borderColor: "@accent", opacity: 0)
                         .state(when: "focusVisible", scope: "target", opacity: 1)
                 }
-                InteractionTarget(width: 24, height: 32, action: "close:3", cornerRadius: 8) {
-        Visual(background: "@none", cornerRadius: 8, align: "center", justify: "center") { Icon("close", width: 18, height: 18, foreground: "@text") }
+                U.InteractionTarget(width: 24, height: 32, action: "close:3", cornerRadius: 8) {
+        U.Visual(background: "@none", cornerRadius: 8, align: "center", justify: "center") { U.Icon("close", width: 18, height: 18, foreground: "@text") }
             .state(when: "hovered", scope: "target", background: "@hover")
             .state(when: "pressed", scope: "target", background: "@accentSoft", scaleX: 0.95, scaleY: 0.95)
             .transition(property: "background", motion: "control.feedback")
             .transition(property: "scaleX", motion: "control.feedback")
             .transition(property: "scaleY", motion: "control.feedback")
-        Visual(cornerRadius: 8, borderWidth: 1.5, borderColor: "@accent", opacity: 0)
+        U.Visual(cornerRadius: 8, borderWidth: 1.5, borderColor: "@accent", opacity: 0)
             .state(when: "focusVisible", scope: "target", opacity: 1)
             .transition(property: "opacity", motion: "control.feedback")
     }
             }
-            Card(height: 4, align: "center") {
-                Card(width: 20, height: 4, cornerRadius: 2, background: "@accent", visible: $selected_3)
+            U.Card(height: 4, align: "center") {
+                U.Card(width: 20, height: 4, cornerRadius: 2, background: "@accent", visible: $selected_3)
             }
         }
     }
-Card(flex: 1, height: 36, visible: $tab_4, background: "@controlTint", cornerRadius: 8) {
-        VStack(spacing: 0) {
-            HStack(height: 32, spacing: 0) {
-                InteractionTarget(flex: 1, height: 32, action: "select:4") {
-                    Visual(paddingX: 6, justify: "center", cornerRadius: 8) {
-                        Text($label_4, font: "@font_caption", foreground: "@text", overflow: "clip")
+U.Card(flex: 1, height: 36, visible: $tab_4, background: "@controlTint", cornerRadius: 8) {
+        U.VStack(spacing: 0) {
+            U.HStack(height: 32, spacing: 0) {
+                U.InteractionTarget(flex: 1, height: 32, action: "select:4") {
+                    U.Visual(paddingX: 6, justify: "center", cornerRadius: 8) {
+                        U.Text($label_4, font: "@font_caption", foreground: "@text", overflow: "clip")
                     }
                         .state(when: "hovered", scope: "target", background: "@hover")
                         .transition(property: "background", motion: "control.feedback")
-                    Visual(cornerRadius: 8, borderWidth: 1.5, borderColor: "@accent", opacity: 0)
+                    U.Visual(cornerRadius: 8, borderWidth: 1.5, borderColor: "@accent", opacity: 0)
                         .state(when: "focusVisible", scope: "target", opacity: 1)
                 }
-                InteractionTarget(width: 24, height: 32, action: "close:4", cornerRadius: 8) {
-        Visual(background: "@none", cornerRadius: 8, align: "center", justify: "center") { Icon("close", width: 18, height: 18, foreground: "@text") }
+                U.InteractionTarget(width: 24, height: 32, action: "close:4", cornerRadius: 8) {
+        U.Visual(background: "@none", cornerRadius: 8, align: "center", justify: "center") { U.Icon("close", width: 18, height: 18, foreground: "@text") }
             .state(when: "hovered", scope: "target", background: "@hover")
             .state(when: "pressed", scope: "target", background: "@accentSoft", scaleX: 0.95, scaleY: 0.95)
             .transition(property: "background", motion: "control.feedback")
             .transition(property: "scaleX", motion: "control.feedback")
             .transition(property: "scaleY", motion: "control.feedback")
-        Visual(cornerRadius: 8, borderWidth: 1.5, borderColor: "@accent", opacity: 0)
+        U.Visual(cornerRadius: 8, borderWidth: 1.5, borderColor: "@accent", opacity: 0)
             .state(when: "focusVisible", scope: "target", opacity: 1)
             .transition(property: "opacity", motion: "control.feedback")
     }
             }
-            Card(height: 4, align: "center") {
-                Card(width: 20, height: 4, cornerRadius: 2, background: "@accent", visible: $selected_4)
+            U.Card(height: 4, align: "center") {
+                U.Card(width: 20, height: 4, cornerRadius: 2, background: "@accent", visible: $selected_4)
             }
         }
     }
-Card(flex: 1, height: 36, visible: $tab_5, background: "@controlTint", cornerRadius: 8) {
-        VStack(spacing: 0) {
-            HStack(height: 32, spacing: 0) {
-                InteractionTarget(flex: 1, height: 32, action: "select:5") {
-                    Visual(paddingX: 6, justify: "center", cornerRadius: 8) {
-                        Text($label_5, font: "@font_caption", foreground: "@text", overflow: "clip")
+U.Card(flex: 1, height: 36, visible: $tab_5, background: "@controlTint", cornerRadius: 8) {
+        U.VStack(spacing: 0) {
+            U.HStack(height: 32, spacing: 0) {
+                U.InteractionTarget(flex: 1, height: 32, action: "select:5") {
+                    U.Visual(paddingX: 6, justify: "center", cornerRadius: 8) {
+                        U.Text($label_5, font: "@font_caption", foreground: "@text", overflow: "clip")
                     }
                         .state(when: "hovered", scope: "target", background: "@hover")
                         .transition(property: "background", motion: "control.feedback")
-                    Visual(cornerRadius: 8, borderWidth: 1.5, borderColor: "@accent", opacity: 0)
+                    U.Visual(cornerRadius: 8, borderWidth: 1.5, borderColor: "@accent", opacity: 0)
                         .state(when: "focusVisible", scope: "target", opacity: 1)
                 }
-                InteractionTarget(width: 24, height: 32, action: "close:5", cornerRadius: 8) {
-        Visual(background: "@none", cornerRadius: 8, align: "center", justify: "center") { Icon("close", width: 18, height: 18, foreground: "@text") }
+                U.InteractionTarget(width: 24, height: 32, action: "close:5", cornerRadius: 8) {
+        U.Visual(background: "@none", cornerRadius: 8, align: "center", justify: "center") { U.Icon("close", width: 18, height: 18, foreground: "@text") }
             .state(when: "hovered", scope: "target", background: "@hover")
             .state(when: "pressed", scope: "target", background: "@accentSoft", scaleX: 0.95, scaleY: 0.95)
             .transition(property: "background", motion: "control.feedback")
             .transition(property: "scaleX", motion: "control.feedback")
             .transition(property: "scaleY", motion: "control.feedback")
-        Visual(cornerRadius: 8, borderWidth: 1.5, borderColor: "@accent", opacity: 0)
+        U.Visual(cornerRadius: 8, borderWidth: 1.5, borderColor: "@accent", opacity: 0)
             .state(when: "focusVisible", scope: "target", opacity: 1)
             .transition(property: "opacity", motion: "control.feedback")
     }
             }
-            Card(height: 4, align: "center") {
-                Card(width: 20, height: 4, cornerRadius: 2, background: "@accent", visible: $selected_5)
+            U.Card(height: 4, align: "center") {
+                U.Card(width: 20, height: 4, cornerRadius: 2, background: "@accent", visible: $selected_5)
             }
         }
     }
-Card(flex: 1, height: 36, visible: $tab_6, background: "@controlTint", cornerRadius: 8) {
-        VStack(spacing: 0) {
-            HStack(height: 32, spacing: 0) {
-                InteractionTarget(flex: 1, height: 32, action: "select:6") {
-                    Visual(paddingX: 6, justify: "center", cornerRadius: 8) {
-                        Text($label_6, font: "@font_caption", foreground: "@text", overflow: "clip")
+U.Card(flex: 1, height: 36, visible: $tab_6, background: "@controlTint", cornerRadius: 8) {
+        U.VStack(spacing: 0) {
+            U.HStack(height: 32, spacing: 0) {
+                U.InteractionTarget(flex: 1, height: 32, action: "select:6") {
+                    U.Visual(paddingX: 6, justify: "center", cornerRadius: 8) {
+                        U.Text($label_6, font: "@font_caption", foreground: "@text", overflow: "clip")
                     }
                         .state(when: "hovered", scope: "target", background: "@hover")
                         .transition(property: "background", motion: "control.feedback")
-                    Visual(cornerRadius: 8, borderWidth: 1.5, borderColor: "@accent", opacity: 0)
+                    U.Visual(cornerRadius: 8, borderWidth: 1.5, borderColor: "@accent", opacity: 0)
                         .state(when: "focusVisible", scope: "target", opacity: 1)
                 }
-                InteractionTarget(width: 24, height: 32, action: "close:6", cornerRadius: 8) {
-        Visual(background: "@none", cornerRadius: 8, align: "center", justify: "center") { Icon("close", width: 18, height: 18, foreground: "@text") }
+                U.InteractionTarget(width: 24, height: 32, action: "close:6", cornerRadius: 8) {
+        U.Visual(background: "@none", cornerRadius: 8, align: "center", justify: "center") { U.Icon("close", width: 18, height: 18, foreground: "@text") }
             .state(when: "hovered", scope: "target", background: "@hover")
             .state(when: "pressed", scope: "target", background: "@accentSoft", scaleX: 0.95, scaleY: 0.95)
             .transition(property: "background", motion: "control.feedback")
             .transition(property: "scaleX", motion: "control.feedback")
             .transition(property: "scaleY", motion: "control.feedback")
-        Visual(cornerRadius: 8, borderWidth: 1.5, borderColor: "@accent", opacity: 0)
+        U.Visual(cornerRadius: 8, borderWidth: 1.5, borderColor: "@accent", opacity: 0)
             .state(when: "focusVisible", scope: "target", opacity: 1)
             .transition(property: "opacity", motion: "control.feedback")
     }
             }
-            Card(height: 4, align: "center") {
-                Card(width: 20, height: 4, cornerRadius: 2, background: "@accent", visible: $selected_6)
+            U.Card(height: 4, align: "center") {
+                U.Card(width: 20, height: 4, cornerRadius: 2, background: "@accent", visible: $selected_6)
             }
         }
     }
-Card(flex: 1, height: 36, visible: $tab_7, background: "@controlTint", cornerRadius: 8) {
-        VStack(spacing: 0) {
-            HStack(height: 32, spacing: 0) {
-                InteractionTarget(flex: 1, height: 32, action: "select:7") {
-                    Visual(paddingX: 6, justify: "center", cornerRadius: 8) {
-                        Text($label_7, font: "@font_caption", foreground: "@text", overflow: "clip")
+U.Card(flex: 1, height: 36, visible: $tab_7, background: "@controlTint", cornerRadius: 8) {
+        U.VStack(spacing: 0) {
+            U.HStack(height: 32, spacing: 0) {
+                U.InteractionTarget(flex: 1, height: 32, action: "select:7") {
+                    U.Visual(paddingX: 6, justify: "center", cornerRadius: 8) {
+                        U.Text($label_7, font: "@font_caption", foreground: "@text", overflow: "clip")
                     }
                         .state(when: "hovered", scope: "target", background: "@hover")
                         .transition(property: "background", motion: "control.feedback")
-                    Visual(cornerRadius: 8, borderWidth: 1.5, borderColor: "@accent", opacity: 0)
+                    U.Visual(cornerRadius: 8, borderWidth: 1.5, borderColor: "@accent", opacity: 0)
                         .state(when: "focusVisible", scope: "target", opacity: 1)
                 }
-                InteractionTarget(width: 24, height: 32, action: "close:7", cornerRadius: 8) {
-        Visual(background: "@none", cornerRadius: 8, align: "center", justify: "center") { Icon("close", width: 18, height: 18, foreground: "@text") }
+                U.InteractionTarget(width: 24, height: 32, action: "close:7", cornerRadius: 8) {
+        U.Visual(background: "@none", cornerRadius: 8, align: "center", justify: "center") { U.Icon("close", width: 18, height: 18, foreground: "@text") }
             .state(when: "hovered", scope: "target", background: "@hover")
             .state(when: "pressed", scope: "target", background: "@accentSoft", scaleX: 0.95, scaleY: 0.95)
             .transition(property: "background", motion: "control.feedback")
             .transition(property: "scaleX", motion: "control.feedback")
             .transition(property: "scaleY", motion: "control.feedback")
-        Visual(cornerRadius: 8, borderWidth: 1.5, borderColor: "@accent", opacity: 0)
+        U.Visual(cornerRadius: 8, borderWidth: 1.5, borderColor: "@accent", opacity: 0)
             .state(when: "focusVisible", scope: "target", opacity: 1)
             .transition(property: "opacity", motion: "control.feedback")
     }
             }
-            Card(height: 4, align: "center") {
-                Card(width: 20, height: 4, cornerRadius: 2, background: "@accent", visible: $selected_7)
+            U.Card(height: 4, align: "center") {
+                U.Card(width: 20, height: 4, cornerRadius: 2, background: "@accent", visible: $selected_7)
             }
         }
     }
-InteractionTarget(width: 24, height: 32, action: "page-next", cornerRadius: 8, visible: $pages) {
-        Visual(background: "@none", cornerRadius: 8, align: "center", justify: "center") { Icon("arrow-right", width: 18, height: 18, foreground: "@text") }
+U.InteractionTarget(width: 24, height: 32, action: "page-next", cornerRadius: 8, visible: $pages) {
+        U.Visual(background: "@none", cornerRadius: 8, align: "center", justify: "center") { U.Icon("arrow-right", width: 18, height: 18, foreground: "@text") }
             .state(when: "hovered", scope: "target", background: "@hover")
             .state(when: "pressed", scope: "target", background: "@accentSoft", scaleX: 0.95, scaleY: 0.95)
             .transition(property: "background", motion: "control.feedback")
             .transition(property: "scaleX", motion: "control.feedback")
             .transition(property: "scaleY", motion: "control.feedback")
-        Visual(cornerRadius: 8, borderWidth: 1.5, borderColor: "@accent", opacity: 0)
+        U.Visual(cornerRadius: 8, borderWidth: 1.5, borderColor: "@accent", opacity: 0)
             .state(when: "focusVisible", scope: "target", opacity: 1)
             .transition(property: "opacity", motion: "control.feedback")
     }
 }}
+
+}

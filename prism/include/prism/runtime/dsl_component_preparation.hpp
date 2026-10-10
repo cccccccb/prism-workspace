@@ -1,5 +1,6 @@
 #pragma once
 #include "prism/runtime/dsl_component_expansion.hpp"
+#include "prism/runtime/load_plan.hpp"
 #include "prism/runtime/prepared_component.hpp"
 
 namespace prism::runtime {
@@ -12,4 +13,6 @@ struct ComponentPreparationLimits {
 // Pure CPU lowering by resolved identities. No reparsing, IO or live resources.
 PreparedComponent PrepareExpandedComponent(ExpandedComponentLease, std::stop_token stop = {},
                                            ComponentPreparationLimits limits = {});
+PreparedLayout PrepareExpandedLayout(ExpandedComponentLease, std::stop_token stop = {},
+                                     ComponentPreparationLimits limits = {});
 } // namespace prism::runtime

@@ -1,32 +1,6 @@
 #include "app_host_p.hpp"
 
 namespace prism::sdk::host_detail {
-std::string ReadUi(const std::filesystem::path &file)
-{
-    std::ifstream input(file, std::ios::binary);
-    if (!input) {
-        throw launch::LaunchFailure(contracts::LaunchError::InvalidPackage,
-                                    "Cannot read package UI");
-    }
-    std::string source;
-    char bytes[4096];
-    while (input.read(bytes, sizeof(bytes)) || input.gcount()) {
-        source.append(bytes, input.gcount());
-        if (source.size() > 1024 * 1024) {
-            throw launch::LaunchFailure(contracts::LaunchError::InvalidPackage, "UI exceeds 1 MiB");
-        }
-    }
-    if (input.bad() || source.empty()) {
-        throw launch::LaunchFailure(contracts::LaunchError::InvalidPackage, "Invalid package UI");
-    }
-    return source;
-}
-
-runtime::PreparedComponent PrepareUi(const std::filesystem::path &file, std::string component)
-{
-    return runtime::PrepareComponent(ReadUi(file), {std::move(component), file.string(), {}});
-}
-
 std::string UiFailureDetail(const runtime::LoadDiagnostic &diagnostic)
 {
     auto location = diagnostic.source.source_path.empty() ? diagnostic.source.component_id

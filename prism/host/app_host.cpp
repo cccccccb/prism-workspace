@@ -171,36 +171,25 @@ bool AppHost::Bind(const launch::AppPackage &package, bool deferred_presentation
             return self.Fail(contracts::LaunchError::RuntimeFailed,
                              "Frontend window configuration failed");
         }
-        self.master_loader = std::make_unique<runtime::MasterLoadSession>(
-            self.scheduler, self.config.prepare_component);
+        self.master_loader = std::make_unique<runtime::MasterLoadSession>(self.scheduler);
         self.frontend->OnUiSubmitted(std::bind_front(&Impl::UiSubmitted, &self));
 
         // Master-only packages use the same completion/installation pipeline.
         // Bind does not read or parse their UI, and Pump can wait on control FDs
         // before a Wayland window has been created.
-        if (!package.preview) {
+        if (!package.manifest.preview) {
             return self.StartMasterPreparation();
         }
 
         self.ui.preview_load = self.frontend->BeginUiLoad();
-        const auto prepare_started = MonotonicNs();
-        const auto prepared = PrepareUi(*package.preview, "preview");
-        self.startup.preview_prepare_us = (MonotonicNs() - prepare_started) / 1000;
-        runtime::LoadDiagnostic diagnostic;
-        if (!self.frontend->OpenPrepared(self.ui.preview_load, prepared, &diagnostic)) {
-            return self.Fail(contracts::LaunchError::RuntimeFailed, UiFailureDetail(diagnostic));
+        self.preview_loader = std::make_unique<runtime::MasterLoadSession>(self.scheduler);
+        const auto result = self.preview_loader->Submit(
+            {self.ui.preview_load, PackageFrontendRequest(package, *manifest.preview, "preview"),
+             package.root});
+        if (result != runtime::LoadSubmitResult::Accepted) {
+            return self.Fail(contracts::LaunchError::InvalidPackage,
+                             "Cannot queue Preview preparation");
         }
-        self.window_open = true;
-        if (!self.frontend->HasPresentationFeedback()) {
-            return self.Fail(contracts::LaunchError::PresentationFailed,
-                             "Compositor lacks presentation-time");
-        }
-
-        self.Event(contracts::LaunchMilestone::RuntimeReady);
-
-        // The first Preview pixel submission dispatches pure Master work.
-        // Replacement and business creation wait for this Preview's feedback.
-        self.Observe();
         return true;
     } catch (const runtime::LoadFailure &error) {
         return self.Fail(contracts::LaunchError::RuntimeFailed,
@@ -230,6 +219,7 @@ bool AppHost::Pump(int timeout, std::span<pollfd> wake_fds)
     try {
         UiWorkTurn work_turn(*self.frontend);
         self.frontend->PollImageResources();
+        self.TakePreviewCompletion();
         self.TakeMasterCompletion();
         self.TakeRegionCompletions();
         self.Observe();
@@ -242,7 +232,7 @@ bool AppHost::Pump(int timeout, std::span<pollfd> wake_fds)
                 return true;
             }
         }
-        if (!self.InstallMaster()) {
+        if (!self.InstallPreview() || !self.InstallMaster()) {
             return false;
         }
         self.InstallRegions();
@@ -276,6 +266,9 @@ bool AppHost::Pump(int timeout, std::span<pollfd> wake_fds)
             fd.revents = 0;
         }
         descriptors.push_back({self.master_loader->Fd(), POLLIN, 0});
+        if (self.preview_loader) {
+            descriptors.push_back({self.preview_loader->Fd(), POLLIN, 0});
+        }
         if (self.file_model && self.file_model->Fd() >= 0) {
             descriptors.push_back({self.file_model->Fd(), POLLIN, 0});
         }
@@ -320,6 +313,7 @@ bool AppHost::Pump(int timeout, std::span<pollfd> wake_fds)
             return false;
         }
         self.frontend->PollImageResources();
+        self.TakePreviewCompletion();
         self.TakeMasterCompletion();
         self.TakeRegionCompletions();
         self.Observe();
@@ -330,7 +324,7 @@ bool AppHost::Pump(int timeout, std::span<pollfd> wake_fds)
             return true;
         }
         self.DrainLaunches();
-        if (!self.InstallMaster()) {
+        if (!self.InstallPreview() || !self.InstallMaster()) {
             return false;
         }
         self.InstallRegions();
@@ -401,6 +395,11 @@ void AppHost::Close()
     }
     self.ui.business_work_pending = false;
     self.ui.business_work_completion_ready = false;
+    if (self.preview_loader) {
+        self.preview_loader->Stop();
+    }
+    self.preview_completion.reset();
+    self.preview_loader.reset();
     if (self.master_loader) {
         self.master_loader->Stop();
     }

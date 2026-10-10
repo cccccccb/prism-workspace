@@ -15,6 +15,7 @@ public:
     const std::string &Id() const;
     const std::string &MotionId() const;
     BoundDomainLease Root() const;
+    std::uint64_t RetainedBytes() const noexcept;
 
 private:
     BoundDomainLease root_;

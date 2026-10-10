@@ -1,5 +1,38 @@
 # WSL2 ARM64 development and recovery
 
+## 2026-10-10：D7b1 来源、预算与两阶段发布任务
+
+WSL GCC14 ARM64 全量构建完成，246 个 ELF；最终专项 Pi 测试与 WSL 全量构建并行，
+随后同一完整构建的相关原生 **62/62** 通过。预算准入后创建来源、候选/index 持有统计、
+排队后的来源复核、发布输出/安装输入保活、取消/超预算/失败保留和混合来源已验证。
+生产 Host 包元数据、Slot 与 Preview/Master 调度的迁移仍待 D7b2。
+
+整轮前后 **81 文件、150,768,082 字节**全量校验一致，单项只校验声明依赖。
+最终逐项 0x50000/current_flags=0；早期专项暂存读数 0x50005，按既有用户供电例外
+授权继续并保留记录，全局默认门禁未改。仅清理已结束且完整归档的 D7a 私有 RAM 副本。
+正式桌面、Pi 原项目/缓存、会话及 Windows 备份未修改。
+
+报告：/home/ss/build/prism/validation/dsl-frontend-task-fdcb63f90afa9140-20261010T031759Z/REPORT.md。
+冻结指纹 fdcb63f90afa9140d238a00e2245a79ce6090ddffd8cdd79fd79687c987cd9f3；
+补记后 1153 个非 Markdown 输入逐项不变，后续部署需重建绑定完整源码指纹。
+编译工作空间为显式准入估计，待后续实测校准；本轮不是 Host 切换、Wayland/GPU、视觉或 FPS 验收。
+
+## 2026-10-10：D7a 统一前端编译候选
+
+D6c 已提交为 `ba0830f`。D7a 在 WSL 全量 GCC14 ARM64 构建完成，记录 245 个 ELF；
+专项 Pi 测试与全量构建并行，最终相关原生 **59/59** 通过。四类候选、Preview 独立闭包、
+来源释放、内容锁、限额/取消与发布前来源变化已验证；Pi 实际实现摘要与 WSL 生成的
+源码/构建设置清单一致。Host/包元数据与调度预算在 D7b 迁移。
+
+整轮前后 **78 文件、147,161,370 字节**全量校验一致，单项只校验声明依赖。
+逐项健康读数 0x50000/current_flags=0，保留用户供电例外授权及全局默认门禁。
+仅清理已结束且完整归档的 D6c RAM 副本；正式桌面、Pi 原项目/缓存、会话和备份未改动。
+
+报告：/home/ss/build/prism/validation/dsl-frontend-bfb94c98c3a959fe-20261010T011533Z/REPORT.md。
+冻结指纹 bfb94c98c3a959fea5e801260da661de318bfc748f41a349bf21ddf419d76eae，
+补记后 1146 个非 Markdown 输入逐项一致；后续部署须重建绑定完整源码指纹。
+本轮为 CPU 编译/资源链验证，不代表生产入口切换、Wayland/GPU、视觉或动画 FPS 验收。
+
 ## 2026-10-10：D6c 只读资源包、内嵌来源与工具
 
 D6a/b 已提交为 `bd4dbf6`；D6c 在 WSL GCC14 ARM64 全量交叉构建完成，
@@ -369,3 +402,52 @@ Evidence: `/home/ss/build/prism/validation/dsl-preparation-b601b442c524bbda-2026
 Frozen source: `b601b442c524bbda12a7af51853349306aef10058e58d45da32aae4d5d90d510`.
 Only Markdown evidence was added after acceptance; non-Markdown inputs were verified unchanged.
 A later deployment needs a fresh build record including those documentation changes.
+
+### 2026-10-10 D7b2a registered layout and published critical composition
+
+WSL GCC14 full build completed with 247 ARM64 ELFs. Final focused Pi 4/4 ran in parallel
+with the full build, followed by 63/63 related native CPU gates against the same frozen source.
+Round pre/post verification matched all 82 files / 154,660,722 bytes; per-case checks used only
+declared dependencies. Registered Slot/Layout, typed LoadPlan composition, static source/selector
+identities, shared source and pack container changes, model constraints, inert animated placeholders,
+cancellation, budget failures and complete lease release passed. All final case power samples were
+0x50000 with current flags zero. Earlier failed focused attempts and an interrupted initial full
+build are retained; one focused attempt recorded 0x50005 under the user's explicit RAM exception.
+
+Only completed D7b1/D5b private RAM snapshots were removed after confirming complete WSL archives,
+successful results, manifest identity and no live process references. Formal services, original Pi
+checkout/cache/sessions and Windows backups remain untouched. Production Host/package migration,
+independent Wayland/V3D/physical display and FPS acceptance are outside this gate.
+
+Evidence: `/home/ss/build/prism/validation/dsl-frontend-composition-387350d18bcfc4db-20261010T042302Z/REPORT.md`.
+Frozen source: `387350d18bcfc4dbd06751c668c7ae7476bd44c9d4424b636a67e426ffc626f6`.
+Post-acceptance changes are Markdown only; the report records non-Markdown verification.
+A future deployment must rebuild to bind the updated complete source fingerprint.
+
+
+### D7b2b package frontend and production Host integration (2026-10-10)
+
+GCC14 ARM64 full build produced 248 ELF artifacts. An immutable private RAM snapshot on the Pi
+passed **74/74** related gates while WSL repeated the full build: 71 CPU/SDK tests and three
+isolated hardware Wayland/V3D gates (18 async Host, 14 owner/provider, four real Notepad scenarios).
+All private WMs were reclaimed. Package manifests, seven applications and the standalone starter
+use the module frontend contract; production Host no longer selects an old parser on failure.
+
+Round-before/after hashing matched 239 files / 253,614,998 bytes; each test checked only declared
+inputs. Final power samples were 0x50000/current_flags=0. The user's explicit private RAM power
+exception was retained without changing default tooling gates. Formal services, desktop, original
+Pi checkout/cache/sessions and Windows backups were untouched. Completed private snapshots were
+cleaned only after WSL archival and process/reference checks; two failed rounds were additionally
+read back in full, verified against their manifests/results, and archived before RAM cleanup.
+All failed build/test evidence remains available in WSL.
+
+Native tests exposed and fixed required-model initialization at staged/synchronous Scene creation
+and feedback replacement. Feedback adoption and countdown now obey the restoration input barrier;
+unit coverage and native Notepad recovery verify that clicks are admitted after restoration.
+This gate does not establish physical display appearance, animation FPS, startup speedup or RSS peak.
+Theme/motion/shared panel author entrypoints and author tools remain D7c; physical display/cost D8.
+
+Evidence: `/home/ss/build/prism/validation/dsl-host-frontend-72bd187f0a02b96a-20261010T071145Z/REPORT.md`.
+Frozen source: `72bd187f0a02b96aa5c626343fc51a1c468d56ede47724ddea642f52053ec2c5`.
+The report records the final full build, complete native artifacts and Markdown-only follow-up proof.
+A future deployment must rebuild to bind the updated complete source fingerprint.

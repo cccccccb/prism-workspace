@@ -315,6 +315,24 @@ export document Main { U.HStack(spacing:10) { Target("one") Target("two") } })")
     assert(!scene.State({1, 1}).hovered && scene.State({3, 1}).hovered);
 }
 
+void CheckRegistryDefaults()
+{
+    const auto prepared = Prepare(R"(export document Main { U.VStack {
+        U.Card { U.Text("Default spacing") }
+        U.VStack(spacing:2) { U.Text("Explicit spacing") }
+    } })");
+    const auto spacing = [](const PreparedNode &node) {
+        const auto found =
+            std::find_if(node.properties.begin(), node.properties.end(),
+                         [](const auto &value) { return value.id == DslProperty::Spacing; });
+        assert(found != node.properties.end());
+        return std::get<double>(found->value);
+    };
+    assert(spacing(prepared.Root()) == 8);
+    assert(spacing(prepared.Root().children[0]) == 8);
+    assert(spacing(prepared.Root().children[1]) == 2);
+}
+
 void CheckBudgetsAndCancellation()
 {
     const auto expanded = Expand(R"(export document Main { U.Button("One","one") })");
@@ -357,6 +375,7 @@ int main()
     CheckCriticalComposition();
     CheckFinalTreeValidation();
     CheckIndependentInteractionInstances();
+    CheckRegistryDefaults();
     CheckBudgetsAndCancellation();
     std::cout << "Typed component preparation and owner model contracts passed\n";
 }

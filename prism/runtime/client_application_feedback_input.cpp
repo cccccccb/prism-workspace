@@ -54,7 +54,7 @@ void ClientApplication::Impl::ObserveOwnerFeedbackEvent(const contracts::WindowE
 bool ClientApplication::Impl::OwnerFeedbackPaused() const
 {
     if (!owner_feedback || !scene || owner_feedback_hidden || owner_task_scope ||
-        owner_feedback_wait_adoption ||
+        owner_feedback_wait_adoption || scene->OwnerPresentationInputBlocked() ||
         (owner_feedback_focus_known && !owner_feedback_window_focused)) {
         return true;
     }
@@ -111,8 +111,8 @@ void ClientApplication::Impl::AdoptOwnerFeedbackInput(
     const std::shared_ptr<const runtime::InputSnapshot> &input, runtime::UiLoadId ui)
 {
     if (!owner_feedback || owner_feedback_hidden || owner_task_scope || !scene ||
-        ui != installed_ui || ui != owner_feedback_ui || !input ||
-        !scene->IsInputSnapshotAdopted(*input)) {
+        scene->OwnerPresentationInputBlocked() || ui != installed_ui || ui != owner_feedback_ui ||
+        !input || !scene->IsInputSnapshotAdopted(*input)) {
         return;
     }
     const auto *card = input->Find(scene->RegionId(runtime::kOwnerFeedbackCardRegion));

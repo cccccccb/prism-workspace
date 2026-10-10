@@ -202,6 +202,11 @@ public:
     {
     }
 
+    std::uint64_t RetainedBytes() const noexcept override
+    {
+        return sizeof(*this) + IdentityBytes();
+    }
+
 private:
     std::string ReadBytes(const std::string &path, std::size_t, std::stop_token) const override
     {
@@ -227,6 +232,11 @@ class ChangingProvider final : public SourceProvider {
 public:
     ChangingProvider() : SourceProvider({"changing"}, "memory://changing")
     {
+    }
+
+    std::uint64_t RetainedBytes() const noexcept override
+    {
+        return sizeof(*this) + IdentityBytes();
     }
 
 private:

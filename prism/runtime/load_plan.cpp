@@ -3,6 +3,7 @@
 #include "prism/compiler/lexer.hpp"
 #include "prism/runtime/dsl_schema.hpp"
 #include "prism/runtime/loading_domain_handler.hpp"
+#include "prism/runtime/node_property_contract.hpp"
 #include <algorithm>
 #include <utility>
 
@@ -176,6 +177,23 @@ void ValidateUnitBindings(const LoadPlan &plan, const PreparedNode &node,
                           const ComponentSource &source)
 {
     if (!plan.legacy) {
+        if (node.model_contract) {
+            for (const auto &slot : node.model_contract->slots) {
+                const auto binding = std::find_if(
+                    plan.bindings.begin(), plan.bindings.end(),
+                    [&slot](const LoadBinding &value) { return value.name == slot.name; });
+                if (binding == plan.bindings.end()) {
+                    LoadSemanticError(source, node.line, "undeclared model: " + slot.name);
+                }
+                for (const auto &constraint : slot.constraints) {
+                    if (!BindingMatches(*binding, constraint.value.stored_type) ||
+                        !constraint.Accepts(binding->initial)) {
+                        LoadSemanticError(source, node.line,
+                                          "Binding initial violates model contract: " + slot.name);
+                    }
+                }
+            }
+        }
         for (const auto &use : node.bindings) {
             const auto declaration = std::find_if(
                 plan.bindings.begin(), plan.bindings.end(),
@@ -183,9 +201,12 @@ void ValidateUnitBindings(const LoadPlan &plan, const PreparedNode &node,
             if (declaration == plan.bindings.end()) {
                 LoadSemanticError(source, node.line, "undeclared binding: " + use.name);
             }
-            const auto *spec = FindProperty(use.target);
+            const auto *spec = node.property_contract ? node.property_contract->Property(use.target)
+                                                      : FindProperty(use.target);
             if (!spec || !BindingMatches(*declaration, spec->stored_type) ||
-                !ValidPropertyValue(use.target, declaration->initial)) {
+                !ValidPropertyValue(*spec, declaration->initial) ||
+                (node.property_contract &&
+                 !node.property_contract->Validate(use.target, declaration->initial))) {
                 LoadSemanticError(source, node.line,
                                   "binding type/initial is incompatible with target: " + use.name);
             }

@@ -16,6 +16,7 @@ public:
     virtual std::string Read(std::uint64_t offset, std::size_t size,
                              std::stop_token stop) const = 0;
     virtual std::size_t Size() const noexcept = 0;
+    virtual std::uint64_t RetainedBytes() const noexcept = 0;
 };
 
 std::shared_ptr<const Storage> OpenStorage(const std::string &, std::stop_token,

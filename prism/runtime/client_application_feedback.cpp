@@ -231,7 +231,7 @@ bool ClientApplication::ShowOwnerFeedback(const contracts::OwnerFeedbackRequest 
         const auto revision = app.scene->TransactionRevision();
         runtime::Scene candidate(app.scene->ReplacementBlueprint(updates),
                                  std::bind_front(&Impl::ShapeText, &app), app.shaper.FontId(),
-                                 app.theme);
+                                 app.theme, values);
         candidate.SetViewport(app.ui_configure_count
                                   ? app.ui_metrics.logical_size
                                   : contracts::LogicalSize{static_cast<double>(app.config.width),

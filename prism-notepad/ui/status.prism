@@ -1,8 +1,14 @@
-HStack(spacing: 8, align: "center") {
-    Card(width: 4, height: 12) {
-        Visual(background: "@accent", cornerRadius: 2, opacity: $activity_opacity)
+import Prism.Controls as U;
+import Prism.Core as C;
+
+export document Default(activity_opacity: C.Number, status: C.String, summary: C.String) {
+U.HStack(spacing: 8, align: "center") {
+    U.Card(width: 4, height: 12) {
+        U.Visual(background: "@accent", cornerRadius: 2, opacity: $activity_opacity)
             .transition(property: "opacity", motion: "panel.visibility")
     }
-    Text($status, flex: 1, font: "@font_caption", foreground: "@text", overflow: "clip")
-    Text($summary, width: 88, font: "@font_caption", foreground: "@mutedText", overflow: "clip")
+    U.Text($status, flex: 1, font: "@font_caption", foreground: "@text", overflow: "clip")
+    U.Text($summary, width: 88, font: "@font_caption", foreground: "@mutedText", overflow: "clip")
+}
+
 }

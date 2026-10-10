@@ -1,8 +1,8 @@
 #pragma once
 
+#include "prism/runtime/frontend_composition.hpp"
 #include "prism/runtime/load_plan.hpp"
 #include "prism/runtime/load_session.hpp"
-#include "prism/runtime/task_scheduler.hpp"
 #include <memory>
 #include <optional>
 #include <span>
@@ -10,7 +10,7 @@
 namespace prism::runtime {
 struct MasterLoadRequest {
     UiLoadId load;
-    std::filesystem::path entry;
+    FrontendTaskRequest frontend;
     std::filesystem::path package_root;
 };
 
@@ -40,7 +40,7 @@ struct MasterLoadStats {
 // region completions are installed by the owner independently of preparation.
 class MasterLoadSession {
 public:
-    MasterLoadSession(std::shared_ptr<TaskScheduler>, PrepareFunction = {});
+    explicit MasterLoadSession(std::shared_ptr<TaskScheduler>);
     ~MasterLoadSession();
     LoadSubmitResult Submit(MasterLoadRequest);
     std::optional<MasterLoadCompletion> TakeCompletion();

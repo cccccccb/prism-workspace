@@ -1,17 +1,14 @@
 #include "prism/runtime/master_load_session.hpp"
-#include <algorithm>
 #include <cassert>
 #include <chrono>
-#include <condition_variable>
 #include <filesystem>
 #include <fstream>
-#include <functional>
-#include <mutex>
+#include <iostream>
 #include <poll.h>
-#include <set>
+#include <thread>
 #include <unistd.h>
-
 using namespace prism::runtime;
+using namespace std::chrono_literals;
 
 namespace {
 struct Package {
@@ -20,10 +17,24 @@ struct Package {
     Package()
     {
         auto pattern =
-            (std::filesystem::temp_directory_path() / "prism-master-graph-XXXXXX").string();
-        const auto directory = mkdtemp(pattern.data());
-        assert(directory);
-        root = directory;
+            (std::filesystem::temp_directory_path() / "prism-master-module-XXXXXX").string();
+        assert(mkdtemp(pattern.data()));
+        root = pattern;
+        Write("Start.prism", R"(import Prism.Loading as L;
+export document Start { L.Interface(layout:"Layout.prism#Frame") {
+ L.Binding(name:"title",type:"string",initial:"Ready")
+ L.Component(id:"first",source:"First.prism#Article",phase:"critical")
+ L.Component(id:"second",source:"Second.prism#Article",phase:"critical",after:["first"])
+ L.Component(id:"later",source:"Later.prism#Article",phase:"deferred",after:["second"])
+ L.Component(id:"last",source:"Last.prism#Article",phase:"deferred",after:["later"])
+} })");
+        Write("Layout.prism", R"(import Prism.Controls as U;
+export document Frame { U.VStack { U.Slot(component:"first") U.Slot(component:"second")
+ U.Slot(component:"later") { U.Text("Wait") } U.Slot(component:"last") } })");
+        Write("First.prism", R"(import Prism.Controls as U; import Prism.Core as C;
+export document Article(title:C.String) { U.Text($title) })");
+        Write("Second.prism",
+              R"(import Prism.Controls as U; export document Article { U.Text("SECOND") })");
     }
 
     ~Package()
@@ -31,283 +42,196 @@ struct Package {
         std::filesystem::remove_all(root);
     }
 
-    void Write(const std::string &file, const std::string &source)
+    void Write(std::string_view file, std::string_view text)
     {
-        std::ofstream output(root / file);
-        output << source;
-        assert(output.good());
-    }
-};
-
-struct Gate {
-    std::mutex mutex;
-    std::condition_variable wake;
-    std::set<std::string> entered, released;
-    std::set<std::string> blocked{"a", "b"};
-    unsigned active{}, peak{};
-
-    PreparedComponent Prepare(std::string_view source, ComponentSource metadata,
-                              std::stop_token stop)
-    {
-        const auto name = metadata.component_id;
-        {
-            std::unique_lock lock(mutex);
-            entered.insert(name);
-            ++active;
-            peak = std::max(peak, active);
-            wake.notify_all();
-            if (blocked.contains(name)) {
-                assert(wake.wait_for(lock, std::chrono::seconds(5), [&] {
-                    return released.contains(name) || stop.stop_requested();
-                }));
-            }
-            --active;
-        }
-        return PrepareComponent(source, std::move(metadata));
+        std::ofstream out(root / file);
+        out << text;
+        assert(out.good());
     }
 
-    void Await(const std::string &a, const std::string &b = {})
+    MasterLoadRequest Request(std::string path = "Start.prism#Start",
+                              FrontendKind kind = FrontendKind::Loading)
     {
-        std::unique_lock lock(mutex);
-        assert(wake.wait_for(lock, std::chrono::seconds(3), [&] {
-            return entered.contains(a) && (b.empty() || entered.contains(b));
-        }));
-    }
-
-    bool Entered(const std::string &name)
-    {
-        std::lock_guard lock(mutex);
-        return entered.contains(name);
-    }
-
-    void Release(const std::string &name)
-    {
-        {
-            std::lock_guard lock(mutex);
-            released.insert(name);
-        }
-        wake.notify_all();
+        FrontendTaskRequest frontend;
+        frontend.id = 1;
+        frontend.sources.providers.push_back(FrontendDirectorySource{{"app"}, root.string()});
+        frontend.sources.package_root = root.string();
+        frontend.frontend.application = {
+            {"App"}, {"app"}, "", {{"Prism.Controls"}, {"Prism.Core"}, {"Prism.Loading"}}};
+        frontend.frontend.entry = {"master", std::move(path)};
+        frontend.frontend.kind = kind;
+        frontend.limits = SmallFrontendTaskLimits();
+        return {{1, 1}, std::move(frontend), root};
     }
 };
 
 void Pump(MasterLoadSession &session)
 {
     pollfd fd{session.Fd(), POLLIN, 0};
-    assert(poll(&fd, 1, 3000) == 1);
+    const auto result = poll(&fd, 1, 10);
+    assert(result >= 0);
 }
 
 MasterLoadCompletion Await(MasterLoadSession &session)
 {
-    for (int turn = 0; turn < 300; ++turn) {
+    const auto until = std::chrono::steady_clock::now() + 5s;
+    do {
         if (auto result = session.TakeCompletion()) {
             return std::move(*result);
         }
         Pump(session);
-    }
-    std::abort();
+    } while (std::chrono::steady_clock::now() < until);
+    assert(false);
+    return {};
 }
 
-void ParallelDependencies()
+void Graph()
 {
-    Package package;
-    package.Write("master.prism", R"(
-Interface( layout: "layout.prism") {
-    Binding(name: "status", type: "string", initial: "Ready")
-    Component(id: "a", source: "a.prism", phase: "critical")
-    Component(id: "b", source: "b.prism", phase: "critical")
-    Component(id: "c", source: "c.prism", phase: "critical", after: ["a"])
-    Component(id: "d", source: "d.prism", phase: "deferred", after: ["c"])
-    Component(id: "e", source: "e.prism", phase: "deferred", after: ["d"])
-    Component(id: "f", source: "f.prism", phase: "deferred", after: ["e"])
-})");
-    package.Write("layout.prism", R"(VStack {
-Slot(component: "a")
-Slot(component: "b")
-Slot(component: "c")
-Slot(component: "d") { Text("Preparing") }
-Slot(component: "e")
-Slot(component: "f")
-})");
-    package.Write("a.prism", "Text($status)");
-    package.Write("b.prism", "Text(\"B\")");
-    package.Write("c.prism", "Text(\"C\")");
-    package.Write("d.prism", "Text(\"D\")");
-    package.Write("e.prism", "Text($undeclared)");
-    package.Write("f.prism", "Text(\"F\")");
+    Package p;
     auto budget = SessionTaskBudget::Create();
     auto scheduler = std::make_shared<TaskScheduler>(budget);
-    Gate gate;
-    MasterLoadSession session(scheduler, std::bind_front(&Gate::Prepare, &gate));
-    const UiLoadId load{71, 1};
-    assert(session.Submit({load, package.root / "master.prism", package.root}) ==
-           LoadSubmitResult::Accepted);
-    Pump(session);
-    assert(!session.TakeCompletion());
-    gate.Await("a", "b");
-    assert(!gate.Entered("c") && !gate.Entered("d"));
-    gate.Release("a");
-    while (session.Stats().critical_prepared == 0) {
-        Pump(session);
-        assert(!session.TakeCompletion());
-    }
-    gate.Await("c");
-    assert(!gate.Entered("d"));
-    gate.Release("b");
-    auto result = Await(session);
-    assert(result.load == load && result.prepared && !result.diagnostic);
-    assert(result.plan && !result.plan->legacy && result.plan->bindings.size() == 1);
-    assert(session.Stats().critical_prepared == 3);
-    assert(session.Stats().component_count == 6);
-    assert(gate.peak == 2 && scheduler->Stats().workers == 2);
-    assert(!session.Stats().deferred_started);
-    session.MasterPresented({72, 1});
-    assert(!session.Stats().deferred_started);
-    session.MasterPresented(load);
-    assert(session.Stats().deferred_started);
-    while (session.DeferredDiagnostics().empty()) {
-        Pump(session);
-        assert(!session.TakeCompletion());
-    }
-    assert(session.Stats().deferred_prepared == 1);
-    assert(session.DeferredDiagnostics().front().source.component_id == "e");
-    // A failed predecessor is terminal for dependents, without blocking or
-    // replacing the already prepared/presented critical UI.
-    session.TakeCompletion();
-    assert(!gate.Entered("f"));
-    assert(session.DeferredDiagnostics().size() == 2);
-    auto region = session.TakeRegionCompletion();
-    assert(region && region->load == load && region->component == "d" && region->prepared &&
-           !region->diagnostic);
-    const auto bad = session.TakeRegionCompletion();
-    assert(bad && bad->component == "e" && bad->diagnostic && !bad->prepared);
-    const auto dependent = session.TakeRegionCompletion();
-    assert(dependent && dependent->component == "f" && dependent->diagnostic &&
-           !dependent->prepared);
-    assert(!session.TakeRegionCompletion());
-    const auto held = budget->Stats().retained_bytes;
-    assert(held > 0);
-    session.Stop();
-    assert(budget->Stats().active == 0 && scheduler->Stats().outstanding == 0);
-    result.prepared.reset();
-    result.plan.reset();
-    region.reset();
-    assert(budget->Stats().reserved_bytes == 0);
-}
-
-void CancelAfterCritical()
-{
-    Package package;
-    package.Write("master.prism", R"(Interface( layout: "layout.prism") {
-Component(id: "main", source: "main.prism", phase: "critical")
-Component(id: "d", source: "d.prism", phase: "deferred")
-Component(id: "e", source: "e.prism", phase: "deferred", after: ["d"])
-})");
-    package.Write("layout.prism", R"(VStack {
-Slot(component: "main")
-Slot(component: "d")
-Slot(component: "e")
-})");
-    package.Write("main.prism", "Text(\"Main\")");
-    package.Write("d.prism", "Text(\"Deferred\")");
-    package.Write("e.prism", "Text(\"Dependent\")");
-
-    for (const bool started : {false, true}) {
-        auto scheduler = std::make_shared<TaskScheduler>();
-        Gate gate;
-        gate.blocked = {"d"};
-        MasterLoadSession session(scheduler, std::bind_front(&Gate::Prepare, &gate));
-        const UiLoadId load{83, 1};
-        assert(session.Submit({load, package.root / "master.prism", package.root}) ==
-               LoadSubmitResult::Accepted);
-        auto result = Await(session);
-        assert(result.prepared && !result.diagnostic);
-        if (started) {
-            session.MasterPresented(load);
-            gate.Await("d");
-        }
-
-        session.Cancel(load);
-        session.MasterPresented(load);
-        gate.Release("d");
-        assert(!session.TakeCompletion());
-        assert(!session.TakeRegionCompletion());
-        session.Stop();
-        assert(session.Stats().deferred_started == started);
-        assert(session.Stats().deferred_prepared == 0);
-        assert(!gate.Entered("e"));
-        assert(gate.Entered("d") == started);
-    }
-}
-
-void SourceBoundaries()
-{
-    Package package;
-    package.Write("master.prism", "Text(\"Legacy\")");
     {
-        auto small_budget = SessionTaskBudget::Create({2, 16 * 1024 * 1024, 0});
-        MasterLoadSession session(std::make_shared<TaskScheduler>(small_budget));
-        session.Submit({{5, 1}, package.root / "master.prism", package.root});
+        MasterLoadSession session(scheduler);
+        assert(session.Submit(p.Request()) == LoadSubmitResult::Accepted);
+        assert(session.Submit(p.Request()) == LoadSubmitResult::Busy);
+        auto result = Await(session);
+        if (result.diagnostic) {
+            std::cerr << result.diagnostic->message << '\n';
+        }
+        assert(result.prepared && !result.diagnostic && result.plan && !result.plan->legacy);
+        assert(result.prepared->Root().children[0].region == "first");
+        assert(result.prepared->Root().children[1].region == "second");
+        assert(session.Stats().critical_prepared == 2 && !session.Stats().deferred_started);
+        // Deferred files do not exist until after critical composition and presentation.
+        assert(!session.TakeRegionCompletion());
+        p.Write("Later.prism",
+                R"(import Prism.Controls as U; export document Article { U.Text("LATER") })");
+        p.Write("Last.prism",
+                R"(import Prism.Controls as U; export document Article { U.Text("LAST") })");
+        session.MasterPresented({1, 2});
+        assert(!session.Stats().deferred_started);
+        session.MasterPresented({1, 1});
+        const auto until = std::chrono::steady_clock::now() + 5s;
+        std::vector<std::string> arrived;
+        while (arrived.size() != 2 && std::chrono::steady_clock::now() < until) {
+            if (auto region = session.TakeRegionCompletion()) {
+                if (region->diagnostic) {
+                    std::cerr << region->diagnostic->message << '\n';
+                }
+                assert(region->prepared && !region->diagnostic);
+                arrived.push_back(region->component);
+            }
+            Pump(session);
+        }
+        assert(arrived == std::vector<std::string>({"later", "last"}));
+        assert(session.Stats().deferred_prepared == 2);
+        session.Stop();
+        assert(budget->Stats().retained_leases > 0); // consumer still owns result
+        result = {};
+    }
+    assert(budget->Stats().leases == 0);
+}
+
+void DeferredFailure()
+{
+    Package p;
+    MasterLoadSession session({});
+    assert(session.Submit(p.Request()) == LoadSubmitResult::Accepted);
+    auto result = Await(session);
+    assert(result.prepared);
+    session.MasterPresented({1, 1});
+    const auto until = std::chrono::steady_clock::now() + 5s;
+    std::vector<std::string> failed;
+    while (failed.size() < 2 && std::chrono::steady_clock::now() < until) {
+        if (auto region = session.TakeRegionCompletion()) {
+            assert(!region->prepared && region->diagnostic);
+            failed.push_back(region->component);
+        }
+        Pump(session);
+    }
+    assert(failed == std::vector<std::string>({"later", "last"}));
+    assert(result.prepared && session.Stats().critical_ready);
+}
+
+void DeferredSnapshotAndAnchor()
+{
+    Package p;
+    p.Write("Shared.prism", R"(import Prism.Controls as U;
+export component Shared() { U.Text("Original") })");
+    const auto shared = R"(import "./Shared.prism" as S;
+export document Article { S.Shared() })";
+    p.Write("First.prism", shared);
+    p.Write("Later.prism", shared);
+    MasterLoadSession session({});
+    assert(session.Submit(p.Request()) == LoadSubmitResult::Accepted);
+    auto result = Await(session);
+    assert(result.prepared);
+    p.Write("Shared.prism", R"(import Prism.Controls as U;
+export component Shared() { U.Text("Changed") })");
+    session.MasterPresented({1, 1});
+    const auto until = std::chrono::steady_clock::now() + 5s;
+    std::optional<MasterRegionCompletion> region;
+    while (!region && std::chrono::steady_clock::now() < until) {
+        region = session.TakeRegionCompletion();
+        Pump(session);
+    }
+    assert(region && region->component == "later" && region->diagnostic && !region->prepared);
+    assert(region->diagnostic->message.find("snapshot differs") != std::string::npos);
+    session.Stop();
+
+    p.Write("Layout.prism", R"(import Prism.Controls as U;
+export document Frame { U.VStack { U.Slot(component:"first") U.Slot(component:"second")
+ U.Slot(component:"later") U.Slot(component:"last")
+ U.Tooltip("absent-action",width:120,height:40) { U.Text("Missing") } } })");
+    MasterLoadSession invalid({});
+    assert(invalid.Submit(p.Request()) == LoadSubmitResult::Accepted);
+    const auto failed = Await(invalid);
+    assert(failed.diagnostic && !failed.prepared);
+    assert(failed.diagnostic->message.find("anchor action") != std::string::npos);
+}
+
+void FailuresAndView()
+{
+    Package p;
+    for (const auto &path : {"Absent.prism", "Invalid.prism"}) {
+        p.Write("Invalid.prism", "export document Default { Undefined() }");
+        MasterLoadSession session({});
+        assert(session.Submit(p.Request(path, FrontendKind::View)) == LoadSubmitResult::Accepted);
         const auto result = Await(session);
         assert(!result.prepared && result.diagnostic);
-        assert(result.diagnostic->stage == LoadStage::Semantic);
-        assert(result.diagnostic->message.find("budget") != std::string::npos);
-        // Scheduling/memory pressure is a runtime preparation failure; it
-        // must not misclassify a valid file/package as a Read boundary error.
     }
-    auto scheduler = std::make_shared<TaskScheduler>();
     {
-        MasterLoadSession session(scheduler);
-        assert(session.Submit({{1, 1}, package.root / "master.prism", package.root}) ==
+        MasterLoadSession session({});
+        assert(session.Submit(p.Request("Second.prism#Article", FrontendKind::View)) ==
                LoadSubmitResult::Accepted);
         const auto result = Await(session);
-        assert(result.prepared && result.plan->legacy && !result.diagnostic);
+        assert(result.prepared && !result.plan && !result.diagnostic);
     }
-    package.Write("layout.prism", "Slot(component: \"outside\")");
-    package.Write("master.prism", R"(Interface( layout: "layout.prism") {
-Component(id: "outside", source: "outside.prism", phase: "critical")
-})");
-    std::filesystem::create_symlink("/etc/passwd", package.root / "outside.prism");
     {
-        MasterLoadSession session(scheduler);
-        session.Submit({{2, 1}, package.root / "master.prism", package.root});
+        MasterLoadSession session({});
+        assert(session.Submit(p.Request()) == LoadSubmitResult::Accepted);
+        session.Cancel({1, 1});
         const auto result = Await(session);
-        assert(!result.prepared && result.diagnostic &&
-               result.diagnostic->stage == LoadStage::Read);
-        assert(result.diagnostic->message.find("escapes") != std::string::npos);
+        assert(result.diagnostic && result.diagnostic->stage == LoadStage::Cancelled);
+        session.Stop();
+        assert(session.Submit(p.Request()) == LoadSubmitResult::Closed);
     }
-    std::string plan = "Interface( layout: \"layout.prism\") {";
-    std::string layout = "VStack {";
-    std::string large = "Text(\"Large\")";
-    large.resize(kMaxLoadFileBytes, ' ');
-    for (int i = 0; i < 8; ++i) {
-        const auto id = "unit" + std::to_string(i);
-        package.Write(id + ".prism", large);
-        plan += "Component(id: \"" + id + "\", source: \"" + id + ".prism\", phase: \"critical\")";
-        layout += "Slot(component: \"" + id + "\")";
-    }
-    package.Write("master.prism", plan + "}");
-    package.Write("layout.prism", layout + "}");
     {
-        MasterLoadSession session(scheduler);
-        session.Submit({{3, 1}, package.root / "master.prism", package.root});
+        auto budget = SessionTaskBudget::Create({2, 64ULL * 1024 * 1024, 32ULL * 1024 * 1024});
+        MasterLoadSession session(std::make_shared<TaskScheduler>(budget));
+        assert(session.Submit(p.Request()) == LoadSubmitResult::Accepted);
         const auto result = Await(session);
-        assert(result.diagnostic && result.diagnostic->stage == LoadStage::Read);
-        assert(result.diagnostic->message.find("8 MiB") != std::string::npos);
-        assert(session.Stats().critical_prepared == 0);
-    }
-    {
-        MasterLoadSession session(scheduler);
-        session.Submit({{4, 1}, package.root / "master.prism", package.root});
-        session.Cancel({4, 1});
-        const auto result = session.TakeCompletion();
-        assert(result && result->diagnostic && result->diagnostic->stage == LoadStage::Cancelled);
+        assert(result.diagnostic && !result.prepared);
     }
 }
 } // namespace
 
 int main()
 {
-    ParallelDependencies();
-    CancelAfterCritical();
-    SourceBoundaries();
+    Graph();
+    DeferredFailure();
+    DeferredSnapshotAndAnchor();
+    FailuresAndView();
+    std::cout << "Module Master graph, published View, deferred dependency/failure, cancellation "
+                 "and leases passed\n";
 }

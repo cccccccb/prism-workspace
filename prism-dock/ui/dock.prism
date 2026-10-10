@@ -1,44 +1,48 @@
-Card(height: "@shell_bottom_height", padding: "@dock_bottom_inset") {
-    HStack(height: "@dock_height", anchor: "center", spacing: "@dock_group_spacing",
+import Prism.Controls as U;
+import Prism.Core as C;
+
+export document Default(music_feedback_icon: C.Icon = C.Icon.grid, music_feedback_visible: C.Boolean = false, music_visible: C.Boolean = false, running_visible: C.Boolean = false, settings_feedback_icon: C.Icon = C.Icon.grid, settings_feedback_visible: C.Boolean = false, settings_visible: C.Boolean = false) {
+U.Card(height: "@shell_bottom_height", padding: "@dock_bottom_inset") {
+    U.HStack(height: "@dock_height", anchor: "center", spacing: "@dock_group_spacing",
            paddingX: "@dock_padding", paddingY: "@dock_padding_y", align: "center",
            justify: "center", material: "panel") {
-        VStack(width: "@dock_icon_size", height: "@dock_slot_height", align: "center") {
-            Card(width: "@dock_icon_size", height: "@dock_icon_size", padding: "@dock_icon_padding",
+        U.VStack(width: "@dock_icon_size", height: "@dock_slot_height", align: "center") {
+            U.Card(width: "@dock_icon_size", height: "@dock_icon_size", padding: "@dock_icon_padding",
                  material: "dockTile", align: "center", justify: "center") {
-                Icon("grid", width: "@icon_size", height: "@icon_size", foreground: "@appCenter")
+                U.Icon("grid", width: "@icon_size", height: "@icon_size", foreground: "@appCenter")
             }
         }
-        Separator(width: 1, height: "@dock_separator_height", background: "@divider")
-        HStack(width: "@dock_fixed_group_width", height: "@dock_slot_height",
+        U.Separator(width: 1, height: "@dock_separator_height", background: "@divider")
+        U.HStack(width: "@dock_fixed_group_width", height: "@dock_slot_height",
                spacing: "@dock_spacing", align: "center") {
-            VStack(width: "@dock_icon_size", height: "@dock_slot_height", align: "center") {
-                Card(width: "@dock_icon_size", height: "@dock_icon_size", justify: "end") {
-                    IconButton("music", "app:launch:music", width: "@dock_icon_size", height: "@dock_icon_size",
+            U.VStack(width: "@dock_icon_size", height: "@dock_slot_height", align: "center") {
+                U.Card(width: "@dock_icon_size", height: "@dock_icon_size", justify: "end") {
+                    U.IconButton("music", "app:launch:music", width: "@dock_icon_size", height: "@dock_icon_size",
                                padding: "@dock_icon_padding", material: "dockTile", foreground: "@musicAccent")
-                    Icon($music_feedback_icon, width: "@dock_feedback_size", height: "@dock_feedback_size",
+                    U.Icon($music_feedback_icon, width: "@dock_feedback_size", height: "@dock_feedback_size",
                          anchor: "right", visible: $music_feedback_visible, foreground: "@appCenter")
                 }
             }
-            VStack(width: "@dock_icon_size", height: "@dock_slot_height", align: "center") {
-                Card(width: "@dock_icon_size", height: "@dock_icon_size", justify: "end") {
-                    IconButton("settings", "app:launch:settings", width: "@dock_icon_size", height: "@dock_icon_size",
+            U.VStack(width: "@dock_icon_size", height: "@dock_slot_height", align: "center") {
+                U.Card(width: "@dock_icon_size", height: "@dock_icon_size", justify: "end") {
+                    U.IconButton("settings", "app:launch:settings", width: "@dock_icon_size", height: "@dock_icon_size",
                                padding: "@dock_icon_padding", material: "dockTile", foreground: "@settingsAccent")
-                    Icon($settings_feedback_icon, width: "@dock_feedback_size", height: "@dock_feedback_size",
+                    U.Icon($settings_feedback_icon, width: "@dock_feedback_size", height: "@dock_feedback_size",
                          anchor: "right", visible: $settings_feedback_visible, foreground: "@appCenter")
                 }
             }
         }
-        Separator(width: 1, height: "@dock_separator_height", visible: $running_visible, background: "@divider")
-        HStack(height: "@dock_slot_height", spacing: "@dock_spacing", align: "center",
+        U.Separator(width: 1, height: "@dock_separator_height", visible: $running_visible, background: "@divider")
+        U.HStack(height: "@dock_slot_height", spacing: "@dock_spacing", align: "center",
                justify: "center", visible: $running_visible) {
-            InteractionTarget(width: "@dock_icon_size", height: "@dock_slot_height",
+            U.InteractionTarget(width: "@dock_icon_size", height: "@dock_slot_height",
                               action: "app:launch:music", visible: $music_visible) {
-                VStack(spacing: "@dock_indicator_gap", align: "center") {
-                    Card(width: "@dock_icon_size", height: "@dock_icon_size", padding: "@dock_icon_padding",
+                U.VStack(spacing: "@dock_indicator_gap", align: "center") {
+                    U.Card(width: "@dock_icon_size", height: "@dock_icon_size", padding: "@dock_icon_padding",
                          material: "dockTile", align: "center", justify: "center") {
-                        Icon("music", foreground: "@musicAccent")
+                        U.Icon("music", foreground: "@musicAccent")
                     }
-                    Visual(width: "@dock_indicator_width", height: "@indicator_height",
+                    U.Visual(width: "@dock_indicator_width", height: "@indicator_height",
                            cornerRadius: "@indicator_radius", background: "@indicator")
                         .state(when: "hovered", scope: "target", scaleX: 1.15)
                         .state(when: "pressed", scope: "target", scaleX: 0.90)
@@ -47,14 +51,14 @@ Card(height: "@shell_bottom_height", padding: "@dock_bottom_inset") {
                         .transition(property: "background", durationMs: 120, easing: "easeOutCubic")
                 }
             }
-            InteractionTarget(width: "@dock_icon_size", height: "@dock_slot_height",
+            U.InteractionTarget(width: "@dock_icon_size", height: "@dock_slot_height",
                               action: "app:launch:settings", visible: $settings_visible) {
-                VStack(spacing: "@dock_indicator_gap", align: "center") {
-                    Card(width: "@dock_icon_size", height: "@dock_icon_size", padding: "@dock_icon_padding",
+                U.VStack(spacing: "@dock_indicator_gap", align: "center") {
+                    U.Card(width: "@dock_icon_size", height: "@dock_icon_size", padding: "@dock_icon_padding",
                          material: "dockTile", align: "center", justify: "center") {
-                        Icon("settings", foreground: "@settingsAccent")
+                        U.Icon("settings", foreground: "@settingsAccent")
                     }
-                    Visual(width: "@dock_indicator_width", height: "@indicator_height",
+                    U.Visual(width: "@dock_indicator_width", height: "@indicator_height",
                            cornerRadius: "@indicator_radius", background: "@indicator")
                         .state(when: "hovered", scope: "target", scaleX: 1.15)
                         .state(when: "pressed", scope: "target", scaleX: 0.90)
@@ -65,4 +69,6 @@ Card(height: "@shell_bottom_height", padding: "@dock_bottom_inset") {
             }
         }
     }
+}
+
 }

@@ -10,6 +10,7 @@ class MotionDefinition {
 public:
     BoundDomainLease Root() const;
     const contracts::MotionSet &Value() const;
+    std::uint64_t RetainedBytes() const noexcept;
 
 private:
     BoundDomainLease root_;

@@ -172,10 +172,13 @@ Tooltip 使用独立只读 DSL，而不由反馈 API 模拟；先读
 5. 图标承载主操作，文字提供标题、数据、分区和必要说明。采用目前可用的向量图标；
    BSP 窄窗中先保留主要点击区；业务隐藏用 `visible`，尺寸分支用
    `minViewportWidth/maxViewportWidth/minViewportHeight/maxViewportHeight`。
-6. 当前源码使用 `Interface(layout: "layout.prism")`，不填写作者 version；输出编号由框架
-   保持现值。旧运行包需先配套更新 Host，模块 import 的正式入口仍待 D7。Interface
-   显式声明 typed binding、critical/deferred 组件和稳定 Slot。独立区域
-   不添加虚假的 `after`；把有真实准备依赖的关系写入加载图。
+6. 当前应用包使用 [统一包前端契约](../../DSL_PACKAGE_FRONTEND.md)：`frontend.master` 与
+   可选 `frontend.preview` 各自声明来源、依赖、资源 mount 和 entry/kind，不使用顶层 `ui`。
+   显式 `import Prism.Controls as U; import Prism.Core as C;`，`export document Default(...)`
+   声明 typed 模型，入口与 Loading 的 layout/source 使用 `file.prism#Default`。
+   图片必须 `import resource`，不能把路径字符串当资源身份。Slot 通过类型注册识别；
+   无需给控件/模块填写版本。完整当前写法直接参考 starter，不为旧文件保留 parser 回退。
+   Preview 异步准备/复核，仅等待自身闭包；Master 实际呈现后才开始 deferred。
 7. `create`、动作与完成回调快速返回；耗时业务用 Host 管理的 work。工作线程处理
    复制的值数据，完成回到所有者线程。C ABI 尾字段先检查完整 `struct_size` 和指针，
    借用数据按生命周期复制，异常在 ABI 边界内处理。

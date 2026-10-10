@@ -13,7 +13,9 @@ bool AppHost::Impl::StartMasterPreparation()
 
     ui.master_load = frontend->BeginUiLoad();
     startup.master_queued_ns = MonotonicNs();
-    const auto result = master_loader->Submit({ui.master_load, package->ui, package->root});
+    const auto result = master_loader->Submit(
+        {ui.master_load, PackageFrontendRequest(*package, package->manifest.master, "master"),
+         package->root});
     if (result != runtime::LoadSubmitResult::Accepted) {
         return Fail(contracts::LaunchError::RuntimeFailed, "Cannot queue Master preparation");
     }
@@ -57,7 +59,7 @@ void AppHost::Impl::TakeMasterCompletion()
 
 bool AppHost::Impl::InstallMaster()
 {
-    if (!master_completion || (package->preview && !ui.preview_presented)) {
+    if (!master_completion || (package->manifest.preview && !ui.preview_presented)) {
         return true;
     }
     const auto &completion = *master_completion;

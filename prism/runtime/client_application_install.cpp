@@ -315,9 +315,15 @@ runtime::UiInstallState ClientApplication::AdvanceUiInstall(const runtime::Bindi
             CollectImageIds(blueprint, stage.result_images);
             stage.transaction_revision = stage.regions ? app.scene->TransactionRevision() : 0;
             stage.constructed_theme = app.theme;
+            // Required document models must exist before node construction, not only
+            // during final preflight. CommitInstall rebases to the latest values.
+            auto initial_models = app.binding_values;
+            for (const auto &[name, value] : bindings) {
+                initial_models.insert_or_assign(name, value);
+            }
             stage.construction = std::make_unique<runtime::SceneConstruction>(
                 std::move(blueprint), std::bind_front(&Impl::ShapeText, &app), app.shaper.FontId(),
-                app.theme);
+                app.theme, std::move(initial_models));
         }
         if (stage.construction) {
             if (app.owner_turn_nodes >= app.config.install_limits.nodes_per_turn) {

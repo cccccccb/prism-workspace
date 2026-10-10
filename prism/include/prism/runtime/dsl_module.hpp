@@ -99,6 +99,8 @@ public:
     std::shared_ptr<const SourceProvider> Provider(const SourceProviderId &id) const;
     CatalogLease Catalog() const;
     ContentDigest CatalogDigest() const;
+    // Includes providers, index records and manifest snapshots; excludes the shared SDK catalog.
+    std::uint64_t RetainedBytes() const noexcept;
 
 private:
     CatalogLease catalog_;
@@ -117,6 +119,7 @@ public:
     void AddSourceModule(const SourceProviderId &provider, std::string_view manifest_path,
                          std::stop_token stop = {});
     ModuleIndexLease Freeze() const;
+    std::uint64_t RetainedBytes() const noexcept;
 
 private:
     ModuleIndex index_;

@@ -64,7 +64,7 @@ with tempfile.TemporaryDirectory(prefix="prism-host-") as runtime:
                 if bad_module:
                     shutil.copyfile(build / "tests/libapp_module_fixture_wrong_abi.so", package / "player.so")
                 else:
-                    manifest.pop("preview")
+                    manifest["frontend"].pop("preview")
                 manifest_file.write_text(json.dumps(manifest))
                 case_log = Path(runtime) / (name + ".log")
                 with case_log.open("w+") as case_out:

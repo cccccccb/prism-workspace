@@ -1,4 +1,5 @@
 #include "resource_pack_p.hpp"
+#include "retained_bytes_p.hpp"
 #include <algorithm>
 
 namespace prism::runtime {
@@ -108,6 +109,28 @@ ContentDigest ResourcePackProvider::ContainerDigest() const noexcept
 std::size_t ResourcePackProvider::Size() const noexcept
 {
     return data_->storage->Size();
+}
+
+std::uint64_t ResourcePackProvider::RetainedBytes() const noexcept
+{
+    using namespace retained_detail;
+    auto bytes = sizeof(ResourcePackProvider) + sizeof(Data) + 2 * shared_bytes + IdentityBytes() +
+                 data_->storage->RetainedBytes() + Storage(data_->index.entries) +
+                 Storage(data_->index.directories);
+    for (const auto &entry : data_->index.entries) {
+        bytes += Text(entry.path) + Text(entry.media_type);
+    }
+    for (const auto &directory : data_->index.directories) {
+        bytes += Text(directory.path) + Text(directory.entry);
+    }
+    for (const auto &[path, index] : data_->entries) {
+        bytes += sizeof(decltype(data_->entries)::value_type) + map_node_bytes + Text(path);
+    }
+    for (const auto &[path, entry] : data_->directories) {
+        bytes += sizeof(decltype(data_->directories)::value_type) + map_node_bytes + Text(path) +
+                 Text(entry);
+    }
+    return bytes;
 }
 
 void ResourcePackProvider::VerifyAll(std::stop_token stop) const

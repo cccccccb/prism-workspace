@@ -1,29 +1,35 @@
-VStack(spacing: 4) {
-    Progress(value: $playback_progress, height: 5, cornerRadius: 2.5, foreground: "@musicAccent", background: "@progressTrack")
-    HStack(height: 36, spacing: 3, align: "center", justify: "spaceBetween") {
-        InteractionTarget(action: "player:repeat", width: 28, height: 28) {
-            Visual(cornerRadius: 6, align: "center", justify: "center") {
-                Icon("repeat", width: 18, height: 18, anchor: "center", foreground: "@text", visible: $repeat_inactive)
-                Icon("repeat", width: 18, height: 18, anchor: "center", foreground: "@accent", visible: $repeat_active)
+import Prism.Controls as U;
+import Prism.Core as C;
+
+export document Default(favorite_active: C.Boolean, favorite_inactive: C.Boolean, playback_icon: C.Icon, playback_progress: C.Number, repeat_active: C.Boolean, repeat_inactive: C.Boolean, volume_icon: C.Icon) {
+U.VStack(spacing: 4) {
+    U.Progress(value: $playback_progress, height: 5, cornerRadius: 2.5, foreground: "@musicAccent", background: "@progressTrack")
+    U.HStack(height: 36, spacing: 3, align: "center", justify: "spaceBetween") {
+        U.InteractionTarget(action: "player:repeat", width: 28, height: 28) {
+            U.Visual(cornerRadius: 6, align: "center", justify: "center") {
+                U.Icon("repeat", width: 18, height: 18, anchor: "center", foreground: "@text", visible: $repeat_inactive)
+                U.Icon("repeat", width: 18, height: 18, anchor: "center", foreground: "@accent", visible: $repeat_active)
             }
             .state(when: "hovered", scope: "target", background: "@hover")
             .transition(property: "background", motion: "control.feedback")
-            Visual(cornerRadius: 6, borderWidth: 1, borderColor: "@accent", opacity: 0)
+            U.Visual(cornerRadius: 6, borderWidth: 1, borderColor: "@accent", opacity: 0)
             .state(when: "focusVisible", scope: "target", opacity: 1)
         }
-        IconButton("previous", "player:previous", width: 28, height: 28, padding: 5, foreground: "@text")
-        IconButton($playback_icon, "player:toggle", width: 32, height: 32, padding: 6, foreground: "@onAccent", background: "@musicAccent", cornerRadius: 22)
-        IconButton("next", "player:next", width: 28, height: 28, padding: 5, foreground: "@text")
-        InteractionTarget(action: "player:favorite", width: 28, height: 28) {
-            Visual(cornerRadius: 6, align: "center", justify: "center") {
-                Icon("heart-outline", width: 18, height: 18, anchor: "center", foreground: "@text", visible: $favorite_inactive)
-                Icon("heart", width: 18, height: 18, anchor: "center", foreground: "@musicAccent", visible: $favorite_active)
+        U.IconButton("previous", "player:previous", width: 28, height: 28, padding: 5, foreground: "@text")
+        U.IconButton($playback_icon, "player:toggle", width: 32, height: 32, padding: 6, foreground: "@onAccent", background: "@musicAccent", cornerRadius: 22)
+        U.IconButton("next", "player:next", width: 28, height: 28, padding: 5, foreground: "@text")
+        U.InteractionTarget(action: "player:favorite", width: 28, height: 28) {
+            U.Visual(cornerRadius: 6, align: "center", justify: "center") {
+                U.Icon("heart-outline", width: 18, height: 18, anchor: "center", foreground: "@text", visible: $favorite_inactive)
+                U.Icon("heart", width: 18, height: 18, anchor: "center", foreground: "@musicAccent", visible: $favorite_active)
             }
             .state(when: "hovered", scope: "target", background: "@hover")
             .transition(property: "background", motion: "control.feedback")
-            Visual(cornerRadius: 6, borderWidth: 1, borderColor: "@accent", opacity: 0)
+            U.Visual(cornerRadius: 6, borderWidth: 1, borderColor: "@accent", opacity: 0)
             .state(when: "focusVisible", scope: "target", opacity: 1)
         }
-        IconButton($volume_icon, "player:volume_toggle", width: 28, height: 28, padding: 5, foreground: "@text")
+        U.IconButton($volume_icon, "player:volume_toggle", width: 28, height: 28, padding: 5, foreground: "@text")
     }
+}
+
 }

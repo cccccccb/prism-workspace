@@ -1,230 +1,77 @@
 #include "master_load_session_p.hpp"
-#include <cerrno>
-#include <chrono>
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <unistd.h>
+#include <stdexcept>
 
 namespace prism::runtime {
-namespace {
-using Clock = std::chrono::steady_clock;
-
-std::uint64_t Elapsed(Clock::time_point started)
+ComponentSource MasterLoadSession::Impl::Source(std::size_t index) const
 {
-    return std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - started).count();
+    if (index >= 2 && definition && index - 2 < definition->components.size()) {
+        const auto &unit = definition->components[index - 2];
+        return {unit.id, unit.source_path.generic_string(), {}};
+    }
+    return {index == 1 ? "layout" : request->frontend.frontend.entry.role,
+            index == 1 && definition ? definition->layout_path.generic_string()
+                                     : request->frontend.frontend.entry.path,
+            {}};
 }
 
-void CheckStop(std::stop_token stop, const ComponentSource &source)
+MasterLoadSession::Impl::EntryState &MasterLoadSession::Impl::State(std::size_t index)
 {
-    if (stop.stop_requested()) {
-        throw LoadFailure({LoadStage::Cancelled, source, 0, "Component loading cancelled"});
+    if (index == 0) {
+        return entry;
     }
+    if (index == 1) {
+        return layout;
+    }
+    return units.at(index - 2);
 }
 
-struct ReadFd {
-    int value{-1};
-
-    ~ReadFd()
-    {
-        if (value >= 0) {
-            close(value);
-        }
-    }
-};
-
-std::string Read(const MasterReadWork &work, std::stop_token stop)
+bool MasterLoadSession::Impl::SubmitEntry(std::size_t index, EntryState &state, std::string path,
+                                          FrontendKind kind, TaskPriority priority)
 {
-    CheckStop(stop, work.source);
-    try {
-        const auto root = std::filesystem::canonical(work.root);
-        const auto path = std::filesystem::canonical(work.file);
-        auto a = root.begin(), b = path.begin();
-        for (; a != root.end() && b != path.end() && *a == *b; ++a, ++b) {
-        }
-        if (a != root.end()) {
-            throw std::runtime_error("Component source escapes package root");
-        }
-        ReadFd fd{open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOCTTY | O_NOFOLLOW)};
-        struct stat info{};
-        if (fd.value < 0 || fstat(fd.value, &info) != 0 || !S_ISREG(info.st_mode) ||
-            info.st_size <= 0 || static_cast<std::uint64_t>(info.st_size) > kMaxLoadFileBytes) {
-            throw std::runtime_error("Component source must be a regular file within 1 MiB");
-        }
-        const auto opened = std::filesystem::canonical("/proc/self/fd/" + std::to_string(fd.value));
-        auto root_part = root.begin(), opened_part = opened.begin();
-        for (; root_part != root.end() && opened_part != opened.end() && *root_part == *opened_part;
-             ++root_part, ++opened_part) {
-        }
-        if (root_part != root.end()) {
-            throw std::runtime_error("Opened component source escapes package root");
-        }
-        std::string source;
-        source.reserve(info.st_size);
-        char buffer[4096];
-        for (;;) {
-            CheckStop(stop, work.source);
-            const auto bytes = read(fd.value, buffer, sizeof(buffer));
-            if (bytes < 0 && errno == EINTR) {
-                continue;
-            }
-            if (bytes < 0) {
-                throw std::runtime_error("Cannot read component source");
-            }
-            if (bytes == 0) {
-                break;
-            }
-            if (source.size() + bytes > kMaxLoadFileBytes) {
-                throw std::runtime_error("Component source exceeds 1 MiB");
-            }
-            source.append(buffer, bytes);
-        }
-        struct stat after{};
-        if (source.size() != static_cast<std::size_t>(info.st_size) ||
-            fstat(fd.value, &after) != 0 || after.st_size != info.st_size ||
-            after.st_mtim.tv_sec != info.st_mtim.tv_sec ||
-            after.st_mtim.tv_nsec != info.st_mtim.tv_nsec ||
-            after.st_ctim.tv_sec != info.st_ctim.tv_sec ||
-            after.st_ctim.tv_nsec != info.st_ctim.tv_nsec) {
-            throw std::runtime_error("Component source changed during loading");
-        }
-        return source;
-    } catch (const LoadFailure &) {
-        throw;
-    } catch (const std::exception &error) {
-        throw LoadFailure({LoadStage::Read, work.source, 0, error.what()});
+    auto input = request->frontend;
+    input.id = index * 4 + 1;
+    input.priority = priority;
+    input.frontend.entry = {Source(index).component_id, std::move(path)};
+    input.frontend.kind = kind;
+    // A lock describes one selected entry and cannot be reused for other units.
+    if (index) {
+        input.frontend.expected_lock.reset();
     }
+    const auto result = channel->Submit(MakeFrontendTask(std::move(input)));
+    if (result == TaskSubmitResult::Accepted) {
+        state.phase = Phase::Preparing;
+        return true;
+    }
+    if (result != TaskSubmitResult::Busy) {
+        throw std::runtime_error("Cannot schedule frontend preparation");
+    }
+    return false;
 }
 
-std::size_t PlanBytes(const LoadPlan &plan)
+void MasterLoadSession::Impl::DispatchEntry(std::size_t index, EntryState &state, std::string path,
+                                            FrontendKind kind, TaskPriority priority)
 {
-    std::size_t bytes = sizeof(LoadPlan) + plan.components.capacity() * sizeof(LoadUnit) +
-                        plan.bindings.capacity() * sizeof(LoadBinding);
-    for (const auto &unit : plan.components) {
-        bytes += unit.id.capacity() + unit.source_path.native().capacity() +
-                 unit.after.capacity() * sizeof(std::string);
-        for (const auto &dependency : unit.after) {
-            bytes += dependency.capacity();
+    if (state.phase == Phase::Idle) {
+        SubmitEntry(index, state, std::move(path), kind, priority);
+    } else if (state.phase == Phase::Prepared) {
+        const auto result =
+            channel->Submit(MakeFrontendPublicationTask(index * 4 + 2, state.output, priority));
+        if (result == TaskSubmitResult::Accepted) {
+            state.phase = Phase::Publishing;
+            state.output.reset();
+        } else if (result != TaskSubmitResult::Busy) {
+            throw std::runtime_error("Cannot schedule frontend publication");
+        }
+    } else if (state.phase == Phase::Published && index >= 2 &&
+               priority == TaskPriority::Deferred) {
+        const auto result = channel->Submit(MakeFrontendRegionTask(
+            {index * 4 + 3, composed, definition->components[index - 2].id, state.output}));
+        if (result == TaskSubmitResult::Accepted) {
+            state.phase = Phase::Validating;
+            state.output.reset();
+        } else if (result != TaskSubmitResult::Busy) {
+            throw std::runtime_error("Cannot schedule frontend region validation");
         }
     }
-    for (const auto &binding : plan.bindings) {
-        bytes += binding.name.capacity();
-        if (const auto *text = std::get_if<std::string>(&binding.initial)) {
-            bytes += text->capacity();
-        }
-    }
-    return bytes + plan.source.component_id.capacity() + plan.source.source_path.capacity() +
-           plan.source.source_version.capacity() + plan.package_root.native().capacity() +
-           plan.layout_path.native().capacity();
-}
-
-void ValidateSourceBudget(const LoadPlan &plan)
-{
-    if (plan.legacy) {
-        return;
-    }
-    auto total = plan.source_bytes;
-    std::vector<std::pair<std::filesystem::path, bool>> files{{plan.layout_path, true}};
-    for (const auto &unit : plan.components) {
-        files.emplace_back(unit.source_path, unit.phase == LoadPhase::Critical);
-    }
-    const auto root = std::filesystem::canonical(plan.package_root);
-    for (const auto &[relative, required] : files) {
-        std::error_code error;
-        const auto path = std::filesystem::canonical(root / relative, error);
-        if (error) {
-            if (required) {
-                throw LoadFailure(
-                    {LoadStage::Read, plan.source, 0, "Missing required layout/component file"});
-            }
-            continue;
-        }
-        auto a = root.begin(), b = path.begin();
-        for (; a != root.end() && b != path.end() && *a == *b; ++a, ++b) {
-        }
-        if (a != root.end()) {
-            throw LoadFailure(
-                {LoadStage::Read, plan.source, 0, "Component source escapes package root"});
-        }
-        struct stat info{};
-        if (stat(path.c_str(), &info) != 0 || !S_ISREG(info.st_mode) || info.st_size <= 0 ||
-            static_cast<std::uint64_t>(info.st_size) > kMaxLoadFileBytes) {
-            if (required) {
-                throw LoadFailure({LoadStage::Read, plan.source, 0,
-                                   "Required component file is outside source limits"});
-            }
-            continue;
-        }
-        total += info.st_size;
-        if (total > kMaxLoadSourceBytes) {
-            throw LoadFailure(
-                {LoadStage::Read, plan.source, 0, "Load graph exceeds 8 MiB source budget"});
-        }
-    }
-}
-} // namespace
-
-std::uint64_t MasterTaskOutput::RetainedBytes() const noexcept
-{
-    return sizeof(MasterTaskOutput) + (plan ? PlanBytes(*plan) : 0) +
-           (prepared ? prepared->RetainedBytes() : 0) + (layout ? layout->RetainedBytes() : 0) +
-           (diagnostic
-                ? diagnostic->message.capacity() + diagnostic->source.component_id.capacity() +
-                      diagnostic->source.source_path.capacity() +
-                      diagnostic->source.source_version.capacity()
-                : 0);
-}
-
-std::shared_ptr<const TaskOutput> MasterReadWork::operator()(std::stop_token stop) const
-{
-    auto output = std::make_shared<MasterTaskOutput>();
-    try {
-        auto started = Clock::now();
-        const auto text = Read(*this, stop);
-        output->timings.read_us = Elapsed(started);
-        output->source_bytes = text.size();
-        started = Clock::now();
-        CheckStop(stop, source);
-        if (entry) {
-            if (IsInterfaceSource(text, source)) {
-                output->plan = std::make_shared<LoadPlan>(CompileLoadPlan(text, source, root));
-                ValidateSourceBudget(*output->plan);
-            } else {
-                output->prepared =
-                    prepare ? prepare(text, source, stop) : PrepareComponent(text, source);
-                output->plan = std::make_shared<LoadPlan>(
-                    CompileLegacyLoadPlan(*output->prepared, source, root));
-            }
-        } else if (layout) {
-            output->layout = PrepareLayout(text, *plan, source);
-        } else {
-            output->prepared =
-                prepare ? prepare(text, source, stop) : PrepareComponent(text, source);
-            ValidatePreparedUnit(*plan, source.component_id, *output->prepared);
-        }
-        CheckStop(stop, source);
-        output->timings.prepare_us = Elapsed(started);
-    } catch (const LoadFailure &error) {
-        output->diagnostic = error.Diagnostic();
-    } catch (const std::exception &error) {
-        output->diagnostic = LoadDiagnostic{LoadStage::Semantic, source, 0, error.what()};
-    }
-    return output;
-}
-
-std::shared_ptr<const TaskOutput> MasterComposeWork::operator()(std::stop_token stop) const
-{
-    auto output = std::make_shared<MasterTaskOutput>();
-    try {
-        CheckStop(stop, plan->source);
-        const auto started = Clock::now();
-        output->prepared = ComposeCritical(*plan, layout, units);
-        CheckStop(stop, plan->source);
-        output->timings.prepare_us = Elapsed(started);
-    } catch (const LoadFailure &error) {
-        output->diagnostic = error.Diagnostic();
-    } catch (const std::exception &error) {
-        output->diagnostic = LoadDiagnostic{LoadStage::Semantic, plan->source, 0, error.what()};
-    }
-    return output;
 }
 } // namespace prism::runtime

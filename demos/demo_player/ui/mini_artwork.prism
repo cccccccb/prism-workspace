@@ -1,4 +1,10 @@
-VStack(spacing: 2) {
-    Text($track_title, height: 20, font: "@font_body", foreground: "@text", overflow: "clip")
-    Text($track_artist, height: 16, font: "@font_caption", foreground: "@mutedText", overflow: "clip")
+import Prism.Controls as U;
+import Prism.Core as C;
+
+export document Default(track_artist: C.String, track_title: C.String) {
+U.VStack(spacing: 2) {
+    U.Text($track_title, height: 20, font: "@font_body", foreground: "@text", overflow: "clip")
+    U.Text($track_artist, height: 16, font: "@font_caption", foreground: "@mutedText", overflow: "clip")
+}
+
 }

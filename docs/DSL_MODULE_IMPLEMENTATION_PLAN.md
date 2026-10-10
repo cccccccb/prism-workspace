@@ -1,6 +1,6 @@
 # DSL 模块与注册体系实施计划
 
-日期：2026-10-10。状态：**D1–D4 已完成；D5a/b 组件展开与 Prepared/owner 契约已实现；D6a/b/c 来源、类型化资源、图片 owner、只读资源包与工具已实现并验证；D7 正式入口统一与 D8 实机收束待实现**。基线 `74dbbba`。
+日期：2026-10-10。状态：**D1–D6、D7a、D7b1、D7b2a 与 D7b2b 包前端/Host 迁移已实现并验证；D7c 作者入口与 D8 实机收束待完成**。基线 `74dbbba`。
 根据最新要求，先完成本计划，再继续材质来源/GPU 保留与 Glass 动画。
 遵循[首次 Release 前规则](RELEASE_POLICY.md)：只维护一个当前开发契约，不增加
 版本号，不实现多版本 API、旧属性映射或新旧格式兼容层。
@@ -1403,3 +1403,179 @@ D1–D6b、Scene、SDK 资源、加载/任务和主题相关 CPU 回归同时通
 Preview/Master/LoadPlan、主题/动效、全部应用和作者工具接到当前管线，删除旧 AOT
 入口和作者版本参数，同步 Skill/starter。Preview 只等待自己的闭包，Master 保持
 critical/deferred/Slot 和安装预算，候选失败保留原界面。完成后 D8 做原生与实体屏收束。
+
+## 21. D7a：统一前端请求、实现身份与编译候选（已实现）
+
+D6c 已提交为 `ba0830f`。本批规范见
+[DSL_FRONTEND_COMPILATION.md](DSL_FRONTEND_COMPILATION.md)：一次请求只读取所选入口闭包，
+共同执行解析/绑定，按 typed 结果准备 View/Loading/Theme/Motion；候选保留来源 receipt，
+发布前可复核，释放 AST/IR。编译器身份从源码与构建设置生成，不接受生产占位摘要。
+生产 Host/包元数据和任务预算在 D7b 迁移，全部作者入口、应用与工具在 D7c 同步收束。
+
+### 实现与验收（2026-10-10）
+
+- 新增 prism_frontend_compilation 库和 FrontendRequest/FrontendCandidate；调用方提供
+  冻结 index、应用上下文、单个入口、结果种类、能力和可选 expected lock。
+- 四类结果复用同一 Resolve/Bind；View 继续 Expand/Prepared，其他域取得注册 handler
+  的 typed 定义。没有按控件名识别或失败后切旧 parser 的回退。
+- FrontendImplementationDigest 来自实际源码/构建设置，有序输入清单由 CMake 生成。
+  WSL 逐项核对清单，Pi 返回的实际编译器摘要与清单 SHA256 一致；不使用占位身份。
+- 候选只保留结果、当前锁和去重的 source/manifest/data receipt，释放 AST/IR/index 和
+  Provider。按原实例复核 Catalog、内容与声明；重复读取同一路径产生不同快照也拒绝。
+  SourceBytes 仅统计源快照，不能当作完整任务或 Provider 内存预算。
+- 测试覆盖坏 Master 不阻塞 Preview、并发只读编译、原 Provider 释放后结果保活、
+  内容锁复用与来源实例隔离、四类结果/种类不匹配、各阶段限额和取消、源/图片变化与
+  删除、资源包图片来源；加载定义不会提前读取 layout/critical/deferred 文件。
+
+WSL GCC14 ARM64 全量交叉构建完成，**245 个 ARM64 ELF**。Pi 专项测试与 WSL 全量
+构建并行，最终同一完整构建的相关 Pi 原生 **59/59** 通过；整轮前后全量校验
+**78 文件、147,161,370 字节**一致，单项只校验声明依赖。
+逐项健康读数 0x50000/current_flags=0，保留用户供电例外授权和全局默认门禁。
+只清理已结束并已归档的 D6c 私有 RAM 副本，正式桌面与原项目/缓存、会话、备份未修改。
+
+首次编译修正测试中的 Blueprint 字段与 compiler 命名空间；首次 Pi 轮发现复用旧夹具
+存在未限定的 Number，已迁移为本测试所需的有效 typed 夹具。原始失败日志保留。
+代码规范通过：593 个生产文件、231 个测试/fixture/probe，最大生产文件 687 行；
+git diff --check 通过。冻结指纹：
+bfb94c98c3a959fea5e801260da661de318bfc748f41a349bf21ddf419d76eae。
+补记后 1146 个非 Markdown 输入逐项一致；后续部署须重建绑定完整源码指纹。
+
+报告：
+/home/ss/build/prism/validation/dsl-frontend-bfb94c98c3a959fe-20261010T011533Z/REPORT.md。
+本轮是 CPU 编译/资源链验收，不是生产 Host 切换、Wayland/GPU、视觉或动画 FPS 验收。
+
+**下一步 D7b**：定义并同步迁移包 frontend 元数据与来源目录，将统一候选接到 Host 的
+Preview/Master 与 critical/deferred/Slot 调度，纳入 Provider 创建、编译峰值和结果保留
+的任务预算；保留 Preview 独立闭包、工作线程来源复核与 owner 安装事务的边界。
+
+## 22. D7b1：预算内来源创建与候选发布任务
+
+规范见 [DSL_FRONTEND_TASKS.md](DSL_FRONTEND_TASKS.md)。先补齐 Host 迁移所需的任务边界：
+typed 来源注册、共享预算准入后创建目录/文件包、编译候选、保持原 index 排队、单独工作线程
+发布复核；发布结果释放来源上下文，并通过 View() 保活安装输入的结果预算。
+来源/内容锁/domain/候选分别统计逻辑 owned storage；编译工作空间单独预约，不把
+SourceBytes 当作峰值或完整 retained。当前工作空间预约不是 allocator/RSS 硬上限。
+
+本批未切换生产 Host。包 frontend DTO、可信根解析、Slot typed lowering、LoadPlan 组合
+与 critical/deferred 调度由 D7b 后续批次同步迁移，不增加旧 parser 失败回退。
+
+### 实现与验收（2026-10-10）
+
+- 目录/只读文件包使用 typed 注册描述；工厂在取得会话预算后创建 Provider/index，
+  请求不持有前端、Scene 或业务对象；小请求与注册数量在排队前有界。
+- 准备输出保留候选和原 index 及其预算。owner 选中后另交工作线程发布复核；
+  发布结果不持有 Provider/index，View() 保活结果 lease，未发布结果不能直接取 View。
+- Provider/索引/清单、内容锁、Loading/Theme/Motion 与候选持有值分别统计 owned storage。
+  文件包未读 payload 不算内存；内嵌包统计 owned bytes。编译/复核工作空间显式预约，
+  仍需后续实测校准，不是 allocator/RSS 硬上限。
+- 覆盖预算准入前不打开来源、等待与发布阶段取消、来源与结果/诊断超预算、目录与包混合
+  模块/图片、坏 Master 不阻塞独立 Preview、排队后源修改/删除/包变化、Loading 不提前
+  读取布局/组件、发布失败保留已有 Prepared，以及输出/安装输入释放时归还预算。
+
+WSL GCC14 ARM64 全量构建完成，**246 个 ELF**。最终专项 Pi 测试与 WSL 全量构建并行；
+随后同一完整构建的相关原生 **62/62** 通过。整轮前后 **81 文件、150,768,082 字节**
+校验一致，单项只校验声明依赖。最终逐项 0x50000/current_flags=0；早期专项暂存曾为
+0x50005，按用户供电例外授权继续并记录，全局默认门禁未修改。
+
+仅清理已结束且在 WSL 完整归档的 D7a 私有 RAM 副本；正式桌面、Pi 原项目/缓存、
+会话和 Windows 备份未改动。风格检查：599 个生产文件、232 个测试/fixture/probe，
+最大生产文件 687 行；git diff --check 通过。
+冻结指纹 fdcb63f90afa9140d238a00e2245a79ce6090ddffd8cdd79fd79687c987cd9f3。
+Pi 的生成实现摘要与源码/构建设置清单一致。补记后 1153 个非 Markdown 输入逐项不变；
+后续部署仍须重建绑定完整源码指纹。本轮不代表 Host 切换、Wayland/GPU、视觉或 FPS 验收。
+
+报告：
+/home/ss/build/prism/validation/dsl-frontend-task-fdcb63f90afa9140-20261010T031759Z/REPORT.md。
+
+**下一步 D7b2**：同步定义包 frontend DTO 与可信来源根解析，加入 Slot 的注册式 typed
+lowering，把 LoadPlan/critical/deferred 及 Host Preview/Master 接入本批准备/发布任务；
+应用清单与资源一起迁移，保留 Preview 首帧、owner 安装事务和实际呈现后的 deferred 边界。
+
+## 23. D7b2a：注册式布局与发布结果组合
+
+先补齐生产 Host 切换的 Slot/组合前置条件，再于 D7b2b 同步迁移包与调度入口。
+本批规范与多文件示例见 [DSL_FRONTEND_COMPOSITION](DSL_FRONTEND_COMPOSITION.md)。
+
+- Slot 通过 TypeLowering::Slot 和 slot_component PropertyKey 注册；身份字段不占用
+  native 渲染槽。支持类型/字段改名、import 别名、常量及模板参数代入，不改写 AST。
+- 新 FrontendKind::Layout 生成 PreparedLayout；节点路径在模板/Content 投影及几何
+  声明剥离后确定。普通 View 拒绝 Slot；嵌套/Visual/交互占位被拒绝，呈现动画保留。
+- MakeFrontendCompositionTask 接收已发布 Loading/Layout/critical View，生成现有
+  LoadPlan 和不可变 View。挂载 ID 与导出名分开，路径/#Export、应用/来源注册位置、
+  catalog/实现/能力及共享来源/资源包快照必须一致；不比较不同入口正常不同的源码
+  模块闭包摘要。全部 critical 唯一到齐；deferred 不读取、不安装。
+- 保留注册属性、model/主题约束、组件 origin/trace、图片引用及布局绘制顺序；验证
+  Loading 初值。闭包文本按保守总和保持 8 MiB，图片不计入文本。
+- 组合预留结果与 64 MiB 临时工作空间；所有输入持有原租约，最终 View 持有组合输出。
+  失败、取消和预算不足不改变先前结果。ProviderContexts 随发布结果保留、计量。
+
+### 验证
+
+WSL GCC14 ARM64 全量构建 247 个 ELF。最终专项 4/4 与 WSL 全量构建并行，随后
+同一冻结源码相关原生 **63/63** 通过。82 文件、154,660,722 字节整轮前后校验一致，
+单项只核对声明依赖。clang-format 19、goto/800 行和 git diff --check 通过；604 自有
+生产文件、233 测试文件，最大生产文件 687 行。
+
+初轮暴露的非原生属性展开限制及错误比较不同入口闭包摘要已修复；测试夹具修正后
+重新构建/运行，原始失败与被中断的首轮全量构建日志保留。最终 63 项均为
+0x50000/current=0；早期专项中的 0x50005 使用既有用户授权并记录在私有 RAM runner。
+仅清理已结束、WSL 完整归档且无进程引用的 D7b1/D5b RAM 测试副本，未操作正式桌面。
+
+冻结指纹：387350d18bcfc4dbd06751c668c7ae7476bd44c9d4424b636a67e426ffc626f6。
+生成实现摘要：f6054847aae9e45c9f98fdacfcd9c8d4ae83ab530d51cd5c63cdcbbe0600ac89。
+
+报告：
+/home/ss/build/prism/validation/dsl-frontend-composition-387350d18bcfc4db-20261010T042302Z/REPORT.md。
+
+**下一步 D7b2b**：包 frontend typed DTO/可信根、全部相关清单/资源和 Host
+Preview/Master/critical/deferred 入口同步迁移，复用本批任务；保留 Preview 首帧、
+owner 安装事务和 Master 实际呈现后的 deferred 时序。为单元设置明确额度，验证
+共享会话预算内确有双任务并行准入；默认两份约 104 MiB 准备请求加 64 MiB 余量
+超过当前 256 MiB 会话额度，不能把两个 worker 等同于已实现并行。完整预算估算
+与实际峰值测量需区分。本批不代表 Host 已切换、Wayland/V3D、视觉或动画 FPS 通过。
+
+
+## 24. D7b2b：包前端与 Host 迁移
+
+契约见 [DSL_PACKAGE_FRONTEND.md](DSL_PACKAGE_FRONTEND.md)。生产包现在使用 typed
+frontend.master / frontend.preview，不再读取顶层 ui/preview 字符串，也不在编译失败
+时退回旧 parser。launch 层只处理 typed 元数据，不依赖 DSL 或客户端渲染库。
+
+- 可信包根在准备任务获准预算后 canonical/越界校验，再创建来源 Provider；Preview
+  注册闭包独立，不读取 Master-only 来源或未调度的组件。
+- Host 的两阶段入口复用统一准备、发布与组合任务；Preview 首次像素提交排队 Master
+  CPU 准备，实际 Preview 呈现后才替换界面并创建业务，业务回调仍在 owner。
+- critical 按 DAG 准备/发布、按布局顺序组合；Master 真正呈现后才调度 deferred。
+  deferred 的工作线程验证入口、公共来源快照和模型约束，失败保留已安装 critical。
+- SmallFrontendTaskLimits 明确预约约 84 MiB（4 MiB 来源、16 MiB 结果、64 MiB 工作
+  空间及小请求）。默认会话预算内，两项真实准备 work 同时取得准入；不据此声称
+  实际峰值或启动加速比。
+- 七个生产应用包及 Counter starter 同步迁移到 import/export document、#导出入口、
+  typed 模型和资源 import。View 显式默认值，Loading.Binding 提供加载图初值；动态图标
+  使用 Core.Icon 枚举身份。Skill 与应用开发参考同步，不增加作者版本或旧格式映射。
+- 修复原生回归暴露的安装/反馈独立场景漏传模型初值；共享反馈的接纳和计时遵守任务
+  收起的输入屏障，恢复端点前不会声称按钮可交互。确定性测试覆盖屏障与动作不重放。
+
+### 实现与验收（2026-10-10）
+
+WSL GCC14 ARM64 全量构建 **248 个 ELF**，Pi 运行冻结副本时并行复建，均成功。
+最终相关门禁 **74/74**：71 个 CPU/SDK 检查与 3 个隔离 Wayland/V3D 门禁。
+三个门禁分别覆盖 18 个异步 Host 场景、14 个真实 owner/provider 场景、4 个真实
+Notepad 场景；包括实际文件 IO、关闭确认、错误恢复、原生鼠标/键盘和编辑焦点保持。
+
+整轮前后 **239 文件、253,614,998 字节**摘要一致，单项仅校验所需依赖。
+电源采样均为 0x50000/current_flags=0；沿用用户对私有 RAM 部署的例外授权，默认
+门禁未修改。私有 WM 均退出回收，正式服务、桌面、Pi 原项目/缓存/会话与 Windows
+备份未改动。为释放 tmpfs，只清理完成且已在 WSL 归档的私有快照；两个失败轮额外
+整包回读、核验文件与结果并归档后清理，失败证据保留。
+
+源码冻结指纹：72bd187f0a02b96aa5c626343fc51a1c468d56ede47724ddea642f52053ec2c5。
+风格检查：610 个生产文件、235 个测试/fixture/probe，最大生产文件 687 行；
+git diff --check 通过。结果补记仅修改 Markdown，1168 个非 Markdown 输入逐项不变；
+后续部署仍须重建绑定完整源码指纹。本轮不代表实体屏视觉、动画 FPS 或性能测量通过。
+
+报告：/home/ss/build/prism/validation/dsl-host-frontend-72bd187f0a02b96a-20261010T071145Z/REPORT.md。
+
+**下一步 D7c**：收束主题、动效、共享系统面板及作者工具入口到统一模块编译/发布，
+移除相应旧 AOT/parser 调用链，补齐 Skill 示例与工具验证。之后 D8 在实体屏收束
+视觉、环境变化、取消/关闭与启动成本，再回到材质/GPU 保留和 Glass 动画主线。

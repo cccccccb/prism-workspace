@@ -189,5 +189,20 @@ void RegisterStandardDsl(CatalogBuilder &builder)
     for (const auto &type : components) {
         builder.AddType(type);
     }
+    PropertyDescriptor mount;
+    mount.key = {ModuleId{"Prism.Controls"}, StableSymbolId{1001}};
+    mount.name = "component";
+    mount.type = DslValueType::String;
+    mount.stored_type = StoredValueType::String;
+    mount.sources = SourceBit(ValueSource::Literal);
+    mount.string_limit = 128;
+    mount.allow_empty = false;
+    builder.AddProperty(mount);
+    auto slot = Type(128, "Slot", Kind::Box, DslProperty::Text, false, true, false, container, 8);
+    slot.lowering = TypeLowering::Slot;
+    slot.slot_component = mount.key;
+    slot.properties.push_back(mount.key);
+    slot.required_properties.push_back(mount.key);
+    builder.AddType(std::move(slot));
 }
 } // namespace prism::runtime

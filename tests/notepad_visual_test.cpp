@@ -1,3 +1,4 @@
+#include "frontend_fixture.hpp"
 #include "prism/animation/timeline.hpp"
 #include "prism/render_skia/raster_renderer.hpp"
 #include "prism/runtime/load_plan.hpp"
@@ -57,12 +58,6 @@ std::optional<contracts::DisplayList> Settle(runtime::Scene &scene, Clock &clock
     return list ? list : initial;
 }
 
-std::string Read(const std::filesystem::path &path)
-{
-    std::ifstream file(path);
-    return {std::istreambuf_iterator<char>(file), {}};
-}
-
 void WritePpm(const std::filesystem::path &path, const std::vector<std::uint8_t> &pixels, int width,
               int height)
 {
@@ -82,16 +77,14 @@ int main(int argc, char **argv)
     const std::filesystem::path root = argv[1], output = argv[2];
     std::filesystem::create_directories(output);
     const auto package = root / "prism-notepad";
-    const auto plan = runtime::CompileLoadPlan(Read(package / "master.prism"),
-                                               {"master", "master.prism", "test"}, package);
-    const auto layout = runtime::PrepareLayout(Read(package / "layout.prism"), plan);
+    const auto plan = prism::test::PlanFile(package, "master.prism");
+    const auto layout = prism::test::LayoutFile(package, "layout.prism");
     std::vector<runtime::PreparedUnit> units;
     for (const auto &name : {"toolbar", "editor", "status"}) {
         units.push_back(
-            {name, runtime::PrepareComponent(Read(package / "ui" / (std::string(name) + ".prism")),
-                                             {name, name, "test"})});
+            {name, prism::test::ViewFile(package, "ui/" + std::string(name) + ".prism")});
     }
-    const auto composed = runtime::ComposeCritical(plan, layout, units);
+    const auto composed = runtime::ComposeModuleCritical(plan, layout, units);
     const std::string font = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf";
     runtime::TextShaper shaper(font);
     render_skia::RasterRenderer renderer(font);
@@ -109,7 +102,7 @@ int main(int argc, char **argv)
                     std::bind_front(static_cast<runtime::ShapedText (runtime::TextShaper::*)(
                                         std::string_view, double)>(&runtime::TextShaper::Shape),
                                     &shaper),
-                    shaper.FontId(), snapshot);
+                    shaper.FontId(), snapshot, prism::test::InitialBindings(plan));
                 Clock clock;
                 for (const auto &binding : plan.bindings) {
                     scene.SetBinding(binding.name, binding.initial);

@@ -45,7 +45,7 @@ struct PropertyBounds {
     double maximum{16384};
 };
 
-enum class TypeLowering { Native, Content };
+enum class TypeLowering { Native, Content, Slot };
 
 struct TypeDescriptor {
     TypeKey key;
@@ -65,6 +65,8 @@ struct TypeDescriptor {
     TypeLowering lowering{TypeLowering::Native};
     // Content is a registered compile-time projection, not a Scene primitive.
     std::optional<ValueTypeKey> content_type;
+    // Registered static mount identity, consumed by layout lowering, never a Scene property.
+    std::optional<PropertyKey> slot_component;
 };
 
 enum class CatalogErrorCode { Duplicate, MissingReference, Cycle, InvalidDescriptor };

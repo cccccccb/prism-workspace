@@ -198,6 +198,11 @@ bool Scene::SetOwnerModalInputReady(std::uint64_t expected_token, bool ready)
     return true;
 }
 
+bool Scene::OwnerPresentationInputBlocked() const noexcept
+{
+    return owner_presentation_input_blocked_;
+}
+
 void Scene::SetOwnerPresentationInputBlocked(bool blocked)
 {
     if (blocked == owner_presentation_input_blocked_) {

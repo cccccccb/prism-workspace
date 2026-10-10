@@ -1,7 +1,9 @@
-"""Isolated V3D Host integration with a cancellable pure-compiler test adapter.
+"""Isolated V3D Host regression using explicit module frontend packages.
 
-No package, module fixture, probe, or barrier is installed in production.
+No package, module fixture or probe is installed in production.
 """
+
+from package_frontend_fixture import migrate_package_fixture
 
 import argparse
 import json
@@ -101,6 +103,9 @@ def packages(root, fixture):
         if preview:
             (package / "preview.prism").write_text(PREVIEW, encoding="utf-8")
             manifest["preview"] = "preview.prism"
+        migrate_package_fixture(package, manifest)
+        if name == "bad-read":
+            (package / "master.prism").unlink()
         (package / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n",
                                                 encoding="utf-8")
 
@@ -134,6 +139,8 @@ def graph_packages(root, fixture, checker):
         for component, source in sources.items():
             (package / "components" / (component + ".prism")).write_text(
                 source, encoding="utf-8")
+        if name == "graph-bad-source":
+            (package / "components/third.prism").unlink()
         shutil.copyfile(fixture, package / "business.so")
         if name == "graph-bad-image":
             (package / "assets/checker.png").write_bytes(b"Invalid required PNG fixture\n")
@@ -146,6 +153,7 @@ def graph_packages(root, fixture, checker):
             "ui": "master.prism", "preview": "preview.prism", "module": "business.so",
             "assets": "assets", "window": {"width": 480, "height": 320},
         }
+        migrate_package_fixture(package, manifest)
         (package / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n",
                                                 encoding="utf-8")
 
@@ -154,8 +162,8 @@ def run(build, evidence, mode="all"):
     evidence.mkdir(parents=True, exist_ok=True)
     report = {"build": str(build), "gate": "native-async-master", "mode": mode, "passed": False,
               "wm_reclaimed": False,
-              "expected_scenarios": {"all": 18, "legacy": 10, "graph": 8}[mode],
-              "scope": "deterministic compiler barrier, not a latency/performance benchmark"}
+              "expected_scenarios": {"all": 18, "view": 10, "graph": 8}[mode],
+              "scope": "real module frontend Host lifecycle; parallel admission is checked separately, not a performance benchmark"}
     with tempfile.TemporaryDirectory(prefix="prism-async-master-") as runtime:
         runtime_root = Path(runtime)
         package_root = runtime_root / "packages"
@@ -209,7 +217,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("build", type=Path)
     parser.add_argument("--evidence", required=True, type=Path)
-    parser.add_argument("--mode", choices=("all", "legacy", "graph"), default="all")
+    parser.add_argument("--mode", choices=("all", "view", "graph"), default="all")
     args = parser.parse_args()
     print(json.dumps(run(args.build.resolve(), args.evidence.resolve(), args.mode), indent=2))
 

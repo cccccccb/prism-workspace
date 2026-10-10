@@ -397,8 +397,25 @@ CatalogLease CatalogBuilder::Freeze() const
                      "Invalid content projection: " + type.name);
             }
             modules.Reference(type.key.module, type.content_type->module);
-        } else if (type.lowering != TypeLowering::Native || type.content_type) {
+        } else if ((type.lowering != TypeLowering::Native && type.lowering != TypeLowering::Slot) ||
+                   type.content_type) {
             Fail(CatalogErrorCode::InvalidDescriptor, "Invalid type lowering: " + type.name);
+        }
+        if (type.lowering == TypeLowering::Slot) {
+            const auto *property =
+                type.slot_component ? catalog->FindProperty(*type.slot_component) : nullptr;
+            if (!property || property->target || property->stored_type != StoredValueType::String ||
+                property->sources != SourceBit(ValueSource::Literal) || property->allow_empty ||
+                property->string_limit > 128 || property->default_value || type.base ||
+                type.label_type || type.kind != Kind::Box || !type.allows_children ||
+                std::find(type.properties.begin(), type.properties.end(), *type.slot_component) ==
+                    type.properties.end() ||
+                std::find(type.required_properties.begin(), type.required_properties.end(),
+                          *type.slot_component) == type.required_properties.end()) {
+                Fail(CatalogErrorCode::InvalidDescriptor, "Invalid Slot lowering: " + type.name);
+            }
+        } else if (type.slot_component) {
+            Fail(CatalogErrorCode::InvalidDescriptor, "Mount identity requires Slot lowering");
         }
         if (!primitives.contains(type.kind) || !std::isfinite(type.default_spacing) ||
             type.default_spacing < 0 || type.default_spacing > 16384 || type.allowed_properties ||

@@ -213,11 +213,20 @@ public:
         Require(host.Bind(loaded), "Notepad native Host Bind failed");
     }
 
+    static void LaunchDiagnostic(const prism::contracts::LaunchEvent &event)
+    {
+        if (event.milestone == prism::contracts::LaunchMilestone::Failed) {
+            std::cerr << "Notepad Host failure " << unsigned(event.error) << ": " << event.detail
+                      << "\n";
+        }
+    }
+
     static prism::sdk::HostConfig Config(const char *socket, const std::filesystem::path &source,
                                          std::uint64_t instance)
     {
         prism::sdk::HostConfig config;
         config.socket = socket;
+        config.on_event = LaunchDiagnostic;
         config.request = {instance};
         config.instance = {instance};
         config.initial_theme = prism::theme::LoadTheme(source / "themes", "square", 1, "light");
@@ -414,6 +423,23 @@ public:
                   << " failure=" << host.GetUiState().failed;
         if (host.impl_->frontend) {
             const auto &app = *host.impl_->frontend->impl_;
+            std::cerr << " feedback[present=" << bool(app.owner_feedback)
+                      << ",hidden=" << app.owner_feedback_hidden
+                      << ",waiting=" << app.owner_feedback_wait_adoption
+                      << ",adopted=" << app.owner_feedback_session.Adopted() << ']';
+            if (app.owner_feedback) {
+                std::cerr << " feedback_request=" << app.owner_feedback->request_id
+                          << " feedback_kind=" << int(app.owner_feedback->kind);
+            }
+            const auto adopted = Adopted();
+            const auto card = app.scene
+                                  ? app.scene->RegionId(prism::runtime::kOwnerFeedbackCardRegion)
+                                  : prism::contracts::NodeId{};
+            if (const auto *node = adopted && card ? adopted->Find(card) : nullptr) {
+                std::cerr << " feedback_card[visible=" << node->visible
+                          << ",width=" << node->bounds.width << ",height=" << node->bounds.height
+                          << ']';
+            }
             const auto presentation = host.impl_->frontend->OwnerTaskPresentation();
             std::cerr << " scope=" << bool(app.owner_task_scope)
                       << " host_pending=" << bool(host.impl_->owner_task)
@@ -487,6 +513,8 @@ public:
         // and before SDK presentation. This leaves all ABI and Host routing live.
         const auto before = FocusSnapshot();
         const bool accepted = host.impl_->ShowOwnerFeedback(request);
+        std::cerr << "Notepad feedback request=" << request.request_id
+                  << " kind=" << int(request.kind) << " accepted=" << accepted << "\n";
         if (accepted) {
             ++feedback_focus_checks;
             feedback_focus_samples += !before.empty();
@@ -630,6 +658,7 @@ std::uint64_t FeedbackReady(Owner &owner, prism::contracts::OwnerFeedbackKind ki
             const auto input = owner.Adopted();
             if (!app.owner_feedback || app.owner_feedback->kind != kind || !input ||
                 app.owner_feedback_hidden || app.owner_feedback_wait_adoption ||
+                app.scene->OwnerPresentationInputBlocked() ||
                 app.owner_feedback_ui != app.installed_ui ||
                 !app.owner_feedback_session.Adopted()) {
                 return false;

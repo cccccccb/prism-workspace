@@ -1,7 +1,11 @@
-Card(justify: "center") {
-    InteractionTarget(width: 48, height: 48, anchor: "center", justify: "center",
+import Prism.Controls as U;
+import Prism.Core as C;
+
+export document Default(fullscreen_icon: C.Icon = C.Icon.grid, handle_height: C.Number = 0, handle_visible: C.Boolean = false, handle_width: C.Number = 0, split_enabled: C.Boolean = false, split_opacity: C.Number = 0, window_visible: C.Boolean = false) {
+U.Card(justify: "center") {
+    U.InteractionTarget(width: 48, height: 48, anchor: "center", justify: "center",
                       visible: $handle_visible) {
-        Visual(width: $handle_width, height: $handle_height, anchor: "center",
+        U.Visual(width: $handle_width, height: $handle_height, anchor: "center",
                cornerRadius: "@indicator_radius", background: "@indicator",
                shadowBlur: "@control_shadow_blur", shadowY: "@local_shadow_y",
                shadowColor: "@shadow")
@@ -10,36 +14,38 @@ Card(justify: "center") {
             .state(when: "dragging", scope: "target", background: "@accent")
             .transition(property: "background", motion: "control.feedback")
     }.gesture(action: "boundary:resize", threshold: 6)
-    InteractionTarget(width: 168, height: 56, visible: $window_visible) {
-        HStack(width: 168, height: 56, padding: 8, spacing: 4, material: "panel") {
-            InteractionTarget(width: 48, height: 40, justify: "center") {
-                Visual(width: 48, height: 40, background: "@controlTint", cornerRadius: "@control_radius") {
-                    Icon($fullscreen_icon, width: 22, height: 22, anchor: "center", foreground: "@text")
+    U.InteractionTarget(width: 168, height: 56, visible: $window_visible) {
+        U.HStack(width: 168, height: 56, padding: 8, spacing: 4, material: "panel") {
+            U.InteractionTarget(width: 48, height: 40, justify: "center") {
+                U.Visual(width: 48, height: 40, background: "@controlTint", cornerRadius: "@control_radius") {
+                    U.Icon($fullscreen_icon, width: 22, height: 22, anchor: "center", foreground: "@text")
                 }.state(when: "hovered", scope: "target", background: "@accent")
                     .transition(property: "background", motion: "control.feedback")
             }.gesture(action: "window:fullscreen", threshold: 0)
-            InteractionTarget(width: 48, height: 40, justify: "center") {
-                Visual(width: 48, height: 40, background: "@controlTint", cornerRadius: "@control_radius",
+            U.InteractionTarget(width: 48, height: 40, justify: "center") {
+                U.Visual(width: 48, height: 40, background: "@controlTint", cornerRadius: "@control_radius",
                        opacity: $split_opacity) {
-                    Icon("split-horizontal", width: 22, height: 22, anchor: "center", foreground: "@text")
+                    U.Icon("split-horizontal", width: 22, height: 22, anchor: "center", foreground: "@text")
                 }
-                InteractionTarget(width: 48, height: 40, visible: $split_enabled) {
-                    Visual(width: 48, height: 40, background: "@none", cornerRadius: "@control_radius")
+                U.InteractionTarget(width: 48, height: 40, visible: $split_enabled) {
+                    U.Visual(width: 48, height: 40, background: "@none", cornerRadius: "@control_radius")
                         .state(when: "hovered", scope: "target", background: "@hover")
                         .transition(property: "background", motion: "control.feedback")
                 }.gesture(action: "window:horizontal", threshold: 0)
             }
-            InteractionTarget(width: 48, height: 40, justify: "center") {
-                Visual(width: 48, height: 40, background: "@controlTint", cornerRadius: "@control_radius",
+            U.InteractionTarget(width: 48, height: 40, justify: "center") {
+                U.Visual(width: 48, height: 40, background: "@controlTint", cornerRadius: "@control_radius",
                        opacity: $split_opacity) {
-                    Icon("split-vertical", width: 22, height: 22, anchor: "center", foreground: "@text")
+                    U.Icon("split-vertical", width: 22, height: 22, anchor: "center", foreground: "@text")
                 }
-                InteractionTarget(width: 48, height: 40, visible: $split_enabled) {
-                    Visual(width: 48, height: 40, background: "@none", cornerRadius: "@control_radius")
+                U.InteractionTarget(width: 48, height: 40, visible: $split_enabled) {
+                    U.Visual(width: 48, height: 40, background: "@none", cornerRadius: "@control_radius")
                         .state(when: "hovered", scope: "target", background: "@hover")
                         .transition(property: "background", motion: "control.feedback")
                 }.gesture(action: "window:vertical", threshold: 0)
             }
         }
     }
+}
+
 }

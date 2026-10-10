@@ -15,11 +15,25 @@ struct CompositionRetention {
 class CriticalComposer {
 public:
     CriticalComposer(const LoadPlan &plan, const PreparedLayout &layout,
-                     std::span<const PreparedUnit> units)
-        : plan_(plan), layout_(layout)
+                     std::span<const PreparedUnit> units, bool module = false,
+                     std::stop_token stop = {})
+        : plan_(plan), layout_(layout), module_(module), stop_(stop)
     {
+        Check();
+        if (module_ && plan.legacy) {
+            LoadSemanticError(plan.source, 0, "Module composition requires a typed loading plan");
+        }
         for (const auto &unit : units) {
-            ValidatePreparedUnit(plan, unit.id, unit.prepared);
+            Check();
+            if (module_) {
+                if (!FindLoadUnit(plan, unit.id) || !unit.prepared ||
+                    unit.prepared.SourceBytes() > kMaxLoadSourceBytes) {
+                    LoadSemanticError(plan.source, 0, "Invalid module load unit");
+                }
+                ValidateUnitBindings(plan, unit.prepared.Root(), unit.prepared.Source());
+            } else {
+                ValidatePreparedUnit(plan, unit.id, unit.prepared);
+            }
             if (!units_.emplace(unit.id, &unit.prepared).second) {
                 LoadSemanticError(plan.source, 0, "duplicate prepared component: " + unit.id);
             }
@@ -60,12 +74,21 @@ public:
         std::vector<std::size_t> path;
         auto root = Copy(layout_.Body().Root(), layout_.Body(), path, 0, true);
         ValidatePreparedTooltipTree(root, plan_.source);
-        auto result = PreparedComponentAccess::Make(plan_.source, std::move(root),
-                                                    std::move(images_), source_bytes_, node_count_);
+        auto result =
+            PreparedComponentAccess::Make(plan_.source, std::move(root), std::move(images_),
+                                          source_bytes_, node_count_, layout_.Body().Catalog());
+        Check();
         return result.WithRetention(std::move(retention));
     }
 
 private:
+    void Check() const
+    {
+        if (stop_.stop_requested()) {
+            throw LoadFailure({LoadStage::Cancelled, plan_.source, 0, "Composition cancelled"});
+        }
+    }
+
     void CheckSlots() const
     {
         if (layout_.Slots().size() != plan_.components.size()) {
@@ -82,7 +105,9 @@ private:
 
     void AddSource(std::size_t bytes, const ComponentSource &source, bool composed)
     {
-        if (bytes > kMaxLoadFileBytes || aggregate_bytes_ > kMaxLoadSourceBytes ||
+        Check();
+        if (bytes > (module_ ? kMaxLoadSourceBytes : kMaxLoadFileBytes) ||
+            aggregate_bytes_ > kMaxLoadSourceBytes ||
             bytes > kMaxLoadSourceBytes - aggregate_bytes_) {
             LoadSemanticError(source, 0, "aggregate UI source exceeds 8 MiB limit");
         }
@@ -110,6 +135,7 @@ private:
 
     void Count(const PreparedNode &node, const ComponentSource &source, unsigned depth)
     {
+        Check();
         if (++node_count_ > 8192 || depth > 64) {
             LoadSemanticError(source, node.line, "composed UI exceeds 8192 nodes or depth 64");
         }
@@ -186,6 +212,8 @@ private:
 
     const LoadPlan &plan_;
     const PreparedLayout &layout_;
+    bool module_{};
+    std::stop_token stop_;
     std::unordered_map<std::string, const PreparedComponent *> units_;
     std::vector<PreparedImage> images_;
     std::map<ImageSourceKey, std::size_t> image_keys_;
@@ -197,6 +225,12 @@ PreparedComponent ComposeCritical(const LoadPlan &plan, const PreparedLayout &la
                                   std::span<const PreparedUnit> units)
 {
     return CriticalComposer(plan, layout, units).Compose();
+}
+
+PreparedComponent ComposeModuleCritical(const LoadPlan &plan, const PreparedLayout &layout,
+                                        std::span<const PreparedUnit> units, std::stop_token stop)
+{
+    return CriticalComposer(plan, layout, units, true, stop).Compose();
 }
 
 } // namespace prism::runtime

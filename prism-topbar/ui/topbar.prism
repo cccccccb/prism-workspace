@@ -1,13 +1,17 @@
-Card(height: "@shell_top_height", paddingX: "@topbar_inset", paddingY: "@topbar_stack_inset") {
-    VStack(spacing: "@topbar_handle_gap") {
-        Card(height: "@topbar_handle_plate_height") {
-            InteractionTarget(width: 96, height: "@topbar_handle_plate_height", anchor: "center") {
-                Card(width: "@topbar_handle_plate_width", height: "@topbar_handle_plate_height", anchor: "center",
+import Prism.Controls as U;
+import Prism.Core as C;
+
+export document Default(clock_time: C.String = "", group_immersive_opacity: C.Number = 0, network_icon: C.Icon = C.Icon.grid, power_icon: C.Icon = C.Icon.grid) {
+U.Card(height: "@shell_top_height", paddingX: "@topbar_inset", paddingY: "@topbar_stack_inset") {
+    U.VStack(spacing: "@topbar_handle_gap") {
+        U.Card(height: "@topbar_handle_plate_height") {
+            U.InteractionTarget(width: 96, height: "@topbar_handle_plate_height", anchor: "center") {
+                U.Card(width: "@topbar_handle_plate_width", height: "@topbar_handle_plate_height", anchor: "center",
                      cornerRadius: "@topbar_handle_plate_radius", background: "@handleTrack", justify: "center",
                      shadowBlur: "@control_shadow_blur", shadowY: "@local_shadow_y", shadowColor: "@shadow") {
-                    Visual(width: "@topbar_handle_width", height: "@topbar_handle_height", anchor: "center",
+                    U.Visual(width: "@topbar_handle_width", height: "@topbar_handle_height", anchor: "center",
                            cornerRadius: "@topbar_handle_radius", background: "@indicator") {
-                        Visual(width: "@topbar_handle_width", height: "@topbar_handle_height", anchor: "center",
+                        U.Visual(width: "@topbar_handle_width", height: "@topbar_handle_height", anchor: "center",
                                cornerRadius: "@topbar_handle_radius", background: "@accent",
                                opacity: $group_immersive_opacity)
                             .state(when: "dragging", scope: "target", opacity: 1)
@@ -22,18 +26,20 @@ Card(height: "@shell_top_height", paddingX: "@topbar_inset", paddingY: "@topbar_
                 }
             }.gesture(action: "group:toggle-immersive", threshold: 6)
         }
-        Card(height: "@topbar_height", material: "panel", shadowBlur: "@topbar_shadow_blur") {
-            Card(paddingX: "@topbar_padding_x", paddingY: "@topbar_padding_y", justify: "center") {
-                HStack(width: 140, anchor: "left", align: "center", spacing: 8, overflow: "clip") {
-                    Icon("grid", width: 20, height: 20, foreground: "@text")
-                    Text("Prism", font: "@font_body", foreground: "@text")
+        U.Card(height: "@topbar_height", material: "panel", shadowBlur: "@topbar_shadow_blur") {
+            U.Card(paddingX: "@topbar_padding_x", paddingY: "@topbar_padding_y", justify: "center") {
+                U.HStack(width: 140, anchor: "left", align: "center", spacing: 8, overflow: "clip") {
+                    U.Icon("grid", width: 20, height: 20, foreground: "@text")
+                    U.Text("Prism", font: "@font_body", foreground: "@text")
                 }
-                Text($clock_time, anchor: "center", font: "@topbar_font", foreground: "@text")
-                HStack(width: 64, anchor: "right", align: "center", justify: "end", spacing: 12, overflow: "clip") {
-                    Icon($network_icon, width: 20, height: 18, foreground: "@mutedText")
-                    Icon($power_icon, width: 20, height: 18, foreground: "@mutedText")
+                U.Text($clock_time, anchor: "center", font: "@topbar_font", foreground: "@text")
+                U.HStack(width: 64, anchor: "right", align: "center", justify: "end", spacing: 12, overflow: "clip") {
+                    U.Icon($network_icon, width: 20, height: 18, foreground: "@mutedText")
+                    U.Icon($power_icon, width: 20, height: 18, foreground: "@mutedText")
                 }
             }
         }
     }
+}
+
 }

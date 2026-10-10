@@ -9,6 +9,7 @@
 #include "prism/sdk/client_application.hpp"
 #include "prism/sdk/launch_client.hpp"
 #include "prism/sdk/module_session.hpp"
+#include "prism/sdk/package_frontend.hpp"
 #include "prism/theme/compiler.hpp"
 #include <cerrno>
 #include <cmath>
@@ -22,7 +23,6 @@
 
 namespace prism::sdk {
 namespace host_detail {
-runtime::PreparedComponent PrepareUi(const std::filesystem::path &, std::string);
 std::string UiFailureDetail(const runtime::LoadDiagnostic &);
 bool CallerInputReady(std::span<const pollfd>);
 void CollectBindings(const runtime::PreparedNode &, std::set<std::string, std::less<>> &);
@@ -70,7 +70,9 @@ struct AppHost::Impl {
     std::unique_ptr<LaunchClient> launches;
     std::optional<launch::AppPackage> package;
     std::shared_ptr<runtime::TaskScheduler> scheduler;
-    std::unique_ptr<runtime::MasterLoadSession> master_loader;
+    std::unique_ptr<runtime::MasterLoadSession> master_loader, preview_loader;
+    std::optional<runtime::MasterLoadCompletion> preview_completion;
+    bool preview_install_started{};
     std::optional<runtime::MasterLoadCompletion> master_completion;
     bool master_install_started{}, install_advanced{};
     bool business_work_dispatched{}, business_progress{};
@@ -148,6 +150,8 @@ struct AppHost::Impl {
     bool StartMasterPreparation();
     void UiSubmitted(runtime::UiLoadId load);
     void TakeMasterCompletion();
+    void TakePreviewCompletion();
+    bool InstallPreview();
     bool InstallMaster();
     void TakeRegionCompletions();
     bool InstallRegions();

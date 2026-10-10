@@ -120,7 +120,9 @@ ExpandedProperty ComponentExpander::Property(const TypedProperty &input, const F
     PropertyBinder binder(catalog, {declaration.name, {}, {}});
     auto scalar = ScalarValue(input.expression, frame);
     const auto &property = binder.Descriptor(input.property);
-    if (!input.property.native_slot) {
+    const auto *owner = catalog->FindType(input.property.owner);
+    if (!input.property.native_slot && (!owner || owner->lowering != TypeLowering::Slot ||
+                                        owner->slot_component != input.property.key || state)) {
         Fail(*frame, input.expression.span, "Property has no current native lowering");
     }
     if (property.value_type && !catalog->FindValueType(*property.value_type)->members.empty() &&

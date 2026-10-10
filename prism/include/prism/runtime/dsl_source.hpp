@@ -71,6 +71,7 @@ struct SourceBlob {
     std::string bytes;
     std::uint64_t provider_instance{};
     SourceMetadata metadata{};
+    std::uint64_t RetainedBytes() const noexcept;
 };
 
 using SourceLease = std::shared_ptr<const SourceBlob>;
@@ -82,6 +83,8 @@ public:
     virtual ~SourceProvider() = default;
     const SourceProviderId &Id() const noexcept;
     std::uint64_t Instance() const noexcept;
+    // Includes all provider-owned storage. Shared catalog/platform mappings are external.
+    virtual std::uint64_t RetainedBytes() const noexcept = 0;
     virtual std::optional<std::string> DirectoryEntry(std::string_view path) const;
     SourceLease Read(std::string_view path, std::stop_token stop = {}) const;
     // Opaque bytes: no UTF-8 requirement or implicit DSL execution.
@@ -92,6 +95,7 @@ public:
 
 protected:
     explicit SourceProvider(SourceProviderId id, std::string uri_prefix);
+    std::uint64_t IdentityBytes() const noexcept;
     virtual std::string ReadBytes(const std::string &path, std::size_t byte_limit,
                                   std::stop_token stop) const = 0;
     virtual SourceMetadata Metadata(const std::string &path) const;
@@ -106,6 +110,7 @@ class MemorySourceProvider final : public SourceProvider {
 public:
     MemorySourceProvider(SourceProviderId id, std::map<std::string, std::string> files,
                          std::string uri_prefix = "memory://source");
+    std::uint64_t RetainedBytes() const noexcept override;
 
 private:
     std::string ReadBytes(const std::string &path, std::size_t byte_limit,
@@ -118,6 +123,7 @@ public:
     DirectorySourceProvider(SourceProviderId id, const std::string &root,
                             std::string uri_prefix = "directory://source");
     ~DirectorySourceProvider() override;
+    std::uint64_t RetainedBytes() const noexcept override;
 
 private:
     struct Root;

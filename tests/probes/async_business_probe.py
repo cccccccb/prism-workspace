@@ -4,6 +4,8 @@ The fixture blocks copied work inputs on cancellable descriptors. No product
 sleep, environment delay hook, periodic tick or fallback polling is used.
 """
 
+from package_frontend_fixture import migrate_package_fixture
+
 import argparse
 import json
 import os
@@ -50,6 +52,7 @@ def packages(root, fixture):
             "ui": "master.prism", "module": "business.so", "assets": "assets",
             "window": {"width": 480, "height": 320},
         }
+        migrate_package_fixture(package, manifest)
         (package / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n",
                                                encoding="utf-8")
 

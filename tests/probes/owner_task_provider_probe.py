@@ -5,6 +5,8 @@ Ready/input and callback fences are positive receipts from the real AppHost;
 startup polling belongs only to this external test process.
 """
 
+from package_frontend_fixture import migrate_package_fixture
+
 import argparse
 import json
 import os
@@ -50,6 +52,7 @@ def packages(root, fixture):
             "ui": "master.prism", "module": "business.so", "assets": "assets",
             "window": {"width": 640, "height": 420},
         }
+        migrate_package_fixture(package, manifest)
         (package / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n",
                                                encoding="utf-8")
         if name in FILE_CASES:

@@ -143,7 +143,7 @@ target_include_directories(prism_file_task_model PUBLIC "${CMAKE_CURRENT_LIST_DI
 target_compile_features(prism_file_task_model PUBLIC cxx_std_20)
 
 add_library(prism_ui_loader STATIC load_session.cpp master_load_session.cpp master_load_tasks.cpp)
-target_link_libraries(prism_ui_loader PUBLIC prism_client_dsl prism_load_plan prism_task_scheduler)
+target_link_libraries(prism_ui_loader PUBLIC prism_frontend_task prism_client_dsl prism_load_plan prism_task_scheduler)
 target_include_directories(prism_ui_loader PUBLIC "${CMAKE_CURRENT_LIST_DIR}/../include")
 
 if(PRISM_SKIA_ROOT)
@@ -201,7 +201,7 @@ if(PRISM_ENABLE_GLES AND PRISM_SKIA_ROOT)
 endif()
 
 # Pure Interface/Slot compilation and immutable critical composition.
-add_library(prism_dsl_domain STATIC domain_binder.cpp)
+add_library(prism_dsl_domain STATIC domain_binder.cpp domain_retention.cpp)
 target_link_libraries(prism_dsl_domain PUBLIC prism_dsl_schema prism_dsl_syntax)
 target_compile_features(prism_dsl_domain PUBLIC cxx_std_20)
 
@@ -215,7 +215,7 @@ find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 add_library(prism_dsl_module STATIC
     dsl_source.cpp dsl_source_metadata.cpp dsl_source_metadata_json.cpp
     dsl_directory_source.cpp dsl_resource.cpp dsl_catalog_digest.cpp
-    dsl_module_json.cpp dsl_module_index.cpp dsl_module_graph.cpp dsl_module_scope.cpp
+    dsl_module_json.cpp dsl_module_index.cpp dsl_module_retention.cpp dsl_module_graph.cpp dsl_module_scope.cpp
     dsl_module_lock.cpp dsl_module_lock_json.cpp dsl_module_lock_validate.cpp)
 target_link_libraries(prism_dsl_module PUBLIC prism_dsl_syntax prism_dsl_schema
     PRIVATE nlohmann_json::nlohmann_json OpenSSL::Crypto)
@@ -232,7 +232,7 @@ target_link_libraries(prism_dsl_expansion PUBLIC prism_dsl_semantic)
 target_compile_features(prism_dsl_expansion PUBLIC cxx_std_20)
 
 # AST-free prepared output; no Scene, Wayland, renderer or resource owner.
-add_library(prism_dsl_preparation STATIC dsl_component_preparation.cpp dsl_component_models.cpp)
+add_library(prism_dsl_preparation STATIC dsl_component_preparation.cpp dsl_component_models.cpp dsl_component_slots.cpp)
 target_link_libraries(prism_dsl_preparation PUBLIC prism_dsl_expansion prism_client_dsl)
 target_compile_features(prism_dsl_preparation PUBLIC cxx_std_20)
 
@@ -243,3 +243,14 @@ target_link_libraries(prism_resource_pack PUBLIC prism_dsl_module)
 target_compile_features(prism_resource_pack PUBLIC cxx_std_20)
 add_executable(prism-resource-pack ../src/pack/resource_main.cpp)
 target_link_libraries(prism-resource-pack PRIVATE prism_resource_pack nlohmann_json::nlohmann_json)
+
+# Unified CPU candidate boundary; production Host/author entry migration follows.
+add_library(prism_frontend_compilation STATIC frontend_compilation.cpp frontend_candidate.cpp)
+target_link_libraries(prism_frontend_compilation PUBLIC prism_dsl_preparation)
+target_compile_features(prism_frontend_compilation PUBLIC cxx_std_20)
+include("${CMAKE_SOURCE_DIR}/cmake/PrismDslIdentity.cmake")
+prism_generate_dsl_identity(prism_frontend_compilation)
+
+add_library(prism_frontend_task STATIC frontend_task.cpp frontend_composition.cpp frontend_composition_sources.cpp frontend_region.cpp)
+target_link_libraries(prism_frontend_task PUBLIC prism_frontend_compilation prism_resource_pack prism_task_scheduler)
+target_compile_features(prism_frontend_task PUBLIC cxx_std_20)

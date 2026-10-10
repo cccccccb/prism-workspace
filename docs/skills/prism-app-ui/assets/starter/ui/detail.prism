@@ -1,6 +1,12 @@
-Card(material: "card", padding: 8, overflow: "clip") {
-    HStack(spacing: 6, align: "center") {
-        Icon("check", width: 14, height: 14, foreground: "@accent")
-        Text($status, flex: 1, font: "@font_caption", foreground: "@mutedText")
+import Prism.Controls as U;
+import Prism.Core as C;
+
+export document Default(status: C.String) {
+U.Card(material: "card", padding: 8, overflow: "clip") {
+    U.HStack(spacing: 6, align: "center") {
+        U.Icon("check", width: 14, height: 14, foreground: "@accent")
+        U.Text($status, flex: 1, font: "@font_caption", foreground: "@mutedText")
     }
+}
+
 }

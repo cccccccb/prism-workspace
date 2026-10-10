@@ -1,3 +1,4 @@
+#include "domain_retention_p.hpp"
 #include "prism/runtime/motion_domain_handler.hpp"
 #include <cmath>
 #include <map>
@@ -7,6 +8,12 @@
 #include <utility>
 
 namespace prism::runtime {
+std::uint64_t MotionDefinition::RetainedBytes() const noexcept
+{
+    return sizeof(MotionDefinition) + retained_detail::Motion(value_) +
+           (root_ ? retained_detail::shared_bytes + BoundDomainRetainedBytes(*root_) : 0);
+}
+
 namespace {
 using Role = DomainFieldRole;
 using Strategy = DomainStrategy;

@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <memory>
 #include <span>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -64,6 +65,8 @@ public:
     PreparedLayout &operator=(PreparedLayout &&) noexcept = default;
 
     static PreparedLayout Legacy();
+    // CPU compiler boundary: accepts an owning body and validates the complete mount map.
+    static PreparedLayout FromPrepared(PreparedComponent, std::vector<PreparedSlot>);
     bool IsLegacy() const;
     const PreparedComponent &Body() const;
     std::span<const PreparedSlot> Slots() const;
@@ -110,5 +113,11 @@ PreparedLayout PrepareLayout(std::string_view source, const LoadPlan &,
 // uses the current theme and is checked by the owner-thread Scene installation.
 PreparedComponent ComposeCritical(const LoadPlan &, const PreparedLayout &,
                                   std::span<const PreparedUnit> units);
+
+// Module entry names and mount IDs are distinct identities. Per-file bounds were
+// enforced by providers; compiled source bytes may cover multiple imported files.
+PreparedComponent ComposeModuleCritical(const LoadPlan &, const PreparedLayout &,
+                                        std::span<const PreparedUnit> units,
+                                        std::stop_token stop = {});
 
 } // namespace prism::runtime

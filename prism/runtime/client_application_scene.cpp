@@ -102,9 +102,9 @@ bool ClientApplication::Impl::InstallScene(runtime::UiLoadId load,
             app.owner_feedback_panel_template) {
             blueprint = app.ComposeOwnerPanels(std::move(blueprint));
         }
-        auto next = std::make_unique<runtime::Scene>(std::move(blueprint),
-                                                     std::bind_front(&Impl::ShapeText, this),
-                                                     app.shaper.FontId(), app.theme);
+        auto next = std::make_unique<runtime::Scene>(
+            std::move(blueprint), std::bind_front(&Impl::ShapeText, this), app.shaper.FontId(),
+            app.theme, app.binding_values);
 
         next->SetViewport(app.ui_configure_count
                               ? app.ui_metrics.logical_size

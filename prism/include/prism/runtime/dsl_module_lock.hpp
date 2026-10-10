@@ -74,6 +74,7 @@ struct ModuleContentLock {
     std::vector<LockedEntry> entries;
     std::vector<LockedResource> data{};
     bool operator==(const ModuleContentLock &) const = default;
+    std::uint64_t RetainedBytes() const noexcept;
 };
 
 ModuleContentLock CreateModuleLock(const ResolvedModuleGraph &graph);

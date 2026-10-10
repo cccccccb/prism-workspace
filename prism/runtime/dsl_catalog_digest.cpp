@@ -116,6 +116,7 @@ void to_json(Json &json, const TypeDescriptor &value)
                 {"kind", value.kind},
                 {"lowering", value.lowering},
                 {"content_type", OptionalKey(value.content_type)},
+                {"slot_component", OptionalKey(value.slot_component)},
                 {"base", OptionalKey(value.base)},
                 {"dependencies", Keys(value.dependencies)},
                 {"properties", Keys(value.properties)},

@@ -1,9 +1,23 @@
+#include "domain_retention_p.hpp"
 #include "theme_domain_p.hpp"
 #include <set>
 #include <stdexcept>
 #include <utility>
 
 namespace prism::runtime {
+std::uint64_t ThemeDefinition::RetainedBytes() const noexcept
+{
+    using namespace retained_detail;
+    auto bytes = sizeof(ThemeDefinition) + Text(id_) + Text(motion_id_) + Text(origin_.uri);
+    if (root_) {
+        bytes += shared_bytes + BoundDomainRetainedBytes(*root_);
+    }
+    for (const auto &[scheme, theme] : appearances_) {
+        bytes += sizeof(decltype(appearances_)::value_type) + map_node_bytes + Appearance(theme);
+    }
+    return bytes;
+}
+
 namespace {
 using Role = DomainFieldRole;
 using Strategy = DomainStrategy;

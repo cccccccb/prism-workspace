@@ -262,6 +262,7 @@ public:
     // A geometric restoration barrier independent of the retired business modal.
     // The owner releases it only after adopting the restored endpoint or interrupting.
     void SetOwnerPresentationInputBlocked(bool blocked);
+    bool OwnerPresentationInputBlocked() const noexcept;
     bool EndOwnerModal(std::uint64_t expected_token);
     std::uint64_t OwnerModalToken() const noexcept;
     std::uint64_t OwnerModalEpoch() const noexcept;

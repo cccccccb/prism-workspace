@@ -237,6 +237,11 @@ public:
     {
     }
 
+    std::uint64_t RetainedBytes() const noexcept override
+    {
+        return sizeof(*this) + IdentityBytes();
+    }
+
 private:
     std::stop_source &stop_;
 
@@ -259,6 +264,11 @@ class ChangingMountProvider final : public SourceProvider {
 public:
     ChangingMountProvider() : SourceProvider({"mount-change"}, "memory://mount-change")
     {
+    }
+
+    std::uint64_t RetainedBytes() const noexcept override
+    {
+        return sizeof(*this) + IdentityBytes();
     }
 
 private:

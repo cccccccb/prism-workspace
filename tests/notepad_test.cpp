@@ -1,4 +1,5 @@
 #include "../prism-notepad/notepad.hpp"
+#include "frontend_fixture.hpp"
 #include "prism/runtime/dsl_frontend.hpp"
 #include "prism/runtime/load_plan.hpp"
 #include "prism/runtime/scene.hpp"
@@ -927,15 +928,13 @@ void FeedbackFallbackAndBounds(const std::filesystem::path &root)
 
 void Package(const std::filesystem::path &root)
 {
-    const auto plan = runtime::CompileLoadPlan(
-        Read(root / "master.prism"), {"master", (root / "master.prism").string(), "test"}, root);
-    const auto layout = runtime::PrepareLayout(Read(root / "layout.prism"), plan);
-    (void)layout;
+    const auto plan = prism::test::PlanFile(root, "master.prism");
+    const auto layout = prism::test::LayoutFile(root, "layout.prism");
+    std::vector<runtime::PreparedUnit> units;
     for (const auto &name : {"toolbar", "editor", "status"}) {
-        const auto path = root / "ui" / (std::string(name) + ".prism");
-        const auto component = runtime::PrepareComponent(Read(path), {name, path.string(), "test"});
-        runtime::ValidatePreparedUnit(plan, name, component);
+        units.push_back({name, prism::test::ViewFile(root, "ui/" + std::string(name) + ".prism")});
     }
+    assert(runtime::ComposeModuleCritical(plan, layout, units));
 }
 } // namespace
 
