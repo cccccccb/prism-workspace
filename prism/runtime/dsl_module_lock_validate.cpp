@@ -72,6 +72,9 @@ void ValidateLock(const ModuleContentLock &lock)
                 "Invalid lock source provenance");
         Identity(source.uri, 8193);
         Require(source.content != ContentDigest{}, "Missing source digest");
+        Require(ValidSourceMetadata(source.metadata) &&
+                    (!source.metadata.kind || source.metadata.kind == SourceEntryKind::Text),
+                "Invalid source declaration in lock");
         sources.emplace(key, &source);
         previous_source = key;
     }
@@ -116,6 +119,7 @@ void ValidateLock(const ModuleContentLock &lock)
                     (module.root.empty() || resource.path.starts_with(module.root + '/')) &&
                     resource.content != ContentDigest{} && resource.kind == ResourceKind::Binary &&
                     resource.media_type == "application/octet-stream" &&
+                    ValidSourceMetadata(resource.metadata) &&
                     resource.byte_size <= 16 * 1024 * 1024 - data_bytes,
                 "Invalid data resource provenance/identity/budget");
         data_bytes += resource.byte_size;

@@ -14,6 +14,7 @@ struct ResourceRef {
     std::size_t byte_size{};
     ResourceKind kind{ResourceKind::Binary};
     std::string media_type{"application/octet-stream"};
+    ContentDigest container{};
     auto operator<=>(const ResourceRef &) const = default;
 };
 

@@ -101,6 +101,7 @@ install(TARGETS
     prism-invoker
     prism-msg
     prism-pack
+    prism-resource-pack
     prism-compiler
     DESTINATION ${CMAKE_INSTALL_BINDIR}
 )

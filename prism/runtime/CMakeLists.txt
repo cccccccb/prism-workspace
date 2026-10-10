@@ -213,7 +213,8 @@ target_compile_features(prism_load_plan PUBLIC cxx_std_20)
 # Source/module analysis has no Scene, renderer, Wayland or native plugin initialization.
 find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 add_library(prism_dsl_module STATIC
-    dsl_source.cpp dsl_directory_source.cpp dsl_resource.cpp dsl_catalog_digest.cpp
+    dsl_source.cpp dsl_source_metadata.cpp dsl_source_metadata_json.cpp
+    dsl_directory_source.cpp dsl_resource.cpp dsl_catalog_digest.cpp
     dsl_module_json.cpp dsl_module_index.cpp dsl_module_graph.cpp dsl_module_scope.cpp
     dsl_module_lock.cpp dsl_module_lock_json.cpp dsl_module_lock_validate.cpp)
 target_link_libraries(prism_dsl_module PUBLIC prism_dsl_syntax prism_dsl_schema
@@ -234,3 +235,11 @@ target_compile_features(prism_dsl_expansion PUBLIC cxx_std_20)
 add_library(prism_dsl_preparation STATIC dsl_component_preparation.cpp dsl_component_models.cpp)
 target_link_libraries(prism_dsl_preparation PUBLIC prism_dsl_expansion prism_client_dsl)
 target_compile_features(prism_dsl_preparation PUBLIC cxx_std_20)
+
+
+add_library(prism_resource_pack STATIC resource_pack.cpp resource_pack_storage.cpp
+    resource_pack_format.cpp resource_pack_json.cpp resource_pack_builder.cpp)
+target_link_libraries(prism_resource_pack PUBLIC prism_dsl_module)
+target_compile_features(prism_resource_pack PUBLIC cxx_std_20)
+add_executable(prism-resource-pack ../src/pack/resource_main.cpp)
+target_link_libraries(prism-resource-pack PRIVATE prism_resource_pack nlohmann_json::nlohmann_json)

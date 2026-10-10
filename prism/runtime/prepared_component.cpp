@@ -190,7 +190,8 @@ std::uint64_t ImageBytes(std::span<const PreparedImage> images)
         const auto &blob = image.resource->bytes;
         if (blobs.insert(blob.get()).second) {
             bytes += sizeof(SourceBlob) + blob->provider.value.capacity() + blob->path.capacity() +
-                     blob->uri.capacity() + blob->bytes.capacity();
+                     blob->uri.capacity() + blob->bytes.capacity() +
+                     blob->metadata.media_type.capacity();
         }
     }
     return bytes;

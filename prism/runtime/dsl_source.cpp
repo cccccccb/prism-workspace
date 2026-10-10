@@ -177,6 +177,9 @@ const SourceProviderId &SourceProvider::Id() const noexcept
 SourceLease SourceProvider::Read(std::string_view path, std::stop_token stop) const
 {
     auto source = ReadBinary(path, max_bytes, stop);
+    if (source->metadata.kind && source->metadata.kind != SourceEntryKind::Text) {
+        throw SourceError(SourceErrorCode::InvalidFormat, "Pack entry is not declared as text");
+    }
     if (!ValidSourceUtf8(source->bytes)) {
         throw SourceError(SourceErrorCode::InvalidEncoding, "Source must be UTF-8 without NUL");
     }
@@ -197,6 +200,10 @@ SourceLease SourceProvider::ReadBinary(std::string_view path, std::size_t byte_l
         throw SourceError(SourceErrorCode::Budget, "Invalid source byte limit");
     }
     auto canonical = NormalizeSourcePath(path);
+    auto metadata = Metadata(canonical);
+    if (!ValidSourceMetadata(metadata)) {
+        throw SourceError(SourceErrorCode::InvalidFormat, "Invalid declared source metadata");
+    }
     auto bytes = ReadBytes(canonical, byte_limit, stop);
     CheckSourceCancellation(stop);
     if (bytes.size() > byte_limit) {
@@ -205,8 +212,8 @@ SourceLease SourceProvider::ReadBinary(std::string_view path, std::size_t byte_l
     const auto digest = DigestContent(bytes);
     CheckSourceCancellation(stop);
     const auto uri = uri_prefix_ + '/' + canonical;
-    return std::make_shared<const SourceBlob>(
-        SourceBlob{id_, std::move(canonical), uri, digest, std::move(bytes), instance_});
+    return std::make_shared<const SourceBlob>(SourceBlob{
+        id_, std::move(canonical), uri, digest, std::move(bytes), instance_, std::move(metadata)});
 }
 
 MemorySourceProvider::MemorySourceProvider(SourceProviderId id,

@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <stop_token>
 #include <string>
@@ -33,7 +34,8 @@ enum class SourceErrorCode {
     Io,
     Changed,
     Budget,
-    Cancelled
+    Cancelled,
+    InvalidFormat
 };
 
 class SourceError : public std::runtime_error {
@@ -50,6 +52,17 @@ std::string NormalizeSourcePath(std::string_view path, bool allow_root = false);
 bool ValidSourceUtf8(std::string_view text);
 void CheckSourceCancellation(std::stop_token stop);
 
+enum class SourceEntryKind { Text, Binary, Image };
+
+struct SourceMetadata {
+    ContentDigest container;
+    std::optional<SourceEntryKind> kind;
+    std::string media_type;
+    auto operator<=>(const SourceMetadata &) const = default;
+};
+
+bool ValidSourceMetadata(const SourceMetadata &);
+
 struct SourceBlob {
     SourceProviderId provider;
     std::string path;
@@ -57,6 +70,7 @@ struct SourceBlob {
     ContentDigest digest;
     std::string bytes;
     std::uint64_t provider_instance{};
+    SourceMetadata metadata{};
 };
 
 using SourceLease = std::shared_ptr<const SourceBlob>;
@@ -68,6 +82,7 @@ public:
     virtual ~SourceProvider() = default;
     const SourceProviderId &Id() const noexcept;
     std::uint64_t Instance() const noexcept;
+    virtual std::optional<std::string> DirectoryEntry(std::string_view path) const;
     SourceLease Read(std::string_view path, std::stop_token stop = {}) const;
     // Opaque bytes: no UTF-8 requirement or implicit DSL execution.
     SourceLease ReadBinary(std::string_view path, std::size_t byte_limit,
@@ -79,6 +94,7 @@ protected:
     explicit SourceProvider(SourceProviderId id, std::string uri_prefix);
     virtual std::string ReadBytes(const std::string &path, std::size_t byte_limit,
                                   std::stop_token stop) const = 0;
+    virtual SourceMetadata Metadata(const std::string &path) const;
 
 private:
     SourceProviderId id_;

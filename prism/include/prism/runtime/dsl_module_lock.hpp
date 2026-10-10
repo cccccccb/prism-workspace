@@ -30,6 +30,7 @@ struct LockedSource {
     std::string path;
     std::string uri;
     ContentDigest content;
+    SourceMetadata metadata{};
     bool operator==(const LockedSource &) const = default;
 };
 
@@ -51,6 +52,7 @@ struct LockedResource {
     std::uint64_t byte_size{};
     ResourceKind kind{ResourceKind::Binary};
     std::string media_type;
+    SourceMetadata metadata{};
     bool operator==(const LockedResource &) const = default;
 };
 

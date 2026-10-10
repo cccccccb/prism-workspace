@@ -96,17 +96,19 @@ void to_json(Json &json, const LockedSource &value)
                 {"provider", value.provider.value},
                 {"path", value.path},
                 {"uri", value.uri},
-                {"content", DigestHex(value.content)}};
+                {"content", DigestHex(value.content)},
+                {"metadata", value.metadata}};
 }
 
 void from_json(const Json &json, LockedSource &value)
 {
-    Fields(json, {"module", "provider", "path", "uri", "content"});
+    Fields(json, {"module", "provider", "path", "uri", "content", "metadata"});
     value.module.value = String(json.at("module"));
     value.provider.value = String(json.at("provider"));
     value.path = String(json.at("path"));
     value.uri = String(json.at("uri"));
     value.content = ParseDigestHex(Digest(json.at("content")));
+    value.metadata = json.at("metadata").get<SourceMetadata>();
 }
 
 void to_json(Json &json, const LockedImport &value)
@@ -140,12 +142,14 @@ void to_json(Json &json, const LockedResource &value)
                 {"content", DigestHex(value.content)},
                 {"byte_size", value.byte_size},
                 {"kind", value.kind},
-                {"media_type", value.media_type}};
+                {"media_type", value.media_type},
+                {"metadata", value.metadata}};
 }
 
 void from_json(const Json &json, LockedResource &value)
 {
-    Fields(json, {"module", "provider", "path", "content", "byte_size", "kind", "media_type"});
+    Fields(json, {"module", "provider", "path", "content", "byte_size", "kind", "media_type",
+                  "metadata"});
     value.module.value = String(json.at("module"));
     value.provider.value = String(json.at("provider"));
     value.path = String(json.at("path"));
@@ -155,6 +159,7 @@ void from_json(const Json &json, LockedResource &value)
             "Expected opaque data resource");
     value.kind = ResourceKind::Binary;
     value.media_type = String(json.at("media_type"));
+    value.metadata = json.at("metadata").get<SourceMetadata>();
 }
 
 void to_json(Json &json, const LockedEntry &value)

@@ -1,5 +1,23 @@
 # WSL2 ARM64 development and recovery
 
+## 2026-10-10：D6c 只读资源包、内嵌来源与工具
+
+D6a/b 已提交为 `bd4dbf6`；D6c 在 WSL GCC14 ARM64 全量交叉构建完成，
+记录 244 个 ARM64 ELF。专项 Pi 测试与全量构建并行，最终使用同一完整构建执行
+相关原生 **58/58** 通过。只读文件/内嵌来源、包内模块和图片导入、短 authority、
+内容锁/来源释放、索引与 payload 损坏/越界/声明/限额/取消、文件变化及打包工具
+已验证。本轮未打开 Wayland/render worker/GPU，不是视觉或动画 FPS 验收。
+
+整轮前后 **77 文件、144,735,242 字节**全量校验一致，单项只校验声明依赖。
+逐项健康读数 0x50000/current_flags=0，显式记录用户供电例外授权，保留默认门禁。
+仅清理此前已结束且完整归档的 D6b 私有 RAM 副本；正式桌面、Pi 原项目/缓存、
+会话与 Windows 备份未替换或删除。
+
+报告：/home/ss/build/prism/validation/dsl-resource-pack-a890c9fdf0abbb05-20261010T000921Z/REPORT.md。
+冻结指纹 a890c9fdf0abbb0500dbbedb96ecf83e31abf820749a3aef25cec392e40df1e1；
+补记后 1140 个非 Markdown 输入逐项一致。后续部署需重建绑定完整源码指纹。
+资源包格式/工具见 [DSL_RESOURCE_PACK](DSL_RESOURCE_PACK.md)，D7 正式入口统一待实现。
+
 ## 2026-10-10：D6b 类型化资源与图片 owner
 
 WSL 全量交叉构建完成，242 个 ARM64 ELF；专项 Pi 测试与全量构建并行，

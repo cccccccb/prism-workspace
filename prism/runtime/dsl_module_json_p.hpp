@@ -17,4 +17,6 @@ std::string JoinPath(std::string_view root, std::string_view relative);
 namespace prism::runtime {
 void to_json(module_detail::Json &json, const ModuleResourceMount &value);
 void from_json(const module_detail::Json &json, ModuleResourceMount &value);
+void to_json(module_detail::Json &json, const SourceMetadata &value);
+void from_json(const module_detail::Json &json, SourceMetadata &value);
 } // namespace prism::runtime

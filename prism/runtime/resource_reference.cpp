@@ -23,7 +23,8 @@ bool ValidSnapshot(const ResourceLease &resource)
     const auto &bytes = *resource->bytes;
     return ref.provider == bytes.provider && ref.provider_instance &&
            ref.provider_instance == bytes.provider_instance && ref.path == bytes.path &&
-           ref.content == bytes.digest && ref.byte_size == bytes.bytes.size();
+           ref.content == bytes.digest && ref.byte_size == bytes.bytes.size() &&
+           ref.container == bytes.metadata.container;
 }
 } // namespace
 
@@ -33,6 +34,13 @@ bool MatchesResource(const ResourceLease &resource, const ResourceContract &cont
         return false;
     }
     const auto &ref = resource->reference;
+    const auto &metadata = resource->bytes->metadata;
+    if (metadata.kind &&
+        (*metadata.kind != (contract.kind == ResourceKind::Image ? SourceEntryKind::Image
+                                                                 : SourceEntryKind::Binary) ||
+         metadata.media_type != ref.media_type)) {
+        return false;
+    }
     return ref.kind == contract.kind && ref.byte_size <= contract.max_bytes &&
            std::find(contract.media_types.begin(), contract.media_types.end(), ref.media_type) !=
                contract.media_types.end() &&

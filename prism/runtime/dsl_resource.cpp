@@ -94,8 +94,8 @@ ResourceLocation ResourceContext::Resolve(const ModuleId &from, std::string_view
     const auto tail = uri.substr(6);
     const auto slash = tail.find('/');
     const auto authority = tail.substr(0, slash);
-    if (!module_detail::ModuleName(authority) || slash == tail.npos) {
-        throw SourceError(SourceErrorCode::InvalidPath, "Expected res://authority/path");
+    if (!module_detail::ModuleName(authority)) {
+        throw SourceError(SourceErrorCode::InvalidPath, "Invalid resource authority");
     }
     const auto &target = Authority(authority);
     if (target.id != owner.id && std::find(owner.dependencies.begin(), owner.dependencies.end(),
@@ -104,9 +104,22 @@ ResourceLocation ResourceContext::Resolve(const ModuleId &from, std::string_view
                           "Resource module not in declared dependencies: " + target.id.value);
     }
     const auto *mount = FindMount(target, authority);
-    const auto relative = NormalizeSourcePath(tail.substr(slash + 1));
     const auto root =
         mount->source.empty() ? target.root : module_detail::JoinPath(target.root, mount->source);
+    const auto provider = index_->Provider(target.provider);
+    if (slash == tail.npos) {
+        const auto entry = provider->DirectoryEntry(root);
+        if (!entry) {
+            throw SourceError(SourceErrorCode::Missing, "No explicit resource directory entry");
+        }
+        const auto path = NormalizeSourcePath(*entry);
+        if (!WithinRoot(path, root) || !WithinRoot(path, target.root)) {
+            throw SourceError(SourceErrorCode::InvalidPath,
+                              "Directory entry escapes resource mount");
+        }
+        return {target.id, provider, path};
+    }
+    const auto relative = NormalizeSourcePath(tail.substr(slash + 1));
     return {target.id, index_->Provider(target.provider),
             NormalizeSourcePath(module_detail::JoinPath(root, relative))};
 }
@@ -133,6 +146,7 @@ ResourceLease ResourceContext::Read(const ModuleId &from, std::string_view sourc
     auto bytes = location.provider->ReadBinary(location.path, byte_limit, stop);
     ResourceRef reference{location.module, bytes->provider, bytes->provider_instance,
                           bytes->path,     bytes->digest,   bytes->bytes.size()};
+    reference.container = bytes->metadata.container;
     VerifyManifest(Module(from), stop);
     VerifyManifest(Module(location.module), stop);
     CheckSourceCancellation(stop);
@@ -154,7 +168,7 @@ void ResourceContext::Verify(const ResourceLease &resource, std::stop_token stop
         bytes.provider != ref.provider || bytes.provider_instance != ref.provider_instance ||
         bytes.path != ref.path || bytes.digest != ref.content ||
         bytes.bytes.size() != ref.byte_size || ref.kind != ResourceKind::Binary ||
-        ref.media_type != "application/octet-stream" ||
+        ref.media_type != "application/octet-stream" || ref.container != bytes.metadata.container ||
         !WithinRoot(NormalizeSourcePath(ref.path), module.root)) {
         throw SourceError(SourceErrorCode::Changed,
                           "Resource belongs to a different source context");
@@ -169,7 +183,8 @@ void ResourceContext::Verify(const ResourceLease &resource, std::stop_token stop
         }
         throw;
     }
-    if (current->digest != ref.content || current->bytes.size() != ref.byte_size) {
+    if (current->digest != ref.content || current->bytes.size() != ref.byte_size ||
+        current->metadata != bytes.metadata) {
         throw SourceError(SourceErrorCode::Changed, "Resource content changed");
     }
     VerifyManifest(module, stop);

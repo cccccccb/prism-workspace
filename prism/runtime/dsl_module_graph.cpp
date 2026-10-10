@@ -413,7 +413,8 @@ private:
         for (const auto &unit : graph_.sources_) {
             const auto current =
                 graph_.index_->Provider(unit.source->provider)->Read(unit.source->path, stop_);
-            if (current->digest != unit.source->digest) {
+            if (current->digest != unit.source->digest ||
+                current->metadata != unit.source->metadata) {
                 throw SourceError(SourceErrorCode::Changed,
                                   "Source changed during module resolution: " + unit.source->path);
             }

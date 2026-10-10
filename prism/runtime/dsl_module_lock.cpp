@@ -81,7 +81,7 @@ ModuleContentLock CreateModuleLock(const ResolvedModuleGraph &graph)
     }
     for (const auto &unit : graph.Sources()) {
         lock.sources.push_back({unit.module, unit.source->provider, unit.source->path,
-                                unit.source->uri, unit.source->digest});
+                                unit.source->uri, unit.source->digest, unit.source->metadata});
         const auto *scope = graph.Scope(unit.document.origin.id);
         for (const auto &[alias, target] : scope->imports) {
             lock.imports.push_back(
@@ -99,7 +99,7 @@ ModuleContentLock CreateModuleLock(const ResolvedModuleGraph &graph)
     for (const auto &resource : graph.DataResources()) {
         const auto &ref = resource->reference;
         lock.data.push_back({ref.module, ref.provider, ref.path, ref.content, ref.byte_size,
-                             ref.kind, ref.media_type});
+                             ref.kind, ref.media_type, resource->bytes->metadata});
     }
     std::sort(lock.data.begin(), lock.data.end(), [](const auto &a, const auto &b) {
         return std::tie(a.module, a.path) < std::tie(b.module, b.path);

@@ -101,11 +101,13 @@ void CheckRouting()
     assert(resource->reference.content == DigestContent(resource->bytes->bytes));
     context.Verify(resource);
 
-    for (const auto uri : {"res://org.example.notes", "res://org.example.notes/",
-                           "res://org.example.notes/../outside", "res://org.example.notes/a%2fb",
-                           "res://org.example.notes/a?b", "res://org.example.notes/a#b",
-                           "res://org.example.notes/a\\b", "res:///cover", "res://bad-authority/x",
-                           "../outside", "/outside", "https://example/image"}) {
+    RejectSource([&] { context.Read(app.id, "app/ui/Main.prism", "res://org.example.notes", 16); },
+                 SourceErrorCode::Missing);
+    for (const auto uri :
+         {"res://org.example.notes/", "res://org.example.notes/../outside",
+          "res://org.example.notes/a%2fb", "res://org.example.notes/a?b",
+          "res://org.example.notes/a#b", "res://org.example.notes/a\\b", "res:///cover",
+          "res://bad-authority/x", "../outside", "/outside", "https://example/image"}) {
         RejectSource([&] { context.Resolve(app.id, "app/ui/Main.prism", uri); },
                      SourceErrorCode::InvalidPath);
     }
