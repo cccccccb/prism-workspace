@@ -1,3 +1,5 @@
+#include "fixtures/resource_root.hpp"
+#include "fixtures/shared_panel.hpp"
 #include "prism/contracts/display_list_validation.hpp"
 #include "prism/runtime/owner_feedback_panel.hpp"
 #include "prism/runtime/owner_task_panel.hpp"
@@ -14,14 +16,7 @@
 using namespace prism;
 
 namespace {
-const std::filesystem::path source_root{PRISM_SOURCE_ROOT};
-
-std::string Read(const std::filesystem::path &path)
-{
-    std::ifstream file(path);
-    assert(file);
-    return {std::istreambuf_iterator<char>(file), {}};
-}
+const std::filesystem::path source_root = prism::tests::ResourceRoot();
 
 runtime::ShapedText Shape(std::string_view text, double size)
 {
@@ -58,13 +53,12 @@ contracts::OwnerFeedbackRequest Request(std::size_t count)
 void CheckMatrix()
 {
     const auto shared = runtime::LinkComponent(
-        runtime::PrepareComponent(Read(source_root / "resources/ui/owner-feedback-panel.prism")));
+        prism::tests::PrepareSharedPanel(source_root / "ui/owner-feedback-panel.prism"));
     const auto task = runtime::LinkComponent(
-        runtime::PrepareComponent(Read(source_root / "resources/ui/owner-task-panel.prism")));
+        prism::tests::PrepareSharedPanel(source_root / "ui/owner-task-panel.prism"));
     for (const auto material : {"glass", "translucent", "transparent", "square"}) {
         for (const auto scheme : {"light", "dark"}) {
-            const auto theme =
-                theme::LoadTheme(source_root / "resources/themes", material, 1, scheme);
+            const auto theme = theme::LoadTheme(source_root / "themes", material, 1, scheme);
             for (const contracts::LogicalSize size :
                  {contracts::LogicalSize{240, 180}, contracts::LogicalSize{640, 420}}) {
                 for (std::size_t count = 0; count <= 2; ++count) {
@@ -152,9 +146,9 @@ bool AdjustCardHeight(runtime::Blueprint &node, double height)
 void CheckExplicitCardMarker()
 {
     auto shared = runtime::LinkComponent(
-        runtime::PrepareComponent(Read(source_root / "resources/ui/owner-feedback-panel.prism")));
+        prism::tests::PrepareSharedPanel(source_root / "ui/owner-feedback-panel.prism"));
     assert(AdjustCardHeight(shared, 140));
-    const auto theme = theme::LoadTheme(source_root / "resources/themes", "glass", 1);
+    const auto theme = theme::LoadTheme(source_root / "themes", "glass", 1);
     runtime::Scene scene(runtime::ComposeOwnerFeedbackPanel(App(), shared), Shape, {}, theme);
     scene.SetViewport({640, 420});
     auto values = runtime::OwnerFeedbackPanelDefaults();
@@ -175,7 +169,7 @@ void CheckExplicitCardMarker()
 void CheckReserved()
 {
     const auto shared = runtime::LinkComponent(
-        runtime::PrepareComponent(Read(source_root / "resources/ui/owner-feedback-panel.prism")));
+        prism::tests::PrepareSharedPanel(source_root / "ui/owner-feedback-panel.prism"));
     for (const std::string_view text :
          {"Card { Button(\"Bad\",action:\"__prism_feedback_event_1_2_3\") }",
           "Card { Text($__prism_feedback_title) }",

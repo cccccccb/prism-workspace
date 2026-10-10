@@ -10,7 +10,9 @@
 #include "prism/sdk/launch_client.hpp"
 #include "prism/sdk/module_session.hpp"
 #include "prism/sdk/package_frontend.hpp"
+#include "prism/sdk/shared_frontend.hpp"
 #include "prism/theme/compiler.hpp"
+#include <array>
 #include <cerrno>
 #include <cmath>
 #include <fstream>
@@ -77,6 +79,15 @@ struct AppHost::Impl {
     bool master_install_started{}, install_advanced{};
     bool business_work_dispatched{}, business_progress{};
 
+    struct SharedPanelState {
+        std::unique_ptr<runtime::MasterLoadSession> loader;
+        std::optional<runtime::PreparedComponent> prepared;
+        std::optional<runtime::LoadDiagnostic> diagnostic;
+        bool required{}, installed{};
+    };
+
+    std::array<SharedPanelState, 3> shared_panels;
+
     struct OwnerTaskBinding {
         contracts::OwnerTaskRequest request;
         std::optional<runtime::TaskIdentity> identity;
@@ -129,6 +140,10 @@ struct AppHost::Impl {
     void HandleAction(std::string_view action);
     void HandleGesture(const contracts::GestureEvent &event);
     void PrepareBusiness();
+    bool StartSharedPanel(SharedPanel);
+    void TakeSharedPanels();
+    bool InstallSharedPanels();
+    void StopSharedPanels();
     bool StartBusiness();
     void DispatchBusinessWork();
     std::uint32_t OwnerTaskCapabilities() const;

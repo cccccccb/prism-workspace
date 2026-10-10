@@ -78,6 +78,7 @@ def packages(root, fixture):
         "control-priority": (True, 'Text($status,font:22,foreground:"@after_control")'),
         "bad-syntax": (True, 'VStack { Text($status) Text("broken" '),
         "bad-read": (True, MASTER),
+        "bad-system-panel": (True, MASTER),
         "cancel-preview": (True, MASTER),
         "cancel-master-only": (False, MASTER),
         "cancel-install": (True, 'VStack { Text($status)' +
@@ -162,7 +163,7 @@ def run(build, evidence, mode="all"):
     evidence.mkdir(parents=True, exist_ok=True)
     report = {"build": str(build), "gate": "native-async-master", "mode": mode, "passed": False,
               "wm_reclaimed": False,
-              "expected_scenarios": {"all": 18, "view": 10, "graph": 8}[mode],
+              "expected_scenarios": {"all": 19, "view": 11, "graph": 8}[mode],
               "scope": "real module frontend Host lifecycle; parallel admission is checked separately, not a performance benchmark"}
     with tempfile.TemporaryDirectory(prefix="prism-async-master-") as runtime:
         runtime_root = Path(runtime)

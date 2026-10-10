@@ -1,6 +1,6 @@
 #include "prism/ipc/ipc_server.hpp"
 #include "prism/ipc/wm_messages.hpp"
-#include "prism/pack/package.hpp"
+#include "prism/launch/package.hpp"
 #include <algorithm>
 #include <cassert>
 #include <cstdlib>
@@ -34,37 +34,46 @@ struct TemporaryDirectory {
     }
 };
 
-void VerifyLegacyManifest(const std::filesystem::path &root)
+void VerifyManifest()
 {
-    const auto directory = root / "legacy";
-    std::filesystem::create_directory(directory);
-    const auto manifest_path = directory / "manifest.json";
-    const auto package_path = root / "legacy.prismpkg";
     const std::string title = "A \"quote\" \\ slash ☃";
-    const nlohmann::json manifest{
-        {"app_id", "legacy_demo"}, {"metadata", {{"name", "Nested name must not override root"}}},
-        {"name", title},           {"version", "2.0"},
-        {"exec", "legacy_demo"},
-    };
-    std::ofstream(manifest_path) << manifest.dump();
+    nlohmann::json manifest{
+        {"format_version", 1},
+        {"runtime_abi", 1},
+        {"app_id", "json_boundary"},
+        {"name", title},
+        {"version", "0.1.0"},
+        {"module", "business.so"},
+        {"assets", "assets"},
+        {"frontend",
+         {{"master",
+           {{"application", "App.json_boundary"},
+            {"provider", "app"},
+            {"root", ""},
+            {"entry", "master.prism#Default"},
+            {"kind", "view"},
+            {"requires", {"Prism.Controls"}},
+            {"sources", {{{"id", "app"}, {"kind", "directory"}, {"path", "."}}}},
+            {"modules", nlohmann::json::array()},
+            {"resources", nlohmann::json::array()}}}}}};
+    const auto parsed = prism::launch::ParseManifest(manifest.dump());
+    assert(parsed.app_id == "json_boundary" && parsed.name == title);
+    assert(parsed.module == "business.so" && parsed.version == "0.1.0");
 
-    assert(prism::pack::PackageManager::PackDirectory(directory.string(), package_path.string(),
-                                                      directory.string()));
-    const auto package = prism::pack::PackageManager::Inspect(package_path.string());
-    assert(package && package->app_id == "legacy_demo" && package->app_name == title);
-    assert(package->version == "2.0" && package->exec_entry == "legacy_demo");
-
-    // Invalid syntax and wrong field types must fail before producing an archive.
-    std::filesystem::remove(package_path);
-    std::ofstream(manifest_path) << "{ invalid JSON }";
-    assert(!prism::pack::PackageManager::PackDirectory(directory.string(), package_path.string(),
-                                                       directory.string()));
-    assert(!std::filesystem::exists(package_path));
-
-    std::ofstream(manifest_path) << nlohmann::json{{"app_id", 17}}.dump();
-    assert(!prism::pack::PackageManager::PackDirectory(directory.string(), package_path.string(),
-                                                       directory.string()));
-    assert(!std::filesystem::exists(package_path));
+    auto invalid_type = manifest;
+    invalid_type["name"] = 17;
+    auto unknown_field = manifest;
+    unknown_field["metadata"] = {{"name", "Cannot override the root title"}};
+    for (const auto &source :
+         {std::string("{ invalid JSON }"), invalid_type.dump(), unknown_field.dump()}) {
+        bool rejected = false;
+        try {
+            prism::launch::ParseManifest(source);
+        } catch (const std::exception &) {
+            rejected = true;
+        }
+        assert(rejected);
+    }
 }
 
 void VerifyTreeMessage()
@@ -143,7 +152,7 @@ void VerifyUnknownCommand(const std::filesystem::path &root)
 int main()
 {
     TemporaryDirectory directory;
-    VerifyLegacyManifest(directory.path);
+    VerifyManifest();
     VerifyTreeMessage();
     VerifyWireNumbers();
     VerifyUnknownCommand(directory.path);

@@ -61,6 +61,9 @@ uint64_t id = host->show_feedback(host->context, &request);
 
 ## 输入身份与计时
 
+共享反馈模板随 Master 通过预算任务准备、来源复核并发布；缺失或无效模板明确终止
+Host 启动。模块资源、租约和安装顺序见[共享系统面板](DSL_SHARED_PANELS.md)。
+
 每次内容替换生成新的区域节点身份，旧快照与按下状态不能激活新恢复操作。保留名称
 `__prism_feedback_`属于框架，应用DSL、Interface binding/component、区域与业务
 set_binding不得覆盖。共享反馈组合在正文之后、模态任务之前；根末尾Popup/Menu的

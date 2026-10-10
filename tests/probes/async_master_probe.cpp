@@ -79,6 +79,9 @@ void Scenario(const std::string &socket, const std::filesystem::path &path,
     Recorder recorder;
     prism::sdk::HostConfig config;
     config.socket = socket;
+    if (path.filename() == "bad-system-panel") {
+        config.system_ui_root = path / "missing-system-resources";
+    }
     config.initial_theme = Theme(1, themes);
     config.on_event = std::bind_front(&Recorder::Record, &recorder);
     config.launch_app = RegisterLaunch;
@@ -161,9 +164,10 @@ int main(int argc, char **argv)
         const std::string mode = argc == 5 ? argv[4] : "all";
         Require(mode == "all" || mode == "view" || mode == "graph", "Invalid mode");
         if (mode != "graph") {
-            for (const auto *name : {"preview", "master-only", "default-compiler",
-                                     "control-priority", "bad-semantic", "bad-syntax", "bad-read",
-                                     "cancel-preview", "cancel-master-only", "cancel-install"}) {
+            for (const auto *name :
+                 {"preview", "master-only", "default-compiler", "control-priority", "bad-semantic",
+                  "bad-syntax", "bad-read", "bad-system-panel", "cancel-preview",
+                  "cancel-master-only", "cancel-install"}) {
                 Scenario(argv[1], std::filesystem::path(argv[2]) / name, themes);
             }
         }

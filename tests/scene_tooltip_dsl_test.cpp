@@ -1,7 +1,6 @@
 #include "../prism/runtime/scene_p.hpp"
+#include "fixtures/shared_panel.hpp"
 #include "frontend_fixture.hpp"
-#include "prism/compiler/lexer.hpp"
-#include "prism/compiler/parser.hpp"
 #include "prism/runtime/dsl_frontend.hpp"
 #include "prism/runtime/dsl_schema.hpp"
 #include "prism/runtime/layout_engine.hpp"
@@ -463,28 +462,16 @@ Card {
  Popup("menu", width: 180, height: 100) { Button("Done", action: "done") }
 }
 )");
-    CheckOrder(ComposeOwnerTaskPanel(
-        app, ParseBlueprint(Read(root / "resources/ui/owner-task-panel.prism"))));
-    const auto file = ParseBlueprint(Read(root / "resources/ui/owner-file-panel.prism"));
+    CheckOrder(ComposeOwnerTaskPanel(app, runtime::LinkComponent(prism::tests::PrepareSharedPanel(
+                                              root / "resources/ui/owner-task-panel.prism"))));
+    const auto file = runtime::LinkComponent(
+        prism::tests::PrepareSharedPanel(root / "resources/ui/owner-file-panel.prism"));
     CheckOrder(ComposeOwnerTaskPanels(app, nullptr, &file));
-    CheckOrder(ComposeOwnerFeedbackPanel(
-        app, ParseBlueprint(Read(root / "resources/ui/owner-feedback-panel.prism"))));
+    CheckOrder(
+        ComposeOwnerFeedbackPanel(app, runtime::LinkComponent(prism::tests::PrepareSharedPanel(
+                                           root / "resources/ui/owner-feedback-panel.prism"))));
 }
 
-void LegacyRejects()
-{
-    compiler::Lexer lexer(Source());
-    const auto tokens = lexer.Tokenize();
-    compiler::Parser parser(tokens);
-    bool rejected = false;
-    try {
-        parser.Parse();
-    } catch (const std::runtime_error &error) {
-        assert(std::string_view(error.what()).find("legacy .prismb") != std::string_view::npos);
-        rejected = true;
-    }
-    assert(rejected);
-}
 } // namespace
 
 int main(int argc, char **argv)
@@ -496,5 +483,4 @@ int main(int argc, char **argv)
     PendingRegionAnchorComposition();
     ActualNotepadCriticalComposition(argv[1]);
     SharedComposition(argv[1]);
-    LegacyRejects();
 }

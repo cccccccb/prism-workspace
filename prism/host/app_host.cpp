@@ -221,6 +221,7 @@ bool AppHost::Pump(int timeout, std::span<pollfd> wake_fds)
         self.frontend->PollImageResources();
         self.TakePreviewCompletion();
         self.TakeMasterCompletion();
+        self.TakeSharedPanels();
         self.TakeRegionCompletions();
         self.Observe();
         if (!wake_fds.empty()) {
@@ -266,6 +267,11 @@ bool AppHost::Pump(int timeout, std::span<pollfd> wake_fds)
             fd.revents = 0;
         }
         descriptors.push_back({self.master_loader->Fd(), POLLIN, 0});
+        for (const auto &panel : self.shared_panels) {
+            if (panel.loader) {
+                descriptors.push_back({panel.loader->Fd(), POLLIN, 0});
+            }
+        }
         if (self.preview_loader) {
             descriptors.push_back({self.preview_loader->Fd(), POLLIN, 0});
         }
@@ -315,6 +321,7 @@ bool AppHost::Pump(int timeout, std::span<pollfd> wake_fds)
         self.frontend->PollImageResources();
         self.TakePreviewCompletion();
         self.TakeMasterCompletion();
+        self.TakeSharedPanels();
         self.TakeRegionCompletions();
         self.Observe();
         // The caller owns these descriptors and consumes control/theme/stop
@@ -398,6 +405,7 @@ void AppHost::Close()
     if (self.preview_loader) {
         self.preview_loader->Stop();
     }
+    self.StopSharedPanels();
     self.preview_completion.reset();
     self.preview_loader.reset();
     if (self.master_loader) {

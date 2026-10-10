@@ -1,5 +1,6 @@
 #include "client_application_p.hpp"
 #include "fixtures/resource_root.hpp"
+#include "fixtures/shared_panel.hpp"
 
 #include "prism/theme/compiler.hpp"
 #include "prism/theme/motion_compiler.hpp"
@@ -34,9 +35,7 @@ contracts::ThemeSnapshot InstantTheme(const std::filesystem::path &theme_root, s
 
 runtime::PreparedComponent Panel(std::string_view name)
 {
-    std::ifstream input(resource_root / "ui" / name);
-    assert(input);
-    return runtime::PrepareComponent(std::string{std::istreambuf_iterator<char>(input), {}});
+    return prism::tests::PrepareSharedPanel(resource_root / "ui" / name);
 }
 
 sdk::ClientConfig Config()

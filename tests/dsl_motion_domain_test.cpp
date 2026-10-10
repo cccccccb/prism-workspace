@@ -1,3 +1,4 @@
+#include "fixtures/domain_author.hpp"
 #include "fixtures/dsl_module_fixture.hpp"
 #include "fixtures/resource_root.hpp"
 #include "prism/runtime/dsl_typed_module.hpp"
@@ -24,7 +25,7 @@ std::string Read()
 {
     std::ifstream input(tests::ResourceRoot() / "motions/prism/motion.prism");
     assert(input);
-    return {std::istreambuf_iterator<char>(input), {}};
+    return tests::DomainBody({std::istreambuf_iterator<char>(input), {}}, "D");
 }
 
 std::string Replace(std::string text, std::string_view before, std::string_view after)
@@ -176,7 +177,10 @@ void SharedLowering()
     const auto source = Read();
     const auto catalog = Custom();
     const auto motion = theme::LoadMotion(tests::ResourceRoot() / "motions", "prism");
-    auto prepared = theme::PrepareMotion(Alias(source, false), catalog);
+    auto prepared = tests::PrepareLiteralMotion(Alias(source, false), catalog);
+    const auto authored = theme::PrepareMotion(
+        "import Test.Motion as M; export document Default {" + Alias(source, true) + "}", catalog);
+    assert(authored.Root()->key.module == custom && authored.Value() == motion);
     assert(prepared.Root()->key.module == custom && prepared.Value() == motion);
     auto module_source = Alias(source, true);
     module_source = Replace(module_source, Field(DomainFieldRole::DurationMs) + ": 240",
@@ -198,7 +202,7 @@ void SharedLowering()
     assert(MotionDomainHandler({}).Lower(retained.Root(), catalog).Value() == motion);
     assert(CatalogContentDigest(*catalog) == CatalogContentDigest(*Custom(0, true)));
     assert(CatalogContentDigest(*catalog) != CatalogContentDigest(*Custom(11)));
-    DomainReject([&] { theme::PrepareMotion(Alias(source, false), Custom(11)); });
+    DomainReject([&] { tests::PrepareLiteralMotion(Alias(source, false), Custom(11)); });
 
     const auto foreign = Replace(module_source, "M.Mode.EaseOutCubic", "Load.Phase.Critical");
     Reject([&] { BindModule(GraphOf(foreign, catalog)); }, ModuleErrorCode::InvalidSemantic);
@@ -251,30 +255,30 @@ void Contracts()
                   "OwnerOpen(translateX:0,translateY:0,scale:1,originX:0.5,originY:0.5,opacity:1)"),
           Replace(source, "Timing(\"spatial\", durationMs: 240",
                   "Timing(\"spatial\", durationMs: 10001")}) {
-        DomainReject([&] { theme::PrepareMotion(attempt); });
+        DomainReject([&] { tests::PrepareLiteralMotion(attempt); });
     }
     for (unsigned version = 1; version <= 3; ++version) {
         DomainReject([&] {
-            theme::PrepareMotion(
+            tests::PrepareLiteralMotion(
                 Replace(source, "MotionSet(\"prism\")",
                         "MotionSet(\"prism\", version:" + std::to_string(version) + ")"));
         });
     }
     auto duplicate = source;
     duplicate.insert(duplicate.rfind('}'), "Timing(\"spatial\",durationMs:0,easing:\"linear\")");
-    DomainReject([&] { theme::PrepareMotion(duplicate); });
+    DomainReject([&] { tests::PrepareLiteralMotion(duplicate); });
     duplicate = source;
     duplicate.insert(duplicate.rfind('}'), "Transition(\"group.geometry\",timing:\"spatial\")");
-    DomainReject([&] { theme::PrepareMotion(duplicate); });
+    DomainReject([&] { tests::PrepareLiteralMotion(duplicate); });
     auto second = source;
     const auto task_at = source.find("TaskPresentation");
     const auto task_end = source.find('}', task_at);
     assert(task_at != source.npos && task_end != source.npos);
     second.insert(second.rfind('}'), source.substr(task_at, task_end - task_at + 1));
-    DomainReject([&] { theme::PrepareMotion(second); });
+    DomainReject([&] { tests::PrepareLiteralMotion(second); });
     try {
-        theme::PrepareMotion(Replace(source, "durationMs: 240", "durationMs: 0.5"), {},
-                             {{9}, "motion-diagnostics.prism"});
+        tests::PrepareLiteralMotion(Replace(source, "durationMs: 240", "durationMs: 0.5"), {},
+                                    {{9}, "motion-diagnostics.prism"});
         assert(false);
     } catch (const DomainBindingError &error) {
         assert(error.Origin().uri == "motion-diagnostics.prism");
@@ -283,7 +287,7 @@ void Contracts()
     }
     auto empty =
         std::string("MotionSet(\"test\") { Timing(\"unused\",durationMs:0,easing:\"linear\") }");
-    DomainReject([&] { theme::PrepareMotion(empty); });
+    DomainReject([&] { tests::PrepareLiteralMotion(empty); });
     const auto syntax = ParseSyntax(source, {{9}, "motion-budget.prism"});
     LiteralDomainValues values(StandardDslCatalog());
     DomainBindingLimits limits;
@@ -317,13 +321,15 @@ void Capacity()
         source += "Timing(\"unused" + std::to_string(i) + "\",durationMs:0,easing:\"linear\") ";
     }
     source += "}";
-    assert(theme::CompileMotion(source).transitions.size() == 64);
+    assert(
+        theme::CompileMotion(tests::DomainDocument(source, {"Prism.Motion"})).transitions.size() ==
+        64);
     DomainReject([&] {
-        theme::PrepareMotion(Replace(source, "Timing(\"unused0\",durationMs:0",
-                                     "Timing(\"unused0\",durationMs:0.5"));
+        tests::PrepareLiteralMotion(Replace(source, "Timing(\"unused0\",durationMs:0",
+                                            "Timing(\"unused0\",durationMs:0.5"));
     });
     DomainReject([&] {
-        theme::PrepareMotion(
+        tests::PrepareLiteralMotion(
             Replace(source, "}", "Timing(\"overflow\",durationMs:0,easing:\"linear\") }"));
     });
     std::string timings = "MotionSet(\"timings\") { Transition(\"x\",timing:\"t0\") ";
@@ -331,13 +337,13 @@ void Capacity()
         timings += "Timing(\"t" + std::to_string(i) + "\",durationMs:0,easing:\"linear\") ";
     }
     timings += "}";
-    DomainReject([&] { theme::PrepareMotion(timings); });
+    DomainReject([&] { tests::PrepareLiteralMotion(timings); });
     std::string routes = "MotionSet(\"routes\") { Timing(\"base\",durationMs:0,easing:\"linear\") ";
     for (unsigned i = 0; i < 65; ++i) {
         routes += "Transition(\"r" + std::to_string(i) + "\",timing:\"base\") ";
     }
     routes += "}";
-    DomainReject([&] { theme::PrepareMotion(routes); });
+    DomainReject([&] { tests::PrepareLiteralMotion(routes); });
 }
 } // namespace
 

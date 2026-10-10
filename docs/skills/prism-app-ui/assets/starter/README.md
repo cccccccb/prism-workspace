@@ -51,3 +51,30 @@ run after copying or changing the template; this README does not claim a success
 The current frontend contract uses independent `frontend.master`/`frontend.preview` metadata,
 explicit imports and `#Default` exports. Images require typed `import resource` identities.
 See `docs/DSL_PACKAGE_FRONTEND.md` in the Prism source tree; no author versions or parser fallback.
+
+`ui/metrics.prism` exports shared numeric constants imported by controls and detail; it is
+packaged with the other module files. Preview does not import it or load the Master closure.
+After building for the target architecture, validate the actual output package:
+
+```sh
+prism-frontend check-app /absolute/build/share/prism/apps/counter_app
+```
+
+This command prepares and publishes Preview, Master, layout, critical and deferred entries
+through the platform CPU frontend. It does not load the business module, open Wayland, verify
+visual layout, register or install the application. UI and business interaction still need
+native testing. In WSL use the ARM64 toolchain for the standalone build, then run the target
+checker on a private Pi test copy; never execute the ARM64 binary directly on x86_64 WSL.
+
+For this repository's WSL ARM64 workflow, configure with the existing target toolchain:
+
+```sh
+cmake -S . -B build-arm64 -G Ninja \
+    -DPRISM_SOURCE_ROOT=/home/ss/project/prism-workspace \
+    -DCMAKE_TOOLCHAIN_FILE=/home/ss/opt/prism-wsl-tooling/arm64-toolchain.cmake \
+    -DCMAKE_BUILD_TYPE=Release
+cmake --build build-arm64 --parallel 2
+```
+
+Keep source/build writes in WSL. Deploy only a bounded test copy to Pi for native checks;
+do not compile in the old Pi checkout or use its cached output.

@@ -1,5 +1,6 @@
 #include "client_application_p.hpp"
 #include "fixtures/resource_root.hpp"
+#include "fixtures/shared_panel.hpp"
 #include "prism/contracts/display_list_validation.hpp"
 #include "prism/runtime/owner_task_panel.hpp"
 #include "prism/theme/compiler.hpp"
@@ -31,13 +32,6 @@ contracts::ThemeSnapshot InstantTheme(const std::filesystem::path &theme_root, s
     auto snapshot = theme::LoadTheme(theme_root, id, generation, scheme);
     snapshot.motion = theme::LoadMotion(theme_root.parent_path() / "motions", "instant");
     return snapshot;
-}
-
-std::string Read(const std::filesystem::path &path)
-{
-    std::ifstream file(path);
-    assert(file);
-    return {std::istreambuf_iterator<char>(file), {}};
 }
 
 sdk::ClientConfig Config()
@@ -99,9 +93,9 @@ struct Fixture {
     {
         assert(app.ApplyTheme(InstantTheme(resource_root / "themes", "glass", 1)));
         assert(app.ConfigureOwnerFeedbackPanel(
-            runtime::PrepareComponent(Read(resource_root / "ui/owner-feedback-panel.prism"))));
+            prism::tests::PrepareSharedPanel(resource_root / "ui/owner-feedback-panel.prism")));
         assert(app.ConfigureOwnerTaskPanel(
-            runtime::PrepareComponent(Read(resource_root / "ui/owner-task-panel.prism"))));
+            prism::tests::PrepareSharedPanel(resource_root / "ui/owner-task-panel.prism")));
         auto &impl = *app.impl_;
         impl.opened_once = true;
         impl.ui_configure_count = 1;

@@ -1,3 +1,5 @@
+#include "fixtures/resource_root.hpp"
+#include "fixtures/shared_panel.hpp"
 #include "prism/contracts/display_list_validation.hpp"
 #include "prism/runtime/dsl_frontend.hpp"
 #include "prism/runtime/owner_file_panel.hpp"
@@ -14,14 +16,11 @@
 namespace {
 using namespace prism;
 using namespace prism::runtime;
-const std::filesystem::path root{PRISM_SOURCE_ROOT};
+const std::filesystem::path root = prism::tests::ResourceRoot();
 
 Blueprint Shared(std::string_view name)
 {
-    std::ifstream input(root / "resources/ui" / name);
-    assert(input);
-    const std::string source{std::istreambuf_iterator<char>(input), {}};
-    const auto prepared = PrepareComponent(source);
+    const auto prepared = prism::tests::PrepareSharedPanel(root / "ui" / name);
     assert(prepared.Images().empty());
     return LinkComponent(prepared);
 }
@@ -137,7 +136,7 @@ void GeometryAndModes()
                                contracts::OwnerTaskKind::SelectDirectory};
     for (const auto material : {"glass", "translucent", "transparent", "square"}) {
         for (const auto scheme : {"dark", "light"}) {
-            const auto theme = theme::LoadTheme(root / "resources/themes", material, 1, scheme);
+            const auto theme = theme::LoadTheme(root / "themes", material, 1, scheme);
             for (const auto size : sizes) {
                 Scene original(app, Shape, {}, theme);
                 original.SetViewport(size);

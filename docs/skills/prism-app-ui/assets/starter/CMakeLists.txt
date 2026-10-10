@@ -31,7 +31,7 @@ foreach(configuration DEBUG RELEASE RELWITHDEBINFO MINSIZEREL)
 endforeach()
 
 set(COUNTER_RESOURCES manifest.json preview.prism master.prism layout.prism
-    ui/header.prism ui/controls.prism ui/detail.prism assets/README.md)
+    ui/header.prism ui/controls.prism ui/detail.prism ui/metrics.prism assets/README.md)
 foreach(resource IN LISTS COUNTER_RESOURCES)
     get_filename_component(resource_directory "${resource}" DIRECTORY)
     file(MAKE_DIRECTORY "${COUNTER_PACKAGE}/${resource_directory}")

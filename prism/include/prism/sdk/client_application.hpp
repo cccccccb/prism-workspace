@@ -31,9 +31,6 @@ enum class ImageState;
 
 namespace prism::sdk {
 
-std::optional<std::string> LoadUiSource(std::string_view installed_name,
-                                        std::string_view source_path);
-
 struct ClientConfig {
     std::string socket;
     std::string app_id;

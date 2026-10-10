@@ -9,7 +9,7 @@ target_link_libraries(ipc_benchmark PRIVATE prism_core)
 add_executable(tiling_decoration_test
     tiling_decoration_test.cpp
 )
-target_link_libraries(tiling_decoration_test PRIVATE prism_core prism_aot_tools)
+target_link_libraries(tiling_decoration_test PRIVATE prism_core)
 
 add_executable(tree_engine_test
     tree_engine_test.cpp
@@ -181,6 +181,9 @@ add_test(NAME prepared_component_test COMMAND prepared_component_test)
 set_tests_properties(prepared_component_test PROPERTIES TIMEOUT 10)
 
 add_executable(theme_compiler_test theme_compiler_test.cpp)
+add_executable(theme_author_frontend_test theme_author_frontend_test.cpp)
+target_link_libraries(theme_author_frontend_test PRIVATE prism_theme_compiler)
+add_test(NAME theme_author_frontend_test COMMAND theme_author_frontend_test)
 target_link_libraries(theme_compiler_test PRIVATE prism_theme_compiler)
 target_compile_options(theme_compiler_test PRIVATE -UNDEBUG)
 add_test(NAME theme_compiler_test COMMAND theme_compiler_test)
@@ -460,7 +463,7 @@ target_compile_definitions(metrics_test PRIVATE PRISM_SOURCE_ROOT="${CMAKE_SOURC
 add_test(NAME metrics_test COMMAND metrics_test)
 
 add_executable(json_boundary_test json_boundary_test.cpp)
-target_link_libraries(json_boundary_test PRIVATE prism_core prism_aot_tools)
+target_link_libraries(json_boundary_test PRIVATE prism_core prism_launch)
 target_compile_options(json_boundary_test PRIVATE -UNDEBUG)
 add_test(NAME json_boundary_test COMMAND json_boundary_test)
 set_tests_properties(json_boundary_test PROPERTIES TIMEOUT 10)
@@ -991,7 +994,6 @@ if(TARGET prism_client_app)
 endif()
 add_executable(owner_task_panel_test owner_task_panel_test.cpp)
 target_link_libraries(owner_task_panel_test PRIVATE prism_client_scene prism_client_dsl prism_theme_compiler)
-target_compile_definitions(owner_task_panel_test PRIVATE PRISM_SOURCE_ROOT="${CMAKE_SOURCE_DIR}")
 add_test(NAME owner_task_panel_test COMMAND owner_task_panel_test)
 
 add_executable(owner_feedback_session_test owner_feedback_session_test.cpp)
@@ -1006,7 +1008,6 @@ add_test(NAME owner_feedback_test COMMAND owner_feedback_test)
 
 add_executable(owner_feedback_panel_test owner_feedback_panel_test.cpp)
 target_link_libraries(owner_feedback_panel_test PRIVATE prism_client_scene prism_client_dsl prism_theme_compiler)
-target_compile_definitions(owner_feedback_panel_test PRIVATE PRISM_SOURCE_ROOT="${CMAKE_SOURCE_DIR}")
 target_compile_options(owner_feedback_panel_test PRIVATE -UNDEBUG)
 add_test(NAME owner_feedback_panel_test COMMAND owner_feedback_panel_test)
 
@@ -1055,7 +1056,6 @@ add_test(NAME owner_task_refresh_test COMMAND owner_task_refresh_test)
 
 add_executable(owner_file_panel_test owner_file_panel_test.cpp)
 target_link_libraries(owner_file_panel_test PRIVATE prism_client_scene prism_client_dsl prism_theme_compiler)
-target_compile_definitions(owner_file_panel_test PRIVATE PRISM_SOURCE_ROOT="${CMAKE_SOURCE_DIR}")
 target_compile_options(owner_file_panel_test PRIVATE -UNDEBUG)
 add_test(NAME owner_file_panel_test COMMAND owner_file_panel_test)
 
@@ -1102,7 +1102,7 @@ if(TARGET prism_client_app)
 endif()
 
 add_executable(scene_tooltip_dsl_test scene_tooltip_dsl_test.cpp)
-target_link_libraries(scene_tooltip_dsl_test PRIVATE prism_frontend_compilation prism_launch prism_client_scene prism_client_dsl prism_aot_tools prism_load_plan prism_theme_compiler)
+target_link_libraries(scene_tooltip_dsl_test PRIVATE prism_frontend_compilation prism_launch prism_client_scene prism_client_dsl prism_load_plan prism_theme_compiler)
 target_compile_options(scene_tooltip_dsl_test PRIVATE -UNDEBUG -fno-access-control)
 add_test(NAME scene_tooltip_dsl_test COMMAND scene_tooltip_dsl_test "${CMAKE_SOURCE_DIR}")
 
@@ -1246,3 +1246,30 @@ target_link_libraries(package_frontend_test PRIVATE prism_package_frontend prism
 target_compile_options(package_frontend_test PRIVATE -UNDEBUG)
 add_test(NAME package_frontend_test COMMAND package_frontend_test "${CMAKE_BINARY_DIR}/share/prism/apps" "${PROJECT_SOURCE_DIR}/docs/skills/prism-app-ui/assets/starter")
 set_tests_properties(package_frontend_test PROPERTIES TIMEOUT 30)
+
+# Resource-backed shared UI fixtures use the same pure module compiler as Host.
+target_link_libraries(client_confirmation_test PRIVATE prism_frontend_compilation)
+target_link_libraries(client_feedback_test PRIVATE prism_frontend_compilation)
+target_link_libraries(client_owner_task_motion_test PRIVATE prism_frontend_compilation)
+target_link_libraries(owner_feedback_panel_test PRIVATE prism_frontend_compilation)
+target_link_libraries(client_owner_task_paint_test PRIVATE prism_frontend_compilation)
+target_link_libraries(client_owner_task_presentation_test PRIVATE prism_frontend_compilation)
+target_link_libraries(owner_task_panel_test PRIVATE prism_frontend_compilation)
+target_link_libraries(scene_tooltip_dsl_test PRIVATE prism_frontend_compilation)
+target_link_libraries(client_owner_file_panel_test PRIVATE prism_frontend_compilation)
+target_link_libraries(owner_feedback_visual_probe PRIVATE prism_frontend_compilation)
+
+target_link_libraries(owner_file_panel_test PRIVATE prism_frontend_compilation)
+
+add_executable(shared_frontend_test shared_frontend_test.cpp)
+target_link_libraries(shared_frontend_test PRIVATE prism_package_frontend prism_ui_loader prism_client_scene)
+add_test(NAME shared_frontend_test COMMAND shared_frontend_test)
+set_tests_properties(shared_frontend_test PROPERTIES TIMEOUT 25)
+
+add_executable(author_tool_test author_tool_test.cpp)
+target_link_libraries(author_tool_test PRIVATE prism_resource_pack nlohmann_json::nlohmann_json)
+target_compile_options(author_tool_test PRIVATE -UNDEBUG)
+add_dependencies(author_tool_test prism-frontend)
+add_test(NAME author_tool_test COMMAND author_tool_test $<TARGET_FILE:prism-frontend>
+    "${PROJECT_SOURCE_DIR}/docs/skills/prism-app-ui/assets/starter" "${CMAKE_BINARY_DIR}/share/prism")
+set_tests_properties(author_tool_test PROPERTIES TIMEOUT 45)

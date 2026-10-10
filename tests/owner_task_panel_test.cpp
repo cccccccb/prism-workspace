@@ -1,3 +1,5 @@
+#include "fixtures/resource_root.hpp"
+#include "fixtures/shared_panel.hpp"
 #include "prism/contracts/display_list_validation.hpp"
 #include "prism/runtime/dsl_frontend.hpp"
 #include "prism/runtime/owner_task_panel.hpp"
@@ -22,15 +24,8 @@ using namespace prism;
 using namespace prism::runtime;
 
 namespace {
-const std::filesystem::path source_root{PRISM_SOURCE_ROOT};
+const std::filesystem::path source_root = prism::tests::ResourceRoot();
 constexpr contracts::WindowId window{1};
-
-std::string Read(const std::filesystem::path &path)
-{
-    std::ifstream input(path);
-    assert(input);
-    return {std::istreambuf_iterator<char>(input), {}};
-}
 
 ShapedText Shape(std::string_view text, double font)
 {
@@ -50,7 +45,7 @@ ShapedText InvalidShape(std::string_view, double)
 Blueprint Shared()
 {
     const auto prepared =
-        PrepareComponent(Read(source_root / "resources/ui/owner-task-panel.prism"));
+        prism::tests::PrepareSharedPanel(source_root / "ui/owner-task-panel.prism");
     assert(prepared.Images().empty());
     return LinkComponent(prepared);
 }
@@ -149,7 +144,7 @@ void RootAndPopupContract()
         assert(HasOwnerTaskPanel(composed));
         CheckMeasurementRegionScope(composed);
 
-        const auto theme = theme::LoadTheme(source_root / "resources/themes", "glass", 1);
+        const auto theme = theme::LoadTheme(source_root / "themes", "glass", 1);
         Scene before(app, Shape, {}, theme);
         Scene after(composed, Shape, {}, theme);
         before.SetViewport({640, 420});
@@ -188,8 +183,7 @@ void LayoutAndModalMatrix()
                                contracts::LogicalSize{482, 204}, contracts::LogicalSize{244, 204}};
     for (const auto material : {"glass", "translucent", "transparent", "square"}) {
         for (const auto scheme : {"dark", "light"}) {
-            const auto theme =
-                theme::LoadTheme(source_root / "resources/themes", material, 1, scheme);
+            const auto theme = theme::LoadTheme(source_root / "themes", material, 1, scheme);
             for (const auto size : sizes) {
                 for (const bool two : {false, true}) {
                     Scene scene(ComposeOwnerTaskPanel(App(), shared), Shape, {}, theme);
@@ -308,7 +302,7 @@ void WrappingAndReadableOverflow()
     for (unsigned line = 0; line < 50; ++line) {
         request.message += "Keep all content in the task panel.\n";
     }
-    const auto theme = theme::LoadTheme(source_root / "resources/themes", "glass", 1);
+    const auto theme = theme::LoadTheme(source_root / "themes", "glass", 1);
     Scene scene(ComposeOwnerTaskPanel(App(), Shared()), Shape, {}, theme);
     scene.SetViewport({482, 204});
     auto values = OwnerTaskPanelBindings(request);

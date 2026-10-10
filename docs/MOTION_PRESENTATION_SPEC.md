@@ -33,12 +33,15 @@ flowchart LR
 ```
 
 ```prism
-MotionSet("prism") {
-    Timing("spatial", durationMs: 240, easing: "easeInOutCubic")
-    Timing("feedback", durationMs: 120, easing: "easeOutCubic")
-    Transition("window.geometry", timing: "spatial")
-    Transition("panel.visibility", timing: "feedback")
-    Transition("control.feedback", timing: "feedback")
+import Prism.Motion as Motion;
+export document Default {
+    Motion.MotionSet("prism") {
+        Motion.Timing("spatial", durationMs: 240, easing: "easeInOutCubic")
+        Motion.Timing("feedback", durationMs: 120, easing: "easeOutCubic")
+        Motion.Transition("window.geometry", timing: "spatial")
+        Motion.Transition("panel.visibility", timing: "feedback")
+        Motion.Transition("control.feedback", timing: "feedback")
+    }
 }
 ```
 
@@ -60,12 +63,13 @@ PanelProjection 和 Easing。共享 DomainBinder 按 descriptor 绑定位置/命
 目录可注册声明/属性/枚举别名并收紧范围，不可放宽 native 能力。目录内容参与 digest/lock。
 
 `PrepareMotion(source, catalog, origin)` 返回拥有 bound tree、catalog 和已验证 MotionSet 的
-纯 MotionDefinition；`CompileMotion(source)` 返回其完整值；`LoadMotion(root,id)` 安全读取
+纯 MotionDefinition（完整模块文档经 PrepareFrontend 编译）；`CompileMotion(source)` 返回其完整值；`LoadMotion(root,id)` 安全读取
 包并保留文件 URI/span。处理器没有资源读取、Scene、GPU、timer 或业务初始化。
 
 模块编译层可以导入静态常量与强 enum，Motion document 不接受 Host models 或组件参数。
-Motion 数值不接受 `"@token"`，语义名称与 Timing 引用也是准备期静态值。实际导入生产
-Motion 文件的入口待 D6/D7；以下是模块编译层完整的时序示例：
+Motion 数值不接受 `"@token"`，语义名称与 Timing 引用也是准备期静态值。生产包入口为 `motion.prism#Default`，包内 import 由冻结来源解析；
+字符串入口只提供单个内存文件，不隐式读磁盘。详见 [作者入口边界](DSL_AUTHOR_FRONTEND.md)。
+以下是可拆分文件的时序示例：
 
 ```prism
 // Values.prism
@@ -74,10 +78,10 @@ export const Duration: Core.Number = 180;
 ```
 
 ```prism
-// Main.prism
+// motion.prism
 import Prism.Motion as Motion;
 import "./Values.prism" as Values;
-export document MotionStyle {
+export document Default {
     Motion.MotionSet("example") {
         Motion.Transition("task.open", timing: "enter")
         Motion.Timing("enter", durationMs: Values.Duration,

@@ -1,18 +1,21 @@
 # DSL 模块与资源导入设计（首次 Release 前）
 
-日期：2026-10-10。状态：**D1–D6、D7a 统一编译候选及 D7b1 来源/预算/发布任务已实现并验证；D7b2/c 生产 Host/作者入口迁移与 D8 实机收束待实现**。基线为 `74dbbba`。
+日期：2026-10-10。状态：**D1–D7 已实现并通过各批相关门禁；D8 实体屏与启动/关闭/环境变化收束待完成**。基线为 `74dbbba`。
 本设计优先于材质保留层与 Glass 动画工作；当前视觉配方保持。
 本设计遵循[首次发布前版本规则](RELEASE_POLICY.md)：只有一个当前开发契约，不新增
 版本号，不实现历史 API 兼容。import/export、来源/符号查询、typed 组件展开和 Prepared/Scene
-模型契约已实现；资源目录/包与 typed 数据导入已实现；正式 Host/作者入口迁移仍待完成。
+模型契约已实现；资源目录/包与 typed 数据导入已实现；正式 Host、主题/动效、共享面板与作者工具入口已统一；D8 仍待验收。
 当前注册接口见实施计划第 6 节，文档语法与验证见[实施计划第 7 节](DSL_MODULE_IMPLEMENTATION_PLAN.md#7-d2-实施记录2026-10-09)。
 当前来源/模块/锁接口及边界见[实施计划第 8 节](DSL_MODULE_IMPLEMENTATION_PLAN.md#8-d3-实施记录2026-10-09)。
 配套：[注册与编译设计](DSL_TYPE_REGISTRY_DESIGN.md)、
 [执行计划](DSL_MODULE_IMPLEMENTATION_PLAN.md)、[完整示例](design/dsl-modules/README.md)。
 
-## 1. 目标与现有差距
+## 1. 目标与设计起点的差距
 
-| 领域 | 当前源码事实 | 本次目标 |
+下表保留设计起点；最新进度以[实施计划](DSL_MODULE_IMPLEMENTATION_PLAN.md)为准。
+D7c3 已删除旧 AOT 工具，当前离线命令见[作者工具](DSL_AUTHOR_TOOLS.md)。
+
+| 领域 | 设计起点源码事实 | 本次目标 |
 | --- | --- | --- |
 | 通用语法 | 已有 Document AST、import/export、参数、调用值及 SourceSpan；名称保持不透明 | 文档级 import/export、限定名、组件声明及多个导出；parser 不认识控件 |
 | 属性元数据 | `dsl_schema.cpp` 已集中类型、范围、dirty、允许属性 | 可注册、可冻结、有类型/属性语义身份的当前目录，而非不断扩大的固定表 |
@@ -278,8 +281,9 @@ ResourceId、GPU 纹理或 SkImage。图片、字体和其他资源由属性期�
 内容不符时重新构建配套产物或明确失败，不尝试旧版解码器。它可复现一个开发快照，
 不保证未来二进制读取旧快照。内容 hash、资源 generation 等保活身份仍然有效。
 
-AOT 与源模式产生同一种 PreparedModule/FrontendBundle，工具不再输出旧 `.prismb`
-路径。持久结果不保存函数指针、原始 C++ variant 布局或裸 pointer；读取时校验当前
+AOT 与源模式应产生同一种 PreparedModule/FrontendBundle；当前没有持久编译缓存，
+离线工具只检查当前模块候选，旧 `.prismb` 输出链已删除。后续持久结果不保存函数
+指针、原始 C++ variant 布局或裸 pointer；读取时校验当前
 内容身份、能力和布局并绑定本地目录实现，不新增二进制兼容版本分支。
 
 ## 8. 模块图、并行准备与 Preview

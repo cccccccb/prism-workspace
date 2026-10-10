@@ -19,7 +19,7 @@ bool AppHost::Impl::StartMasterPreparation()
     if (result != runtime::LoadSubmitResult::Accepted) {
         return Fail(contracts::LaunchError::RuntimeFailed, "Cannot queue Master preparation");
     }
-    return true;
+    return StartSharedPanel(SharedPanel::Feedback);
 }
 
 void AppHost::Impl::UiSubmitted(runtime::UiLoadId load)
@@ -59,6 +59,9 @@ void AppHost::Impl::TakeMasterCompletion()
 
 bool AppHost::Impl::InstallMaster()
 {
+    if (failed || closed) {
+        return false;
+    }
     if (!master_completion || (package->manifest.preview && !ui.preview_presented)) {
         return true;
     }
@@ -78,7 +81,16 @@ bool AppHost::Impl::InstallMaster()
     if (!master_install_started) {
         // Load the module before image installation starts render-thread driver work.
         // Keep create/Ready and all callbacks deferred until Master is committed.
-        PrepareBusiness();
+        if (!prepared_business) {
+            PrepareBusiness();
+            if (prepared_business->SupportsOwnerTasks() &&
+                (!StartSharedPanel(SharedPanel::Task) || !StartSharedPanel(SharedPanel::File))) {
+                return false;
+            }
+        }
+        if (!InstallSharedPanels()) {
+            return !failed;
+        }
 
         ui.master_image_count = completion.prepared->Images().size();
         bindings.clear();

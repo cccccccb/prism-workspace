@@ -1,4 +1,5 @@
 #include "fixtures/resource_root.hpp"
+#include "fixtures/shared_panel.hpp"
 
 #include "client_application_p.hpp"
 
@@ -104,7 +105,7 @@ runtime::PreparedComponent Provider(const std::filesystem::path &path, Profile p
         }
         assert(replaced);
     }
-    return runtime::PrepareComponent(source);
+    return prism::tests::PreparePanelSource(std::move(source), path);
 }
 
 sdk::ClientConfig Config()

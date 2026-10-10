@@ -1,7 +1,3 @@
-#include "prism/compiler/binary_generator.hpp"
-#include "prism/compiler/binary_loader.hpp"
-#include "prism/compiler/lexer.hpp"
-#include "prism/compiler/parser.hpp"
 #include "prism/core/logging.hpp"
 #include "prism/decoration/tiling_decoration_spec.hpp"
 #include "prism/decoration/tiling_drag_manager.hpp"
@@ -144,76 +140,6 @@ void TestTilingDragManager()
     std::cout << "  -> TilingDragManager Drag-to-Split & Quadrants PASSED\n";
 }
 
-void TestThemeAotCompilationAndLoading()
-{
-    std::cout << "[TEST] 4. AOT Theme DSL Compilation & Zero-Copy Loading...\n";
-    std::string dsl_source = R"(
-        TilingDecoration("CustomAmberGlass") {
-            gaps(inner: 18, outer: 22, smart: false)
-            border(width: 3.0, focused: #FFB300, unfocused: #424242, specular: #FFE082, cornerRadius: 16)
-            backdrop(focused: #261E14, unfocused: #1A140E, blur: 35, passes: 5)
-            header(height: 36, show: true, focused: #3E2723, unfocused: #211510)
-            dropZone(fill: #FFB30040, border: #FFB300, width: 3)
-            motion {
-                fold(engine: spring, damping: 0.85, stiffness: 240, duration: 250)
-                fullscreen(engine: bezier, duration: 300, bezier: [0.16, 1.0, 0.3, 1.0])
-                splitMove(engine: spring, damping: 0.78, stiffness: 280, duration: 220)
-                focus(engine: bezier, duration: 180, bezier: [0.25, 0.1, 0.25, 1.0])
-            }
-        }
-    )";
-
-    // 1. Compile DSL in-memory
-    compiler::Lexer lexer(dsl_source);
-    auto tokens = lexer.Tokenize();
-    compiler::Parser parser(tokens);
-    auto ast = parser.Parse();
-    assert(ast != nullptr);
-    assert(ast->type == compiler::BinaryNodeType::TilingDecoration);
-
-    // 2. Generate AOT binary
-    compiler::BinaryGenerator gen;
-    const auto test_bin_path = (std::filesystem::temp_directory_path() /
-                                ("prism-test-amber-" + std::to_string(getpid()) + ".prismb"))
-                                   .string();
-    assert(gen.WriteToFile(ast, test_bin_path));
-
-    // 3. Load via BinaryThemeLoader
-    auto theme = compiler::BinaryThemeLoader::LoadFromFile(test_bin_path);
-    assert(theme != nullptr);
-    assert(theme->theme_name == "CustomAmberGlass");
-    assert(theme->gaps.inner == 18);
-    assert(theme->gaps.outer == 22);
-    assert(theme->gaps.smart_gaps == false);
-    assert(theme->border.width == 3.0f);
-    assert(theme->border.corner_radius == 16.0f);
-    assert(theme->backdrop.blur_radius == 35.0f);
-    assert(theme->backdrop.blur_passes == 5);
-    assert(theme->header.height == 36.0f);
-    assert(theme->drop_zone.border_width == 3.0f);
-
-    // Verify parsed kinetic motion properties
-    assert(theme->motion.fold.engine == MotionEngine::Spring);
-    assert(theme->motion.fold.damping >= 0.84f && theme->motion.fold.damping <= 0.86f);
-    assert(theme->motion.fold.stiffness == 240.0f);
-    assert(theme->motion.fullscreen.engine == MotionEngine::CubicBezier);
-    assert(theme->motion.fullscreen.duration_ms == 300.0f);
-    assert(std::abs(theme->motion.fullscreen.bezier_x1 - 0.16f) < 0.01f);
-    assert(theme->motion.split_move.stiffness == 280.0f);
-
-    // 4. Apply to window decorator
-    core::Rect b{0, 0, 800, 600};
-    auto win = std::make_shared<wm::Window>("app", "Test Window", b, nullptr);
-    auto decorator = std::make_unique<TilingWindowDecorator>(win.get(), theme);
-    decorator->ApplyGeometry(b);
-    assert(decorator->GetHeaderBounds().height == 36.0f);
-    assert(decorator->GetHeaderBounds().x == 3.0f); // border width
-
-    assert(std::filesystem::remove(test_bin_path));
-
-    std::cout << "  -> AOT Theme DSL Compilation & Zero-Copy Loading PASSED\n";
-}
-
 void TestKineticMotionAndAnimation()
 {
     std::cout << "[TEST] 5. Kinetic Motion Physics, Springs & Decorator Transitions...\n";
@@ -296,7 +222,6 @@ int main()
     TestDecorationSpec();
     TestWindowDecoratorGeometryAndHitTest();
     TestTilingDragManager();
-    TestThemeAotCompilationAndLoading();
     TestKineticMotionAndAnimation();
 
     std::cout << "\n>>> ALL TILING DECORATION & KINETIC MOTION TESTS PASSED CLEANLY! <<<\n";

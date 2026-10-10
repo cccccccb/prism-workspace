@@ -1,3 +1,4 @@
+#include "fixtures/domain_author.hpp"
 #include "fixtures/resource_root.hpp"
 
 #include "prism/theme/compiler.hpp"
@@ -18,6 +19,11 @@
 using namespace prism;
 
 namespace {
+contracts::MotionSet CompileFixture(std::string source)
+{
+    return theme::CompileMotion(tests::DomainDocument(std::move(source), {"Prism.Motion"}));
+}
+
 struct PackageExpectation {
     const char *id;
     std::uint32_t enter_ms;
@@ -48,7 +54,7 @@ void Reject(const std::function<void()> &call)
 
 void CheckSource()
 {
-    const auto set = theme::CompileMotion(R"(
+    const auto set = CompileFixture(R"(
         MotionSet("fixture") {
             Transition("panel.visibility", timing:"later")
             Timing("later", durationMs:120, easing:"easeOutCubic")
@@ -66,12 +72,12 @@ void CheckSource()
           "Transition(\"x\",timing:\"absent\")",
           "Transition(\"x\",timing:\"base\") Transition(\"x\",timing:\"base\")", "Unknown()"}) {
         Reject([&] {
-            theme::CompileMotion(std::string("MotionSet(\"test\") {") +
-                                 "Timing(\"base\",durationMs:0,easing:\"linear\") " + body + "}");
+            CompileFixture(std::string("MotionSet(\"test\") {") +
+                           "Timing(\"base\",durationMs:0,easing:\"linear\") " + body + "}");
         });
     }
-    Reject([] { theme::CompileMotion("MotionSet(\"x\"){}"); });
-    Reject([] { theme::CompileMotion(std::string(65537, ' ')); });
+    Reject([] { CompileFixture("MotionSet(\"x\"){}"); });
+    Reject([] { CompileFixture(std::string(65537, ' ')); });
 }
 
 void CheckGeometrySource()
@@ -86,7 +92,7 @@ MotionSet("fixture") {
         PanelProjection(rotateX:0,distance:900)
     }
 })";
-    const auto set = theme::CompileMotion(source);
+    const auto set = CompileFixture(source);
     assert(set.task_geometry && set.task_geometry->panel_hidden.translate_y == 14);
     assert(set.task_geometry->owner_open.opacity == .92);
     const std::array mutations{
@@ -107,7 +113,7 @@ MotionSet("fixture") {
         const auto position = invalid.find(before);
         assert(position != std::string::npos);
         invalid.replace(position, std::char_traits<char>::length(before), after);
-        Reject([&] { theme::CompileMotion(invalid); });
+        Reject([&] { CompileFixture(invalid); });
     }
 }
 
@@ -140,7 +146,7 @@ MotionSet("fixture") {
         PanelProjection(rotateX:16,distance:900)
     }
 })";
-    const auto motion = theme::CompileMotion(source);
+    const auto motion = CompileFixture(source);
     assert(motion.task_geometry && motion.task_geometry->panel_projection);
     assert(motion.task_geometry->panel_projection->rotate_x_degrees == 16);
     assert(motion.task_geometry->panel_projection->distance == 900);
@@ -161,7 +167,7 @@ MotionSet("fixture") {
         const auto at = invalid.find(before);
         assert(at != std::string::npos);
         invalid.replace(at, std::char_traits<char>::length(before), after);
-        Reject([&] { theme::CompileMotion(invalid); });
+        Reject([&] { CompileFixture(invalid); });
     }
 }
 

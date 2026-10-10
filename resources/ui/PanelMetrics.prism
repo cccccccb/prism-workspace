@@ -1,0 +1,3 @@
+import Prism.Core as C;
+
+export const ControlGap: C.Number = 8;

@@ -5,22 +5,6 @@
 #include <system_error>
 
 namespace prism::sdk {
-std::optional<std::string> LoadUiSource(std::string_view installed_name,
-                                        std::string_view source_path)
-{
-    const auto installed_ui =
-        std::filesystem::canonical("/proc/self/exe").parent_path().parent_path() /
-        "share/prism/ui" / installed_name;
-    for (const auto &path :
-         {std::string(source_path), "../" + std::string(source_path), installed_ui.string()}) {
-        std::ifstream input(path);
-        if (input) {
-            return std::string(std::istreambuf_iterator<char>{input}, {});
-        }
-    }
-    return std::nullopt;
-}
-
 ClientApplication::ClientApplication(ClientConfig config)
     : impl_(std::make_unique<Impl>(std::move(config)))
 {

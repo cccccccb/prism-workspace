@@ -119,7 +119,8 @@ prism-resource-pack verify /absolute/output.prismres
 排序，计算偏移/大小/hash，确定性生成；发布前 VerifyAll。输出写同目录独占临时文件，
 完成后发布新名称；已存在目标拒绝覆盖，失败清理临时文件。不生成 C/C++ 源码、不把
 测试/probe 打进生产包。当前 WSL 交叉产物是 ARM64 工具，仅在 Pi 有界测试运行；
-不在 WSL 执行目标 ELF，正式作者打包入口在 D7 统一。
+不在 WSL 执行目标 ELF。应用、主题和 motion 的统一 CPU 检查见
+[作者工具](DSL_AUTHOR_TOOLS.md)；资源包不替代应用包或业务模块构建。
 
 ## 6. 验收范围
 

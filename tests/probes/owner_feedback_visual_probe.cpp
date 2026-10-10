@@ -1,3 +1,4 @@
+#include "../fixtures/shared_panel.hpp"
 #include "prism/contracts/display_list_validation.hpp"
 #include "prism/render_skia/raster_renderer.hpp"
 #include "prism/runtime/owner_feedback_panel.hpp"
@@ -226,7 +227,7 @@ int main(int argc, char **argv)
     const std::filesystem::path root{argv[1]}, output{argv[2]};
     std::filesystem::create_directories(output);
     const auto shared = runtime::LinkComponent(
-        runtime::PrepareComponent(Read(root / "resources/ui/owner-feedback-panel.prism")));
+        prism::tests::PrepareSharedPanel(root / "resources/ui/owner-feedback-panel.prism"));
     for (const auto &test : cases) {
         RenderCase(root, output, shared, test);
     }

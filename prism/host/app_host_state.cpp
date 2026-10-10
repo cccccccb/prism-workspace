@@ -15,6 +15,7 @@ void AppHost::Impl::Event(contracts::LaunchMilestone milestone, contracts::Launc
 bool AppHost::Impl::Fail(contracts::LaunchError error, std::string detail)
 {
     if (!failed) {
+        StopSharedPanels();
         failed = true;
         ui.failed = true;
         if (frontend) {

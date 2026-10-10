@@ -1,5 +1,6 @@
 #include "client_application_p.hpp"
 #include "fixtures/resource_root.hpp"
+#include "fixtures/shared_panel.hpp"
 #include "prism/contracts/display_list_validation.hpp"
 #include "prism/runtime/load_plan.hpp"
 #include "prism/runtime/owner_task_panel.hpp"
@@ -43,13 +44,6 @@ contracts::ThemeSnapshot InstantTheme(const std::filesystem::path &theme_root, s
 }
 
 constexpr contracts::InputSource pointer{0, 1, 1};
-
-std::string Read(const std::filesystem::path &path)
-{
-    std::ifstream input(path);
-    assert(input);
-    return {std::istreambuf_iterator<char>(input), {}};
-}
 
 sdk::ClientConfig Config()
 {
@@ -200,7 +194,7 @@ struct Fixture {
         const auto theme = InstantTheme(resource_root / "themes", "glass", 1);
         assert(app.ApplyTheme(theme));
         const auto panel =
-            runtime::PrepareComponent(Read(resource_root / "ui/owner-task-panel.prism"));
+            prism::tests::PrepareSharedPanel(resource_root / "ui/owner-task-panel.prism");
         assert(app.ConfigureOwnerTaskPanel(panel));
 
         auto &impl = *app.impl_;
@@ -401,7 +395,8 @@ void CheckPreviewConfigurationAndBudgetMasterInstall()
     const auto old = impl.queued_frame;
     assert(old && old->display_list && old->input_snapshot);
 
-    const auto panel = runtime::PrepareComponent(Read(resource_root / "ui/owner-task-panel.prism"));
+    const auto panel =
+        prism::tests::PrepareSharedPanel(resource_root / "ui/owner-task-panel.prism");
     assert(app.ConfigureOwnerTaskPanel(panel));
     assert(!app.ConfigureOwnerTaskPanel(panel));
     assert(impl.scene.get() == preview && impl.installed_ui == preview_load);

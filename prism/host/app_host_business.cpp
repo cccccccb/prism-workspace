@@ -140,26 +140,6 @@ void AppHost::Impl::PrepareBusiness()
         std::bind_front(&Impl::ShowOwnerFeedback, this),
         std::bind_front(&Impl::DismissOwnerFeedback, this),
         std::bind_front(&Impl::OwnerFeedbackCapabilities, this));
-    const auto feedback_source =
-        LoadUiSource("owner-feedback-panel.prism", "resources/ui/owner-feedback-panel.prism");
-    if (feedback_source) {
-        frontend->ConfigureOwnerFeedbackPanel(runtime::PrepareComponent(
-            *feedback_source, {"prism.owner-feedback-panel", "owner-feedback-panel.prism", {}}));
-    }
-    if (prepared_business->SupportsOwnerTasks()) {
-        const auto source =
-            LoadUiSource("owner-task-panel.prism", "resources/ui/owner-task-panel.prism");
-        if (source) {
-            frontend->ConfigureOwnerTaskPanel(runtime::PrepareComponent(
-                *source, {"prism.owner-task-panel", "owner-task-panel.prism", {}}));
-        }
-        const auto file_source =
-            LoadUiSource("owner-file-panel.prism", "resources/ui/owner-file-panel.prism");
-        if (file_source) {
-            frontend->ConfigureOwnerFilePanel(runtime::PrepareComponent(
-                *file_source, {"prism.owner-file-panel", "owner-file-panel.prism", {}}));
-        }
-    }
 }
 
 bool AppHost::Impl::StartBusiness()

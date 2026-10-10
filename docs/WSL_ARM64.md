@@ -1,5 +1,19 @@
 # WSL2 ARM64 development and recovery
 
+## 2026-10-10：D7c3 作者工具、Skill 与旧 AOT 清理
+
+WSL GCC14 ARM64 构建 250 个 ELF，Pi 运行冻结副本期间并行复建成功且摘要一致。
+专项 10/10，相关完整 82/82（79 个 CPU/SDK、3 个隔离 Wayland/V3D，场景 19/14/4）。
+独立 starter ARM64 构建通过；新安装暂存 81 个生产文件，不含旧 AOT 工具和测试模板。
+当前作者检查命令见 [DSL_AUTHOR_TOOLS](DSL_AUTHOR_TOOLS.md)，不在 WSL 执行目标 ELF。
+
+整轮前后 251 文件、298,570,112 字节校验一致，单项只校验声明依赖；电源均为
+0x50000/current_flags=0。独立 WM 已回收，证据回读、核验后清理私有 RAM 副本。
+正式桌面、原 Pi 项目/缓存/会话和 Windows 备份未修改；这不是实体屏视觉或 FPS 验收。
+报告：/home/ss/build/prism/validation/dsl-host-frontend-542f2dc5f5bf2595-20261010T103849Z/REPORT.md。
+冻结指纹 542f2dc5f5bf25953f2462319ad2f02de54ceb16c7b249964f325d22651aaabf；
+文档收尾后另存非 Markdown 输入不变证明，后续部署需重新构建绑定完整源码指纹。
+
 ## 2026-10-10：D7b1 来源、预算与两阶段发布任务
 
 WSL GCC14 ARM64 全量构建完成，246 个 ELF；最终专项 Pi 测试与 WSL 全量构建并行，

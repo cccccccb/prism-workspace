@@ -41,8 +41,9 @@ Skill 与参考资料只有一份正文，统一在仓库维护。人和 AI 使�
 | Preview/Master 与并行加载 | [MASTER_PARALLEL_LOADING](MASTER_PARALLEL_LOADING.md) |
 | 客户端 SDK 与 Scene | [CLIENT_APP_SDK](CLIENT_APP_SDK.md)、[CLIENT_SCENE_RUNTIME](CLIENT_SCENE_RUNTIME.md) |
 | DSL 与绘制契约 | [DSL_REWRITE_PLAN](DSL_REWRITE_PLAN.md)、[DISPLAY_LIST_CONTRACT](DISPLAY_LIST_CONTRACT.md) |
-| DSL 模块重设计（D1–D6、D7a/b1/b2a/b2b 已验证；D7c 作者入口与 D8 实机收束待完成） | [模块/资源](DSL_MODULE_SYSTEM_DESIGN.md)、[类型注册与编译](DSL_TYPE_REGISTRY_DESIGN.md)、[只读资源包与工具](DSL_RESOURCE_PACK.md)、[统一编译候选](DSL_FRONTEND_COMPILATION.md)、[来源与任务预算](DSL_FRONTEND_TASKS.md)、[注册式布局与组合](DSL_FRONTEND_COMPOSITION.md)、[包前端与 Host](DSL_PACKAGE_FRONTEND.md)、[实施顺序](DSL_MODULE_IMPLEMENTATION_PLAN.md)、[设计示例](design/dsl-modules/README.md) |
+| DSL 模块重设计（D1–D7 各批相关门禁已通过；D8 实体屏与启动收束待完成） | [模块/资源](DSL_MODULE_SYSTEM_DESIGN.md)、[类型注册与编译](DSL_TYPE_REGISTRY_DESIGN.md)、[只读资源包与工具](DSL_RESOURCE_PACK.md)、[统一编译候选](DSL_FRONTEND_COMPILATION.md)、[来源与任务预算](DSL_FRONTEND_TASKS.md)、[注册式布局与组合](DSL_FRONTEND_COMPOSITION.md)、[包前端与 Host](DSL_PACKAGE_FRONTEND.md)、[主题/动效作者入口](DSL_AUTHOR_FRONTEND.md)、[共享系统面板](DSL_SHARED_PANELS.md)、[实施顺序](DSL_MODULE_IMPLEMENTATION_PLAN.md)、[设计示例](design/dsl-modules/README.md) |
 | 主题编写与切换 | [THEME_AUTHORING](THEME_AUTHORING.md)、[DSL_THEME_RUNTIME](DSL_THEME_RUNTIME.md) |
+| DSL 作者工具与模板 | [DSL_AUTHOR_TOOLS](DSL_AUTHOR_TOOLS.md)（统一 CPU 检查、资源打包与 Skill/starter；删除旧 AOT 管线） |
 | 材质与图片资源 | [SURFACE_MATERIALS](SURFACE_MATERIALS.md)、[IMAGE_RESOURCES](IMAGE_RESOURCES.md) |
 | 渲染调度与失效传播 | [RENDER_SCHEDULING_AND_INVALIDATION](RENDER_SCHEDULING_AND_INVALIDATION.md) |
 | 多 surface GPU 所有权 | [MULTI_SURFACE_GPU_CONTRACT](MULTI_SURFACE_GPU_CONTRACT.md)（共享 Context/Ganesh、独立 WSI/损伤/提交基线；Host 自动 child 随后接入） |

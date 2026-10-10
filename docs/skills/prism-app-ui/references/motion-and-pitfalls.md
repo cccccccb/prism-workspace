@@ -18,7 +18,7 @@
 | 系统会话确认 | 6b1只有typed关联核心；CurrentSessionConfirmationAvailability始终Unavailable，无普通模块ABI入口、真实WM session barrier或结束会话执行器 |
 | 尚不能假定存在 | 自动无障碍名称、任意通用modal、完整IME/系统剪贴板、声明式spring/keyframes、任意组件自动入场退场、图05任务透视翻转 |
 
-发布说明必须注明测试过的 Host/包版本以及 theme/motion 依赖。当前源码已移除 Interface 的作者 version 参数；旧运行包需配套更新 Host。
+验证记录必须绑定实际构建身份与 theme/motion 依赖；首次 Release 前不增加兼容版本层。当前源码已移除 Interface 的作者 version 参数；旧运行包需配套更新 Host。
 Interface 声明加载图，不能证明运行环境包含所需控件。C ABI 尾字段用 struct_size 和
 非空函数指针检查；DSL 未知组件在准备期失败，不会被 C ABI 能力检查自动修复。
 

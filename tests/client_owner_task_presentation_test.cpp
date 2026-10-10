@@ -1,4 +1,5 @@
 #include "fixtures/resource_root.hpp"
+#include "fixtures/shared_panel.hpp"
 
 #include "client_application_p.hpp"
 
@@ -42,13 +43,6 @@ contracts::ThemeSnapshot InstantTheme(const std::filesystem::path &theme_root, s
 }
 
 constexpr contracts::InputSource pointer{0, 1, 1};
-
-std::string Read(const std::filesystem::path &path)
-{
-    std::ifstream input(path);
-    assert(input);
-    return {std::istreambuf_iterator<char>(input), {}};
-}
 
 sdk::ClientConfig Config()
 {
@@ -122,9 +116,9 @@ struct Fixture {
         assert(app.FrontendReady());
         assert(app.ApplyTheme(InstantTheme(resource_root / "themes", "glass", 1)));
         assert(app.ConfigureOwnerTaskPanel(
-            runtime::PrepareComponent(Read(resource_root / "ui/owner-task-panel.prism"))));
+            prism::tests::PrepareSharedPanel(resource_root / "ui/owner-task-panel.prism")));
         assert(app.ConfigureOwnerFilePanel(
-            runtime::PrepareComponent(Read(resource_root / "ui/owner-file-panel.prism"))));
+            prism::tests::PrepareSharedPanel(resource_root / "ui/owner-file-panel.prism")));
 
         auto &impl = *app.impl_;
         impl.opened_once = true;

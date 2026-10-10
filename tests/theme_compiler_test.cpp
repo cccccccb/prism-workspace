@@ -1,3 +1,4 @@
+#include "fixtures/domain_author.hpp"
 #include "fixtures/resource_root.hpp"
 
 #include "prism/theme/compiler.hpp"
@@ -15,7 +16,7 @@ std::string Read(const fs::path &path)
 {
     std::ifstream input(path);
     assert(input);
-    return {std::istreambuf_iterator<char>{input}, {}};
+    return tests::DomainBody({std::istreambuf_iterator<char>{input}, {}}, "D");
 }
 
 std::string Replace(std::string source, std::string_view before, std::string_view after)
@@ -62,7 +63,8 @@ contracts::MotionSet test_motion;
 contracts::ThemeSnapshot Compile(std::string_view source, std::uint64_t generation = 0,
                                  std::string_view scheme = "dark")
 {
-    return theme::CompileTheme(source, generation, scheme, &test_motion);
+    return theme::CompileTheme(tests::DomainDocument(std::string(source), {"Prism.Theme"}),
+                               generation, scheme, &test_motion);
 }
 
 int main()
@@ -108,7 +110,7 @@ int main()
         assert(contracts::DecodeTheme(contracts::EncodeTheme(light)) == light);
     }
     const auto source = Read(root / "glass/theme.prism");
-    Reject([&] { theme::CompileTheme(source); });
+    Reject([&] { theme::CompileTheme(tests::DomainDocument(source, {"Prism.Theme"})); });
     Reject([&] { Compile(Replace(source, "name:", "schemaVersion: 5, name:")); });
     Reject([&] { Compile(Replace(source, "motion: \"prism\"", "motion: \"other\"")); });
     Reject([&] { Compile(Replace(source, "blur: \"@blur_radius\"", "unknownBlur: 12")); });
@@ -220,10 +222,11 @@ int main()
         }
     } cleanup{temp};
 
-    std::ofstream(temp / "themes/wrong/theme.prism") << source;
+    std::ofstream(temp / "themes/wrong/theme.prism")
+        << tests::DomainDocument(source, {"Prism.Theme"});
     Reject([&] { theme::LoadTheme(temp / "themes", "wrong"); });
-    std::ofstream(temp / "outside/theme.prism")
-        << Replace(source, "Theme(\"glass\"", "Theme(\"escape\"");
+    std::ofstream(temp / "outside/theme.prism") << tests::DomainDocument(
+        Replace(source, "Theme(\"glass\"", "Theme(\"escape\""), {"Prism.Theme"});
     fs::create_directory_symlink(temp / "outside", temp / "themes/escape");
     Reject([&] { theme::LoadTheme(temp / "themes", "escape"); });
     assert(theme::LoadTheme(theme::DefaultThemeRoot(), "glass").id == "glass");

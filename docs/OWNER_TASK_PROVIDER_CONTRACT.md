@@ -161,8 +161,10 @@ owner关闭顺序是：拒绝新请求，永久退休SDK owner，撤销controlle
 
 ## 6. 共享面板、保留命名与主题
 
-Host在Preview建立、业务模块能力确认之后为Master准备受信共享面板。
-共享资源是`resources/ui/owner-task-panel.prism`；应用包不能替换这个来源。
+Host在Master候选完成且Preview实际呈现、业务模块能力确认之后，排队确认和文件
+面板的预算准备与来源复核发布；必需面板就绪后才安装Master。反馈面板随Master排队。
+共享资源包括`resources/ui/owner-task-panel.prism`；应用包不能替换系统来源。
+面板使用显式模块导入与typed models；加载边界见[共享系统面板](DSL_SHARED_PANELS.md)。
 Preview仍是轻量启动内容，不注入任务面板、业务provider或额外系统资源。
 
 目前只对普通Box/Card根、且根本身不是命名region的Master进行composition。

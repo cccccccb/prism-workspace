@@ -1,6 +1,6 @@
 # DSL 模块与注册体系实施计划
 
-日期：2026-10-10。状态：**D1–D6、D7a、D7b1、D7b2a 与 D7b2b 包前端/Host 迁移已实现并验证；D7c 作者入口与 D8 实机收束待完成**。基线 `74dbbba`。
+日期：2026-10-10。状态：**D1–D7 已实现并通过各批相关门禁；D8 实体屏与启动/关闭/环境变化收束待完成**。基线 `74dbbba`。
 根据最新要求，先完成本计划，再继续材质来源/GPU 保留与 Glass 动画。
 遵循[首次 Release 前规则](RELEASE_POLICY.md)：只维护一个当前开发契约，不增加
 版本号，不实现多版本 API、旧属性映射或新旧格式兼容层。
@@ -1576,6 +1576,96 @@ git diff --check 通过。结果补记仅修改 Markdown，1168 个非 Markdown 
 
 报告：/home/ss/build/prism/validation/dsl-host-frontend-72bd187f0a02b96a-20261010T071145Z/REPORT.md。
 
-**下一步 D7c**：收束主题、动效、共享系统面板及作者工具入口到统一模块编译/发布，
+**下一步 D7c**：按 [作者入口收束规范](DSL_AUTHOR_FRONTEND.md) 分批推进，先做 D7c1
+主题/动效编译入口与资源迁移，再做共享面板和作者工具；收束到统一模块编译/发布，
 移除相应旧 AOT/parser 调用链，补齐 Skill 示例与工具验证。之后 D8 在实体屏收束
 视觉、环境变化、取消/关闭与启动成本，再回到材质/GPU 保留和 Glass 动画主线。
+
+## 25. D7c1：主题与动效作者入口
+
+先提交 D7a–D7b2b 为 `a76e5e2`，再实施本批。当前 `PrepareTheme/PrepareMotion`、
+`CompileTheme/CompileMotion` 和磁盘 `LoadTheme/LoadMotion` 均使用统一模块候选；
+删除这些生产入口中的 ParseSyntax/LiteralDomainValues 直通链。
+
+- 四个主题、三个动效包同步迁移为显式 import、export document Default。
+- DirectorySourceProvider 锚定单包目录，所有导入留在包内；保留 ID、64 KiB 闭包和
+  规范化值校验。主题与所选动效在最终快照生成前分别复核来源。
+- 构建/安装保留包内模块文件路径。字符串便利入口只提供单个内存文件；其他来源
+  使用 ModuleIndex，不隐式扫描磁盘、不保留旧裸作者格式回退。
+- 新增多文件、常量/枚举、未引用文件、私有导出、路径/符号链接、大小及入口种类
+  检查；自定义注册声明/字段别名通过真实作者入口，纯 domain 测试夹具留在 tests。
+- 统一编译依赖仍为 CPU 纯值层。WM 符号审计未见客户端 Scene、ClientApplication、
+  WaylandWindow 或 Skia renderer；不引入 Qt。同步主题调用点调度尚未改变。
+
+### 验收（2026-10-10）
+
+WSL GCC14 ARM64 构建 **249 个 ELF**；Pi 运行冻结副本期间并行复建成功。
+专项 **8/8**，相关完整门禁 **75/75**（72 个 CPU/SDK 与 3 个隔离 Wayland/V3D
+门禁）。整轮前后 **240 文件、269,937,948 字节**校验一致，电源均为
+0x50000/current_flags=0。新作者测试另补做仅含自身与七个主题/动效来源的依赖校验，
+通过后已修正后续 runner 的声明依赖表。
+
+RAM 暂存容量不足的首次全量部署被门禁拒绝；先将上一轮已完成的 74/74 私有副本
+完整回读归档、核验来源及结果且确认无进程引用后清理，再完成本轮。未操作正式
+桌面、Pi 原项目/缓存/会话及 Windows 备份。测试和 probe 未进入生产包。
+
+源码冻结指纹：15a629c91d9666e9c5c386a8949a51f6f4fb4f6fa7896ef7d2689d2dec0d0961。
+完整报告：/home/ss/build/prism/validation/dsl-host-frontend-15a629c91d9666e9-20261010T081643Z/REPORT.md。
+本轮不代表实体屏视觉、动画 FPS、性能测量或异步主题切换通过。
+
+后续 D7c2 已完成，见下一节；D7c3 收束作者工具与 Skill，删除旧 AOT/parser
+剩余调用和安装项，再进入 D8。
+
+## 26. D7c2：Host 共享系统面板
+
+当前反馈、确认和文件面板统一使用显式 import、export document Default、typed
+models 和包内常量模块。契约与门禁见[共享系统面板](DSL_SHARED_PANELS.md)。
+
+- `SharedPanelFrontendRequest` 只描述可信系统来源；准备、来源复核和发布复用
+  `MasterLoadSession`，共享 Host 的调度器和会话预算。
+- Preview 首次提交后排队反馈与 Master；Master 候选完成且 Preview 实际呈现后
+  加载业务 DSO，按能力排队确认/文件面板。全部必需面板就绪后才安装 Master。
+- 等待期间继续处理 Wayland/control；失败/关闭停止面板会话。保留真实呈现、输入
+  快照、deferred 加载与业务 Ready 的时序，未增加版本或历史格式回退。
+- 删除生产 `LoadUiSource` 裸资源加载与工作目录回退；构建/安装保留共享目录模块
+  路径。测试夹具通过同一模块前端读取部署资源，probe 不进入生产包。
+
+### 验收（2026-10-10）
+
+WSL 构建 **250 个 ELF**；Pi 运行冻结副本期间并行复建通过且产物摘要一致。
+专项 **12/12**，相关完整门禁 **80/80**（77 个 CPU/SDK 与 3 个隔离 Wayland/V3D
+门禁，原生场景数分别为 19/14/4）。整轮前后 **247 文件、295,292,372 字节**
+校验一致；电源均为 0x50000/current_flags=0。原生 WM 均已回收，证据回读到 WSL。
+失败专项及其修正记录保留在报告中；未修改正式桌面和 Pi 原项目/缓存/会话。
+
+源码冻结指纹：efb0a783a0d87be4c6b19bc3474e7952322020f4320db2ecc3be4c108846582d。
+完整报告：/home/ss/build/prism/validation/dsl-host-frontend-efb0a783a0d87be4-20261010T093819Z/REPORT.md。
+
+后续 D7c3 已完成，见下一节；之后 D8 实体屏及启动/关闭/环境变化验收，再回到材质
+与动画主线。
+
+## 27. D7c3：作者工具、Skill 与旧 AOT 清理
+
+契约和命令见[作者工具](DSL_AUTHOR_TOOLS.md)。新增 CPU 离线 `prism-frontend`，
+应用检查复用 PackageFrontendRequest、预算任务、来源复核发布、critical 组合及
+deferred 模型/来源验证。主题/动效检查复用当前 LoadTheme/LoadMotion。
+
+删除旧 AOT 库、编译器、包工具及安装项，同时删除其独有 parser、二进制 AST、
+package manager、scene/modifier 共 28 个死文件。保留当前 Lexer、DocumentParser
+和纯值前端接口。装饰/IPC/Tooltip 测试迁移至有效运行行为与当前严格包契约。
+Skill/starter 增加当前命令、typed 资源导入和模块常量复用；布局及动效保持原设计。
+
+### 验收（2026-10-10）
+
+WSL 构建 **250 个 ELF**，并行复建摘要一致；专项 **10/10**，相关完整 **82/82**
+（79 个 CPU/SDK、3 个隔离 Wayland/V3D，原生场景 19/14/4）。独立 starter ARM64
+构建与资源核对通过；新安装暂存 81 个生产文件，无旧工具和 tests/probes/starter。
+整轮前后 **251 文件、298,570,112 字节**校验一致，电源 0x50000/current_flags=0。
+规范、Skill 与链接检查通过，原生 WM 已回收，证据回读并验证后清理私有 RAM 副本。
+
+源码冻结指纹：542f2dc5f5bf25953f2462319ad2f02de54ceb16c7b249964f325d22651aaabf。
+完整报告：/home/ss/build/prism/validation/dsl-host-frontend-542f2dc5f5bf2595-20261010T103849Z/REPORT.md。
+本批未提交 commit、未替换正式桌面，不代表实体屏视觉、动画 FPS 或启动成本通过。
+
+**下一步 D8**：在实体屏核对当前模块契约下的 Preview/Master、主题/动效和真实应用；
+收束启动/关闭/环境变化及加载成本记录，再回到材质保留层和 Glass 动画主线。

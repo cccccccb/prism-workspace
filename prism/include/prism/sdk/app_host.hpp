@@ -9,6 +9,7 @@
 #include "prism/sdk/module_session.hpp"
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -32,7 +33,8 @@ struct HostConfig {
     std::optional<std::size_t> gpu_resource_cache_bytes;
     std::optional<contracts::ThemeSnapshot> initial_theme;
     std::shared_ptr<runtime::SessionTaskBudget> task_budget;
-    std::size_t task_workers{2}; // Same pipeline; 1 provides serial preparation.
+    std::filesystem::path system_ui_root; // Trusted system resource override; empty uses prefix.
+    std::size_t task_workers{2};          // Same pipeline; 1 provides serial preparation.
     runtime::UiInstallLimits install_limits{};
     ModuleSessionLimits module_limits{};
 };

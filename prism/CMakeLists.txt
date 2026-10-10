@@ -133,27 +133,6 @@ foreach(PRISM_WM_SOURCE IN LISTS PRISM_WM_SOURCES)
     endif()
 endforeach()
 
-# Legacy AOT tooling remains isolated from the compositor and client runtime.
-add_library(prism_aot_tools STATIC
-    src/scene/node.cpp
-    src/scene/container_node.cpp
-    src/scene/leaf_nodes.cpp
-    src/modifiers/modifier.cpp
-    src/compiler/lexer.cpp
-    src/compiler/parser.cpp
-    src/compiler/binary_generator.cpp
-    src/compiler/binary_loader.cpp
-    src/core/logging.cpp src/decoration/tiling_decoration_spec.cpp src/pack/package.cpp)
-target_include_directories(prism_aot_tools PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(prism_aot_tools PUBLIC Threads::Threads PRIVATE nlohmann_json::nlohmann_json)
-
-# 3. Tool: prism-compiler (DSL to .prismb AOT compiler)
-add_executable(prism-compiler
-    src/compiler/main.cpp
-)
-target_include_directories(prism-compiler PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(prism-compiler PRIVATE prism_aot_tools)
-
 # Launcher/invoker are independent launch targets in prism/launcher_runtime.
 
 # 6. Compositor: prism-wm (Window Manager & Compositor Core)
@@ -163,13 +142,6 @@ add_executable(prism-wm
 target_include_directories(prism-wm PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(prism-wm PRIVATE prism_core)
 
-
-# 7. Packaging Tool: prism-pack (.prismpkg manager)
-add_executable(prism-pack
-    src/pack/main.cpp
-)
-target_include_directories(prism-pack PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(prism-pack PRIVATE prism_aot_tools)
 
 # 8. IPC Control Utility: prism-msg (Swaymsg-like IPC controller)
 add_executable(prism-msg

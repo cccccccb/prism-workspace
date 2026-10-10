@@ -21,7 +21,7 @@ struct Color {
     std::uint8_t b{0};
     std::uint8_t a{255};
 
-    // DSL and .prismb colors use 0xRRGGBBAA (see Lexer::ScanHexColor).
+    // DSL colors use 0xRRGGBBAA (see Lexer::ScanHexColor).
     static constexpr Color FromHex(std::uint32_t rgba) noexcept
     {
         return Color{static_cast<std::uint8_t>(rgba >> 24), static_cast<std::uint8_t>(rgba >> 16),

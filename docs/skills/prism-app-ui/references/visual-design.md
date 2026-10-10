@@ -1,6 +1,6 @@
 # Prism 应用视觉设计参考
 
-更新：2026-10-07。依据当前主题包和客户端 DSL 契约编写。
+更新：2026-10-10。依据当前主题包和客户端 DSL 契约编写。
 设计尺度见 [字号、间距与页面配方](design-system.md)，动效与版本差异见
 [动效与坑点](motion-and-pitfalls.md)；普通设计任务无需先阅读旧应用源码。
 本文供应用作者与 AI 开发者设计界面使用，重点是视觉、布局与交互反馈；启动、模块
@@ -10,6 +10,10 @@ ABI、异步任务及包结构请使用本 skill 的主指南和仓库对应规�
 示例中的 `@token` 来自现有主题包；带 `$binding` 的片段需要在 Interface 声明
 相应类型及初值，并由业务模块提供更新。示例 action 是业务约定，DSL 不会自动实现
 同名功能。视觉组件文件只有一个根节点；下文各代码块分别使用，不应串接为多个根。
+下文代码是文档主体内的布局片段。实际模块显式 `import Prism.Controls as U;` 和
+`import Prism.Core as C;`，导出 `export document Default(...) { ... }`；参数声明每个
+所用 `$binding` 的 C.String/Number/Boolean/Color 类型，并与 Loading.Binding 对应。
+不要把这些片段当作无需 import/export 的完整文件；完整起点见 starter。
 
 ## 1. 视觉目标与层次
 
@@ -152,19 +156,19 @@ UTF-8 字符串语法合法不代表该字体覆盖全部中文字形，也不�
 推荐根写法：
 
 ```prism
-Card(material: "window", padding: "@window_padding", clip: true) {
-    VStack(spacing: 8) {
-        HStack(height: 32, spacing: 6, align: "center") {
-            Icon("folder", width: 20, height: 20, foreground: "@accent")
-            Text("Library", flex: 1, font: "@font_body",
+U.Card(material: "window", padding: "@window_padding", clip: true) {
+    U.VStack(spacing: 8) {
+        U.HStack(height: 32, spacing: 6, align: "center") {
+            U.Icon("folder", width: 20, height: 20, foreground: "@accent")
+            U.Text("Library", flex: 1, font: "@font_body",
                  foreground: "@text", overflow: "clip")
-            IconButton("refresh", action: "library:refresh",
+            U.IconButton("refresh", action: "library:refresh",
                        width: "@button_size", height: "@button_size",
                        padding: "@button_padding", material: "control",
                        foreground: "@text")
         }
-        Card(flex: 1, material: "card", padding: 8, overflow: "clip") {
-            Text("Choose an item", font: "@font_body", foreground: "@mutedText")
+        U.Card(flex: 1, material: "card", padding: 8, overflow: "clip") {
+            U.Text("Choose an item", font: "@font_body", foreground: "@mutedText")
         }
     }
 }
@@ -193,17 +197,17 @@ Tooltip始终留在本窗口Scene，不走native popup target，也不会增加s
 控件说明示例（一个根，action必须在整棵组合树中唯一）：
 
 ```prism
-Card(material: "window", padding: "@window_padding") {
-    VStack {
-        IconButton("folder", action: "files:open", width: 32, height: 32, padding: 7,
+U.Card(material: "window", padding: "@window_padding") {
+    U.VStack {
+        U.IconButton("folder", action: "files:open", width: 32, height: 32, padding: 7,
                    material: "control", foreground: "@text")
-        Text("Choose a document", font: "@font_body", foreground: "@mutedText")
+        U.Text("Choose a document", font: "@font_body", foreground: "@mutedText")
     }
-    Tooltip("files:open", width: 224, height: 44, tooltipDelayMs: 500, padding: 8,
+    U.Tooltip("files:open", width: 224, height: 44, tooltipDelayMs: 500, padding: 8,
             background: "@surfaceRaised",
             cornerRadius: "@control_state_radius", borderWidth: 1,
             borderColor: "@controlOutline") {
-        Text("Open a UTF-8 text file", font: "@font_body", foreground: "@text")
+        U.Text("Open a UTF-8 text file", font: "@font_body", foreground: "@text")
     }
 }
 ```
@@ -243,7 +247,7 @@ glass 下它会请求独立背景效果，造成过多区域与多层视觉噪�
 语义背景色与图标色：
 
 ```prism
-IconButton("play", action: "player:toggle", width: 44, height: 32, padding: 7,
+U.IconButton("play", action: "player:toggle", width: 44, height: 32, padding: 7,
            material: "control", background: "@accent", foreground: "@onAccent")
 ```
 
@@ -321,14 +325,14 @@ Text 使用真实 shaping 度量，不按“字符数×字号”估算。当前�
 HStack 中靠相同左右宽度碰巧居中。当前 Topbar 使用相同模式：
 
 ```prism
-Card(height: 30, paddingX: 12, paddingY: 5, justify: "center") {
-    HStack(width: 90, anchor: "left", spacing: 6, align: "center", overflow: "clip") {
-        Icon("folder", width: 18, height: 18, foreground: "@accent")
-        Text("Library", font: "@font_caption", foreground: "@mutedText")
+U.Card(height: 30, paddingX: 12, paddingY: 5, justify: "center") {
+    U.HStack(width: 90, anchor: "left", spacing: 6, align: "center", overflow: "clip") {
+        U.Icon("folder", width: 18, height: 18, foreground: "@accent")
+        U.Text("Library", font: "@font_caption", foreground: "@mutedText")
     }
-    Text("Overview", anchor: "center", font: "@font_body", foreground: "@text")
-    HStack(width: 32, anchor: "right", align: "center", overflow: "clip") {
-        IconButton("refresh", action: "library:refresh", width: 24, height: 20,
+    U.Text("Overview", anchor: "center", font: "@font_body", foreground: "@text")
+    U.HStack(width: 32, anchor: "right", align: "center", overflow: "clip") {
+        U.IconButton("refresh", action: "library:refresh", width: 24, height: 20,
                    padding: 3, material: "control", foreground: "@text")
     }
 }
@@ -410,14 +414,14 @@ fullscreen restore split-horizontal split-vertical
 下面的视觉片段需要 number `progress`（初值 0）与 bool `enabled`（初值 false）：
 
 ```prism
-VStack(spacing: 6) {
-    Progress(value: $progress, height: "@indicator_height",
+U.VStack(spacing: 6) {
+    U.Progress(value: $progress, height: "@indicator_height",
              cornerRadius: "@progress_radius",
              foreground: "@accent", background: "@progressTrack")
-    HStack(height: 28, spacing: 8, align: "center") {
-        Icon("cpu", width: 20, height: 20, foreground: "@accent")
-        Text("Monitor", flex: 1, font: "@font_body", foreground: "@text")
-        Toggle(checked: $enabled, action: "monitor:toggle", width: 34, height: 18,
+    U.HStack(height: 28, spacing: 8, align: "center") {
+        U.Icon("cpu", width: 20, height: 20, foreground: "@accent")
+        U.Text("Monitor", flex: 1, font: "@font_body", foreground: "@text")
+        U.Toggle(checked: $enabled, action: "monitor:toggle", width: 34, height: 18,
                foreground: "@accent", background: "@progressTrack")
     }
 }
@@ -438,10 +442,10 @@ VStack(spacing: 6) {
 下面的控件片段放入已有父容器；Scene 根占满 viewport，固定命中尺寸在子节点布局中生效。
 
 ```prism
-InteractionTarget(width: 40, height: 40, action: "data:refresh",
+U.InteractionTarget(width: 40, height: 40, action: "data:refresh",
                   material: "control", align: "center", justify: "center") {
-    Visual(width: 24, height: 24) {
-        Icon("refresh", foreground: "@text")
+    U.Visual(width: 24, height: 24) {
+        U.Icon("refresh", foreground: "@text")
             .state(when: "focusVisible", scope: "target", foreground: "@accent")
             .transition(property: "foreground", durationMs: 120, easing: "easeOutCubic")
     }
@@ -496,28 +500,28 @@ bool 的互斥关系由业务计算，DSL 不支持 `!pending`、`ready && empty
 | status_text / error_text / item_title | string | "Loading" / "" / "" |
 
 ```prism
-Card(material: "card", padding: 8, overflow: "clip") {
-    VStack(spacing: 8, align: "center", justify: "center", visible: $pending) {
-        Icon("refresh", width: 24, height: 24, foreground: "@accent")
-        Text($status_text, font: "@font_caption", foreground: "@mutedText", overflow: "clip")
+U.Card(material: "card", padding: 8, overflow: "clip") {
+    U.VStack(spacing: 8, align: "center", justify: "center", visible: $pending) {
+        U.Icon("refresh", width: 24, height: 24, foreground: "@accent")
+        U.Text($status_text, font: "@font_caption", foreground: "@mutedText", overflow: "clip")
     }
-    VStack(spacing: 8, justify: "center", visible: $empty) {
-        Icon("folder", width: 24, height: 24, foreground: "@mutedText")
-        Text("No items yet", font: "@font_body", foreground: "@text")
-        Button("Refresh", action: "library:refresh", height: 28, padding: 4,
+    U.VStack(spacing: 8, justify: "center", visible: $empty) {
+        U.Icon("folder", width: 24, height: 24, foreground: "@mutedText")
+        U.Text("No items yet", font: "@font_body", foreground: "@text")
+        U.Button("Refresh", action: "library:refresh", height: 28, padding: 4,
                material: "control", font: "@font_caption", foreground: "@text")
     }
-    VStack(spacing: 8, justify: "center", visible: $failed) {
-        HStack(height: 28, spacing: 8, align: "center") {
-            Icon("error", width: 20, height: 20, foreground: "@accent")
-            Text($error_text, flex: 1, font: "@font_caption", foreground: "@text", overflow: "clip")
-            IconButton("refresh", action: "library:retry", width: 28, height: 28,
+    U.VStack(spacing: 8, justify: "center", visible: $failed) {
+        U.HStack(height: 28, spacing: 8, align: "center") {
+            U.Icon("error", width: 20, height: 20, foreground: "@accent")
+            U.Text($error_text, flex: 1, font: "@font_caption", foreground: "@text", overflow: "clip")
+            U.IconButton("refresh", action: "library:retry", width: 28, height: 28,
                        padding: 6, material: "control", foreground: "@accent")
         }
     }
-    VStack(spacing: 6, visible: $content_visible) {
-        Text($item_title, font: "@font_title", foreground: "@text", overflow: "clip")
-        Text("Ready", font: "@font_caption", foreground: "@mutedText")
+    U.VStack(spacing: 6, visible: $content_visible) {
+        U.Text($item_title, font: "@font_title", foreground: "@text", overflow: "clip")
+        U.Text("Ready", font: "@font_caption", foreground: "@mutedText")
     }
 }
 ```
@@ -539,8 +543,8 @@ v22 之后源码可声明 `enabled: $canSubmit`（Boolean）；没有 `disabled`
 由包/SDK 管理，不写屏幕截图读回或 renderer 调用。
 
 ```prism
-Card(height: 120, material: "card", padding: 8, clip: true) {
-    Image("cover.png", fit: "cover", clip: true, cornerRadius: "@card_radius")
+U.Card(height: 120, material: "card", padding: 8, clip: true) {
+    U.Image(Cover, fit: "cover", clip: true, cornerRadius: "@card_radius")
 }
 ```
 
@@ -633,8 +637,8 @@ schema 能力；新增能力以源代码与相应测试/发布记录为准。
 当前选择在主题文件中配置，Preferences 尚无独立动效选择器。
 
 ```prism
-InteractionTarget(width: 48, height: 40) {
-    Visual(width: 48, height: 40, background: "@controlTint")
+U.InteractionTarget(width: 48, height: 40) {
+    U.Visual(width: 48, height: 40, background: "@controlTint")
         .state(when: "hovered", scope: "target", background: "@accent")
         .transition(property: "background", motion: "control.feedback")
 }
@@ -682,3 +686,6 @@ focusVisible 独立描边，均引用 `control.feedback`。列表与确认标题
 进度条必须显式配置轨道高度与 cornerRadius，正常监控建议7/3.5，播放建议5/2.5；
 Toggle 的圆角轨道也应显式设置。不要把渲染器仅绘制圆形滑块误认为底轨已自动圆角。
 材质示例属于预览资产，不能用图标替代，也不等同于WM提供的真实背景模糊。
+
+图像片段中的 `Cover` 须在该模块顶部通过 `import resource "res://App.counter_app/cover.png" as Cover;`
+显式导入；authority 与来源 mount 由 frontend 元数据声明，不是相对字符串路径。

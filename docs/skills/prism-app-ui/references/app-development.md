@@ -1,6 +1,6 @@
 # Prism 第三方应用开发指南
 
-更新：2026-10-07；已部署基线 `0.1.0-26`，实际记录见
+更新：2026-10-10；历史部署基线 `0.1.0-26`，实际记录见
 [Pi 远程部署](../../../PI_REMOTE_DESKTOP.md)，最终视觉仍待用户确认。本文是
 [`prism-app-ui` SKILL](../SKILL.md) 的开发参考，也是第三方开发者和其他 AI 的交接规范。
 使用动画、值控件与原生浮层接口需匹配 Host/SDK/主题；不能从当前源码推断旧运行包
@@ -68,7 +68,7 @@ Wayland/EGL/Skia 前端、不运行第二个 SDK 主循环。若框架缺通用�
 
 ## 2. 当前能力和版本
 
-不同版本字段分别描述不同边界：
+当前开发维护一个契约，不新增作者/模块版本；既有必需字段保留：
 
 | 标识 | 当前值 | 含义 |
 | --- | --- | --- |
@@ -79,7 +79,7 @@ Wayland/EGL/Skia 前端、不运行第二个 SDK 主循环。若框架缺通用�
 | Interface 作者语法 | 无 `version` 参数 | 当前域描述符定义多区域加载声明；输出编号保持现值 |
 | MotionSet 作者语法 | 无 `version` 参数 | 注册式静态 Timing/Transition；可选完整 TaskPresentation |
 | Theme 作者语法 | 无 `schemaVersion` 参数 | 注册式材料与 Palette；必须声明实际 MotionSet；输出编号保持 5 |
-| 应用 `version` | 应用自定非空字符串 | 当前不强制 SemVer；建议遵循清晰的版本约定 |
+| 应用 `version` | 保留既有非空字符串 | 内部重构不增加/提升版本，首次 Release 后再制定升级兼容策略 |
 
 **当前可使用：** HStack/VStack/Card、Text、Image、Icon、Button、IconButton、Separator、
 Progress、Toggle、InteractionTarget、Visual、typed binding、visible、主题材料与 token、light/dark、组件加载图、
@@ -305,9 +305,10 @@ Progress 使用 0..1，Toggle 的 checked 使用 bool。不会将 arbitrary JSON
 [动画运行时与 DSL 契约](../../../ANIMATION_RUNTIME_SPEC.md)。
 
 Binding 名称统一使用 `[A-Za-z_][A-Za-z0-9_]*`，保证声明与 `$name` 的词法规则一致。
-当前图像使用静态资源路径，如 `Image("cover.png")`；路径相对 manifest 的 assets
-目录。公开 binding 的四种类型不包含 ResourceId，不能写 `Image($cover_uri)` 来
-假设运行期字符串自动变成图片；动态资源能力需要扩展并维护通用契约。
+当前图像通过 `import resource "res://App.counter_app/cover.png" as Cover;` 导入，
+控件使用 `U.Image(Cover)`。authority 在当前 frontend 的 resources 中声明，文件受统一
+Provider、摘要与来源边界约束。公开 binding 的四种值类型不包含资源身份，不能使用
+字符串或 `U.Image($cover_uri)` 绕过 typed 导入。图片解码与原生呈现另行验证。
 
 ### 5.3 action
 
@@ -684,6 +685,10 @@ cmake -S "$counter_source_dir" -B "$counter_build_dir" \
 cmake --build "$counter_build_dir" --parallel 2
 ```
 
+此通用命令使用当前机器的编译器。仓库 WSL ARM64 开发必须另传
+`-DCMAKE_TOOLCHAIN_FILE=/home/ss/opt/prism-wsl-tooling/arm64-toolchain.cmake`，
+只在 Pi 独立副本执行目标检查，不在 Pi 编译；参见模板 README 和 WSL 文档。
+
 路径变量使用独立名字；示例目标目录应为空或为该应用自己的工作区。包产物在
 `/tmp/prism-counter-build/share/prism/apps/counter_app/`。发布前核对实际模板的文件名、
 assets 目录和 manifest，避免只复制 `.so` 漏掉 DSL/资源。
@@ -747,8 +752,18 @@ prism-invoker counter_app --new
 
 现有仓库依据包括 `tests/client_app_templates_test.cpp`、`tests/load_plan_test.cpp`、
 `tests/module_work_test.cpp` 和 `tests/probes/`。它们不是现成任意应用命令行校验器，
-按实际接口编写对应 app 验证。旧 `prism-compiler` 属于独立 AOT 工具，不能作为
-Interface 的统一验证命令。
+实际包可先执行：
+
+```sh
+prism-frontend check-app /absolute/build/share/prism/apps/counter_app
+prism-frontend check-theme /absolute/share/prism/themes glass light
+prism-frontend check-motion /absolute/share/prism/motions prism
+```
+
+工具检查模块准备/发布、critical 组合及 deferred 模型，不加载业务 DSO、不打开
+Wayland。其报告是 CPU 语义检查，不代表 ABI/交互/视觉通过；完整边界见
+[作者工具](../../../DSL_AUTHOR_TOOLS.md)。资源来源打包使用 `prism-resource-pack`；
+旧 `.prismb/.prismpkg` 管线已删除。WSL 的目标工具只在 Pi 的隔离测试副本执行。
 
 测试/fixture/probe 放开发者的 tests 或独立诊断目录，生产包只包含实际模块、DSL
 与资源。这个 SKILL 和其模板也不加入 Prism deb。构建及 CPU 验证按需要运行，

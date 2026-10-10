@@ -4,10 +4,14 @@
 
 ## 包结构和入口
 
-每个包只有一份样式源：`share/prism/themes/<id>/theme.prism`。文件以 `Theme("<id>", name: "显示名称", motion: "prism")` 为根，ID 与目录一致。不写作者 `schemaVersion`；当前开发期不保留旧作者格式。输出快照的必要协议编号保持 5。ID、token 和材料名使用字母、数字、下划线或连字符，长度 1..64；文件最多 65536 字节。
+包入口为 `share/prism/themes/<id>/theme.prism#Default`：显式 `import Prism.Theme as Style`，
+在 `export document Default` 内声明 `Style.Theme("<id>", name: "显示名称", motion: "prism")`。
+可通过相对 import 拆分多个文件，包 ID 与目录一致。不写作者 `schemaVersion`；当前开发期不保留旧作者格式。输出快照的必要协议编号保持 5。ID、token 和材料名使用字母、数字、下划线或连字符，长度 1..64；实际 DSL 来源闭包合计最多 65536 字节。
 
-`PrepareTheme(source, catalog, origin)` 通过共享域 Binder 生成不读取资源的不可变 ThemeDefinition；
-`CompileTheme(source, generation, color_scheme, &motion)` 使用实际解析的 MotionSet 编译完整快照；`LoadTheme(root, id, generation, color_scheme)` 读取并编译包，拒绝路径越界与 ID 不符。generation 默认 0，color_scheme 默认 `"dark"`。`DefaultThemeRoot()` 取运行程序前缀下的 `share/prism/themes`，构建树和安装树使用相同目录结构。编译器依赖共享 DSL 语法、目录、DomainBinder 和纯主题处理器，不依赖 Scene 或 GPU。
+`PrepareTheme(source, catalog, origin)` 接收完整模块文档，经 PrepareFrontend 的来源、模块与类型绑定生成不可变 ThemeDefinition；
+`CompileTheme(source, generation, color_scheme, &motion)` 使用实际解析的 MotionSet 编译完整快照；`LoadTheme(root, id, generation, color_scheme)` 读取并编译包，拒绝路径越界与 ID 不符。generation 默认 0，color_scheme 默认 `"dark"`。`DefaultThemeRoot()` 取运行程序前缀下的 `share/prism/themes`，构建树和安装树使用相同目录结构。编译器使用统一 CPU 编译候选及纯主题处理器，不依赖 Scene、客户端渲染或 GPU。
+字符串入口仅提供该内存文件，不隐式读磁盘；LoadTheme 则解析包内 import，并在发布前
+复核主题及其动效来源。详见 [作者入口边界](DSL_AUTHOR_FRONTEND.md)。
 `ThemeDomainHandler::Compile` 要求 MotionSet ID 与声明一致，并调用完整快照校验。
 
 6a源码将解析后 `Number` 与 `Color` 的合计预算扩展为 **256**，材料最多32项，
@@ -32,14 +36,17 @@ Host/WM仍执行128项上限；超过128项的新主题须随匹配的Host、lau
 主题 ID 决定磨砂、半透明、透明或直角等材料组合；`colorScheme` 独立选择 `light` 或 `dark`，不创建 `glass-light` 等重复包。切换主题保留当前配色，切换配色保留当前主题。四个包使用根 token 作为 dark 基础，并声明完整 `Palette("light")` 覆盖颜色。
 
 ```prism
-Theme("example", name: "Example", motion: "prism") {
-    Color("text", value: #F4F7FCFF)
-    Color("panelTint", value: #25314478)
-    Palette("light") {
-        Color("text", value: #152435FF)
-        Color("panelTint", value: #BFCAD69C)
+import Prism.Theme as Style;
+export document Default {
+    Style.Theme("example", name: "Example", motion: "prism") {
+        Style.Color("text", value: #F4F7FCFF)
+        Style.Color("panelTint", value: #25314478)
+        Style.Palette("light") {
+            Style.Color("text", value: #152435FF)
+            Style.Color("panelTint", value: #BFCAD69C)
+        }
+        // 完整包还需材料、布局、装饰与控件声明。
     }
-    // 完整包还需材料、布局、装饰与控件声明。
 }
 ```
 
@@ -56,12 +63,12 @@ Palette 只接受 `Color` 和 `Number`，只能覆写根部已经声明的同类
 Scheme、InputShape、DecorationState、DecorationShape 是注册枚举，语义编码在冻结时校验。
 声明字段、定位角色、枚举语义、子声明能力参与 catalog digest 与模块 lock。
 
-模块编译层允许 import、跨文件 const 和有身份的 enum；生产主题文件的 import 读取入口
-待模块挂载阶段统一。以下是模块编译层片段，完整样式内容仍需提供：
+生产主题入口支持 import、跨文件 const 和有身份的 enum。以下是作者文件片段，完整
+样式内容仍需提供：
 
 ```prism
 import Prism.Theme as Style;
-export document Appearance {
+export document Default {
     Style.Theme("example", name: "Example", motion: "prism") {
         Style.Number("font_body", value: 14)
         Style.Palette(Style.Scheme.Light) {
@@ -74,7 +81,7 @@ export document Appearance {
 
 Theme document 不接受 Host models 或组件参数。数值/颜色 `"@token"` 引用在 IR 中拥有
 自身名称、字段范围与注册类型，palette 覆写前不折叠；不会借用 AST 字符串或资源句柄。
-当前共享 Binder 默认限制 32768 节点、65536 标量、64 层与 8 MiB 值字节；单文件读取
+当前共享 Binder 默认限制 32768 节点、65536 标量、64 层与 8 MiB 值字节；生产包闭包
 另保留 65536 字节、512 根子声明、128 palette 覆写及 256 最终 token 的预算。
 
 ## 声明原语
@@ -100,7 +107,8 @@ Settings 通过可选 `select_theme` 请求包 ID，通过 `select_color_scheme`
 
 ## 新增与切换主题
 
-在源码中复制 `resources/themes/glass/` 为 `resources/themes/<新ID>/`，同步修改根 `Theme` 的 ID/名称，再按需要修改 token、材料和装饰。应用引用的 token 必须保留且类型一致；颜色、透明度、圆角、模糊和阴影的组合由包控制。CMake 自动收集各目录的 `theme.prism`；重新构建/打包即可进入 `share/prism/themes`，无需新增 WM/Skia 中的主题分支。
+在源码中复制 `resources/themes/glass/` 为 `resources/themes/<新ID>/`，同步修改根 `Theme` 的 ID/名称，再按需要修改 token、材料和装饰。应用引用的 token 必须保留且类型一致；颜色、透明度、圆角、模糊和阴影的组合由包控制。CMake 自动复制并安装包内文件，保留相对路径；重新构建/打包即可进入 `share/prism/themes`，无需新增 WM/Skia 中的主题分支。导出入口保持 `Default`，包内导入拒绝
+父目录逃逸、符号链接及未导出的私有声明。
 
 安装后的包路径为 `/usr/share/prism/themes/<id>/theme.prism`。会话使用已配置的主题根；开发时可通过 `prism-session-runtime --themes-root <目录> --theme <初始ID> --color-scheme <dark|light>` 选择资源目录、初始包与配色。运行中可从 Preferences 选择，或请求：
 

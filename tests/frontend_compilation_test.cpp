@@ -176,26 +176,6 @@ std::string Read(const std::filesystem::path &path)
     return {std::istreambuf_iterator<char>(input), {}};
 }
 
-std::string DomainDocument(std::string source, const ModuleId &module)
-{
-    std::set<std::string> names;
-    for (const auto &domain : StandardDslCatalog()->Domains()) {
-        if (domain.key.module == module) {
-            names.insert(domain.name);
-        }
-    }
-    const auto tokens = compiler::Lexer(source, true).Tokenize();
-    for (std::size_t i = tokens.size(); i-- > 1;) {
-        const auto &token = tokens[i - 1];
-        if (token.type == compiler::TokenType::Identifier && names.contains(token.text) &&
-            (tokens[i].type == compiler::TokenType::OpenParen ||
-             tokens[i].type == compiler::TokenType::OpenBrace)) {
-            source.insert(token.span.begin.offset, "D.");
-        }
-    }
-    return "import " + module.value + " as D; export document Main {" + source + "}";
-}
-
 void CheckDomains()
 {
     const auto root = prism::tests::ResourceRoot();
@@ -205,9 +185,8 @@ export document Main { L.Interface(layout:"not-loaded.prism") {
  L.Component(id:"First",source:"not-loaded-either.prism",phase:L.Phase.Critical)
  L.Component(id:"Later",source:"later.prism",phase:L.Phase.Deferred,after:["First"])
 } })"},
-        {"Theme.prism", DomainDocument(Read(root / "themes/glass/theme.prism"), {"Prism.Theme"})},
-        {"Motion.prism",
-         DomainDocument(Read(root / "motions/prism/motion.prism"), {"Prism.Motion"})}};
+        {"Theme.prism", Read(root / "themes/glass/theme.prism")},
+        {"Motion.prism", Read(root / "motions/prism/motion.prism")}};
     ModuleIndexBuilder builder(StandardDslCatalog());
     builder.AddProvider(
         std::make_shared<const MemorySourceProvider>(SourceProviderId{"domains"}, files));
@@ -223,13 +202,13 @@ export document Main { L.Interface(layout:"not-loaded.prism") {
     assert(definition.components.size() == 2 && definition.layout_path == "not-loaded.prism");
     assert(definition.components[1].phase == LoadPhase::Deferred);
     assert(loading.ContentLock().sources.size() == 1);
-    request.entry = {"Motion", "Motion.prism#Main"};
+    request.entry = {"Motion", "Motion.prism#Default"};
     request.kind = FrontendKind::Motion;
     const auto motion = PrepareFrontend(index, request);
     assert(std::get<MotionDefinition>(motion.Payload()).RetainedBytes() > sizeof(MotionDefinition));
     assert(motion.RetainedBytes() > motion.SourceBytes());
     assert(std::get<MotionDefinition>(motion.Payload()).Value().id == "prism");
-    request.entry = {"Theme", "Theme.prism#Main"};
+    request.entry = {"Theme", "Theme.prism#Default"};
     request.kind = FrontendKind::Theme;
     const auto theme = PrepareFrontend(index, request);
     const auto &appearance = std::get<ThemeDefinition>(theme.Payload());

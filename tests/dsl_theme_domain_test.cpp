@@ -1,3 +1,4 @@
+#include "fixtures/domain_author.hpp"
 #include "fixtures/dsl_module_fixture.hpp"
 #include "fixtures/resource_root.hpp"
 #include "prism/runtime/dsl_typed_module.hpp"
@@ -19,7 +20,7 @@ std::string Read()
 {
     std::ifstream input(tests::ResourceRoot() / "themes/glass/theme.prism");
     assert(input);
-    return {std::istreambuf_iterator<char>(input), {}};
+    return tests::DomainBody({std::istreambuf_iterator<char>(input), {}}, "D");
 }
 
 std::string Replace(std::string text, std::string_view before, std::string_view after)
@@ -191,7 +192,10 @@ void SharedHandler()
 {
     const auto source = Read();
     const auto catalog = Custom();
-    auto definition = theme::PrepareTheme(Alias(source, false), catalog);
+    auto definition = tests::PrepareLiteralTheme(Alias(source, false), catalog);
+    const auto authored = theme::PrepareTheme(
+        "import Test.Theme as T; export document Default {" + Alias(source, true) + "}", catalog);
+    assert(authored.Root()->key.module == custom && authored.Id() == definition.Id());
     assert(definition.Id() == "glass" && definition.MotionId() == "prism");
     assert(definition.Root()->key.module == custom);
     bool reference = false;
@@ -256,20 +260,24 @@ void Contracts()
     for (const auto variation : {5U, 6U}) {
         const auto narrowed = Custom(variation);
         assert(CatalogContentDigest(*narrowed) != CatalogContentDigest(*Custom()));
-        DomainReject([&] { theme::PrepareTheme(Alias(source, false), narrowed); });
+        DomainReject([&] { tests::PrepareLiteralTheme(Alias(source, false), narrowed); });
     }
     DomainReject([&] {
-        theme::PrepareTheme(Replace(source, "Theme(\"glass\"", "Theme(\"glass\", id:\"glass\""));
+        tests::PrepareLiteralTheme(
+            Replace(source, "Theme(\"glass\"", "Theme(\"glass\", id:\"glass\""));
     });
-    DomainReject(
-        [&] { theme::PrepareTheme(Replace(source, "tint: \"@windowTint\"", "tint: \"@\"")); });
-    DomainReject(
-        [&] { theme::PrepareTheme(Replace(source, "Theme(\"glass\"", "Palette(\"light\"")); });
-    DomainReject(
-        [&] { theme::PrepareTheme(Replace(source, "Material(\"window\"", "Material(\"wrong\"")); });
     DomainReject([&] {
-        theme::PrepareTheme(Replace(source, "Number(\"blur_radius\", value: 16)",
-                                    "Number(\"blur_radius\", value: 49)"));
+        tests::PrepareLiteralTheme(Replace(source, "tint: \"@windowTint\"", "tint: \"@\""));
+    });
+    DomainReject([&] {
+        tests::PrepareLiteralTheme(Replace(source, "Theme(\"glass\"", "Palette(\"light\""));
+    });
+    DomainReject([&] {
+        tests::PrepareLiteralTheme(Replace(source, "Material(\"window\"", "Material(\"wrong\""));
+    });
+    DomainReject([&] {
+        tests::PrepareLiteralTheme(Replace(source, "Number(\"blur_radius\", value: 16)",
+                                           "Number(\"blur_radius\", value: 49)"));
     });
     const auto syntax = ParseSyntax(source, {{9}, "theme-budget.prism"});
     LiteralDomainValues values(StandardDslCatalog());
