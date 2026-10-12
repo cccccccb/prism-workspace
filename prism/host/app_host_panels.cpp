@@ -14,7 +14,8 @@ bool AppHost::Impl::StartSharedPanel(SharedPanel panel)
     const auto result =
         state.loader->Submit({ui.master_load, SharedPanelFrontendRequest(root, panel), root});
     if (result != runtime::LoadSubmitResult::Accepted) {
-        return Fail(contracts::LaunchError::RuntimeFailed, "Cannot queue shared panel preparation");
+        return MasterPreparationFailed(contracts::LaunchError::RuntimeFailed,
+                                       "Cannot queue shared panel preparation");
     }
     state.required = true;
     return true;
@@ -22,23 +23,32 @@ bool AppHost::Impl::StartSharedPanel(SharedPanel panel)
 
 void AppHost::Impl::TakeSharedPanels()
 {
-    for (auto &state : shared_panels) {
-        if (!state.loader) {
-            continue;
-        }
-        if (auto completion = state.loader->TakeCompletion()) {
-            if (completion->load != ui.master_load || failed || closed) {
+    try {
+        for (auto &state : shared_panels) {
+            if (!state.loader) {
                 continue;
             }
-            state.diagnostic = std::move(completion->diagnostic);
-            state.prepared = std::move(completion->prepared);
-            if (!state.diagnostic && !state.prepared) {
-                state.diagnostic = runtime::LoadDiagnostic{
-                    runtime::LoadStage::Semantic, {}, 0, "Missing shared panel publication"};
+            if (auto completion = state.loader->TakeCompletion()) {
+                if (completion->load != ui.master_load || failed || closed) {
+                    continue;
+                }
+                state.diagnostic = std::move(completion->diagnostic);
+                state.prepared = std::move(completion->prepared);
+                if (!state.diagnostic && !state.prepared) {
+                    state.diagnostic = runtime::LoadDiagnostic{
+                        runtime::LoadStage::Semantic, {}, 0, "Missing shared panel publication"};
+                }
+                state.loader->Stop();
+                state.loader.reset();
             }
-            state.loader->Stop();
-            state.loader.reset();
         }
+    } catch (const runtime::LoadFailure &error) {
+        MasterPreparationFailed(contracts::LaunchError::RuntimeFailed,
+                                UiFailureDetail(error.Diagnostic()));
+    } catch (const launch::LaunchFailure &error) {
+        MasterPreparationFailed(error.Code(), error.what());
+    } catch (const std::exception &error) {
+        MasterPreparationFailed(contracts::LaunchError::RuntimeFailed, error.what());
     }
 }
 

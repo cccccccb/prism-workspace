@@ -20,15 +20,29 @@ layout.prism、ui/、player.so 和 assets/catalog.json；其余应用使用同�
 | --- | --- | --- |
 | AppHost 构造 | 配置与生命周期数据；不构造 ClientApplication | 不主动创建线程/Wayland/EGL；完整 seed/pool 边界见 LAUNCHER_WORKER_POOL.md |
 | PrepareFrontend | 构造字体命令渲染器和懒启动资源调度句柄 | 必须在最终 worker 中执行，随后不再 fork 应用 |
+| PrepareDriver（可选） | 在最终待命 Host 中查询 EGL client extensions，准备进程驱动库 | 仅在前端准备后、绑定前调用；不创建连接、Display、Context、WSI 或可见窗口 |
 | 初始主题安装 | 校验并保存 ThemeSnapshot，向 launcher ACK 当前 generation | 生产 worker 在主题确认前不能 Bind；不创建 Wayland/GPU 对象 |
 | Bind | 固定包/实例与资源根；解析轻量 Preview，或排队无 Preview 的 Master | 单个 worker 一生只允许绑定一次 |
 | 首次 configure/绘制 | 初始化该 surface 的 EGL/GLES/Ganesh，按 configure 尺寸布局 | GPU 和协议对象仅属于此实例 |
 | 业务初始化 | 快速 dlopen/create；通过 work 准备，owner 完成回调更新绑定及 Ready | 有 Preview 时先等其实际呈现，才加载业务模块 |
 | 运行/关闭 | host Pump、动作、定时回调；先取消/join 业务工作，再 destroy/卸载模块与销毁前端 | 模块另起的私有线程也必须在 destroy 中停止 |
 
-PrepareFrontend 当前预热字体、资源调度句柄与主题，工作线程按需启动，尚未预热 EGL/GPU。第三步已接入真正待命池，由最终 worker 自身调用此阶段；见 LAUNCHER_WORKER_POOL.md。完整硬件性能与最优池容量仍需后续测量。
+PrepareFrontend 预热字体、资源调度句柄与主题，工作线程按需启动。生产 worker 随后显式
+调用 PrepareDriver，再发送 WorkerReady；现有 preparation_ns 包含两段成本。驱动准备
+返回 false 不使 Host 失败、不阻止后续冷 Bind；同一 Host 仅尝试一次，重复调用保留原
+结果与耗时，绑定/失败/关闭后拒绝。直接 Bind 不隐式做这次可选预热。这里准备的是进程
+库，不代表 EGLContext/GPU 或应用已 Ready；真实连接、Context/Ganesh/WSI 继续由
+render owner 创建与回收。每个独立 spawn 的 Host 自己执行，不依赖 launcher 的地址空间。
+完整硬件性能与最优池容量仍需实测，见 LAUNCHER_WORKER_POOL.md 和 D8 分项记录。
 
 ## 3. Preview、Master 与就绪
+
+当前 Master 纯 CPU 准备在 Preview 的 SDK Scene 安装事务 Committed、不可变绘制包已
+发布后派发，可与 EGL/首次 Render 重叠；不是等待成功像素提交后才派发。不能在 Preview
+事务 Pending 时开始新的 UiLoad。Master 安装仍等 Preview 实际 presented；提前准备的
+失败也经过该门禁，不撤销尚未提交的 Preview。Feedback 模板可以一起提前准备，GPU、
+Scene 替换、业务加载/create 与输入采用不进入加载任务。无 Preview 包仍直接异步派发。
+详细边界与本轮验证见 [D8 分项记录](DSL_D8_VALIDATION.md)。
 
 Preview 与 Master 使用同一个 Wayland surface/EGL 上下文。Preview 实际呈现后，host 替换 Scene，再执行业务 create；同步绑定更新延迟到下一次 Pump 合并提交，避免逐个绑定触发半初始化界面。Scene 替换失败保留旧 Scene 并报告失败，不重建窗口。已经解码的共用图片会重新关联到新 Scene。Preview 和 Master 都使用 host 当前快照；主题切换更新保留的 Scene，不走这条 UI 替换路径。
 

@@ -7,19 +7,51 @@ using namespace host_detail;
 
 bool AppHost::Impl::StartMasterPreparation()
 {
-    if (ui.master_load.owner || failed || closed) {
+    if (ui.master_load.owner || master_preparation_failure || failed || closed) {
         return !failed && !closed;
     }
-
-    ui.master_load = frontend->BeginUiLoad();
-    startup.master_queued_ns = MonotonicNs();
-    const auto result = master_loader->Submit(
-        {ui.master_load, PackageFrontendRequest(*package, package->manifest.master, "master"),
-         package->root});
-    if (result != runtime::LoadSubmitResult::Accepted) {
-        return Fail(contracts::LaunchError::RuntimeFailed, "Cannot queue Master preparation");
+    if (package->manifest.preview && !preview_installed) {
+        return true;
     }
-    return StartSharedPanel(SharedPanel::Feedback);
+
+    try {
+        ui.master_load = frontend->BeginUiLoad();
+        startup.master_queued_ns = MonotonicNs();
+        const auto result = master_loader->Submit(
+            {ui.master_load, PackageFrontendRequest(*package, package->manifest.master, "master"),
+             package->root});
+        if (result != runtime::LoadSubmitResult::Accepted) {
+            return MasterPreparationFailed(contracts::LaunchError::RuntimeFailed,
+                                           "Cannot queue Master preparation");
+        }
+        return StartSharedPanel(SharedPanel::Feedback);
+    } catch (const runtime::LoadFailure &error) {
+        return MasterPreparationFailed(contracts::LaunchError::RuntimeFailed,
+                                       UiFailureDetail(error.Diagnostic()));
+    } catch (const launch::LaunchFailure &error) {
+        return MasterPreparationFailed(error.Code(), error.what());
+    } catch (const std::exception &error) {
+        return MasterPreparationFailed(contracts::LaunchError::RuntimeFailed, error.what());
+    }
+}
+
+bool AppHost::Impl::MasterPreparationFailed(contracts::LaunchError error, std::string detail)
+{
+    if (package && package->manifest.preview && !ui.preview_presented && !failed && !closed) {
+        // Early CPU failures must not cancel a committed Preview before its
+        // first presentation. Release preparation work while that frame lives.
+        if (!master_preparation_failure) {
+            master_preparation_failure = MasterPreparationFailure{error, std::move(detail)};
+            if (master_loader) {
+                master_loader->Cancel(ui.master_load);
+            }
+            master_completion.reset();
+            StopSharedPanels();
+        }
+        return true;
+    }
+
+    return Fail(error, std::move(detail));
 }
 
 void AppHost::Impl::UiSubmitted(runtime::UiLoadId load)
@@ -31,29 +63,31 @@ void AppHost::Impl::UiSubmitted(runtime::UiLoadId load)
     if (!startup.preview_submitted_ns) {
         startup.preview_submitted_ns = MonotonicNs();
     }
-
-    // Only dispatch pure CPU work here. Installation never runs inside a
-    // Wayland submission callback, and the completion FD is already polled.
-    try {
-        StartMasterPreparation();
-    } catch (const std::exception &error) {
-        Fail(contracts::LaunchError::RuntimeFailed, error.what());
-    }
 }
 
 void AppHost::Impl::TakeMasterCompletion()
 {
-    while (auto completion = master_loader->TakeCompletion()) {
-        if (completion->load != ui.master_load || failed || closed) {
-            continue;
+    try {
+        while (auto completion = master_loader->TakeCompletion()) {
+            if (completion->load != ui.master_load || master_preparation_failure || failed ||
+                closed) {
+                continue;
+            }
+            ui.read_us = completion->timings.read_us;
+            ui.prepare_us = completion->timings.prepare_us;
+            ui.master_prepared = completion->prepared.has_value();
+            if (ui.master_prepared) {
+                startup.master_prepared_ns = MonotonicNs();
+            }
+            master_completion = std::move(completion);
         }
-        ui.read_us = completion->timings.read_us;
-        ui.prepare_us = completion->timings.prepare_us;
-        ui.master_prepared = completion->prepared.has_value();
-        if (ui.master_prepared) {
-            startup.master_prepared_ns = MonotonicNs();
-        }
-        master_completion = std::move(completion);
+    } catch (const runtime::LoadFailure &error) {
+        MasterPreparationFailed(contracts::LaunchError::RuntimeFailed,
+                                UiFailureDetail(error.Diagnostic()));
+    } catch (const launch::LaunchFailure &error) {
+        MasterPreparationFailed(error.Code(), error.what());
+    } catch (const std::exception &error) {
+        MasterPreparationFailed(contracts::LaunchError::RuntimeFailed, error.what());
     }
 }
 
@@ -62,7 +96,15 @@ bool AppHost::Impl::InstallMaster()
     if (failed || closed) {
         return false;
     }
-    if (!master_completion || (package->manifest.preview && !ui.preview_presented)) {
+    if (package->manifest.preview && !ui.preview_presented) {
+        return true;
+    }
+    if (master_preparation_failure) {
+        const auto failure = std::move(*master_preparation_failure);
+        master_preparation_failure.reset();
+        return Fail(failure.error, failure.detail);
+    }
+    if (!master_completion) {
         return true;
     }
     const auto &completion = *master_completion;

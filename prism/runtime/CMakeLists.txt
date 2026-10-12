@@ -218,7 +218,7 @@ add_library(prism_dsl_module STATIC
     dsl_module_json.cpp dsl_module_index.cpp dsl_module_retention.cpp dsl_module_graph.cpp dsl_module_scope.cpp
     dsl_module_lock.cpp dsl_module_lock_json.cpp dsl_module_lock_validate.cpp)
 target_link_libraries(prism_dsl_module PUBLIC prism_dsl_syntax prism_dsl_schema
-    PRIVATE nlohmann_json::nlohmann_json OpenSSL::Crypto)
+    PRIVATE nlohmann_json::nlohmann_json OpenSSL::Crypto Threads::Threads)
 target_compile_features(prism_dsl_module PUBLIC cxx_std_20)
 
 # Immutable module semantics; lowering/template expansion is a separate stage.

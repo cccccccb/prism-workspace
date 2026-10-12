@@ -344,8 +344,24 @@ void to_json(Json &json, const CatalogSnapshot &snapshot)
 }
 } // namespace
 
+class CatalogDigestAccess {
+public:
+    static ContentDigest Get(const FrozenCatalog &catalog)
+    {
+        std::call_once(catalog.content_digest_once_, &CatalogDigestAccess::Initialize, &catalog);
+        return {catalog.content_digest_};
+    }
+
+private:
+    static void Initialize(const FrozenCatalog *catalog)
+    {
+        const auto digest = DigestContent(Json(CatalogSnapshot{*catalog}).dump());
+        catalog->content_digest_ = digest.bytes;
+    }
+};
+
 ContentDigest CatalogContentDigest(const FrozenCatalog &catalog)
 {
-    return DigestContent(Json(CatalogSnapshot{catalog}).dump());
+    return CatalogDigestAccess::Get(catalog);
 }
 } // namespace prism::runtime

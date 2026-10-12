@@ -135,27 +135,33 @@ MemoryPoint Memory()
 }
 
 struct Milestones {
-    std::uint64_t bind_ns{}, master_queued_ns{}, preview_submitted_ns{}, preview_presented_ns{},
-        master_prepared_ns{}, master_installed_ns{}, master_submitted_ns{}, master_presented_ns{},
-        backend_ready_ns{}, deferred_complete_ns{};
-    std::uint64_t frontend_prepare_us{}, preview_prepare_us{}, module_load_us{}, module_create_us{},
-        pump_processing_count{}, pump_processing_total_us{}, pump_processing_max_us{};
+    std::uint64_t bind_ns{}, master_queued_ns{}, preview_installed_ns{}, preview_submitted_ns{},
+        preview_presented_ns{}, master_prepared_ns{}, master_installed_ns{}, master_submitted_ns{},
+        master_presented_ns{}, backend_ready_ns{}, deferred_complete_ns{};
+    std::uint64_t frontend_prepare_us{}, preview_prepare_us{}, driver_prepare_us{},
+        module_load_us{}, module_create_us{}, pump_processing_count{}, pump_processing_total_us{},
+        pump_processing_max_us{};
     std::uint64_t egl_init_us{}, ganesh_init_us{}, first_submit_build_us{}, first_render_us{},
         first_swap_us{};
+    std::uint64_t pump_wall_total_ns{}, pump_wait_total_ns{}, pump_cpu_total_ns{},
+        pump_cpu_sample_count{}, pump_poll_count{}, pump_zero_timeout_polls{};
+    bool driver_preparation_attempted{}, driver_preparation_ready{};
 };
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Milestones, bind_ns, master_queued_ns, preview_submitted_ns,
-                                   preview_presented_ns, master_prepared_ns, master_installed_ns,
-                                   master_submitted_ns, master_presented_ns, backend_ready_ns,
-                                   deferred_complete_ns, frontend_prepare_us, preview_prepare_us,
-                                   module_load_us, module_create_us, pump_processing_count,
-                                   pump_processing_total_us, pump_processing_max_us, egl_init_us,
-                                   ganesh_init_us, first_submit_build_us, first_render_us,
-                                   first_swap_us)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(
+    Milestones, bind_ns, master_queued_ns, preview_installed_ns, preview_submitted_ns,
+    preview_presented_ns, master_prepared_ns, master_installed_ns, master_submitted_ns,
+    master_presented_ns, backend_ready_ns, deferred_complete_ns, frontend_prepare_us,
+    preview_prepare_us, driver_prepare_us, module_load_us, module_create_us, pump_processing_count,
+    pump_processing_total_us, pump_processing_max_us, egl_init_us, ganesh_init_us,
+    first_submit_build_us, first_render_us, first_swap_us, pump_wall_total_ns, pump_wait_total_ns,
+    pump_cpu_total_ns, pump_cpu_sample_count, pump_poll_count, pump_zero_timeout_polls,
+    driver_preparation_attempted, driver_preparation_ready)
 
 Milestones Observe(const Startup &stats)
 {
     return {stats.bind_ns,
             stats.master_queued_ns,
+            stats.preview_installed_ns,
             stats.preview_submitted_ns,
             stats.preview_presented_ns,
             stats.master_prepared_ns,
@@ -166,6 +172,7 @@ Milestones Observe(const Startup &stats)
             stats.deferred_complete_ns,
             stats.frontend_prepare_us,
             stats.preview_prepare_us,
+            stats.driver_prepare_us,
             stats.module_load_us,
             stats.module_create_us,
             stats.pump_processing_count,
@@ -175,8 +182,23 @@ Milestones Observe(const Startup &stats)
             stats.ganesh_init_us,
             stats.first_submit_build_us,
             stats.first_render_us,
-            stats.first_swap_us};
+            stats.first_swap_us,
+            stats.pump_wall_total_ns,
+            stats.pump_wait_total_ns,
+            stats.pump_cpu_total_ns,
+            stats.pump_cpu_sample_count,
+            stats.pump_poll_count,
+            stats.pump_zero_timeout_polls,
+            stats.driver_preparation_attempted,
+            stats.driver_preparation_ready};
 }
+
+struct PumpSample {
+    std::uint64_t wall_ns{}, wait_ns{}, cpu_ns{}, poll_count{}, zero_timeout_polls{};
+    bool cpu_sampled{};
+};
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(PumpSample, wall_ns, wait_ns, cpu_ns, poll_count,
+                                   zero_timeout_polls, cpu_sampled)
 
 struct Response {
     bool observed{}, during_pending{};
@@ -197,6 +219,7 @@ struct AppResult {
     Milestones milestones;
     Response pending_response, ready_response;
     std::vector<std::uint64_t> pump_processing_us;
+    std::vector<PumpSample> pump_samples;
     std::vector<MemoryPoint> memory;
 };
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(AppResult, app, passed, cleanup, cancelled, error, gl_renderer,
@@ -204,7 +227,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(AppResult, app, passed, cleanup, cancelled, e
                                    close_us, presentation_count, submission_count, component_count,
                                    deferred_installed, deferred_diagnostics, startup_pump_count,
                                    milestones, pending_response, ready_response, pump_processing_us,
-                                   memory)
+                                   pump_samples, memory)
 
 struct Recorder {
     std::string renderer, failure;
@@ -236,6 +259,13 @@ public:
         const auto stats = host_.GetStartupStats();
         if (stats.pump_processing_count != observed_turns_) {
             result_.pump_processing_us.push_back(stats.pump_processing_last_us);
+            result_.pump_samples.push_back(
+                {stats.pump_wall_last_ns, stats.pump_wait_last_ns, stats.pump_cpu_last_ns,
+                 stats.pump_poll_count - poll_count_, stats.pump_zero_timeout_polls - zero_polls_,
+                 stats.pump_cpu_sample_count != cpu_samples_});
+            poll_count_ = stats.pump_poll_count;
+            zero_polls_ = stats.pump_zero_timeout_polls;
+            cpu_samples_ = stats.pump_cpu_sample_count;
             observed_turns_ = stats.pump_processing_count;
         }
         Require(!wake.front().revents, "Real demo startup/control deadline exceeded");
@@ -281,7 +311,7 @@ private:
     Host &host_;
     Sources &sources_;
     AppResult &result_;
-    std::uint64_t observed_turns_{};
+    std::uint64_t observed_turns_{}, poll_count_{}, zero_polls_{}, cpu_samples_{};
 };
 
 struct Input {
@@ -319,6 +349,7 @@ void AppThread(const Input &input, unsigned app, bool exercise_pending, AppResul
         if (input.warm) {
             const auto start = Now();
             Require(host.PrepareFrontend(), "Real demo frontend prewarm failed");
+            Require(host.PrepareDriver(), "Real demo optional driver preparation unavailable");
             result.prewarm_us = (Now() - start) / 1000;
         }
         result.request_ns = Now();
@@ -355,18 +386,26 @@ void AppThread(const Input &input, unsigned app, bool exercise_pending, AppResul
         const auto ui = host.GetUiState();
         result.milestones = Observe(host.GetStartupStats());
         const auto &times = result.milestones;
-        Require(times.bind_ns && times.preview_submitted_ns && times.preview_presented_ns &&
-                    times.master_queued_ns && times.master_prepared_ns &&
-                    times.master_installed_ns && times.master_submitted_ns &&
-                    times.master_presented_ns && times.backend_ready_ns &&
-                    times.deferred_complete_ns,
+        Require(times.pump_cpu_sample_count == times.pump_processing_count &&
+                    times.pump_wall_total_ns >= times.pump_wait_total_ns &&
+                    times.pump_poll_count >= times.pump_zero_timeout_polls,
+                "Owner timing samples are incomplete or inconsistent");
+        Require(times.bind_ns && times.preview_installed_ns && times.preview_submitted_ns &&
+                    times.preview_presented_ns && times.master_queued_ns &&
+                    times.master_prepared_ns && times.master_installed_ns &&
+                    times.master_submitted_ns && times.master_presented_ns &&
+                    times.backend_ready_ns && times.deferred_complete_ns,
                 "Real demo lacks a required owner-observed startup milestone");
-        Require(times.preview_submitted_ns <= times.master_queued_ns &&
+        Require(times.preview_installed_ns <= times.master_queued_ns &&
+                    times.master_queued_ns <= times.preview_submitted_ns &&
                     times.preview_presented_ns <= times.master_installed_ns &&
                     times.master_prepared_ns <= times.master_installed_ns &&
                     times.master_installed_ns <= times.master_submitted_ns &&
                     times.master_submitted_ns <= times.master_presented_ns,
                 "Real demo startup milestones violate pipeline ordering");
+        Require(times.driver_preparation_attempted == input.warm &&
+                    times.driver_preparation_ready == input.warm,
+                "Driver preparation does not match the requested lifecycle");
         result.gl_renderer = recorder.renderer;
         result.presentation_count = ui.presentation_count;
         result.submission_count = ui.submission_count;

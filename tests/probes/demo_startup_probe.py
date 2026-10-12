@@ -64,14 +64,25 @@ def metrics(app):
     stats = app["milestones"]
     result = {"prewarm_us": app["prewarm_us"], "close_us": app["close_us"],
               "frontend_prepare_us": stats["frontend_prepare_us"],
+              "driver_prepare_us": stats["driver_prepare_us"],
               "preview_prepare_us": stats["preview_prepare_us"],
               "module_load_us": stats["module_load_us"],
               "module_create_us": stats["module_create_us"],
               "pump_processing_max_us": stats["pump_processing_max_us"]}
+    for key in ("pump_wall_total_ns", "pump_wait_total_ns", "pump_cpu_total_ns",
+                "pump_cpu_sample_count", "pump_poll_count", "pump_zero_timeout_polls"):
+        result[key] = stats[key]
+    samples = app["pump_samples"][:app["startup_pump_count"]]
+    result["startup_owner_cpu_us"] = (sum(row["cpu_ns"] for row in samples) / 1000
+                                      if all(row["cpu_sampled"] for row in samples) else None)
+    result["startup_owner_wall_us"] = sum(row["wall_ns"] for row in samples) / 1000
+    result["startup_owner_wait_us"] = sum(row["wait_ns"] for row in samples) / 1000
+    result["startup_zero_timeout_polls"] = sum(row["zero_timeout_polls"] for row in samples)
+    result["startup_poll_count"] = sum(row["poll_count"] for row in samples)
     for key in ("egl_init_us", "ganesh_init_us", "first_submit_build_us", "first_render_us",
                 "first_swap_us"):
         result[key] = stats[key]
-    for key in ("master_queued", "preview_submitted", "preview_presented", "master_prepared",
+    for key in ("master_queued", "preview_installed", "preview_submitted", "preview_presented", "master_prepared",
                 "master_installed", "master_submitted", "master_presented", "backend_ready",
                 "deferred_complete"):
         timestamp = stats[key + "_ns"]
@@ -151,7 +162,7 @@ def aggregate(records):
 
 def environment(build):
     result = {"kernel": platform.uname()._asdict(), "build": str(build),
-              "cache_policy": "No OS page/GPU cache purge; cold means unprepared AppHost",
+              "cache_policy": "No OS page/GPU cache purge; cold means unprepared AppHost; warm prepares CPU frontend and optional process driver libraries",
               "selected_environment": {key: os.environ.get(key) for key in
                                        ("WLR_RENDER_DRM_DEVICE", "EGL_PLATFORM", "MESA_LOADER_DRIVER_OVERRIDE")}}
     cache = build / "CMakeCache.txt"
@@ -160,6 +171,16 @@ def environment(build):
         result["build_configuration"] = [line for line in cache.read_text().splitlines()
                                            if line.startswith(keys)]
     return result
+
+
+def write_report(report, evidence):
+    report["summary"] = aggregate(report["runs"])
+    # Full per-Pump samples already live in the referenced native JSON files.
+    # Duplicating them in the aggregate can exceed a bounded runner's file cap.
+    for record in report["runs"]:
+        record.pop("native", None)
+    (evidence / "startup-report.json").write_text(json.dumps(report, indent=2) + "\n",
+                                                encoding="utf-8")
 
 
 def run(build, evidence, rounds):
@@ -171,7 +192,7 @@ def run(build, evidence, rounds):
               "memory": "PSS is sampled shared-process high-water, not per-app unique GPU or physical memory",
               "responsiveness": "Separate first-round supplementary host; natural pending only; no pointer/input latency claim",
               "sample_cpu": "Whole timed owner lifecycle including prewarm, final content verification and Close; excludes auxiliary response/cancel",
-              "timing": "Pump processing excludes actual blocked poll wait, includes dispatch/render and descheduling; not pure CPU or GPU duration"}
+              "timing": "Pump wall minus same-owner poll wall is processing elapsed, including descheduling outside poll; CPU is CLOCK_THREAD_CPUTIME_ID, render/GPU waits remain separate"}
     configurations = list(itertools.product((1, 2), (False, True), (1, 2)))
     try:
         with tempfile.TemporaryDirectory(prefix="prism-real-music-") as runtime:
@@ -202,6 +223,7 @@ def run(build, evidence, rounds):
                             record = {"trial": trial, "workers": workers, "warm": warm,
                                       "app_count": apps, "hardware_before": hardware()}
                             native_path = evidence / (stem + ".json")
+                            record["native_file"] = native_path.name
                             command = [str(build / "tests/demo_startup_probe"), env["WAYLAND_DISPLAY"],
                                        str(build / "share/prism/apps/demo_player"), str(workers),
                                        str(int(warm)), str(apps), "1", str(native_path), str(int(trial == 0))]
@@ -231,9 +253,7 @@ def run(build, evidence, rounds):
         report["error"] = str(error)
     finally:
         report["hardware_end"] = hardware()
-        report["summary"] = aggregate(report["runs"])
-        (evidence / "startup-report.json").write_text(json.dumps(report, indent=2) + "\n",
-                                                      encoding="utf-8")
+        write_report(report, evidence)
     return report
 
 

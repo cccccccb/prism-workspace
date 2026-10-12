@@ -258,11 +258,12 @@ runtime::UiInstallState ClientApplication::AdvanceUiInstall(const runtime::Bindi
             }
         }
 
-        app.EnsureUiWorkBudget();
-        const auto deadline = app.owner_turn_deadline;
+        if (stage.registered < stage.images.size()) {
+            app.EnsureUiWorkBudget();
+        }
         while (stage.registered < stage.images.size() &&
                app.owner_turn_registrations < app.config.install_limits.images_per_turn &&
-               Clock::now() < deadline) {
+               Clock::now() < app.owner_turn_deadline) {
             auto &image = stage.images[stage.registered++];
             if (!app.RegisterImage(image.id)) {
                 throw std::runtime_error("Staged image registration failed");
@@ -286,6 +287,10 @@ runtime::UiInstallState ClientApplication::AdvanceUiInstall(const runtime::Bindi
             }
         }
 
+        // Waiting for an upload acknowledgement is not runnable owner work.
+        // Begin a construction budget only after those acknowledgements arrive.
+        app.EnsureUiWorkBudget();
+        const auto deadline = app.owner_turn_deadline;
         if (Clock::now() >= deadline) {
             ++app.install_stats.budget_yields;
             return runtime::UiInstallState::Pending;

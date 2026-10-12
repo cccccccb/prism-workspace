@@ -7,8 +7,10 @@
 #include "prism/runtime/dsl_identity.hpp"
 #include "prism/runtime/dsl_value_catalog.hpp"
 #include "prism/runtime/value_contract.hpp"
+#include <array>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -84,6 +86,9 @@ class CatalogBuilder;
 
 class FrozenCatalog {
 public:
+    FrozenCatalog(const FrozenCatalog &) = delete;
+    FrozenCatalog &operator=(const FrozenCatalog &) = delete;
+
     const PropertyDescriptor *FindProperty(PropertyId id) const;
     const PropertyDescriptor *FindProperty(const PropertyKey &key) const;
     const PropertyDescriptor *FindProperty(std::string_view name) const;
@@ -149,7 +154,13 @@ private:
     std::map<std::string, TypeId, std::less<>> unique_types_;
     std::map<DslProperty, PropertyId> native_properties_;
 
+    // Logical memoization only: descriptors remain immutable. The module layer
+    // computes the canonical fingerprint once; failed attempts remain retryable.
+    mutable std::once_flag content_digest_once_;
+    mutable std::array<unsigned char, 32> content_digest_{};
+
     friend class CatalogBuilder;
+    friend class CatalogDigestAccess;
 };
 
 using CatalogLease = std::shared_ptr<const FrozenCatalog>;

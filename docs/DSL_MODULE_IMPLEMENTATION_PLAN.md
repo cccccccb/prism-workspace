@@ -1669,3 +1669,211 @@ WSL 构建 **250 个 ELF**，并行复建摘要一致；专项 **10/10**，相�
 
 **下一步 D8**：在实体屏核对当前模块契约下的 Preview/Master、主题/动效和真实应用；
 收束启动/关闭/环境变化及加载成本记录，再回到材质保留层和 Glass 动画主线。
+
+## 28. D8a：实体屏、环境恢复与启动基线（2026-10-10）
+
+D7c1–D7c3 已提交为 `e683516`。WSL GCC14 ARM64 重建成功，绑定干净提交与完整指纹
+`24fb398ce70f29729afa1a8f3a69ccd6dcf9cc896e404763ec7da7351c9fd21e`，记录 250 个 ELF。
+实现范围、指标定义及剩余条件见 [D8 集成验收与成本记录](DSL_D8_VALIDATION.md)。
+
+独立 Pi tmpfs 副本通过 logind seat0/tty8 输出到 HDMI-A-2、1920×1080@60Hz，
+WM 与真实客户端首次呈现均使用 V3D 4.2.14.0。用户确认实体屏画面及 Music 播放、
+Preferences 主题、Notepad 文件面板取消/继续输入正常。临时会话最长两小时，
+未替换正式程序/服务、既有远程会话、Pi 原项目/缓存或 Windows 备份。
+
+四材质×两配色 8 组安装与 WM/客户端 generation 同步通过，应用 instance/PID 不变；
+不存在的主题拒绝并保留原状态。1080p→720p→1080p 的实际模式、BSP 与客户端尺寸恢复
+通过，最终恢复 Glass Dark。前后 77 文件、25,618,664 字节校验一致。
+
+另行完成 8 组直接 Host + 8 组生产 launcher 启动矩阵，各一轮，包含真实 Music
+Preview/Master/deferred/Ready、主题响应、取消/退出和资源回收。前后 79 文件、
+39,064,989 字节校验一致；单项只校验对应依赖。供电均为 0x50000/current_flags=0。
+实体屏及启动证据已回读 WSL；此前 82/82 证据未重复计为本轮执行。
+
+**下一步 D8b**：补足 DSL 编译、真实缓存行为和候选/安装保留字节的分项成本，映射
+并补齐 scale、加载期环境变化、关闭及材质降级的具体条件，再回到材质/GPU 保留层。
+本轮仅为受共享负载影响的一轮启动基线，不是动画 FPS、输入延迟、Tint 投影视觉或
+Glass 动画验收。文档补记在验证结束后进行，后续部署须重新绑定构建指纹。
+
+## 29. D8b1：owner 计时与上传等待（2026-10-12）
+
+按用户确认，先落地已查明的计时归属与无进展轮询问题。UI 自身 poll、Host 墙钟、
+线程 CPU 与 render owner 的 Wayland 等待分开统计；上传等待不启动空工作预算，
+已消费的 render 完成事件交回 Host 观察。控制唤醒、过期回执、取消与旧界面保留已覆盖。
+新增测试/probe 保持在 tests，不增加运行日志或版本号。
+
+WSL 全量 GCC14 ARM64 构建 251 ELF，Pi 私有副本 12/12 相关门禁通过，含真实
+Host 19 场景、Notepad 4 场景。另采三轮 24 组/36 应用，单组原生结果通过；汇总
+重复嵌入数据超过 8 MiB 而失败，失败记录保留并补做末尾全量校验，WSL 已从原始
+文件重建。测试汇总改为引用原始文件，离线重放等价，后续构建 ELF 全部相同。
+整轮 183 文件/136,389,623 字节前后一致；新口径、数据限制、指纹及 Pi 后续重启
+情况见 [D8 记录](DSL_D8_VALIDATION.md)。不是本轮新实体屏或 FPS 验收。
+
+后续固定为 **检测耗时 → 来源分析 → 用户确认 → 落地 → 相关验证**。
+新数据仍有上千次非零超时 poll；源码确认 Preview 已完成 channel 留在等待集合，
+又接收 scheduler 容量通知的路径。当时建议先收尾 Preview 编译会话，随后用户确认，
+已在 D8b2 实施；不把残余循环都归因于图片上传或 Parser。
+
+## 30. D8b2：Preview 通道收尾与下一项成本（2026-10-12）
+
+Preview 编译终态结果取出后，停止并释放一次性 loader，使它退出容量通知和等待集合。
+有效发布结果独立保活至 staged install，失败/取消/过期身份仍按原规则处理。
+Master/deferred/待准入 channel 保留容量通知，不增加固定 sleep 或改变并发/预算默认值。
+
+WSL GCC14 ARM64 全量 **253 ELF**；Pi **14/14 功能门禁**通过，包括生命周期 6 场景、
+真实 Wayland/V3D Host 19 场景与 Notepad 4 场景。另行完成三轮 **24 组/36 应用**启动
+矩阵与串行 CPU 成本 45 单元/9 对 Catalog；本轮 target 汇总实际写入成功。
+186 文件/155,175,686 字节前后全量校验一致，单项仅检查依赖，供电均 0x0。
+失败夹具及修正记录保留；未修改正式桌面/原项目/缓存/备份，不是新视觉或动画 FPS 验收。
+
+单应用启动前缀 poll 中位从前轮 1161–2177 到本轮 86–93；两轮不是随机 A/B。
+下一项确认来源：SDK Catalog 摘要/空索引 CPU 中位均约 **18.64ms**，每轮 15 个前端
+单元重复建立索引。相同入口重复准备、EGL/首次 Render 是后续候选，来源复核仍保留。
+
+**当时提出 D8b3，用户随后确认**：在冻结 Catalog 实例上关联线程安全的惰性摘要复用，保留 canonical
+字节、注册变更敏感性、异常与层间依赖；先验证并发/变更/扩展/内容锁，再同配置复测。
+本批 D8b2 未实施摘要缓存或模板缓存；D8b3 见下一节。
+指标定义、分项数值与确定方案见 [D8 记录](DSL_D8_VALIDATION.md)。
+
+冻结指纹：fbcc077b6c302d09da115b01dc575bb25f93f70949136b3f9e080a09604fbeeb。
+报告：/home/ss/build/prism/validation/owner-cost-fbcc077b6c302d09-20261012T023325Z/REPORT.md。
+文档在验证后补记，后续新部署须重建绑定完整指纹。
+
+## 31. D8b3：Catalog 摘要复用完成，组件缓存暂缓（2026-10-12）
+
+按用户确认，在每个 `FrozenCatalog` 内保存固定摘要及 once 状态，module 层首次计算
+成功才发布；同实例并发读取复用、异常可重试，新冻结实例彼此隔离。保留 canonical
+JSON/SHA、注册敏感性和层间依赖，不改变来源复核、内容锁、调度/预算或版本。
+契约见 [类型注册](DSL_TYPE_REGISTRY_DESIGN.md)，详细记录见 [D8 第 9 节](DSL_D8_VALIDATION.md)。
+
+WSL GCC14 ARM64 全量 **254 ELF**，Pi **32/32 相关功能门禁**（30 CPU/SDK、
+真实 Wayland/V3D Host 19 场景、Notepad 4 场景）通过。另行完成三轮 **24 组/36 应用**
+及 CPU **45 单元/9 对 Catalog**；runner 合计 34/34。旧冻结副本同配置基线与 WSL
+新构建并行，旧 186 文件/155,175,686 字节、新 204 文件/190,931,262 字节前后一致。
+单项只检查依赖，供电均 0x0，证据已回读。规范检查通过，测试/probe 不进入生产包。
+
+重复摘要 CPU 中位 **18.598ms → 0.945µs**，首次摘要仍有 **25.253ms** 的单次成本。
+15 单元任务 CPU 合计 **444.40–447.38ms → 88.05–90.39ms**；双 worker 未准备的单应用
+请求→Master 中位 **545.62ms → 361.87ms**。相邻顺序采样，不是随机 A/B 或动画 FPS。
+
+**组件缓存当前暂缓**：剩余重复 critical 编译 CPU 中位上界 18.42ms、deferred 4.04ms；
+角色锁、Provider 实例、保留预算和共享取消均不能直接复用旧完整输出。
+下一轮先拆 EGL 初始化约 97ms 与首次 Render 约 92ms 的 CPU/驱动/等待来源，
+再形成可实施方案供用户确认；不直接改变 GPU 策略。
+
+冻结指纹：0b11d2874989d20016bee9c8023f3ebf85825c8e76ae6a94b612cd63d1ccba22。
+报告：/home/ss/build/prism/validation/owner-cost-0b11d2874989d200-20261012T025648Z/REPORT.md。
+正式桌面/原项目/缓存/备份未修改。文档补记后保存非 Markdown 输入不变证明，
+后续新部署仍须重建绑定完整当前指纹。
+
+## 32. D8b4：EGL/Preview 首帧来源已拆，待用户确定下一项（2026-10-12）
+
+只做诊断与设计，未修改生产优化逻辑。WSL 复用 D8b3 冻结对象/静态库，重新链接
+仓库外测试包装，Pi 私有 Wayland/V3D 执行主轮 7 组/8 应用、缓存与 trace 4 组/4 应用。
+这两轮供电均 0x0；整轮 33 文件前后校验一致，单项只校验依赖，归档已回读。
+错误 socket 的 0 应用失败轮保留，不能计作通过。不是全量项目重建或动画 FPS 验收。
+
+单应用三次中位：首次 GetDisplay **53.970ms 墙钟/53.721ms CPU**，Initialize
+**35.313/24.160ms**；trace 确认 GetDisplay 内加载 Mesa/Gallium/LLVM 等依赖，
+不能据文件名把全部 CPU 归为某个库。后续 MakeCurrent 约 7µs，当前不优先。
+
+第一次 Render 是 **Preview**：**93.453ms 墙钟/89.559ms CPU**，其中 flushAndSubmit
+**84.381/80.562ms**，内含 36 次 CompileShader 和 18 次 LinkProgram，合计约 37.468ms
+CPU。嵌套项不相加，异步 submit 不代表 GPU 完成；剩余 CPU 不统称 SkSL。
+仅换新的私有 native cache 后首帧 **242.716/239.084ms**，证实已有 Mesa cache 的影响。
+
+另做 client-extension 查询入口 4 组/4 应用：三个启动前查询成功，不创建 Context/WSI，
+后续 GetDisplay 约 0.118–0.202ms；查询自身约 132–134ms。**该轮有当前 0x50005 告警**，
+按用户既有允许继续的授权执行，只用作入口证据，不与无告警轮次计算净收益。
+
+候选顺序供用户选择：A 每个空闲独立 Host 显式准备驱动库；B 在 Preview **SDK Scene
+安装事务完成后**提前派发 Master 纯 CPU 准备，保留真实 presented 安装门禁；
+C 核实 capability 后使用有限 Skia PersistentCache；D 再拆安装链/重复图片派生成本。
+A/B 前移或重叠工作，不消除 CPU；C 的 source/binary 命中收益不同。组件缓存继续暂缓。
+**下一步必须先由用户确定方案，再实施和针对验证**，详见 [D8 第 10 节](DSL_D8_VALIDATION.md)。
+
+报告：/home/ss/build/prism/validation/gpu-cost-7147813ea95874df-20261012T032014Z/REPORT.md。
+生产输入沿用 D8b3 冻结身份，诊断有独立链接身份；正式服务/项目/缓存/备份未修改。
+
+## 33. D8b5：实施 A/B，C 暂缓（2026-10-12）
+
+用户确认 A 每个 idle Host 显式准备驱动库、B Preview Scene 安装完成后提前派发
+Master 纯 CPU 准备。新增 PrepareDriver 为可选幂等阶段，纳入 WorkerReady 准备时间，
+不创建 Context/窗口，失败保留冷初始化。B 保留 Preview presented 安装门禁，并把
+新的提前失败暂存到该门禁后；无 Preview 的失败保持立即报告。来源、预算、线程归属、
+控制优先和 deferred 门禁不改变，不增加版本号或实施 C。
+
+WSL 增量构建完成全部目标，记录 256 ELF；旧 D8b3 冻结基线与构建并行。Pi **17/17**
+专项条目通过：13 个 CPU/SDK、真实 Host 19 场景、Notepad 4 场景及两个成本探针。
+每份新旧载荷各采直接启动 7 组/8 应用与生产池 6 组/6 应用，prime 单列；整轮前后
+全量/单项依赖验证通过，采样时不哈希，全部私有进程回收并回读证据。
+
+Master 提前派发和呈现门禁已由真实顺序验证。待命 PSS 约 4.61 → 19.31 MiB；
+驱动查询成本移到请求前，不代表消除。生产池混合中位变慢，但较慢样本有当前电源
+告警，只有一对无当前告警样本；不能宣称稳定提速或据此判回退。补池与首帧确有并行，
+本批不改变策略，C 保留待讨论。实际结果、限制与证据见 [D8 第 11 节](DSL_D8_VALIDATION.md)。
+
+## 34. D8b6：完整流程测量与下一方案确认（2026-10-12）
+
+沿用 D8b5 冻结生产输入，仅增加仓库外诊断与文档，没有实现下一生产优化。Pi 私有
+Wayland/V3D 实测 direct 24 组/36 应用、生产 launcher 24 组/36 应用，以及 GPU/安装
+配对分项 14 组/16 应用，共 **62 组/88 应用**；另外三个 prime 单列。两个计时轮串行，
+WSL 测试包装交叉构建与 Pi 主矩阵并行；整轮前后 37/38 文件一致，单项仅校验依赖。
+全部私有进程回收，原始事件与证据回读 WSL；当前告警变化样本单独分层。
+
+无当前告警端点的 direct 2 workers 单应用，请求→Preview 冷/预准备约 **231/162ms**，
+请求→Master 约 **336/270ms**。完整新进程→Master 都约 393–394ms，说明准备前移，
+没有消除总工作。生产 pool0/pool1 请求→Preview 约 **282/223ms**，Ready 约 **330/264ms**；
+Ready 不是 MasterPresented。双应用并发和补池仍有竞争，不据小样本增大池或 worker。
+
+已确定优先来源：首 Preview Render 约 **93ms 墙钟/90ms CPU**，program 构造约
+58ms CPU。GLSL/binary cache 可触及的 program 内工作上界分别约 **16.6/53.2–53.5ms
+CPU**，不等于净收益。10 个实际 GL Context 均确认 binary 能力，尚无 PersistentCache。
+Master 安装约 **53ms 墙钟/12.6ms owner CPU**；首上传等待由 render owner 前一帧覆盖，
+最后 ACK→Link 仅约 0.10ms，不能再归因空轮询。重复图片、候选构造重叠和二次 Build
+分别记录，未改代码。详见 [D8 第 12 节](DSL_D8_VALIDATION.md)。
+
+**待用户确认：优先做 C 的有限外部缓存实验**，比较无缓存/GLSL/backend binary 的冷
+miss、同进程新 Context 与跨进程 hit、拒绝/损坏恢复及净 CPU/墙钟/PSS/字节成本；
+然后再决定生产接入。安装链候选构造与 ACK 等待重叠（约 8.5ms 现有墙钟上界）和
+不可变解码结果复用留作后续。组件缓存、GPU 提交策略、池容量不扩展。
+
+生产身份仍为 `6b9c3d5f654d2a510d50dd069ad2f1f5591790b7394a52e62c82c1dcb5160120`，
+基于 e683516 的未提交工作区；1,163 个非 Markdown 输入复核一致，不冒用补记文档
+后的全源码指纹。主报告：
+`/home/ss/build/prism/validation/flow-cost-8da769585237f5a5-20261012T042919Z/REPORT.md`。
+不是新的全项目构建/全历史回归、实体屏或动画 FPS 验收，正式服务/项目/缓存/会话/
+备份未改。后续新部署须重新绑定完整当前源码。
+
+## 35. D8b7：C 缓存对照完成，生产接入暂缓（2026-10-12）
+
+按用户确认，在仓库外完成有限 Skia PersistentCache 包装，WSL GCC14 ARM64 重链接
+冻结生产对象/库。Pi 私有 Wayland/V3D **28 组/31 应用**与单列 prime 全部通过：
+三轮 none/GLSL/binary miss→跨进程 hit，三个 original 控制，同进程两次全新不共享
+Context，以及三类坏条目/驱动 binary 拒绝恢复。没有修改生产或正式桌面。
+
+全部供电端点读取成功、current_flags=0；35 文件/28,436,920 字节整轮前后相同，
+单项仅核对依赖，计时不哈希。原始 JSON/events/log/Prism blob 已回读校验 472 文件，
+重复 Mesa 副本不归档，seed inventory 保留；首次导出界限失败保留，无须重跑目标。
+
+首 Preview Render CPU 中位 none **87.61ms**、GLSL hit **75.74ms**、binary hit
+**73.89ms**。binary 的 program 工作降得更多，但装载本身约 **18.51ms CPU**，
+program 外编译成本也变高；此前 53ms 不是净收益。三轮配对 Master 改善中位 GLSL
+约 **10.71ms**、binary **9.28ms**，binary 有一次墙钟回退，不能称启动稳定优于 GLSL。
+GLSL/binary miss 首 Render CPU 分别增加约 **7.14/9.13ms**。
+
+GLSL/binary 均 24 项，文件约 **50,328/190,300 字节**，hit load CPU **2.99/4.06ms**。
+三个 binary hit 生命周期均 24/24 驱动接受，无正常回退；辅助 Copy/Mipmap shader
+绕过缓存是源码候选，尚未用栈确认，不据初始化后移假设改驱动或取消帧。
+
+**用户确认暂缓 C1，保留实验数据与候选契约**：完整启动收益约 2%/3%，且 miss 有
+额外成本，目前不优先承担生产缓存维护。GLSL provider/Skia adapter 的分层、内存
+预算、异步准备/写回、namespace 与关闭回退仅作为后续候选，未实施。
+安装构造重叠同步降低优先级。下一轮测实际交互和连续动画逐帧成本，遵循
+“测量与归因 → 方案 → 用户确认 → 实现与复测”。
+
+生产身份仍为 D8b5 `6b9c3d5f654d2a510d50dd069ad2f1f5591790b7394a52e62c82c1dcb5160120`，
+非 Markdown 输入复核 1,163 文件不变。细节见 [D8 第 13 节](DSL_D8_VALIDATION.md)。
+报告：`/home/ss/build/prism/validation/shader-cache-c4d0f96d3da23701-20261012T050748Z/REPORT.md`。
+不代表实体屏、动画 FPS、全历史回归或补记文档后的新生产构建；正式项目/服务/缓存/
+会话和备份未改。

@@ -49,14 +49,17 @@ private:
 
 class PumpProcessingTimer {
 public:
-    PumpProcessingTimer(HostStartupStats &, const ClientApplication &, const std::uint64_t &);
+    PumpProcessingTimer(HostStartupStats &, const ClientApplication &,
+                        const runtime::PollWaitStats &);
     ~PumpProcessingTimer();
 
 private:
     HostStartupStats &stats_;
     const ClientApplication &frontend_;
-    const std::uint64_t &host_wait_ns_;
-    std::uint64_t start_ns_, wait_ns_;
+    const runtime::PollWaitStats &host_wait_;
+    runtime::PollWaitStats wait_start_;
+    std::uint64_t start_ns_;
+    std::optional<std::uint64_t> cpu_start_ns_;
 };
 } // namespace host_detail
 
@@ -74,10 +77,18 @@ struct AppHost::Impl {
     std::shared_ptr<runtime::TaskScheduler> scheduler;
     std::unique_ptr<runtime::MasterLoadSession> master_loader, preview_loader;
     std::optional<runtime::MasterLoadCompletion> preview_completion;
-    bool preview_install_started{};
+    bool preview_install_started{}, preview_installed{};
     std::optional<runtime::MasterLoadCompletion> master_completion;
     bool master_install_started{}, install_advanced{};
     bool business_work_dispatched{}, business_progress{};
+    bool driver_preparation_attempted{}, driver_preparation_ready{};
+
+    struct MasterPreparationFailure {
+        contracts::LaunchError error;
+        std::string detail;
+    };
+
+    std::optional<MasterPreparationFailure> master_preparation_failure;
 
     struct SharedPanelState {
         std::unique_ptr<runtime::MasterLoadSession> loader;
@@ -112,7 +123,7 @@ struct AppHost::Impl {
     std::size_t region_batch_limit{4};
     HostUiState ui;
     HostStartupStats startup;
-    std::uint64_t wait_duration_ns{};
+    runtime::PollWaitStats wait_stats;
     std::uint64_t startup_deadline{};
     bool deferred_presentation{};
     bool configured{}, presented{}, ready{}, failed{}, bound_once{}, launch_disconnected{};
@@ -163,6 +174,7 @@ struct AppHost::Impl {
     void ValidateFileSelection(bool overwrite);
     std::string FileHomeDirectory() const;
     bool StartMasterPreparation();
+    bool MasterPreparationFailed(contracts::LaunchError, std::string);
     void UiSubmitted(runtime::UiLoadId load);
     void TakeMasterCompletion();
     void TakePreviewCompletion();

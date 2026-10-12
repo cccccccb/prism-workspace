@@ -215,7 +215,7 @@ bool AppHost::Pump(int timeout, std::span<pollfd> wake_fds)
     if (!self.package || self.failed || self.closed) {
         return false;
     }
-    PumpProcessingTimer processing_timer(self.startup, *self.frontend, self.wait_duration_ns);
+    PumpProcessingTimer processing_timer(self.startup, *self.frontend, self.wait_stats);
     try {
         UiWorkTurn work_turn(*self.frontend);
         self.frontend->PollImageResources();
@@ -302,10 +302,8 @@ bool AppHost::Pump(int timeout, std::span<pollfd> wake_fds)
                                  "Wayland/render connection failed");
             }
         } else {
-            const auto wait_started = MonotonicNs();
-            const int result = poll(descriptors.data(), descriptors.size(), wait);
+            const int result = runtime::PollWithStats(descriptors, wait, self.wait_stats);
             const int poll_error = errno;
-            self.wait_duration_ns += MonotonicNs() - wait_started;
             if (result < 0 && poll_error != EINTR) {
                 return self.Fail(contracts::LaunchError::RuntimeFailed,
                                  "Master/control completion wait failed");
@@ -412,6 +410,7 @@ void AppHost::Close()
         self.master_loader->Stop();
     }
     self.master_completion.reset();
+    self.master_preparation_failure.reset();
     self.master_loader.reset();
     self.business.reset();
     self.prepared_business.reset();

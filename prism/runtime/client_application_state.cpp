@@ -104,6 +104,11 @@ std::uint64_t ClientApplication::WaitDurationNs() const noexcept
     return impl_->platform_status.wait_duration_ns;
 }
 
+runtime::PollWaitStats ClientApplication::GetOwnerWaitStats() const noexcept
+{
+    return impl_->owner_wait_stats;
+}
+
 ClientPlatformStatus ClientApplication::GetPlatformStatus() const noexcept
 {
     return impl_->platform_status;

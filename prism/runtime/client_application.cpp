@@ -253,7 +253,11 @@ bool ClientApplication::Pump(int timeout_ms, std::span<pollfd> wake_fds)
         if (app.PollResources()) {
             timeout_ms = 0;
         }
-        app.ProcessRenderEvents(true);
+        if (app.ProcessRenderEvents(true)) {
+            // The Host must observe consumed uploads/submissions/presentations
+            // before waiting again, even when their queue FD is now drained.
+            timeout_ms = 0;
+        }
         if (app.failed || app.bridge->terminal.Reason() != runtime::TerminalReason::None ||
             app.bridge->terminal.StopRequested()) {
             app.FailFrontend();
@@ -282,9 +286,10 @@ bool ClientApplication::Pump(int timeout_ms, std::span<pollfd> wake_fds)
         sources.push_back({app.bridge->terminal.Fd(), POLLIN, 0});
         sources.insert(sources.end(), wake_fds.begin(), wake_fds.end());
 
-        const int ready =
-            poll(sources.data(), static_cast<nfds_t>(sources.size()),
-                 app.TooltipTimeoutMs(app.FeedbackTimeoutMs(app.AnimationTimeoutMs(timeout_ms))));
+        const int ready = runtime::PollWithStats(
+            sources,
+            app.TooltipTimeoutMs(app.FeedbackTimeoutMs(app.AnimationTimeoutMs(timeout_ms))),
+            app.owner_wait_stats);
         if (ready < 0 && errno != EINTR) {
             throw std::system_error(errno, std::generic_category(), "Client event poll");
         }

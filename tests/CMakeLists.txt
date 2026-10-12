@@ -495,10 +495,52 @@ if(TARGET prism_app_host_runtime)
 endif()
 
 if(TARGET prism_app_host_runtime)
+    add_executable(host_driver_prepare_test host_driver_prepare_test.cpp)
+    target_include_directories(host_driver_prepare_test PRIVATE "${CMAKE_SOURCE_DIR}/prism/host")
+    target_link_libraries(host_driver_prepare_test PRIVATE prism_app_host_runtime)
+    target_compile_options(host_driver_prepare_test PRIVATE -UNDEBUG -fno-access-control)
+    target_link_options(host_driver_prepare_test PRIVATE
+        -Wl,--wrap=eglQueryString -Wl,--wrap=eglGetDisplay -Wl,--wrap=eglInitialize
+        -Wl,--wrap=eglCreateContext -Wl,--wrap=eglCreateWindowSurface
+        -Wl,--wrap=wl_display_connect)
+    add_test(NAME host_driver_prepare_test COMMAND host_driver_prepare_test)
+    set_tests_properties(host_driver_prepare_test PROPERTIES TIMEOUT 10)
+
+    add_executable(host_pump_timing_test host_pump_timing_test.cpp)
+    target_include_directories(host_pump_timing_test PRIVATE "${CMAKE_SOURCE_DIR}/prism/host"
+        "${CMAKE_SOURCE_DIR}/prism/runtime")
+    target_link_libraries(host_pump_timing_test PRIVATE prism_app_host_runtime)
+    target_compile_options(host_pump_timing_test PRIVATE -UNDEBUG -fno-access-control)
+    add_test(NAME host_pump_timing_test COMMAND host_pump_timing_test)
+    set_tests_properties(host_pump_timing_test PROPERTIES TIMEOUT 10)
+
+    add_executable(host_preview_lifecycle_test host_preview_lifecycle_test.cpp)
+    target_include_directories(host_preview_lifecycle_test PRIVATE "${CMAKE_SOURCE_DIR}/prism/host"
+        "${CMAKE_SOURCE_DIR}/prism/runtime")
+    target_link_libraries(host_preview_lifecycle_test PRIVATE prism_app_host_runtime Threads::Threads)
+    target_compile_options(host_preview_lifecycle_test PRIVATE -UNDEBUG -fno-access-control)
+    add_test(NAME host_preview_lifecycle_test COMMAND host_preview_lifecycle_test)
+    set_tests_properties(host_preview_lifecycle_test PROPERTIES TIMEOUT 20)
+
+    add_executable(host_master_overlap_test host_master_overlap_test.cpp)
+    target_include_directories(host_master_overlap_test PRIVATE "${CMAKE_SOURCE_DIR}/prism/host"
+        "${CMAKE_SOURCE_DIR}/prism/runtime")
+    target_link_libraries(host_master_overlap_test PRIVATE prism_app_host_runtime Threads::Threads)
+    target_compile_options(host_master_overlap_test PRIVATE -UNDEBUG -fno-access-control)
+    target_link_options(host_master_overlap_test PRIVATE
+        "-Wl,--wrap=_ZN5prism3sdk22PackageFrontendRequestERKNS_6launch10AppPackageERKNS1_15PackageFrontendENSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE")
+    add_test(NAME host_master_overlap_test COMMAND host_master_overlap_test)
+    set_tests_properties(host_master_overlap_test PROPERTIES TIMEOUT 30)
+
     add_executable(demo_startup_probe probes/demo_startup_probe.cpp)
     target_link_libraries(demo_startup_probe PRIVATE prism_app_host_runtime prism_theme_compiler
         Threads::Threads nlohmann_json::nlohmann_json)
     target_compile_options(demo_startup_probe PRIVATE -UNDEBUG)
+
+    add_executable(frontend_cost_probe probes/frontend_cost_probe.cpp)
+    target_link_libraries(frontend_cost_probe PRIVATE prism_app_host_runtime
+        nlohmann_json::nlohmann_json Threads::Threads)
+    target_compile_options(frontend_cost_probe PRIVATE -UNDEBUG)
 endif()
 
 add_executable(task_scheduler_test task_scheduler_test.cpp)
@@ -1135,6 +1177,12 @@ foreach(PRISM_MODULE_TEST dsl_source_test dsl_resource_test dsl_module_graph_tes
     add_test(NAME ${PRISM_MODULE_TEST} COMMAND ${PRISM_MODULE_TEST})
     set_tests_properties(${PRISM_MODULE_TEST} PROPERTIES TIMEOUT 15)
 endforeach()
+
+add_executable(catalog_digest_cache_test catalog_digest_cache_test.cpp)
+target_link_libraries(catalog_digest_cache_test PRIVATE prism_dsl_module Threads::Threads)
+target_compile_options(catalog_digest_cache_test PRIVATE -UNDEBUG)
+add_test(NAME catalog_digest_cache_test COMMAND catalog_digest_cache_test)
+set_tests_properties(catalog_digest_cache_test PROPERTIES TIMEOUT 15)
 
 target_link_libraries(dsl_resource_test PRIVATE prism_dsl_preparation)
 

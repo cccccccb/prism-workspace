@@ -6,6 +6,7 @@ target_link_libraries(prism_module_session PUBLIC prism_launch prism_task_schedu
 if(TARGET prism_client_app)
     add_library(prism_app_host_runtime STATIC
         app_host.cpp
+        app_host_driver.cpp
         app_host_helpers.cpp
         app_host_state.cpp
         app_host_startup.cpp

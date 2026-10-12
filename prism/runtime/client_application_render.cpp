@@ -17,11 +17,13 @@ std::uint64_t OrderedInputSequence(const runtime::RenderEvent &event)
 }
 } // namespace
 
-void ClientApplication::Impl::ProcessRenderEvents(bool deliver)
+bool ClientApplication::Impl::ProcessRenderEvents(bool deliver)
 {
+    bool processed{};
     std::uint64_t processed_window_sequence{};
     std::optional<runtime::FrameOpportunityEvent> opportunity;
     while (auto event = bridge->render_events.TryPop()) {
+        processed = true;
         if (!deliver || failed || closed ||
             bridge->terminal.Reason() != runtime::TerminalReason::None) {
             continue;
@@ -122,14 +124,14 @@ void ClientApplication::Impl::ProcessRenderEvents(bool deliver)
     }
 
     if (!scene || failed || closed || bridge->terminal.Reason() != runtime::TerminalReason::None) {
-        return;
+        return processed;
     }
 
     if (opportunity) {
         HandleFrameOpportunity(*opportunity);
     }
     if (!processed_window_sequence) {
-        return;
+        return processed;
     }
 
     // A window event is not consumed by the render owner merely because its
@@ -143,6 +145,7 @@ void ClientApplication::Impl::ProcessRenderEvents(bool deliver)
         bridge->terminal.Fail(runtime::TerminalReason::CommandQueueFailure);
         throw std::runtime_error("Render input acknowledgment unavailable");
     }
+    return processed;
 }
 
 void ClientApplication::Impl::HandleWindowEvent(

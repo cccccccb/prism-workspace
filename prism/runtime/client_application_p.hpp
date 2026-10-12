@@ -133,7 +133,7 @@ struct ClientApplication::Impl {
     contracts::ResourceId RequestImage(std::set<std::uint64_t> &images,
                                        const runtime::PreparedImage &image);
     runtime::ShapedText ShapeText(std::string_view text, double size);
-    void ProcessRenderEvents(bool deliver);
+    bool ProcessRenderEvents(bool deliver);
     void CollectGestureEvents();
     void DeliverGestureEvents();
     void DeliverInteractionEvents();
@@ -220,6 +220,7 @@ struct ClientApplication::Impl {
     std::unique_ptr<StagedUiInstall> install;
     runtime::UiInstallState install_state{runtime::UiInstallState::Idle};
     runtime::UiInstallStats install_stats;
+    runtime::PollWaitStats owner_wait_stats;
     runtime::BindingValues binding_values;
     bool install_advanced_since_pump{};
     bool ui_work_turn_explicit{};

@@ -5,6 +5,7 @@
 #include "prism/contracts/theme.hpp"
 #include "prism/contracts/types.hpp"
 #include "prism/runtime/control_value.hpp"
+#include "prism/runtime/poll_wait.hpp"
 #include "prism/runtime/prepared_component.hpp"
 #include "prism/runtime/prepared_regions.hpp"
 #include "prism/runtime/property.hpp"
@@ -198,7 +199,10 @@ public:
     int PresentedCount() const; // Compatibility: swap submissions, not actual presentation.
     bool HasPresentationFeedback() const;
     int PresentationCount() const;
+    // Asynchronously observed Wayland wait on the render thread.
     std::uint64_t WaitDurationNs() const noexcept;
+    // Synchronous counters for this UI owner's event wait only.
+    runtime::PollWaitStats GetOwnerWaitStats() const noexcept;
     ClientPlatformStatus GetPlatformStatus() const noexcept;
     ClientRenderStats GetRenderStats() const;
     ClientStartupStats GetStartupStats() const noexcept;

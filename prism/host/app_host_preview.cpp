@@ -13,6 +13,12 @@ void AppHost::Impl::TakePreviewCompletion()
             startup.preview_prepare_us = result->timings.prepare_us;
             preview_completion = std::move(result);
         }
+
+        // Preview is a one-shot compilation. The published value retains its
+        // own inputs through installation; its channel must no longer watch
+        // shared scheduler capacity while Master and deferred work continue.
+        preview_loader->Stop();
+        preview_loader.reset();
     }
 }
 
@@ -48,12 +54,18 @@ bool AppHost::Impl::InstallPreview()
         return Fail(contracts::LaunchError::RuntimeFailed, UiFailureDetail(diagnostic));
     }
     preview_completion.reset();
+    preview_installed = true;
+    startup.preview_installed_ns = MonotonicNs();
     window_open = true;
     if (!frontend->HasPresentationFeedback()) {
         return Fail(contracts::LaunchError::PresentationFailed,
                     "Compositor lacks presentation-time");
     }
     Event(contracts::LaunchMilestone::RuntimeReady);
-    return true;
+
+    // BeginUiLoad retires staged candidates. Start the next generation only
+    // after the Preview transaction has committed and owns its live resources.
+    // Its pixels remain installed while the new CPU preparation runs.
+    return StartMasterPreparation();
 }
 } // namespace prism::sdk

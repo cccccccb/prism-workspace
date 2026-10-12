@@ -5,6 +5,8 @@
 #include "prism/runtime/load_plan.hpp"
 #include <chrono>
 #include <poll.h>
+#include <sys/timerfd.h>
+#include <thread>
 
 using namespace module_test;
 using namespace prism;
@@ -106,10 +108,120 @@ void CheckOwnerInstall()
     }
     assert(!impl.failed && !impl.render_owner && !impl.worker_generation);
 }
+
+struct UploadCompletion {
+    sdk::ClientRenderBridge &bridge;
+    runtime::ImageVersion version;
+
+    void operator()() const
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        assert(bridge.render_events.TryPush(runtime::ImageUploadedEvent{version}) ==
+               runtime::QueuePushResult::Accepted);
+    }
+};
+
+void CheckUploadWait(bool cancel, bool queued)
+{
+    sdk::ClientConfig config;
+    config.app_id = "upload-wait-fixture";
+    config.font_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf";
+    config.width = 200;
+    config.height = 100;
+    sdk::ClientApplication app(config);
+    auto &impl = *app.impl_;
+    impl.opened_once = true;
+    runtime::LoadDiagnostic diagnostic;
+    assert(
+        impl.InstallScene(app.BeginUiLoad(), PrepareComponent("Text(\"Live UI\")"), &diagnostic));
+    auto *const original = impl.scene.get();
+    impl.ui_configure_count = 1;
+    impl.ui_metrics = {{200, 100}, {200, 100}, 1};
+
+    const auto load = app.BeginUiLoad();
+    assert(app.StartPreparedInstall(load, Prepare("Waiting"), &diagnostic));
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(4);
+    while (!impl.install->registered) {
+        assert(std::chrono::steady_clock::now() < deadline);
+        assert(app.AdvanceUiInstall({}, &diagnostic) == runtime::UiInstallState::Pending);
+        if (!impl.install->registered) {
+            pollfd source{app.ResourceCompletionFd(), POLLIN, 0};
+            assert(poll(&source, 1, 2) >= 0);
+        }
+    }
+    const auto image = *impl.install->owned_images.begin();
+    const auto generation = impl.resources.Generation({image});
+    assert(generation && !app.UiInstallNeedsWork());
+
+    app.BeginUiWorkTurn();
+    const auto turns = app.GetUiInstallStats().turns;
+    assert(app.AdvanceUiInstall({}, &diagnostic) == runtime::UiInstallState::Pending);
+    assert(!impl.ui_work_turn_started && app.GetUiInstallStats().turns == turns);
+    assert(impl.scene.get() == original);
+
+    // A pending upload must honor a blocking owner wait and expose a caller's
+    // control descriptor. No worker, Wayland connection or GPU is opened here.
+    const int fd = timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC | TFD_NONBLOCK);
+    assert(fd >= 0);
+    itimerspec timer{};
+    timer.it_value.tv_nsec = 20000000;
+    assert(timerfd_settime(fd, 0, &timer, nullptr) == 0);
+    pollfd control{fd, POLLIN, 0};
+    const auto before = app.GetOwnerWaitStats();
+    assert(app.Pump(-1, std::span(&control, 1)));
+    assert(control.revents & POLLIN);
+    const auto after = app.GetOwnerWaitStats();
+    assert(after.count == before.count + 1 &&
+           after.zero_timeout_count == before.zero_timeout_count);
+    std::uint64_t expirations{};
+    assert(read(fd, &expirations, sizeof(expirations)) == sizeof(expirations) && expirations);
+    close(fd);
+    assert(app.EndUiWorkTurn());
+
+    // A stale upload wakes the owner but cannot admit a different generation.
+    assert(impl.bridge->render_events.TryPush(runtime::ImageUploadedEvent{
+               {{image}, generation + 1}}) == runtime::QueuePushResult::Accepted);
+    assert(app.Pump(0) && !app.UiInstallNeedsWork());
+    if (cancel) {
+        app.CancelUiLoad();
+        assert(!app.UiInstallPending() && impl.scene.get() == original);
+        assert(!impl.resources.Get({image}));
+    }
+    const runtime::ImageVersion version{{image}, generation};
+    const int guard = timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC | TFD_NONBLOCK);
+    assert(guard >= 0);
+    timer.it_value = {2, 0};
+    assert(timerfd_settime(guard, 0, &timer, nullptr) == 0);
+    pollfd guard_source{guard, POLLIN, 0};
+    const auto polls = app.GetOwnerWaitStats();
+    if (queued) {
+        assert(impl.bridge->render_events.TryPush(runtime::ImageUploadedEvent{version}) ==
+               runtime::QueuePushResult::Accepted);
+        assert(app.Pump(-1, std::span(&guard_source, 1)));
+        assert(app.GetOwnerWaitStats().zero_timeout_count == polls.zero_timeout_count + 1);
+    } else {
+        std::jthread completion(UploadCompletion{*impl.bridge, version});
+        assert(app.Pump(-1, std::span(&guard_source, 1)));
+    }
+    assert(!guard_source.revents);
+    close(guard);
+    if (cancel) {
+        assert(!impl.uploaded_image_versions.contains(image));
+        assert(impl.scene.get() == original);
+    } else {
+        assert(app.UiInstallNeedsWork());
+        assert(Finish(app, diagnostic) == runtime::UiInstallState::Committed);
+        assert(impl.installed_ui == load && impl.scene.get() != original);
+    }
+    assert(!impl.failed && !impl.render_owner && !impl.worker_generation);
+}
 } // namespace
 
 int main()
 {
     CheckOwnerInstall();
+    CheckUploadWait(false, true);
+    CheckUploadWait(false, false);
+    CheckUploadWait(true, true);
     std::cout << "SDK typed resource preload, staged install, failure origin and release passed\n";
 }

@@ -16,7 +16,13 @@
 
 首版选择提前 posix_spawn 同一个 host、由最终 worker 自行准备前端。它不采用 COW seed 继承方案，不宣称共享 live SDK/GPU 状态。posix_spawn 的 exec 发生在 worker 准备之前；已经 WorkerReady 的进程收到应用绑定后不再 exec，保留已准备的字体/资源线程/运行时映像。此选择符合修订规范允许的提前 spawn 方案。[posix_spawn(3)](https://man7.org/linux/man-pages/man3/posix_spawn.3.html)。
 
-worker 不在待命阶段解析应用 UI、加载业务模块、建立应用 Wayland surface 或创建 EGL/GPU 上下文。实际 configure/尺寸及 GPU 资源仍在绑定应用后建立。每个 worker 一生只绑定一次；业务运行或失败后进程销毁，不作为另一应用的容器重复使用。
+worker 不在待命阶段解析应用 UI、加载业务模块、建立应用 Wayland surface 或创建 EGL/GPU 上下文。
+最终 worker 在 PrepareFrontend 后显式调用可选 PrepareDriver，通过
+`eglQueryString(EGL_NO_DISPLAY, EGL_EXTENSIONS)` 准备进程驱动库；不用 constructor、
+硬编码 dlopen、占位窗口或跨线程 Context 转移。WorkerReady 的 preparation_ns 包含该
+阶段，查询失败仍可报告 CPU frontend Ready 并走原冷路径，不宣称 GPU 就绪。
+实际 configure/尺寸及 GPU 资源仍在绑定应用后建立。每个 worker 一生只绑定一次；
+业务运行或失败后进程销毁，不作为另一应用的容器重复使用。
 
 默认目标为 1 个未绑定 worker，最多 8 个总 worker；配置上限为 32。Preparing 和 Idle 都计入未绑定数量；准备中的进程不可分配。每次维护最多创建 1 个 worker，创建/准备失败设退避；分配/退出后补充，取消后多余的空闲/准备进程会收缩。总进程数到上限时请求等待，不无限创建进程。最多 64 个尚未分配请求，队列满明确返回 NoWorker。
 

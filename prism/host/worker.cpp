@@ -128,6 +128,8 @@ int RunWorker(int fd, const std::filesystem::path &apps, const std::string &sock
     if (!host.PrepareFrontend()) {
         return 1;
     }
+    // A client extension query is optional; normal render initialization remains available.
+    host.PrepareDriver();
 
     channel.Queue(launch::EncodeWorker(launch::WorkerReady{sdk::MonotonicNs() - start}));
     channel.Flush();

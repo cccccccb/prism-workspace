@@ -18,14 +18,16 @@
 | 资源加载 | 尺寸检查与解码使用共享调度器；分阶段注册及真实 GPU 上传使用所有者线程额度 | 大组件、驱动调用及内存的实测对照 |
 | 前端/业务解耦 | Host 管理前端，业务 `.so` 仅使用窄 C ABI；新增 submit_work/取消/完成回调，二者在同一 PID | 真实应用把耗时准备迁入有界任务，保留快速所有者线程入口 |
 | 独立后台进程 | 没有单独的业务进程；应用实例之间才是独立进程 | 若需要进程隔离，另行实现业务消息端点与进程生命周期 |
-| 预热 | 提前 spawn/exec Host，准备字体、调度器句柄和主题；有任务才创建线程，分配时不再 exec | 优化应用准备关键路径；是否预热 GPU 由分段测量决定 |
+| 预热 | 提前 spawn/exec Host，准备字体、调度器句柄和主题，并可选查询 EGL client extensions；分配时不再 exec | 计入驱动库准备与驻留成本；不表示 Context、GPU 或应用资源就绪 |
 | Master 已显示 | 本地 HostUiState 区分具体加载代数的提交与真实 presented；FirstPresented 在 Music 中仍指 Preview | 多组件 critical 首屏与资源/业务的聚合就绪 |
 
 当前 Music 顺序为：
 
 ```text
-PrepareFrontend → Bind → 同步读取/解析轻量 Preview → Wayland configure
-→ EGL/Ganesh 初始化 → Preview 成功像素提交 → 派发 Master 纯 CPU 准备
+待命 Host：PrepareFrontend → 可选 PrepareDriver（仅进程驱动库）→ WorkerReady
+Bind → 异步准备轻量 Preview → SDK Scene 安装 Committed / 发布不可变绘制包
+→ 派发 Master 纯 CPU 准备，与 render owner 的 EGL/Ganesh/Preview 首帧重叠
+→ Wayland configure / Preview 成功像素提交
 → 事件循环继续处理 Preview / 主题 / 控制 / 实际 presented
 → critical Master Prepared 且 Preview 实际 presented → 分轮申请/等待必需图片
 → 分批 GPU 上传、节点构造 → 当前主题/绑定/视口下完整预检 → 安装 critical Master
@@ -180,7 +182,7 @@ Preview；延后区域失败保留其他已安装区域。加载中的既有绑�
 ## 5. 首屏、呈现与业务就绪
 
 ```text
-Preview 提交 → 开始 Master 纯 CPU 准备
+Preview Scene 安装完成 → 开始 Master 纯 CPU 准备
       │                       │
       └→ PreviewPresented     └→ CriticalPrepared + 必需资源可绘制
                   │                    │
@@ -193,7 +195,11 @@ Preview 提交 → 开始 Master 纯 CPU 准备
                   BackendReady 可独立发生  └→ 启用 deferred
 ```
 
-Master 纯准备可与 Preview 的呈现等待重叠；派发不能先做大段同步文件解析。
+Master 纯准备可与 Preview 的 EGL/首次 Render 和呈现等待重叠；派发不能先做大段同步
+文件解析。这里 Scene 安装完成不等于 Wayland buffer commit：必须先完成 Preview 的
+事务和不可变绘制包发布，不能在 Pending 时开始新的 UiLoad。提前准备失败保留诊断，
+等 Preview 真实 presented 后再按原错误路径报告；取消/关闭可以直接释放候选。Feedback
+模板同属提前的纯准备，Master 安装和业务仍守住呈现门禁。启动延迟与总 CPU 要分别计量。
 现有“Preview 呈现后才加载应用业务模块”的门槛保留。初始化 create 必须快速返回，
 耗时媒体、网络或数据库任务独立异步执行；业务未就绪时 Master 使用明确的可用占位状态。
 

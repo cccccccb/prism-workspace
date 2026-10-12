@@ -1,19 +1,55 @@
 #include "app_host_p.hpp"
 #include <algorithm>
+#include <ctime>
 
 namespace prism::sdk {
 namespace host_detail {
+namespace {
+std::optional<std::uint64_t> ThreadCpuNs() noexcept
+{
+    timespec value{};
+    if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &value) != 0) {
+        return std::nullopt;
+    }
+    return static_cast<std::uint64_t>(value.tv_sec) * 1000000000 + value.tv_nsec;
+}
+
+runtime::PollWaitStats OwnerWait(const ClientApplication &frontend,
+                                 const runtime::PollWaitStats &host)
+{
+    const auto ui = frontend.GetOwnerWaitStats();
+    return {ui.duration_ns + host.duration_ns, ui.count + host.count,
+            ui.zero_timeout_count + host.zero_timeout_count};
+}
+} // namespace
+
 PumpProcessingTimer::PumpProcessingTimer(HostStartupStats &stats, const ClientApplication &frontend,
-                                         const std::uint64_t &host_wait_ns)
-    : stats_(stats), frontend_(frontend), host_wait_ns_(host_wait_ns), start_ns_(MonotonicNs()),
-      wait_ns_(frontend.WaitDurationNs() + host_wait_ns)
+                                         const runtime::PollWaitStats &host_wait)
+    : stats_(stats), frontend_(frontend), host_wait_(host_wait),
+      wait_start_(OwnerWait(frontend, host_wait)), start_ns_(MonotonicNs()),
+      cpu_start_ns_(ThreadCpuNs())
 {
 }
 
 PumpProcessingTimer::~PumpProcessingTimer()
 {
+    const auto cpu_end = ThreadCpuNs();
     const auto elapsed = MonotonicNs() - start_ns_;
-    const auto waited = frontend_.WaitDurationNs() + host_wait_ns_ - wait_ns_;
+    const auto wait = OwnerWait(frontend_, host_wait_);
+    const auto waited = wait.duration_ns - wait_start_.duration_ns;
+    stats_.pump_wall_last_ns = elapsed;
+    stats_.pump_wall_total_ns += elapsed;
+    stats_.pump_wait_last_ns = waited;
+    stats_.pump_wait_total_ns += waited;
+    stats_.pump_poll_count += wait.count - wait_start_.count;
+    stats_.pump_zero_timeout_polls += wait.zero_timeout_count - wait_start_.zero_timeout_count;
+    stats_.pump_cpu_last_ns = 0;
+    if (cpu_start_ns_ && cpu_end) {
+        stats_.pump_cpu_last_ns = *cpu_end - *cpu_start_ns_;
+        stats_.pump_cpu_total_ns += stats_.pump_cpu_last_ns;
+        ++stats_.pump_cpu_sample_count;
+    }
+
     stats_.pump_processing_last_us = (elapsed - std::min(elapsed, waited)) / 1000;
     ++stats_.pump_processing_count;
     stats_.pump_processing_total_us += stats_.pump_processing_last_us;

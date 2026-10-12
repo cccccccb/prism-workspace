@@ -61,24 +61,32 @@ struct HostUiState {
 };
 
 // Monotonic owner observations, not raw GPU or worker event timestamps.
-// Processing time excludes poll waits but includes scheduler descheduling.
+// Processing time excludes this owner's measured poll calls; it still includes
+// descheduling outside poll. CPU samples use CLOCK_THREAD_CPUTIME_ID; compare
+// pump_cpu_sample_count with pump_processing_count before using their total.
 struct HostStartupStats {
     std::uint64_t bind_ns{}, master_queued_ns{};
-    std::uint64_t preview_submitted_ns{}, preview_presented_ns{};
+    std::uint64_t preview_installed_ns{}, preview_submitted_ns{}, preview_presented_ns{};
     std::uint64_t master_prepared_ns{}, master_installed_ns{};
     std::uint64_t master_submitted_ns{}, master_presented_ns{};
     std::uint64_t backend_ready_ns{}, deferred_complete_ns{};
     std::uint64_t frontend_prepare_us{}, preview_prepare_us{};
+    std::uint64_t driver_prepare_us{};
+    bool driver_preparation_attempted{}, driver_preparation_ready{};
     std::uint64_t module_load_us{}, module_create_us{};
     std::uint64_t egl_init_us{}, ganesh_init_us{}, first_submit_build_us{};
     std::uint64_t first_render_us{}, first_swap_us{};
     std::uint64_t pump_processing_last_us{}, pump_processing_count{};
     std::uint64_t pump_processing_total_us{}, pump_processing_max_us{};
+    std::uint64_t pump_wall_last_ns{}, pump_wall_total_ns{};
+    std::uint64_t pump_wait_last_ns{}, pump_wait_total_ns{};
+    std::uint64_t pump_cpu_last_ns{}, pump_cpu_total_ns{}, pump_cpu_sample_count{};
+    std::uint64_t pump_poll_count{}, pump_zero_timeout_polls{};
 };
 
-// Constructible in a single-thread seed. PrepareFrontend must run in the final
-// worker: it prepares resources and the lazy scheduler. Bind opens a Preview or queues the Master;
-// all surface/GPU work remains on the caller's owner thread.
+// PrepareFrontend and optional PrepareDriver run in the final worker process.
+// Bind queues frontend preparation; the Host owner commits Scene candidates.
+// Wayland, surfaces and GPU objects remain on the frontend's render owner.
 class AppHost {
 public:
     explicit AppHost(HostConfig config);
@@ -86,6 +94,10 @@ public:
     AppHost(const AppHost &) = delete;
     AppHost &operator=(const AppHost &) = delete;
     bool PrepareFrontend();
+    // Optional, once per idle Host after PrepareFrontend in the final process.
+    // This prepares driver libraries without Wayland/GPU objects. False leaves
+    // Bind's ordinary cold initialization available; bound/closed Hosts reject it.
+    bool PrepareDriver();
     bool Assign(contracts::RequestId request, contracts::InstanceId instance);
     void DeliverLaunchEvent(const contracts::LaunchEvent &event);
     void DeliverInstanceEvent(const contracts::InstanceUpdate &event);
