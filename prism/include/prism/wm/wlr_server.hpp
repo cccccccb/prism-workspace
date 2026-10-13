@@ -1,4 +1,5 @@
 #pragma once
+#include "prism/wm/render_policy.hpp"
 
 #include "prism/core/noncopyable.hpp"
 #include "prism/core/types.hpp"
@@ -149,7 +150,7 @@ struct WlrServerSignals {
  */
 class WlrServer : public core::NonCopyable, private LayoutControlApplier {
 public:
-    explicit WlrServer(std::shared_ptr<Compositor> compositor);
+    explicit WlrServer(std::shared_ptr<Compositor> compositor, WlrServerConfig config = {});
     ~WlrServer();
 
     bool Initialize(const std::string &socket_name = "");
@@ -353,6 +354,7 @@ private:
 
     WlrServerSignals signals_{};
     std::shared_ptr<Compositor> compositor_;
+    const WlrServerConfig config_;
     std::string socket_name_;
     bool running_{false};
 

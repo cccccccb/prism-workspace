@@ -74,6 +74,8 @@ ipc::EffectsWorkMessage ToEffects(const SurfaceEffects::WorkCounters &counters)
 std::string WlrServer::IpcStatus(const std::string &, const std::vector<std::string> &)
 {
     ipc::StatusReply reply;
+    reply.rendering = {std::string(ScanoutPolicyName(config_.scanout)),
+                       scene_ && scene_->direct_scanout};
     reply.fps = ipc::WireFixedValue(current_fps_, 1);
     reply.frame_count = frame_count_;
     reply.outputs_count = outputs_.size();

@@ -44,6 +44,12 @@ target_link_libraries(animation_timeline_test PRIVATE prism_animation_core)
 add_test(NAME animation_timeline_test COMMAND animation_timeline_test)
 add_test(NAME wayland_lifecycle_test COMMAND wayland_lifecycle_test)
 
+add_executable(wm_render_policy_test wm_render_policy_test.cpp)
+target_link_libraries(wm_render_policy_test PRIVATE prism_core)
+add_test(NAME wm_render_policy_options_test COMMAND wm_render_policy_test --options)
+add_test(NAME wm_render_policy_headless_test COMMAND wm_render_policy_test --headless)
+set_tests_properties(wm_render_policy_headless_test PROPERTIES TIMEOUT 20 RUN_SERIAL TRUE)
+
 set(VIRTUAL_INPUT_PROTOCOL_DIR "${CMAKE_CURRENT_BINARY_DIR}/virtual-input")
 set(VIRTUAL_INPUT_PROTOCOL_SOURCES)
 foreach(PROTOCOL IN ITEMS wlr-virtual-pointer-unstable-v1 virtual-keyboard-unstable-v1)
@@ -193,6 +199,14 @@ add_executable(wayland_lifecycle_probe probes/wayland_lifecycle_probe.cpp)
 target_link_libraries(wayland_lifecycle_probe PRIVATE prism_wayland_client)
 
 if(TARGET prism_skia_raster)
+    add_executable(opacity_layer_bounds_test opacity_layer_bounds_test.cpp)
+    target_include_directories(opacity_layer_bounds_test PRIVATE
+        "${CMAKE_SOURCE_DIR}/prism/render_skia" "${PRISM_SKIA_ROOT}")
+    target_link_libraries(opacity_layer_bounds_test PRIVATE prism_skia_raster)
+    target_compile_options(opacity_layer_bounds_test PRIVATE -UNDEBUG)
+    add_test(NAME opacity_layer_bounds_test COMMAND opacity_layer_bounds_test)
+    set_tests_properties(opacity_layer_bounds_test PROPERTIES TIMEOUT 30)
+
     add_executable(projective_paint_test projective_paint_test.cpp)
     target_link_libraries(projective_paint_test PRIVATE prism_skia_raster prism_task_motion_core)
     target_compile_options(projective_paint_test PRIVATE -UNDEBUG)

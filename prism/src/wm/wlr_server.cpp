@@ -1,7 +1,8 @@
 #include "wlr_server_internal.hpp"
 
 namespace prism::wm {
-WlrServer::WlrServer(std::shared_ptr<Compositor> compositor) : compositor_(std::move(compositor))
+WlrServer::WlrServer(std::shared_ptr<Compositor> compositor, WlrServerConfig config)
+    : compositor_(std::move(compositor)), config_(config)
 {
     std::array<std::uint8_t, 8> random{};
     launch::RandomBytes(random);
@@ -27,6 +28,11 @@ WlrServer::~WlrServer()
 
 bool WlrServer::Initialize(const std::string &socket_name)
 {
+    if (config_.scanout != ScanoutPolicy::Auto && config_.scanout != ScanoutPolicy::Compose) {
+        PRISM_LOG_ERROR("WLR-SERVER", "Invalid scanout policy");
+        return false;
+    }
+
     PRISM_LOG_INFO("WLR-SERVER",
                    "Initializing Wayland & wlroots Compositor Engine (Sway architecture)...");
 
@@ -83,6 +89,17 @@ bool WlrServer::Initialize(const std::string &socket_name)
     wl_signal_add(&output_layout_->events.change, &signals_.output_layout_change);
     wlr_xdg_output_manager_v1_create(wl_display_, output_layout_);
     scene_ = wlr_scene_create();
+    if (!scene_) {
+        PRISM_LOG_ERROR("WLR-SERVER", "Failed to create scene");
+        return false;
+    }
+    // Prism owns this startup policy; it does not mutate the process environment.
+    // Compose keeps the renderer active and skips ordinary/overlay scanout attempts.
+    scene_->direct_scanout = config_.scanout == ScanoutPolicy::Auto;
+    PRISM_LOG_INFO("WLR-SERVER", "Scanout policy=%s, direct/overlay attempts=%s",
+                   ScanoutPolicyName(config_.scanout).data(),
+                   scene_->direct_scanout ? "enabled" : "disabled");
+
     wlr_scene_attach_output_layout(scene_, output_layout_);
     if (auto *dmabuf = wlr_linux_dmabuf_v1_create_with_renderer(wl_display_, 4, renderer_)) {
         wlr_scene_set_linux_dmabuf_v1(scene_, dmabuf);

@@ -3,15 +3,18 @@
 #include "prism/wm/compositor.hpp"
 #include "prism/wm/layer_type.hpp"
 #include "prism/wm/wlr_server.hpp"
+#include "prism/wm/wm_options.hpp"
 #include <atomic>
-#include <charconv>
 #include <chrono>
 #include <csignal>
+#include <cstdio>
 #include <signal.h>
+#include <string_view>
 #include <sys/prctl.h>
 #include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
+#include <vector>
 
 using namespace prism;
 
@@ -25,26 +28,20 @@ static void SigIntHandler(int sig)
 
 int main(int argc, char *argv[])
 {
-    int control_fd = -1, parent_pid = 0;
+    std::vector<std::string_view> arguments;
     for (int i = 1; i < argc; ++i) {
-        std::string_view option(argv[i]);
-        if (++i >= argc) {
-            return 2;
-        }
-        std::string_view value(argv[i]);
-        int number{};
-        auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), number);
-        if (error != std::errc{} || end != value.data() + value.size() || number <= 0) {
-            return 2;
-        }
-        if (option == "--control-fd") {
-            control_fd = number;
-        } else if (option == "--parent-pid") {
-            parent_pid = number;
-        } else {
-            return 2;
-        }
+        arguments.emplace_back(argv[i]);
     }
+    const auto options = wm::ParseWmOptions(arguments);
+    if (!options) {
+        std::fputs("Usage: prism-wm [--scanout auto|compose] [--control-fd FD] "
+                   "[--parent-pid PID]\n",
+                   stderr);
+        return 2;
+    }
+    const auto control_fd = options->control_fd;
+    const auto parent_pid = options->parent_pid;
+
     if (parent_pid) {
         if (prctl(PR_SET_PDEATHSIG, SIGTERM) || getppid() != parent_pid) {
             return 1;
@@ -64,7 +61,7 @@ int main(int argc, char *argv[])
     }
 
     // 3. Initialize wlroots Wayland Server Engine (Sway architecture)
-    wm::WlrServer server(wm);
+    wm::WlrServer server(wm, options->rendering);
     if (!server.Initialize("wayland-prism-0")) {
         PRISM_LOG_ERROR("WM-MAIN", "Failed to initialize Wayland compositor");
         return 1;

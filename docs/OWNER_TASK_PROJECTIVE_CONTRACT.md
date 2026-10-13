@@ -37,8 +37,12 @@ CPU与GLES共用同一Skia回放和完整3×3矩阵转换。祖先clip先建立�
 
 损伤同时覆盖旧、新投影的ink与设备AA余量。正面投影可使用四角外包框；无法证明边界
 时完整修复。投影外阴影的Skia mask blur没有可靠最大缩放界，首版完整修复，不猜测
-模糊半径。非矩形保持变换下的硬矩形clip仍完整修复。透视opacity层不提供未经证明的
-逆矩形提示，让Skia按当前clip分配；禁止用过小saveLayer bounds裁掉面板或阴影。
+模糊半径。非矩形保持变换下的硬矩形clip仍完整修复。透视opacity层使用通用的入组
+局部ink与安全投影边界；不逆映已投影的外包框，也不按任务名称或卡片尺寸猜测。
+设备AA留白、嵌套变换、未知边界与透视blur的保守回退遵循
+[DisplayList透明组边界契约](DISPLAY_LIST_CONTRACT.md)。无法证明时让Skia按当前clip
+分配；禁止用过小saveLayer bounds裁掉面板或阴影。损伤回退与layer分配分别判定，
+有限layer不等于跨帧内容缓存或自动缩小repair。
 
 ## 4. 当前 DSL 与投影契约
 

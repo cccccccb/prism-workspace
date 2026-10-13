@@ -1877,3 +1877,208 @@ GLSL/binary 均 24 项，文件约 **50,328/190,300 字节**，hit load CPU **2.
 报告：`/home/ss/build/prism/validation/shader-cache-c4d0f96d3da23701-20261012T050748Z/REPORT.md`。
 不代表实体屏、动画 FPS、全历史回归或补记文档后的新生产构建；正式项目/服务/缓存/
 会话和备份未改。
+
+## 36. D8b8：交互与动画成本已测，先解决实体屏提交链（2026-10-12）
+
+按用户要求先提交 `f9b30fb`，再用干净提交完成 WSL GCC14 ARM64 全量构建，256 ELF；
+本轮源码指纹 `0249e9ac967b90116bb33bcc2cd2f9bf9819ffe502d5bbdb1b61cc4880206537`。
+新增探针/包装/分析器均在仓库外，没有接入 shader cache 或修改生产调度。
+
+Pi 三轮 headless 通用/真实 Notepad 24+12 用例，一轮实体 DRM 通用/Notepad 8+4
+用例，共 48/48 原生门槛通过；先行 smoke 单列。四轮均做 28 文件前后全量校验，
+单项仅查依赖，计时不哈希/IPC 轮询；全部端点 current_flags=0，保留历史 0x50000。
+真实 tty8 会话及 scope 回收，VT/seat/getty/原 sessions 恢复，正式桌面及备份未改。
+
+主要结论：
+
+- 60Hz 实体屏 continuous KMS 间隔 P50/P95 **33.333/33.335ms**，control/wrapped
+  都是 121 swap/4 秒。headless 合成事件约 16ms，不能替代实体呈现。
+- DRM WM commit CPU P95 **9.953ms**，client GLES **3.018ms**；数值动画仅
+  **0.017ms**。各范围嵌套或分属不同线程，不能相加计算帧延迟。
+- Notepad Square Light 展开/收起 WM commit CPU P95 **14.407/14.012ms**，
+  客户端 GLES wall P95 **25.993/20.813ms**，动画提交全窗口修复；需要区分 owner
+  投影必需变化与重复静态 replay。Glass Dark 仍是严格即时降级，不计入翻起动画。
+- 提前 Build 的 headless CPU 可省上界约 0.14ms/提交，DRM 约 0.38ms；优先级
+  低于实体提交链。NO_MODIFIERS=1 是测量条件，格式影响尚未隔离。
+
+**待用户确认的顺序：**
+
+1. 先针对实际 DRM，细分 scene build/render/import/submit/output commit，与
+   frame callback、opportunity 和 KMS present 对齐，定位约 30 次/秒的节奏来源。
+2. 按来源选单项修复并同条件对照，保留按需静置、不可变快照和精确终点/输入采用；
+   不能绕过帧许可或无条件开启 60Hz 轮询来掩盖问题。
+3. 再设计任务静态 owner/panel 的有界 retained layer 与 live backdrop 分层接口，
+   解决真实全窗口动画成本，随后评估提前 Build。shader cache 继续暂缓。
+
+详见 [D8 第 14 节](DSL_D8_VALIDATION.md)。统一报告：
+`/home/ss/build/prism/validation/frame-cost-summary-20261012/REPORT.md`。
+失败探针、网络中断、静态边界证明的事后离线补证和全部原始输入保留；动态 receipt/
+answer 未覆盖仍记未观测。本轮只做测量与方案，不替代历史全套回归或 GPU 时长测量。
+
+## 37. D8b9：实体 30FPS 已定位，scanout 策略待落地（2026-10-12）
+
+沿用 `f9b30fb` 冻结生产输入，WSL 构建仓库外观察器，Pi 七个短轮 **14/14** 专项
+control/wrapped 用例通过。没有改生产或正式桌面。拆解后确认 scene build 主成本在
+绘制入口/交换链配置之前，output commit、nonblocking atomic 和实际绘制 API 都短；
+NO_MODIFIERS=0 没有改善，不能据此先改格式策略。
+
+实际 Pi wlroots 与 sysroot SHA 相同，但有官方 0.18.2 参考没有的 SPB 早期纹理获取
+和 primary/overlay 直出尝试。改用精确 DSO 门控证明做单变量对照：仅 WM 设置
+`WLR_SCENE_DISABLE_DIRECT_SCANOUT=1`，保留真实 V3D/GLES 合成、1080p60、原动画
+和 NO_MODIFIERS=1；随后独立恢复默认，复用同一个 observer ELF。
+
+**默认→关闭→恢复，control/wrapped 都复现约 30→60→30FPS**：swaps/4 秒分别
+121/240/121，KMS P95 33.337/16.669/33.336ms，backend seq +2/+1/+2；
+Scene Build CPU P95 **5.909/0.632/5.702ms**。本负载的吞吐损失已定位到该尝试链。
+它门控普通直出与 overlay 一起，尚未细分到某个私有函数或 fence；不是关闭 GPU。
+没有继续做会改变 culling 的 visibility 实验。
+
+**下一步待用户确认：**把 scanout 策略集中为 WM/后端配置，Pi 先采用已验证的 GPU
+合成基线，保留启用选项；以相同负载与真实应用、任务投影、popup/材质、静置、resize
+及主题交互复测。不能把 GPU/vendor 特例耦合到应用/DSL。后续再讨论 eligibility、
+失败候选缓存或 wlroots 修订；当前不修改动画时间线、shader cache 或无条件帧轮询。
+
+前后全量/单项依赖及 DSO 核对一致，计时无哈希/IPC 轮询；端点均 current_flags=0，
+全部私有会话回收并恢复 VT/seat/getty/sessions，正式服务/项目/缓存/备份未改。
+混合 GPU timer 不是纯 GPU 时间，驱动绝对 present/receipt 有符号偏差保留；控制组和
+seq/间隔反转提供独立吞吐依据。详见 [D8 第 15 节](DSL_D8_VALIDATION.md) 与
+`/home/ss/build/prism/validation/drm-cost-summary-20261012/REPORT.md`。
+补文档后仅复核冻结生产输入，不称新全量构建、历史全套通过或所有应用稳定 60FPS。
+
+## 38. D8b10：集中策略完成，下一轮细分复杂任务帧节奏（2026-10-12）
+
+用户确认继续后，实施 [WM 渲染启动策略](WM_RENDER_POLICY.md)：typed 配置与
+`--scanout auto|compose`，默认 auto、Pi 显式 compose。策略只在 scene 初始化时应用，
+session/runtime 只向 WM 转发；不耦合应用/DSL，不改帧许可、visibility 或 modifiers。
+typed status 区分当前策略与允许尝试，不承诺实际直出。没有版本增加或兼容层。
+
+WSL GCC14 ARM64 完整构建成功，257 ELF；本次未提交输入指纹
+`9e5ff7f49553c0140f435bf5cb61ab63c5af32d6590518607b0032ab96d6c1b3`。
+Pi **3/3 unit、8/8 实体 DRM/V3D 用例及两策略真实会话**通过。compose/auto 的
+同负载 control/wrapped 四秒 swaps 为 **240/240 与 121/121**，KMS P95
+**16.668 与 33.336ms**，WM scene commit CPU P95 **0.910 与 6.043ms**。
+这是通用 continuous 有限负载的 60/30FPS 对照，不是全桌面 FPS 承诺。
+
+真实会话覆盖四 Shell 角色映射/就绪、Music/Preferences/Notepad Master、私有 IPC、实际策略转发、
+六次材质/配色、fullscreen committed resize、2.5 秒静置低频提交及正常退出回收。
+NO_MODIFIERS=1 保持；计时不哈希/轮询，所有健康端点 current_flags=0。正式服务、
+Pi 原项目/缓存和 Windows 备份未改，没有打包安装。
+
+**下一轮先测量与分析，方案仍需用户确认：**复杂 Notepad Square opening 的 KMS
+中位仍约 33.33ms，而 WM commit CPU P95 仅 0.794ms，客户端 GLES wall
+P50/P95 5.477/20.386ms。应先对齐 opportunity、flush/swap、提交与 KMS 相位和
+等待来源，不能仅用尾部超预算解释每两刷新一次。随后再确定静态保留层、重复 replay/
+Build 或调度的具体改动；不先优化约 0.016ms 的数值动画，不直接承诺缓存解决 30FPS。
+Glass task 仍即时降级，shader cache 暂缓。
+
+见 [D8 第 16 节](DSL_D8_VALIDATION.md) 及
+`/home/ss/build/prism/validation/scanout-policy-summary-20261012/REPORT.md`。
+两次计时前工具失败、依赖清单及 IPC 约束修正、原始事件和回收证据均保留。
+全部原生执行结束后仅补记 Markdown，并核对非 Markdown 输入不变；不称补记后的
+新全量构建或全历史回归通过。
+
+## 39. D8b11：复杂 Notepad 相位已分离，下一项先查 GPU 就绪与 DRM 同步（2026-10-12）
+
+本轮只做测量和归因，生产优化尚未实施。WSL GCC14完整构建257 ELF，与D8b10字节相同；
+两个Pi DRM/V3D短轮共**8/8**原生功能用例通过，compose/1080p60/NO_MODIFIERS=1。
+Square真实翻起/收起，Glass按契约即时降级；不冒充玻璃动画、视觉批准或历史全套回归。
+
+**已确认成本：**首次Issue→UI打开约14ms、关闭约43ms；稳态通常约0.1ms。
+打开稳态机会内Build CPU约3–4ms；关闭稳态为零仍有flush/Swap尾部。v1稳态opening
+21帧为12个delta2/九个delta1，不能称恒定30FPS；feedback仅用2/8槽，无容量瓶颈。
+
+**已确认边界：**同帧actual feedback与WM output严格配对。v2补到真实receiver；有
+GLES4.352ms、Swap0.276ms、WM已收buffer、commit0.594ms，actual仍delta2的反例。
+因此仅Build复用不能保证全路径60FPS；许可已在上一输出仍在途时交付，不能先认定
+存在固定一帧UI许可税。GPU/fence/DRM/latch剩余段尚未分开。
+
+**下一项待用户确认：**沿用冻结Square负载，先核对目标DRM/V3D/fence可用事件与身份，
+做有限被动同步链诊断，必要时才补异步GPU timestamp；分开producer就绪、WM依赖、
+atomic排入及flip。根据结果再确认一个生产修复：静态owner/panel保留与投影、WM
+合成/损伤/同步边界，或有证据的KMS提交相位。首次Host/UI交付单列；shader cache暂缓。
+不以无界轮询、提前callback或更改swap interval替代来源分析。
+
+两轮分开报告；各case八端点current_flags均0，但v1 capture、v2外层初始采到5，
+不能称连续健康基线或推断欠压为某帧原因。三个内联观察缺口与buffer顺序候选限制保留。
+前后全量/单项依赖/DSO一致，owned进程与VT/seat/getty/sessions恢复，正式环境未改。
+详见[D8第17节](DSL_D8_VALIDATION.md)及
+`/home/ss/build/prism/validation/notepad-phase-summary-20261012/REPORT.md`。
+
+## 40. D8b12：已证实串行GPU成本，下一项通用retained图层对照待确认（2026-10-13）
+
+本轮只测量和形成方案，生产渲染未改。WSL GCC14完整构建257 ELF与D8b11相同；
+Pi DRM/V3D compose/1080p60/NO_MODIFIERS=1的完整kernel-on轮**2/2**功能通过。
+28个严格Intermediate packet全部六个非重叠client render job，WM finished-fence64
+依赖明确指向本packet末client job并后序执行。opening/closing串行和中位
+**27.528/27.368ms**（client约21ms+WM约6ms），已超过16.67ms预算；不是纯GPU时间。
+CPU快Swap/commit不等于GPU就绪，优先级收敛到重复GPU绘制、离屏组和全窗口修复。
+
+原严格三case冷展开失败保留；另建仅诊断的continuation，冷segment false及原aggregate
+失败不放宽，允许采后续周期。off1/2、on2/2通过，24warm segment原门禁通过；冷flush
+曾CPU266.593ms，单列准备成本。仍有部分delta2在WM done较早时发生，atomic arm/latch
+未知，不能把每个miss均归因GPU。六个RCL具体绘制语义未独立命名。
+
+**下一项待用户确定：**通用GPU retained paint layer有限对照，稳定owner/panel内容一次
+光栅化后复用纹理，仅更新投影/透明与最终合成。接口为通用绘制片段，WM/Skia不得识别
+应用/任务控件名；不可变候选、渲染线程资源独占、独立content key、完整环境/live失效、
+tight bounds、有限显存/条目、Context loss/材质回退必须同时设计。
+
+验证job数/串行跨度、WM依赖和actual KMS，以及终态/输入/静置/失效/回收；若减少GPU
+工作后仍miss，再单独隔离commit-tail/arm/latch。冷flush准备时机另列，shader cache暂缓。
+不同时变更动画时钟、帧许可或材质来扩大实验范围。
+
+五轮整轮前后/单项/DSO/capture校验一致，私有trace无丢失且全局状态/实例/VT/会话恢复。
+电源端点混合0/5，不称连续健康或on/off零开销；正式环境未改，不是历史全套或视觉验收。
+见[D8第18节](DSL_D8_VALIDATION.md)及
+`/home/ss/build/prism/validation/notepad-sync-summary-20261013/REPORT.md`。
+
+
+## 41. D8b13：透视层有效边界先于内容缓存，待确认后单项落地（2026-10-13）
+
+本轮仍为诊断。WSL完整构建257 ELF与D8b12相同；Pi Square Light/DRM/V3D/compose/
+1080p60的22严格Intermediate帧，四重项稳定为owner离屏7.734ms、owner输出合成
+4.081ms、panel离屏3.223ms、panel输出合成5.839ms（各自P50，不相加分位数）。
+两离屏目标2048×1536，完整STORE/BO/texture/FBO/proxy链精确；两默认输出1920×1080
+保留strong candidate，WSI直接附件身份缺口与部分GL扩展调用未覆盖均明确。
+
+**新增确定来源：**600×360可见panel在透视时取消tight opacity hint，逻辑层成为
+1920×1080、底层2048×1536；阶段内稳定的116命令/223glyphs仍逐帧重绘。owner/panel
+同帧顺序复用同FBO/BO，不能用backend ID当内容身份；opening owner实际七个内容
+指纹，closing稳定，必须支持live失效。UI lifetime与DisplayList代际分别关联。
+
+**下一步A待用户确认：**通用局部ink bounds与安全投影边界，保留阴影/clip/嵌套/未知
+及穿越投影平面的回退，不直接删除保守条件、不硬编码card尺寸或应用/控件名。
+单项复测目标大小、四job与client/WM实际完成及KMS、视觉边缘/终态/输入/环境失效。
+随后再决定B通用GPU层复用：稳定panel优先，owner按内容更新，独立content身份、
+render线程所有权、有界资源与材质回退。不能由面积比或这一单项预先承诺60FPS。
+
+v1 wrapped功能通过/control冷失败；v2两整体冷失败保留，仅后续**12/12 warm gates**
+单列通过。342主RCL+342generic CPU快照与private trace完整性/回收独立审计通过，
+不称功能整轮/性能或视觉验收。两轮payload/DSO/源码输入不变，正式环境未改。
+冷flush/KMS相位/Glass仍开放，shader cache暂缓。见[D8第19节](DSL_D8_VALIDATION.md)
+与`/home/ss/build/prism/validation/notepad-target-summary-20261013/REPORT.md`。
+
+
+## 42. D8b14：A 已落地，剩余 owner/WM 成本继续按证据决定（2026-10-13）
+
+通用 opacity 入口局部 ink、组内相对变换、嵌套合并及安全投影 hint 已接入 CPU/GLES
+共享回放。设备 AA、仿射 blur、未知边界与投影平面回退明确；不逆映透视 AABB、不以
+clip/repair或应用名缩边界。没有引入版本、生产调试开关或 GPU 缓存 B。
+
+WSL 完整构建258 ELF；Pi针对性原生/GPU **5/5**。同ELF full对照中严格warm帧
+21→30，panel物理目标2048×1536→1024×512（面积1/6），client作业6→5，输出合成
+融合为一个root任务。逐帧client串行开/关P50约21.7/21.0→13.7/13.7ms；加依赖WM
+约28.0/27.3→20.2/20.1ms。full有观察器扰动且不是pure GPU，不能直接称稳定60FPS。
+
+minimal同ELF去除重观察器后功能 **2/2**、原warm **12/12**；交付节奏仍有约50ms
+间隔，缺少实际逐帧presentation DTO。full旧冷失败保留，整体1/2、warm12/12，
+不扩大为整轮全过。极端圆角AA初始单测失败经新/旧/无界三路复现，生产新旧exact；
+放大边界用矩形隔离后严格像素阈值不变，最终5/5，测试变化与动画冻结输入单列绑定。
+
+下一项先针对owner全窗口离屏（仍2048×1536、约7.8–7.9ms）及WM合成分析内容稳定
+性、失效边界与剩余预算，再由用户确定B有限GPU内容复用；opening owner有live内容，
+不可整体冻结。冷flush、Glass及KMS呈现残差继续保留，shader cache暂缓。
+
+两轮payload/单项依赖/DSO/trace回收与VT/seat/session恢复分别记录；供电端点混合，
+非连续健康基线。未安装/替换正式服务。详见[D8第20节](DSL_D8_VALIDATION.md)与
+`/home/ss/build/prism/validation/opacity-bounds-summary-20261013/REPORT.md`。

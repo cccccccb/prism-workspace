@@ -19,6 +19,7 @@ add_library(prism_core
     src/layout/mission_control_strategy.cpp
     src/wm/window.cpp
     src/wm/compositor.cpp
+    src/wm/wm_options.cpp
     src/wm/wlr_server.cpp
     src/wm/wlr_server_events.cpp
     src/wm/wlr_server_control.cpp

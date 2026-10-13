@@ -454,6 +454,12 @@ struct ThemeStateMessage {
 };
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(ThemeStateMessage, id, generation, color_scheme)
 
+struct RenderingPolicyMessage {
+    std::string scanout_policy{"auto"};
+    bool direct_scanout_enabled{};
+};
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(RenderingPolicyMessage, scanout_policy, direct_scanout_enabled)
+
 struct StatusReply {
     std::string status{"ok"}, version{"Project PrismWM 0.1.0 (wlroots 0.18 Native)"};
     double fps{};
@@ -462,11 +468,12 @@ struct StatusReply {
     bool mission_control{}, debug_hud{};
     ThemeStateMessage theme;
     PerformanceMessage performance;
+    RenderingPolicyMessage rendering;
     std::string wayland_socket, ipc_socket;
 };
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(StatusReply, status, version, fps, frame_count, outputs_count,
                                    windows_count, mission_control, debug_hud, theme, performance,
-                                   wayland_socket, ipc_socket)
+                                   wayland_socket, ipc_socket, rendering)
 
 struct BenchReply {
     std::string status{"ok"}, channel;

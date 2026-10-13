@@ -1,4 +1,5 @@
 #include "prism/host/event_wait.hpp"
+#include "prism/wm/render_policy.hpp"
 #include <chrono>
 #include <csignal>
 #include <filesystem>
@@ -7,6 +8,8 @@
 #include <poll.h>
 #include <set>
 #include <spawn.h>
+#include <string>
+#include <string_view>
 #include <sys/prctl.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
@@ -73,6 +76,8 @@ int main(int argc, char **argv)
          root = bin.parent_path() / "share/prism/apps";
     auto themes = bin.parent_path() / "share/prism/themes";
     std::string theme_id = "glass", color_scheme = "dark";
+    prism::wm::ScanoutPolicy scanout = prism::wm::ScanoutPolicy::Auto;
+    bool scanout_seen{};
     for (int i = 1; i < argc; ++i) {
         std::string_view option(argv[i]);
         if (++i >= argc) {
@@ -90,6 +95,13 @@ int main(int argc, char **argv)
             theme_id = argv[i];
         } else if (option == "--color-scheme") {
             color_scheme = argv[i];
+        } else if (option == "--scanout") {
+            const auto policy = prism::wm::ParseScanoutPolicy(argv[i]);
+            if (scanout_seen || !policy) {
+                return 2;
+            }
+            scanout = *policy;
+            scanout_seen = true;
         } else {
             return 2;
         }
@@ -111,7 +123,9 @@ int main(int argc, char **argv)
     int result = 0;
     const auto parent = std::to_string(getpid());
     try {
-        wm_pid = Spawn(wm, pair[0], pair[1], {"--control-fd", "3", "--parent-pid", parent});
+        wm_pid = Spawn(wm, pair[0], pair[1],
+                       {"--control-fd", "3", "--parent-pid", parent, "--scanout",
+                        std::string(prism::wm::ScanoutPolicyName(scanout))});
         launcher_pid =
             Spawn(launcher, pair[1], pair[0],
                   {"--wm-fd", "3", "--parent-pid", parent, "--start-shell", "--apps-root",
