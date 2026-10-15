@@ -350,17 +350,32 @@ SurfaceEffects::UpdateResult SurfaceEffects::Impl::Update(wlr_scene *scene,
                 fail();
                 continue;
             }
-            if (p.width != w || p.height != h || !p.source || !p.intermediate || !p.result) {
-                p.source = Allocate((w + 1) / 2, (h + 1) / 2);
-                p.intermediate = Allocate((w + 1) / 2, (h + 1) / 2);
-                p.result = Allocate(w, h);
+            if (p.width != w || p.height != h) {
+                p.source.reset();
+                p.intermediate.reset();
+                p.result.reset();
                 p.width = w;
                 p.height = h;
-                if (!p.source || !p.intermediate || !p.result) {
-                    PRISM_LOG_ERROR("SURFACE-EFFECT", "Buffer allocation failed");
-                    fail();
-                    continue;
+            }
+            const bool backdrop = r.blur_radius > 0;
+            if (!backdrop) {
+                p.source.reset();
+                p.intermediate.reset();
+            } else {
+                if (!p.source) {
+                    p.source = Allocate((w + 1) / 2, (h + 1) / 2);
                 }
+                if (!p.intermediate) {
+                    p.intermediate = Allocate((w + 1) / 2, (h + 1) / 2);
+                }
+            }
+            if (!p.result) {
+                p.result = Allocate(w, h);
+            }
+            if (!p.result || (backdrop && (!p.source || !p.intermediate))) {
+                PRISM_LOG_ERROR("SURFACE-EFFECT", "Buffer allocation failed");
+                fail();
+                continue;
             }
 
             if (r.blur_radius > 0) {
@@ -394,8 +409,9 @@ SurfaceEffects::UpdateResult SurfaceEffects::Impl::Update(wlr_scene *scene,
                 }
             }
 
-            if (!Draw(*p.result, *p.source, material, w, h, &r, geometry->local_x,
-                      geometry->local_y, decoration ? &style : nullptr, &p)) {
+            if (!Draw(*p.result, p.source.get(), backdrop ? material : decoration_material, w, h,
+                      &r, geometry->local_x, geometry->local_y, decoration ? &style : nullptr,
+                      &p)) {
                 fail();
                 PRISM_LOG_ERROR("SURFACE-EFFECT", "Material pass failed");
                 continue;

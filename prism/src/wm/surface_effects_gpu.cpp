@@ -41,7 +41,7 @@ std::unique_ptr<Buffer> SurfaceEffects::Impl::Allocate(int width, int height)
     return result;
 }
 
-bool SurfaceEffects::Impl::Draw(Buffer &target, Buffer &source, GLuint program, int width,
+bool SurfaceEffects::Impl::Draw(Buffer &target, Buffer *source, GLuint program, int width,
                                 int height, const Region *region, double origin_x, double origin_y,
                                 const contracts::ThemeDecoration *decoration, Paint *paint)
 {
@@ -58,8 +58,10 @@ bool SurfaceEffects::Impl::Draw(Buffer &target, Buffer &source, GLuint program, 
         return false;
     }
     wlr_gles2_texture_attribs attrib{};
-    wlr_gles2_texture_get_attribs(source.texture, &attrib);
-    if (attrib.target != GL_TEXTURE_2D) {
+    if (source) {
+        wlr_gles2_texture_get_attribs(source->texture, &attrib);
+    }
+    if (source && attrib.target != GL_TEXTURE_2D) {
         wlr_render_pass_submit(pass);
         return false;
     }
@@ -69,12 +71,14 @@ bool SurfaceEffects::Impl::Draw(Buffer &target, Buffer &source, GLuint program, 
     glDisable(GL_SCISSOR_TEST);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, attrib.tex);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glUniform1i(glGetUniformLocation(program, "image"), 0);
+    if (source) {
+        glBindTexture(GL_TEXTURE_2D, attrib.tex);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glUniform1i(glGetUniformLocation(program, "image"), 0);
+    }
     if (region) {
         const bool contour = region->contour.has_value();
         glActiveTexture(GL_TEXTURE1);
@@ -84,8 +88,8 @@ bool SurfaceEffects::Impl::Draw(Buffer &target, Buffer &source, GLuint program, 
         glActiveTexture(GL_TEXTURE0);
         glUniform2f(glGetUniformLocation(program, "size"), width, height);
         glUniform2f(glGetUniformLocation(program, "image_uv_scale"),
-                    double(width) / (2 * source.buffer->width),
-                    double(height) / (2 * source.buffer->height));
+                    source ? double(width) / (2 * source->buffer->width) : 1,
+                    source ? double(height) / (2 * source->buffer->height) : 1);
         glUniform4f(glGetUniformLocation(program, "box"), origin_x, origin_y, region->bounds.width,
                     region->bounds.height);
         glUniform1f(

@@ -13,9 +13,10 @@ SurfaceEffects::Impl::Impl(wl_display *display, wlr_renderer *r, wlr_allocator *
         ContextScope context(renderer);
         if (context.current) {
             blur = Program(blur_shader);
-            material = Program(material_shader);
+            material = Program(material_shader, "#define PRISM_BACKDROP\n");
+            decoration_material = Program(material_shader);
         }
-        supported = context.current && blur && material;
+        supported = context.current && blur && material && decoration_material;
     }
     global = wl_global_create(display, &prism_surface_effect_manager_v1_interface, 3, this, Bind);
     PRISM_LOG_INFO("SURFACE-EFFECT", "GPU backdrop capability=%d (typed protocol v3)", supported);
@@ -44,6 +45,9 @@ SurfaceEffects::Impl::~Impl()
         if (context.current) {
             if (blur) {
                 glDeleteProgram(blur);
+            }
+            if (decoration_material) {
+                glDeleteProgram(decoration_material);
             }
             if (material) {
                 glDeleteProgram(material);

@@ -103,10 +103,11 @@ struct ContextScope {
     }
 };
 
-inline GLuint Shader(GLenum type, const char *source)
+inline GLuint Shader(GLenum type, const char *source, const char *prefix = "")
 {
     auto id = glCreateShader(type);
-    glShaderSource(id, 1, &source, nullptr);
+    const char *sources[]{prefix, source};
+    glShaderSource(id, 2, sources, nullptr);
     glCompileShader(id);
     GLint success{};
     glGetShaderiv(id, GL_COMPILE_STATUS, &success);
@@ -120,11 +121,11 @@ inline GLuint Shader(GLenum type, const char *source)
     return id;
 }
 
-inline GLuint Program(const char *fragment)
+inline GLuint Program(const char *fragment, const char *prefix = "")
 {
     const char *vertex = "attribute vec2 position; varying vec2 uv; void "
                          "main(){uv=position;gl_Position=vec4(position*2.0-1.0,0.0,1.0);}";
-    auto v = Shader(GL_VERTEX_SHADER, vertex), f = Shader(GL_FRAGMENT_SHADER, fragment);
+    auto v = Shader(GL_VERTEX_SHADER, vertex), f = Shader(GL_FRAGMENT_SHADER, fragment, prefix);
     if (!v || !f) {
         if (v) {
             glDeleteShader(v);
@@ -165,7 +166,10 @@ float distance_box(vec2 p){vec2 q=abs(p-(box.xy+box.zw*0.5))-(box.zw*0.5-vec2(ra
 void main(){vec2 logical_uv=uv;vec2 p=logical_uv*size;
 float d=distance_box(p);float inside=contour_enabled>0.5?texture2D(contour_mask,logical_uv).a:1.0-smoothstep(-0.5,0.5,d);
 vec2 image_uv=uv*image_uv_scale;
-vec4 c=texture2D(image,image_uv)*inside*blur_enabled;
+vec4 c=vec4(0.0);
+#ifdef PRISM_BACKDROP
+c=texture2D(image,image_uv)*inside;
+#endif
 if(contour_enabled>0.5){gl_FragColor=c;return;}
 float sd=max(distance_box(p-vec2(0.0,shadow_offset)),0.0);
 float a=shadow>0.0?exp(-sd*sd/(shadow*shadow*0.32))*shadow_color.a*(1.0-inside):0.0;
@@ -507,7 +511,7 @@ struct SurfaceEffects::Impl {
     std::map<wlr_surface *, std::vector<std::unique_ptr<Paint>>> paints;
     std::map<wlr_surface *, SurfaceContent> contents;
     std::uint64_t next_surface_identity{};
-    GLuint blur{}, material{};
+    GLuint blur{}, material{}, decoration_material{};
     bool supported{}, needs_update{true};
     std::uint64_t generated{};
     WorkCounters counters;
@@ -533,7 +537,7 @@ struct SurfaceEffects::Impl {
     static void ManagerGone(wl_resource *resource);
     static void Bind(wl_client *client, void *data, uint32_t version, uint32_t id);
     std::unique_ptr<Buffer> Allocate(int width, int height);
-    bool Draw(Buffer &target, Buffer &source, GLuint program, int width, int height,
+    bool Draw(Buffer &target, Buffer *source, GLuint program, int width, int height,
               const Region *region = nullptr, double origin_x = 0, double origin_y = 0,
               const contracts::ThemeDecoration *decoration = nullptr, Paint *paint = nullptr);
     bool PrepareMask(Paint &paint, const Region &region, int width, int height, double origin_x,

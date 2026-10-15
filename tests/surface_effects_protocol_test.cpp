@@ -772,6 +772,31 @@ void ContourPixelsAndCache()
             "Committed contour clear did not retire GPU effect");
 }
 
+void MaterialOnlyResources()
+{
+    Fixture fixture(true);
+    fixture.AddRectangle(0, 0, 64, 64, 0);
+    Require(fixture.Sync(), "Material-only region failed");
+    fixture.Commit();
+    auto before = fixture.effects->Counters();
+    fixture.Update();
+    Require(fixture.effects->Counters().allocated_buffers == before.allocated_buffers + 1 &&
+                fixture.effects->Counters().capture_passes == before.capture_passes,
+            "Material-only region allocated backdrop targets");
+    const auto clear = fixture.ReadEffect();
+    Require(clear.At(32, 32)[3] == 0, "Material-only region sampled stale backdrop");
+
+    for (double blur : {4.0, 0.0, 4.0}) {
+        prism_surface_effect_v1_clear(fixture.effect);
+        fixture.AddRectangle(0, 0, 64, 64, blur);
+        Require(fixture.Sync(), "Backdrop transition failed");
+        fixture.Commit();
+        fixture.Update();
+        Require((fixture.ReadEffect().At(32, 32)[3] > 0) == (blur > 0),
+                "Backdrop enable/disable retained stale pixels");
+    }
+}
+
 void PresentationAndDecoration()
 {
     Fixture fixture(true);
@@ -1021,6 +1046,7 @@ int main(int argc, char **argv)
             }
             MixedBudget();
             ContourPixelsAndCache();
+            MaterialOnlyResources();
             PresentationAndDecoration();
             MaskBudgetFailureAndRecovery();
             NativeTargetPixelsAndDependencies();
