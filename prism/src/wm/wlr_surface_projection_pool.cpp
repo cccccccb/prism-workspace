@@ -1,7 +1,5 @@
 #include "wlr_surface_projection_p.hpp"
 
-#include <new>
-
 namespace prism::wm::projection_detail {
 namespace {
 // Event-thread-only reservations include all four lazy slots and survive pool
@@ -63,10 +61,47 @@ struct TargetPool::Impl {
     wlr_swapchain *chain{};
     std::shared_ptr<Reservation> reservation;
     std::array<wlr_buffer *, WLR_SWAPCHAIN_CAP> known{};
-    bool retired{};
+    bool retired{}, active{true}, capacity{};
+    std::uint64_t idle_since{};
+
+    static auto &Pools()
+    {
+        static std::vector<std::shared_ptr<Impl>> pools;
+        return pools;
+    }
+
+    static void Release(std::shared_ptr<Impl> &pool)
+    {
+        static std::uint64_t sequence{};
+        if (pool) {
+            pool->active = false;
+            pool->idle_since = ++sequence;
+            pool.reset();
+        }
+    }
+
+    static bool EvictIdle()
+    {
+        auto &pools = Pools();
+        auto oldest = pools.end();
+        for (auto it = pools.begin(); it != pools.end(); ++it) {
+            if (!(*it)->active &&
+                (oldest == pools.end() || (*it)->idle_since < (*oldest)->idle_since)) {
+                oldest = it;
+            }
+        }
+        if (oldest == pools.end()) {
+            return false;
+        }
+        pools.erase(oldest);
+        return true;
+    }
 
     Impl(wlr_renderer *r, wlr_allocator *a) : renderer(r), allocator(a)
     {
+        renderer_destroy.owner = this;
+        renderer_lost.owner = this;
+        allocator_destroy.owner = this;
         Connect(renderer_destroy, r->events.destroy);
         Connect(renderer_lost, r->events.lost);
         Connect(allocator_destroy, a->events.destroy);
@@ -88,26 +123,37 @@ struct TargetPool::Impl {
         reservation.reset();
     }
 
+    void Disconnect()
+    {
+        for (auto *entry : {&renderer_destroy, &renderer_lost, &allocator_destroy}) {
+            wl_list_remove(&entry->listener.link);
+            wl_list_init(&entry->listener.link);
+        }
+    }
+
     static void Retire(wl_listener *listener, void *)
     {
-        auto *entry = reinterpret_cast<Listener *>(listener);
-        entry->owner->retired = true;
-        entry->owner->Reset();
-        wl_list_remove(&listener->link);
-        wl_list_init(&listener->link);
+        auto *self = reinterpret_cast<Listener *>(listener)->owner;
+        self->retired = true;
+        self->Disconnect();
+        self->Reset();
+        // Active borrowers retain a retired handle; idle entries die here.
+        std::erase_if(Pools(), [self](const auto &pool) { return pool.get() == self; });
     }
 
     ~Impl()
     {
         Reset();
-        wl_list_remove(&renderer_destroy.listener.link);
-        wl_list_remove(&renderer_lost.listener.link);
-        wl_list_remove(&allocator_destroy.listener.link);
+        Disconnect();
     }
 };
 
 TargetPool::TargetPool() = default;
-TargetPool::~TargetPool() = default;
+
+TargetPool::~TargetPool()
+{
+    Impl::Release(impl_);
+}
 
 std::unique_ptr<Buffer> TargetPool::Acquire(wlr_renderer *renderer, wlr_allocator *allocator,
                                             int width, int height, bool capacity, bool &allocated)
@@ -116,14 +162,7 @@ std::unique_ptr<Buffer> TargetPool::Acquire(wlr_renderer *renderer, wlr_allocato
     if (!renderer || !allocator || !Bounded({0, 0, double(width), double(height)})) {
         return {};
     }
-    if (!impl_) {
-        impl_ = std::make_unique<Impl>(renderer, allocator);
-        impl_->renderer_destroy.owner = impl_.get();
-        impl_->renderer_lost.owner = impl_.get();
-        impl_->allocator_destroy.owner = impl_.get();
-    }
-    auto &s = *impl_;
-    if (s.retired || s.renderer != renderer || s.allocator != allocator) {
+    if (impl_ && (impl_->retired || impl_->renderer != renderer || impl_->allocator != allocator)) {
         return {};
     }
     if (capacity) {
@@ -133,9 +172,10 @@ std::unique_ptr<Buffer> TargetPool::Acquire(wlr_renderer *renderer, wlr_allocato
             width = rounded_width;
             height = rounded_height;
         }
-        if (s.chain && s.chain->width >= width && s.chain->height >= height) {
-            width = s.chain->width;
-            height = s.chain->height;
+        if (impl_ && impl_->capacity && impl_->chain && impl_->chain->width >= width &&
+            impl_->chain->height >= height) {
+            width = impl_->chain->width;
+            height = impl_->chain->height;
         }
     }
     const auto *formats = wlr_renderer_get_texture_formats(renderer, allocator->buffer_caps);
@@ -143,20 +183,40 @@ std::unique_ptr<Buffer> TargetPool::Acquire(wlr_renderer *renderer, wlr_allocato
     if (!format) {
         return {};
     }
-    if (!s.chain || s.chain->width != width || s.chain->height != height ||
-        !SameFormat(s.chain->format, *format)) {
-        s.Reset();
-        const auto pixels = std::uint64_t(width) * height * WLR_SWAPCHAIN_CAP;
-        if (reserved_pools >= 32 || pixels > PixelBudget - reserved_pixels) {
-            return {};
-        }
-        s.reservation = std::make_shared<Reservation>(pixels);
-        s.chain = wlr_swapchain_create(allocator, width, height, format);
-        if (!s.chain) {
-            s.Reset();
-            return {};
+    if (impl_ && (impl_->capacity != capacity || impl_->chain->width != width ||
+                  impl_->chain->height != height || !SameFormat(impl_->chain->format, *format))) {
+        Impl::Release(impl_);
+    }
+    if (!impl_) {
+        for (const auto &pool : Impl::Pools()) {
+            if (!pool->active && !pool->retired && pool->renderer == renderer &&
+                pool->allocator == allocator && pool->capacity == capacity &&
+                pool->chain->width == width && pool->chain->height == height &&
+                SameFormat(pool->chain->format, *format)) {
+                impl_ = pool;
+                impl_->active = true;
+                break;
+            }
         }
     }
+    if (!impl_) {
+        const auto pixels = std::uint64_t(width) * height * WLR_SWAPCHAIN_CAP;
+        while (reserved_pools >= 32 || pixels > PixelBudget - reserved_pixels) {
+            if (!Impl::EvictIdle()) {
+                return {};
+            }
+        }
+        auto pool = std::make_shared<Impl>(renderer, allocator);
+        pool->capacity = capacity;
+        pool->reservation = std::make_shared<Reservation>(pixels);
+        pool->chain = wlr_swapchain_create(allocator, width, height, format);
+        if (!pool->chain) {
+            return {};
+        }
+        impl_ = pool;
+        Impl::Pools().push_back(std::move(pool));
+    }
+    auto &s = *impl_;
 
     auto lease = std::make_unique<Buffer>();
     lease->leased = true;

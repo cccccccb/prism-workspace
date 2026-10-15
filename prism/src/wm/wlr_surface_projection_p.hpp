@@ -56,13 +56,15 @@ class TargetPool {
 public:
     TargetPool();
     ~TargetPool();
+    TargetPool(const TargetPool &) = delete;
+    TargetPool &operator=(const TargetPool &) = delete;
     std::unique_ptr<Buffer> Acquire(wlr_renderer *, wlr_allocator *, int width, int height,
                                     bool capacity, bool &allocated);
     void Submitted(wlr_buffer *);
 
 private:
     struct Impl;
-    std::unique_ptr<Impl> impl_;
+    std::shared_ptr<Impl> impl_;
 };
 
 struct Leaf {

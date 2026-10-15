@@ -1,4 +1,5 @@
 #include "../prism/src/wm/wlr_surface_projection.hpp"
+#include "../prism/src/wm/wlr_surface_projection_p.hpp"
 #include "presentation-time-client-protocol.h"
 #include "prism/wm/xdg_view.hpp"
 
@@ -572,6 +573,20 @@ void CheckProjection()
     f.Sync();
     Require(f.enters == 1 && f.leaves == 0, "Cancellation changed source output visibility");
 
+    unsigned reopen_allocations{};
+    for (int cycle = 0; cycle < 100; ++cycle) {
+        f.projection = std::make_unique<wm::SurfaceProjection>(f.renderer, f.allocator);
+        Require(f.projection->Start(&f.view, nullptr, open, open, instant) && f.Render(),
+                "Cross-lifetime projection failed");
+        Require(f.Read().values == stable_pixels.values,
+                "Reopened projection reused another presentation's content");
+        if (cycle >= 4) {
+            reopen_allocations += f.projection->Counters().allocations;
+        }
+        f.projection.reset();
+    }
+    Require(reopen_allocations == 0, "Warm reopen still allocated projection storage");
+
     f.projection = std::make_unique<wm::SurfaceProjection>(f.renderer, f.allocator);
     Require(f.projection->Start(&f.view, nullptr, open, open, slow),
             "Cannot prepare exit snapshot");
@@ -593,6 +608,44 @@ void CheckProjection()
             "Frozen exit terminal retained visible pixels");
     PrintWork("frozen", f.projection->Counters());
 }
+
+void CheckPoolLifetimes()
+{
+    Fixture f;
+    using wm::projection_detail::Buffer;
+    using wm::projection_detail::TargetPool;
+    bool allocated{};
+    std::unique_ptr<Buffer> held;
+    {
+        TargetPool pool;
+        held = pool.Acquire(f.renderer, f.allocator, 73, 57, false, allocated);
+        Require(held && allocated, "Initial pool allocation failed");
+        pool.Submitted(held->buffer);
+    }
+    TargetPool borrowed;
+    auto next = borrowed.Acquire(f.renderer, f.allocator, 73, 57, false, allocated);
+    Require(next && next->buffer != held->buffer, "Borrower overwrote a locked old buffer");
+    borrowed.Submitted(next->buffer);
+    held.reset();
+    auto reused = borrowed.Acquire(f.renderer, f.allocator, 73, 57, false, allocated);
+    Require(reused && !allocated, "Released cross-lifetime slot was not reused");
+    reused.reset();
+    next.reset();
+
+    // Exceed the idle entry limit with distinct exact dimensions; LRU eviction
+    // must reclaim idle storage, without invalidating the active borrower.
+    for (int i = 0; i < 40; ++i) {
+        TargetPool pool;
+        auto lease = pool.Acquire(f.renderer, f.allocator, 80 + i, 64, false, allocated);
+        Require(bool(lease), "Idle LRU did not make room for a new pool");
+    }
+    auto active = borrowed.Acquire(f.renderer, f.allocator, 73, 57, false, allocated);
+    Require(active && !allocated, "Idle eviction destroyed an active pool");
+    active.reset();
+    wl_signal_emit_mutable(&f.renderer->events.lost, nullptr);
+    Require(!borrowed.Acquire(f.renderer, f.allocator, 73, 57, false, allocated),
+            "Renderer loss left an active pool usable");
+}
 } // namespace
 
 int main()
@@ -603,6 +656,7 @@ int main()
     }
     try {
         CheckProjection();
+        CheckPoolLifetimes();
     } catch (const std::exception &error) {
         std::fprintf(stderr, "WM projection GPU test: %s\n", error.what());
         return 1;
