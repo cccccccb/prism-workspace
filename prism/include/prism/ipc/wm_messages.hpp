@@ -407,6 +407,7 @@ struct EffectsWorkMessage {
     std::uint64_t allocation_attempts{};
     std::uint64_t allocated_buffers{};
     std::uint64_t allocation_failures{};
+    std::uint64_t partial_regions{}, capture_pixels{}, blur_pixels{}, material_pixels{};
     std::uint64_t rendered_regions{};
     std::uint64_t rendered_pixels{};
     std::uint64_t failed_regions{};
@@ -429,8 +430,9 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(
     EffectsWorkMessage, update_calls, skipped_updates, unsupported_updates, dirty_transitions,
     wake_notifications, regions_checked, cache_hits, cache_misses, capture_pass_attempts,
     capture_passes, blur_pass_attempts, blur_passes, material_pass_attempts, material_passes,
-    allocation_attempts, allocated_buffers, allocation_failures, rendered_regions, rendered_pixels,
-    failed_regions, invalid_regions, removed_regions, scene_reorders, dependency_leaves_checked,
+    allocation_attempts, allocated_buffers, allocation_failures, partial_regions, capture_pixels,
+    blur_pixels, material_pixels, rendered_regions, rendered_pixels, failed_regions,
+    invalid_regions, removed_regions, scene_reorders, dependency_leaves_checked,
     dependency_leaves_included, dependency_leaves_skipped, content_revisions, metadata_commits,
     damage_history_fallbacks, partial_damage_cache_hits, capture_nodes, mask_builds,
     mask_cache_hits, mask_failures)

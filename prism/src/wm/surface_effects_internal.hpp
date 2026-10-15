@@ -245,6 +245,23 @@ struct Paint {
     }
 };
 
+struct RegionClip {
+    pixman_region32_t region;
+
+    explicit RegionClip(const effects::PixelRegion &r)
+    {
+        pixman_region32_init_rect(&region, r.x, r.y, r.width, r.height);
+    }
+
+    ~RegionClip()
+    {
+        pixman_region32_fini(&region);
+    }
+
+    RegionClip(const RegionClip &) = delete;
+    RegionClip &operator=(const RegionClip &) = delete;
+};
+
 struct Walk {
     wlr_scene_node *target{};
     wlr_scene_node *skip{};
@@ -263,6 +280,7 @@ struct Walk {
     std::map<wlr_scene_buffer *, effects::DependencyStamp> candidates;
     SurfaceEffects::WorkCounters *counters{};
     std::vector<wlr_texture *> textures;
+    const pixman_region32_t *clip{};
 
     Walk(wlr_scene_node *target_node, wlr_scene_node *skip_node, wlr_renderer *r,
          wlr_render_pass *render_pass = nullptr, double x = 0, double y = 0, double factor = 1)
@@ -352,6 +370,7 @@ struct Walk {
                                int(std::floor((y - origin_y) * scale)),
                                int(std::ceil(rect->width * scale)),
                                int(std::ceil(rect->height * scale))};
+                options.clip = clip;
                 options.color = {rect->color[0], rect->color[1], rect->color[2], rect->color[3]};
                 wlr_render_pass_add_rect(pass, &options);
                 if (counters) {
@@ -401,6 +420,7 @@ struct Walk {
                 }
                 wlr_render_texture_options options{};
                 options.texture = texture;
+                options.clip = clip;
                 options.src_box = buffer->src_box;
                 // Scene buffer transform describes buffer-to-surface mapping;
                 // texture rendering uses its inverse, as native scene does.
@@ -503,10 +523,12 @@ struct SurfaceEffects::Impl {
     std::unique_ptr<Buffer> Allocate(int width, int height);
     bool Draw(Buffer &target, Buffer *source, GLuint program, int width, int height,
               const Region *region = nullptr, double origin_x = 0, double origin_y = 0,
-              const contracts::ThemeDecoration *decoration = nullptr, Paint *paint = nullptr);
+              const contracts::ThemeDecoration *decoration = nullptr, Paint *paint = nullptr,
+              const effects::PixelRegion *repair = nullptr);
     bool PrepareMask(Paint &paint, const Region &region, int width, int height, double origin_x,
                      double origin_y);
-    bool Blur(Buffer &target, Buffer &source, double radius, bool horizontal);
+    bool Blur(Buffer &target, Buffer &source, double radius, bool horizontal,
+              const effects::PixelRegion *repair = nullptr);
     UpdateResult Update(wlr_scene *scene, std::span<WlrXdgView *const> views, WlrXdgView *focused,
                         const contracts::ThemeSnapshot *theme, std::span<const Target> popups);
 };

@@ -63,6 +63,56 @@ Rect MaterialDamage(const Rect &input, const Rect &output, double radius)
     return IsFinite(expanded) ? Intersection(expanded, output) : output;
 }
 
+namespace {
+PixelRegion PixelBounds(double left, double top, double right, double bottom, int width, int height)
+{
+    const int x = int(std::clamp(std::floor(left), 0.0, double(width)));
+    const int y = int(std::clamp(std::floor(top), 0.0, double(height)));
+    const int r = int(std::clamp(std::ceil(right), double(x), double(width)));
+    const int b = int(std::clamp(std::ceil(bottom), double(y), double(height)));
+    return {x, y, r - x, b - y};
+}
+
+PixelRegion Expand(PixelRegion r, int x, int y, int width, int height)
+{
+    return PixelBounds(r.x - x, r.y - y, r.x + r.width + x, r.y + r.height + y, width, height);
+}
+} // namespace
+
+std::optional<RepaintPlan> PlanRepaint(const Rect &damage, const Rect &output, double radius)
+{
+    if (!IsFinite(damage) || !IsFinite(output) || IsEmpty(damage) || IsEmpty(output) ||
+        !std::isfinite(radius) || radius <= 0 || radius > 8192 || output.width > 8192 ||
+        output.height > 8192 || output.width != std::floor(output.width) ||
+        output.height != std::floor(output.height)) {
+        return std::nullopt;
+    }
+    const int width = int(output.width), height = int(output.height);
+    const int half_width = (width + 1) / 2, half_height = (height + 1) / 2;
+    RepaintPlan plan;
+    plan.material =
+        PixelBounds(damage.x - output.x, damage.y - output.y, damage.x + damage.width - output.x,
+                    damage.y + damage.height - output.y, width, height);
+    const auto &m = plan.material;
+    const auto full_material = std::uint64_t(width) * height;
+    if (!m.Area() || m.Area() * 4 > full_material) {
+        return std::nullopt;
+    }
+    // Material samples logical/2, including at odd result sizes. Two texels
+    // conservatively cover linear filtering and raster/mediump coordinate error.
+    plan.vertical = PixelBounds(m.x / 2.0 - 2, m.y / 2.0 - 2, (m.x + m.width) / 2.0 + 2,
+                                (m.y + m.height) / 2.0 + 2, half_width, half_height);
+    // Blur is passed radius/2. Farthest tap is 3.230769 / 6.46 of that,
+    // i.e. radius/4 half-resolution texels. Keep two extra filtering texels.
+    const int halo = int(std::ceil(radius / 4)) + 2;
+    plan.horizontal = Expand(plan.vertical, 0, halo, half_width, half_height);
+    plan.capture = Expand(plan.horizontal, halo, 0, half_width, half_height);
+    const auto work =
+        m.Area() + plan.vertical.Area() + plan.horizontal.Area() + plan.capture.Area();
+    const auto full_work = full_material + 3 * std::uint64_t(half_width) * half_height;
+    return work * 2 <= full_work ? std::optional{plan} : std::nullopt;
+}
+
 Rect CaptureFootprint(double x, double y, int width, int height, double guard)
 {
     if (width <= 0 || height <= 0 || !std::isfinite(guard) || guard < 0) {

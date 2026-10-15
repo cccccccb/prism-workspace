@@ -25,6 +25,25 @@ Rect CaptureFootprint(double x, double y, int result_width, int result_height, d
 // nullopt means an unprovable mapping; a zero rectangle means no intersection.
 std::optional<Rect> MapRect(const Rect &, const Rect &source, const Rect &destination);
 
+struct PixelRegion {
+    int x{}, y{}, width{}, height{};
+
+    std::uint64_t Area() const
+    {
+        return std::uint64_t(width) * height;
+    }
+
+    bool operator==(const PixelRegion &) const = default;
+};
+
+struct RepaintPlan {
+    PixelRegion material, capture, horizontal, vertical;
+};
+
+// Reverse dependency footprint; all coordinates retain their full-target origin.
+// Only small, provable repairs qualify. Caller must also establish content validity.
+std::optional<RepaintPlan> PlanRepaint(const Rect &damage, const Rect &output, double radius);
+
 class DamageHistory {
 public:
     static constexpr std::size_t kHistoryLength = 32;

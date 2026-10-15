@@ -9,6 +9,7 @@ extern "C" {
 #include <wlr/backend/headless.h>
 #include <wlr/render/allocator.h>
 #include <wlr/render/gles2.h>
+#include <wlr/render/pass.h>
 #include <wlr/render/pixman.h>
 #include <wlr/render/wlr_renderer.h>
 #include <wlr/render/wlr_texture.h>
@@ -27,6 +28,7 @@ extern "C" {
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <dlfcn.h>
 #include <fcntl.h>
 #include <memory>
 #include <poll.h>
@@ -40,6 +42,22 @@ extern "C" {
 #include <vector>
 #include <wayland-client.h>
 #include <wayland-server-core.h>
+
+namespace {
+int fail_submit_after{};
+}
+
+// Test-only fault injection: submit existing work once, then report one failure.
+extern "C" bool wlr_render_pass_submit(wlr_render_pass *pass)
+{
+    using Submit = bool (*)(wlr_render_pass *);
+    static const auto submit = reinterpret_cast<Submit>(dlsym(RTLD_NEXT, "wlr_render_pass_submit"));
+    if (!submit) {
+        std::abort();
+    }
+    const bool result = submit(pass);
+    return fail_submit_after > 0 && --fail_submit_after == 0 ? false : result;
+}
 
 namespace {
 using namespace prism;
@@ -881,6 +899,102 @@ void MaskBudgetFailureAndRecovery()
             "Recovered mask did not present the requested neck geometry");
 }
 
+void ForceFull(Fixture &f, Fixture::Layer &source,
+               std::span<const wm::SurfaceEffects::Target> targets = {})
+{
+    wl_surface_set_buffer_transform(source.client, WL_OUTPUT_TRANSFORM_180);
+    wl_surface_commit(source.client);
+    Require(f.Sync(), "Reference mapping invalidation failed");
+    wl_surface_set_buffer_transform(source.client, WL_OUTPUT_TRANSFORM_NORMAL);
+    wl_surface_commit(source.client);
+    Require(f.Sync(), "Reference mapping restoration failed");
+    const auto before = f.effects->Counters().partial_regions;
+    Require(f.Update(nullptr, targets).scene_changed, "Full reference did not repaint");
+    Require(f.effects->Counters().partial_regions == before, "Reference incorrectly used ROI");
+}
+
+void LocalRepaintPixels(int width, double radius, bool layered)
+{
+    Fixture f(true, 3);
+    wlr_scene_node_set_enabled(&f.lower_top->node, false);
+    wlr_scene_node_set_enabled(&f.lower_bottom->node, false);
+    wlr_scene_node *child;
+    wl_list_for_each(child, &f.view.scene_tree->children, link)
+    {
+        wlr_scene_node_set_enabled(child, false);
+    }
+    wlr_scene_node_set_position(&f.view.scene_tree->node, 32, 48);
+    f.view.x = 32;
+    f.view.y = 48;
+    auto source = f.CreateLayer(&f.scene->tree, 0, 0, 512, 512, 0xff183c7fu);
+    wlr_scene_node_lower_to_bottom(&source.tree->node);
+    f.AddRectangle(.25, .75, width, 193, radius);
+    f.Commit();
+    std::vector<wm::SurfaceEffects::Target> targets;
+    Fixture::Layer upper;
+    if (layered) {
+        upper = f.CreateLayer(&f.scene->tree, 32, 48, 320, 256, 0);
+        const contracts::Contour contour{{{0, 0}, {300, 0}, {300, 230}, {0, 230}}};
+        f.AddLayerContour(upper, contour, radius);
+        targets.push_back({upper.surface, upper.tree});
+    }
+    Require(f.Update(nullptr, targets).scene_changed, "Initial ROI fixture failed");
+    unsigned partial_count{};
+    // Consecutive repairs before the reference also check that source texels
+    // overwritten by the prior vertical blur are recaptured with enough halo.
+    const std::array<std::array<int, 2>, 8> points{{{34, 50},
+                                                    {100, 100},
+                                                    {101, 102},
+                                                    {270, 60},
+                                                    {270, 230},
+                                                    {35, 230},
+                                                    {175, 170},
+                                                    {200, 80}}};
+    for (unsigned i = 0; i < points.size(); ++i) {
+        const auto before = f.effects->Counters();
+        f.Repaint(source, points[i][0], points[i][1], 3, 3, 0xffaa1100u + i * 0x10101u);
+        Require(f.Update(nullptr, targets).scene_changed, "Local update failed");
+        partial_count += f.effects->Counters().partial_regions - before.partial_regions;
+        const auto local = f.ReadEffect();
+        const auto top = layered ? f.ReadEffect(0, upper.surface) : Pixels{};
+        if (i % 2 == 0) {
+            continue;
+        }
+        ForceFull(f, source, targets);
+        Require(f.ReadEffect().values == local.values,
+                "Local material differs from full reference");
+        if (layered) {
+            Require(f.ReadEffect(0, upper.surface).values == top.values,
+                    "Generated upper ROI differs from full reference");
+        }
+    }
+    Require(partial_count >= 4, "ROI pixel test did not exercise local rendering");
+    const auto previous = f.effects->Counters();
+    f.effects->MarkDirty();
+    Require(!f.Update(nullptr, targets).scene_changed &&
+                f.effects->Counters().material_pixels == previous.material_pixels,
+            "Cache hit rendered a new local repair");
+
+    for (int failure = 1; failure <= 4; ++failure) {
+        f.Repaint(source, 110 + failure * 4, 120, 2, 2, 0xff22dd88u);
+        fail_submit_after = failure;
+        const auto failures = f.effects->Counters().failed_regions;
+        f.Update(nullptr, targets);
+        Require(fail_submit_after == 0 && f.effects->Counters().failed_regions > failures,
+                "ROI submission failure was not exercised");
+        f.effects->MarkDirty();
+        const auto partial = f.effects->Counters().partial_regions;
+        Require(f.Update(nullptr, targets).scene_changed, "Failed ROI did not recover");
+        Require(f.effects->Counters().partial_regions == partial, "Failed ROI recovered partially");
+        const auto recovered = f.ReadEffect();
+        ForceFull(f, source, targets);
+        Require(f.ReadEffect().values == recovered.values,
+                "Failed ROI recovery retained stale pixels");
+    }
+    std::printf("ROI pixels width=%d radius=%.0f layered=%d repairs=%u passed\n", width, radius,
+                layered, partial_count);
+}
+
 void PublishedPartialDamage()
 {
     Fixture f(true);
@@ -1126,6 +1240,9 @@ int main(int argc, char **argv)
             MaskBudgetFailureAndRecovery();
             NativeTargetPixelsAndDependencies();
             PublishedPartialDamage();
+            LocalRepaintPixels(254, 4, false);
+            LocalRepaintPixels(255, 24, false);
+            LocalRepaintPixels(254, 4, true);
         } else {
             UnsupportedContour();
             VersionThreeCapabilities(false);

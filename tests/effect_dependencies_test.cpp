@@ -227,8 +227,32 @@ void GeneratedDamageKeepsIndependentUpperSamples()
 }
 } // namespace
 
+void RepaintFootprints()
+{
+    const Rect output{101, -17, 801, 601};
+    const auto damage = MaterialDamage({401, 183, 2, 3}, output, 24);
+    const auto plan = PlanRepaint(damage, output, 24);
+    assert(plan && plan->material.Area() * 4 < 801 * 601);
+    assert(plan->capture.x <= plan->horizontal.x);
+    assert(plan->horizontal.y <= plan->vertical.y);
+    assert(plan->capture.x + plan->capture.width <= 401);
+    assert(plan->capture.y + plan->capture.height <= 301);
+    for (const Rect edge : {Rect{101, -17, 1, 1}, Rect{901, 583, 1, 1}}) {
+        const auto p = PlanRepaint(MaterialDamage(edge, output, 4), output, 4);
+        assert(p && p->capture.x >= 0 && p->capture.y >= 0);
+        assert(p->capture.x + p->capture.width <= 401);
+        assert(p->capture.y + p->capture.height <= 301);
+    }
+    assert(!PlanRepaint(output, output, 4));
+    assert(!PlanRepaint(damage, output, 0));
+    assert(!PlanRepaint(damage, output, std::numeric_limits<double>::infinity()));
+    assert(!PlanRepaint({}, output, 4));
+    assert(!PlanRepaint({1e100, 1e100, 2, 2}, output, 4));
+}
+
 int main()
 {
+    RepaintFootprints();
     GeneratedDamageKeepsIndependentUpperSamples();
     OutsideDamageAdvancesObservationWithoutChangingSamples();
     BufferReplacementDoesNotInventPixelDamage();

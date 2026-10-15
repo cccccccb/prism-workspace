@@ -1,6 +1,19 @@
 #include "surface_effects_internal.hpp"
 
 namespace prism::wm {
+namespace {
+void Scissor(const effects::PixelRegion *repair)
+{
+    if (repair) {
+        // The custom fullscreen shaders use uv.y == framebuffer y / height.
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(repair->x, repair->y, repair->width, repair->height);
+    } else {
+        glDisable(GL_SCISSOR_TEST);
+    }
+}
+} // namespace
+
 std::unique_ptr<Buffer> SurfaceEffects::Impl::Allocate(int width, int height)
 {
     ++counters.allocation_attempts;
@@ -64,7 +77,8 @@ void SurfaceEffects::Impl::Uniforms::Load(GLuint program)
 
 bool SurfaceEffects::Impl::Draw(Buffer &target, Buffer *source, GLuint program, int width,
                                 int height, const Region *region, double origin_x, double origin_y,
-                                const contracts::ThemeDecoration *decoration, Paint *paint)
+                                const contracts::ThemeDecoration *decoration, Paint *paint,
+                                const effects::PixelRegion *repair)
 {
     ++counters.material_pass_attempts;
     if (region && region->contour) {
@@ -90,7 +104,7 @@ bool SurfaceEffects::Impl::Draw(Buffer &target, Buffer *source, GLuint program, 
     const auto &uniforms = program == material ? material_uniforms : decoration_uniforms;
     glUseProgram(program);
     glDisable(GL_BLEND);
-    glDisable(GL_SCISSOR_TEST);
+    Scissor(repair);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glActiveTexture(GL_TEXTURE0);
     if (source) {
@@ -132,6 +146,7 @@ bool SurfaceEffects::Impl::Draw(Buffer &target, Buffer *source, GLuint program, 
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, quad);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     glDisableVertexAttribArray(0);
+    glDisable(GL_SCISSOR_TEST);
 
     glUseProgram(0);
     glActiveTexture(GL_TEXTURE1);
@@ -143,11 +158,13 @@ bool SurfaceEffects::Impl::Draw(Buffer &target, Buffer *source, GLuint program, 
     const bool submitted = wlr_render_pass_submit(pass) && ok;
     if (submitted) {
         ++counters.material_passes;
+        counters.material_pixels += repair ? repair->Area() : std::uint64_t(width) * height;
     }
     return submitted;
 }
 
-bool SurfaceEffects::Impl::Blur(Buffer &target, Buffer &source, double radius, bool horizontal)
+bool SurfaceEffects::Impl::Blur(Buffer &target, Buffer &source, double radius, bool horizontal,
+                                const effects::PixelRegion *repair)
 {
     ++counters.blur_pass_attempts;
     auto *pass = wlr_renderer_begin_buffer_pass(renderer, target.buffer, nullptr);
@@ -163,7 +180,7 @@ bool SurfaceEffects::Impl::Blur(Buffer &target, Buffer &source, double radius, b
 
     glUseProgram(blur);
     glDisable(GL_BLEND);
-    glDisable(GL_SCISSOR_TEST);
+    Scissor(repair);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, attr.tex);
@@ -181,6 +198,7 @@ bool SurfaceEffects::Impl::Blur(Buffer &target, Buffer &source, double radius, b
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, quad);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     glDisableVertexAttribArray(0);
+    glDisable(GL_SCISSOR_TEST);
 
     glUseProgram(0);
     glBindTexture(GL_TEXTURE_2D, 0);
@@ -189,6 +207,8 @@ bool SurfaceEffects::Impl::Blur(Buffer &target, Buffer &source, double radius, b
     const bool submitted = wlr_render_pass_submit(pass) && ok;
     if (submitted) {
         ++counters.blur_passes;
+        counters.blur_pixels +=
+            repair ? repair->Area() : std::uint64_t(target.buffer->width) * target.buffer->height;
     }
     return submitted;
 }

@@ -32,6 +32,7 @@ public:
         std::uint64_t allocation_attempts{}, allocated_buffers{}, allocation_failures{};
         // Rendered pixels count each published result's full extent with padding;
         // failed_regions counts one failed region, invalid_regions its size subset.
+        std::uint64_t partial_regions{}, capture_pixels{}, blur_pixels{}, material_pixels{};
         std::uint64_t rendered_regions{}, rendered_pixels{}, failed_regions{}, invalid_regions{};
         std::uint64_t removed_regions{}, scene_reorders{};
         // Leaves are counted per dependency evaluation, before/after footprint

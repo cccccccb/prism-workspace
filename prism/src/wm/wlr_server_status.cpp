@@ -50,6 +50,10 @@ ipc::EffectsWorkMessage ToEffects(const SurfaceEffects::WorkCounters &counters)
     message.allocation_attempts = counters.allocation_attempts;
     message.allocated_buffers = counters.allocated_buffers;
     message.allocation_failures = counters.allocation_failures;
+    message.partial_regions = counters.partial_regions;
+    message.capture_pixels = counters.capture_pixels;
+    message.blur_pixels = counters.blur_pixels;
+    message.material_pixels = counters.material_pixels;
     message.rendered_regions = counters.rendered_regions;
     message.rendered_pixels = counters.rendered_pixels;
     message.failed_regions = counters.failed_regions;

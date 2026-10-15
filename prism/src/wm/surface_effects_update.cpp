@@ -358,6 +358,15 @@ SurfaceEffects::UpdateResult SurfaceEffects::Impl::Update(wlr_scene *scene,
             }
 
             ++counters.cache_misses;
+            const LogicalRect output_bounds{double(x), double(y), double(w), double(h)};
+            const bool full = !p.valid || !p.result ||
+                              (r.blur_radius > 0 && (!p.source || !p.intermediate)) ||
+                              walk.full_damage || p.structure_key != walk.structure_hash ||
+                              p.bounds != output_bounds || effects::IsEmpty(walk.damage);
+            const auto damage = effects::MaterialDamage(walk.damage, output_bounds, r.blur_radius);
+            const auto repair =
+                full ? std::nullopt : effects::PlanRepaint(damage, output_bounds, r.blur_radius);
+
             if (!PrepareMask(p, r, w, h, geometry->local_x, geometry->local_y)) {
                 fail();
                 continue;
@@ -401,10 +410,17 @@ SurfaceEffects::UpdateResult SurfaceEffects::Impl::Update(wlr_scene *scene,
                 wlr_render_rect_options clear{};
                 clear.box = {0, 0, p.source->buffer->width, p.source->buffer->height};
                 clear.blend_mode = WLR_RENDER_BLEND_MODE_NONE;
+                const effects::PixelRegion capture_area =
+                    repair ? repair->capture
+                           : effects::PixelRegion{0, 0, p.source->buffer->width,
+                                                  p.source->buffer->height};
+                effect_detail::RegionClip capture_clip(capture_area);
+                clear.clip = &capture_clip.region;
                 wlr_render_pass_add_rect(pass, &clear);
                 Walk capture{&target->tree->node, &p.tree->node, renderer, pass,
                              double(x),           double(y),     .5};
                 capture.excluded = &own;
+                capture.clip = &capture_clip.region;
                 capture.footprint = walk.footprint;
                 capture.counters = &counters;
                 capture.Node(&scene->tree.node);
@@ -412,9 +428,13 @@ SurfaceEffects::UpdateResult SurfaceEffects::Impl::Update(wlr_scene *scene,
                 const bool captured = submitted && !capture.capture_failed;
                 if (captured) {
                     ++counters.capture_passes;
+                    counters.capture_pixels += capture_area.Area();
                 }
-                if (!captured || !Blur(*p.intermediate, *p.source, r.blur_radius / 2, true) ||
-                    !Blur(*p.source, *p.intermediate, r.blur_radius / 2, false)) {
+                if (!captured ||
+                    !Blur(*p.intermediate, *p.source, r.blur_radius / 2, true,
+                          repair ? &repair->horizontal : nullptr) ||
+                    !Blur(*p.source, *p.intermediate, r.blur_radius / 2, false,
+                          repair ? &repair->vertical : nullptr)) {
                     fail();
                     PRISM_LOG_ERROR("SURFACE-EFFECT", "Capture or blur submission failed");
                     continue;
@@ -422,18 +442,13 @@ SurfaceEffects::UpdateResult SurfaceEffects::Impl::Update(wlr_scene *scene,
             }
 
             if (!Draw(*p.result, p.source.get(), backdrop ? material : decoration_material, w, h,
-                      &r, geometry->local_x, geometry->local_y, decoration ? &style : nullptr,
-                      &p)) {
+                      &r, geometry->local_x, geometry->local_y, decoration ? &style : nullptr, &p,
+                      repair ? &repair->material : nullptr)) {
                 fail();
                 PRISM_LOG_ERROR("SURFACE-EFFECT", "Material pass failed");
                 continue;
             }
 
-            const LogicalRect output_bounds{double(x), double(y), double(w), double(h)};
-            const bool full = !p.valid || walk.full_damage ||
-                              p.structure_key != walk.structure_hash || p.bounds != output_bounds ||
-                              effects::IsEmpty(walk.damage);
-            const auto damage = effects::MaterialDamage(walk.damage, output_bounds, r.blur_radius);
             if (full) {
                 wlr_scene_buffer_set_buffer(p.node, p.result->buffer);
             } else {
@@ -456,6 +471,7 @@ SurfaceEffects::UpdateResult SurfaceEffects::Impl::Update(wlr_scene *scene,
             p.dependencies = std::move(walk.candidates);
             p.generation = ++generated;
             paint_contents[p.node] = &p;
+            counters.partial_regions += repair.has_value();
             ++counters.rendered_regions;
             counters.rendered_pixels += std::uint64_t(w) * std::uint64_t(h);
             result.scene_changed = true;
