@@ -574,3 +574,40 @@ valid/damage历史；warm10另有10次材质CREATE_DUMB约24.445ms wall可优化
 报告：`/home/ss/build/prism/validation/wm-remaining-20261015/REPORT.txt`。
 身份/校验：同目录`FINAL_CHECK.json`。分项：`detail-summary.json`、
 `remaining-summary.json`及`buffers/buffer-summary.json`。正式构建、Host和桌面保持。
+
+## 17. 离屏分配与材质存储复用（2026-10-15）
+
+基线标签`wm-offscreen-baseline-20261015`保存f312638文档头及654d88d生产运行时。
+先提交`fe24c25`离屏allocator，再提交`da8892b`材质存储池，`fc6fcc5`修正公共接口与
+空allocator边界并让原有GPU像素测试接入新路径，随后统一验证。
+
+KMS allocator保持；材质/投影改用renderer DRM设备，GBM仅请求RENDERING和显式
+非线性采样modifier，核对实际modifier并验证render/sample导入，失败回退原allocator。
+BO共享持有GBM设备，消费者可跨allocator销毁存活。材质只回收消费者锁已释放的存储，
+精确匹配尺寸/格式/modifier，每次重新清空，不复用旧valid/damage历史。空闲上限
+8槽/32MiB逻辑bytes，投影逻辑预算相应从256降到224MiB；不是进程RSS/实际显存上限。
+renderer lost/destroy和allocator destroy使存储池失效。
+
+GCC14完整267 ELF、相关Pi回归17/17通过；固定Host/apps仅替换WM，六轮生产A/B/A及
+两轮外置诊断完成，2880输入完整，两trace 37934/30516行零丢失，载荷/系统库/字体、
+进程与VT/seat/getty恢复通过。原始失败构建及后续完整成功证据均保留。
+
+warm10生产WM CPU为500/450/500ms，耗时6.201/5.809/6.192s，呈现140/187/139帧，
+丢弃0。材质均30次、36,741,440像素，新分配10/0/10次；收益并非少画帧。
+输入三段合计CPU440/390/420ms，事件age最大11/4/13ms，各段p99均不超过1ms。
+这是脚本负载及WM内部年龄，不是持续桌面FPS或鼠标到光子的端到端延迟。
+
+诊断实际记录11个UIF离屏buffer和3个LINEAR光标/输出buffer。与前轮关闭timer的
+诊断相比，warm TFU 560次/270.281ms wall变为0；材质CREATE_DUMB 10变为0，
+EffectAllocate wall37.418降至5.487ms。SceneBuildState从130增至178次，累计wall
+398.903降至325.736ms。但等待部分转移到`V3D_SUBMIT_CL`：scene flush下30次累计
+205.783wall/7.689CPUms，最大16.620ms；atomic最大0.937ms。不能将TFU减少全部当
+净收益，也不能将ioctl wall当纯GPU时间。诊断warm CPU600ms，生产450ms，仍有扰动。
+
+下一步保留本基线，关联CL的sync/BO依赖与输出buffer/page-flip归属，区分scanout等待、
+渲染依赖和队列负载后，再选择输出布局协商、有界缓冲或减少scene重绘；不能直接关闭
+线性输出兼容或添加全屏blit。当前输入/KMS策略、Host及局部Blur范围保持。
+供电0/5沿用户既有有限RAM授权记录；未宣称健康供电下复现，未关闭历史无关SDK问题。
+
+完整报告：`/home/ss/build/prism/validation/wm-offscreen-20261015/REPORT.txt`；
+校验：同目录`FINAL_CHECK.json`，生产`summary.json`与`diagnostic/comparison.json`。

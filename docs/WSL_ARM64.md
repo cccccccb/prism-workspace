@@ -6,6 +6,18 @@
 打包和验证副本，保留当前完整构建、SDK、最新验收及历史原始证据。先验证可恢复归档，
 再删重复或已归档的展开产物；维护不触及 Pi 和 Windows 备份。
 
+## 2026-10-15：WM离屏allocator与材质存储池
+
+基线`wm-offscreen-baseline-20261015`；fe24c25/da8892b分别实现GPU离屏分配与8槽/
+32MiB逻辑空闲存储池，fc6fcc5修正边界并接入GPU像素回归。完整267 ELF、Pi相关
+17/17、六轮生产与两轮外置诊断通过，2880输入、两trace零丢失。warm10 WM CPU
+500/450/500ms，呈现140/187/139帧；材质新分配10/0/10，绘制次数/像素量不减。
+实际离屏UIF；诊断warm TFU消失，但scene CL提交仍有205.783ms累计长等待，下一步
+关联sync/BO与输出buffer周转。保持输入/KMS、Host、Blur范围。供电0/5沿既有授权
+记录，不称健康供电/FPS/端到端验收。报告及校验在
+`/home/ss/build/prism/validation/wm-offscreen-20261015`，见
+[WM第17节](WM_SURFACE_PRESENTATION.md#17-离屏分配与材质存储复用2026-10-15)。
+
 ## 2026-10-15：WM剩余输入/KMS/真实合成拆分
 
 保留654d88d生产基线，仓库外两份诊断完成六会话、2880输入，四trace零丢失。
