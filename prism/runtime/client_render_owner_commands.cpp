@@ -45,7 +45,7 @@ bool ClientRenderOwner::DrainCommands()
                 popup_frame_.reset();
                 ApproveFrame({});
                 if (!frame_opportunity_) {
-                    spontaneous_animation_frame_allowed_ = false;
+                    animation_sample_answered_ = false;
                 }
                 window_.RequestUpdate(true);
             }
@@ -64,20 +64,6 @@ bool ClientRenderOwner::DrainCommands()
             continue;
         }
 
-        if (auto *frame = std::get_if<runtime::FrameCommand>(&*command)) {
-            if (!frame->frame || frame->frame->ui != installed_ui_) {
-                throw std::runtime_error("Render frame belongs to an uninstalled UI");
-            }
-            root_target_.render_frame = std::move(frame->frame);
-            if (animation_sampling_active_) {
-                ApproveFrame(!frame_opportunity_ && spontaneous_animation_frame_allowed_
-                                 ? root_target_.render_frame
-                                 : nullptr);
-            }
-            window_.RequestUpdate(true);
-            continue;
-        }
-
         if (auto *sampling = std::get_if<runtime::SetAnimationSamplingCommand>(&*command)) {
             SetAnimationSampling(*sampling);
             continue;
@@ -90,14 +76,14 @@ bool ClientRenderOwner::DrainCommands()
             continue;
         }
 
-        if (auto *answer = std::get_if<runtime::AnswerFrameOpportunityCommand>(&*command)) {
-            AnswerFrameOpportunity(std::move(*answer));
+        if (auto *answer = std::get_if<runtime::PreparedFrameCommand>(&*command)) {
+            AcceptPreparedFrame(std::move(*answer));
             continue;
         }
 
         if (auto *request = std::get_if<runtime::RequestRenderCommand>(&*command)) {
             if (animation_sampling_active_ && !frame_opportunity_ && !approved_frame_) {
-                spontaneous_animation_frame_allowed_ = false;
+                animation_sample_answered_ = false;
             }
             if (request->kind == runtime::RenderRequestKind::Redraw) {
                 window_.RequestRedraw(request->deferred);
@@ -135,8 +121,7 @@ void ClientRenderOwner::ResetFrameOpportunity() noexcept
 {
     frame_opportunity_.reset();
     ApproveFrame({});
-    opportunity_candidate_sequence_ = 0;
-    spontaneous_animation_frame_allowed_ = false;
+    animation_sample_answered_ = false;
 }
 
 void ClientRenderOwner::ApproveFrame(std::shared_ptr<const runtime::FramePacket> frame)
@@ -186,7 +171,7 @@ void ClientRenderOwner::FinishApprovedFrame() noexcept
         return;
     }
     ApproveFrame({});
-    spontaneous_animation_frame_allowed_ = false;
+    animation_sample_answered_ = false;
     window_.RequestUpdate(true);
 }
 
@@ -213,7 +198,7 @@ void ClientRenderOwner::SetAnimationSampling(runtime::SetAnimationSamplingComman
     window_.RequestUpdate(true);
 }
 
-void ClientRenderOwner::AnswerFrameOpportunity(runtime::AnswerFrameOpportunityCommand command)
+void ClientRenderOwner::AcceptPreparedFrame(runtime::PreparedFrameCommand command)
 {
     if (!frame_opportunity_ || command.ui != frame_opportunity_->ui ||
         command.worker != frame_opportunity_->worker ||
@@ -234,23 +219,12 @@ void ClientRenderOwner::AnswerFrameOpportunity(runtime::AnswerFrameOpportunityCo
         window_.RequestUpdate(true);
         return;
     }
-    if (root_target_.render_frame &&
-        root_target_.render_frame->sequence > opportunity_candidate_sequence_ &&
-        (!command.frame || root_target_.render_frame->sequence > command.frame->sequence)) {
-        // The UI published a newer packet after this opportunity was sent.
-        // A stale response must not roll it back or park its only permit.
-        ResetFrameOpportunity();
-        window_.RequestUpdate(true);
-        return;
-    }
-
     if (frame_preparation_pending_ && !command.frame) {
         throw std::runtime_error("Frame preparation response is empty");
     }
     frame_preparation_pending_ = false;
     frame_opportunity_.reset();
-    opportunity_candidate_sequence_ = 0;
-    spontaneous_animation_frame_allowed_ = true;
+    animation_sample_answered_ = true;
     ApproveFrame(std::move(command.frame));
     if (approved_frame_) {
         root_target_.render_frame = approved_frame_;
@@ -274,8 +248,6 @@ bool ClientRenderOwner::IssueFrameOpportunity()
     }
 
     frame_opportunity_ = opportunity;
-    opportunity_candidate_sequence_ =
-        root_target_.render_frame ? root_target_.render_frame->sequence : 0;
     return true;
 }
 

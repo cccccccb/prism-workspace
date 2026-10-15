@@ -175,7 +175,7 @@ void MetadataCompletionRequestsNextSample()
             assert(f.owner.approved_frame_);
             f.owner.ConsumeApprovedPopup(f.child);
         }
-        assert(!f.owner.approved_frame_ && !f.owner.spontaneous_animation_frame_allowed_);
+        assert(!f.owner.approved_frame_ && !f.owner.animation_sample_answered_);
         assert(f.owner.window_.update_requested_);
 
         // Both targets consumed metadata; neither submitted a pixel callback.
@@ -269,8 +269,8 @@ void AnimationChangesKeepOrdinaryPreparation()
         const auto opportunity = f.TakeOpportunity();
         f.owner.SetAnimationSampling({f.frame->ui, active});
         assert(f.owner.frame_opportunity_ && f.owner.frame_opportunity_->id == opportunity.id);
-        f.owner.AnswerFrameOpportunity({opportunity.ui, opportunity.worker,
-                                        opportunity.configure_count, opportunity.id, f.frame});
+        f.owner.AcceptPreparedFrame({opportunity.ui, opportunity.worker,
+                                     opportunity.configure_count, opportunity.id, f.frame});
         assert(!f.owner.frame_preparation_pending_ && !f.owner.frame_opportunity_);
         assert(f.owner.root_target_.render_frame == f.frame);
     }
@@ -303,11 +303,13 @@ void OrdinaryChangesWaitForOpportunity()
     assert(!f.events.TryPop());
     auto stale = opportunity;
     ++stale.id;
-    f.owner.AnswerFrameOpportunity(
-        {stale.ui, stale.worker, stale.configure_count, stale.id, f.frame});
+    f.owner.AcceptPreparedFrame({stale.ui, stale.worker, stale.configure_count, stale.id, f.frame});
     assert(f.owner.frame_preparation_pending_);
-    f.owner.AnswerFrameOpportunity(
-        {opportunity.ui, opportunity.worker, opportunity.configure_count, opportunity.id, f.frame});
+    assert(f.commands.TryPush(runtime::PreparedFrameCommand{
+               opportunity.ui, opportunity.worker, opportunity.configure_count, opportunity.id,
+               f.frame}) == runtime::QueuePushResult::Accepted);
+    assert(f.commands.Size() == 1 && !f.owner.root_target_.render_frame);
+    assert(f.owner.DrainCommands());
     assert(!f.owner.frame_preparation_pending_);
     assert(f.owner.root_target_.render_frame == f.frame);
     assert(!f.owner.frame_opportunity_);

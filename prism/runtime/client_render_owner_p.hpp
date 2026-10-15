@@ -63,7 +63,7 @@ private:
 
     bool DrainCommands();
     void SetAnimationSampling(runtime::SetAnimationSamplingCommand command);
-    void AnswerFrameOpportunity(runtime::AnswerFrameOpportunityCommand command);
+    void AcceptPreparedFrame(runtime::PreparedFrameCommand command);
     bool IssueFrameOpportunity();
     void ResetFrameOpportunity() noexcept;
     void ApproveFrame(std::shared_ptr<const runtime::FramePacket> frame);
@@ -130,10 +130,9 @@ private:
     std::shared_ptr<const runtime::FramePacket> approved_frame_;
     bool approved_root_consumed_{}, approved_popup_consumed_{};
     std::uint64_t next_frame_opportunity_id_{};
-    std::uint64_t opportunity_candidate_sequence_{};
     bool frame_preparation_pending_{};
     bool animation_sampling_active_{};
-    bool spontaneous_animation_frame_allowed_{};
+    bool animation_sample_answered_{};
     std::uint64_t issued_event_sequence_{}, processed_event_sequence_{};
     runtime::RenderStartupStats startup_stats_{};
     std::string gl_renderer_;

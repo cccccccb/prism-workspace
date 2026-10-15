@@ -288,7 +288,7 @@ void CheckPublicationFailureRollsBack()
         auto &impl = *f.app.impl_;
         if (configured) {
             // Only recorded configuration metadata is needed to exercise the
-            // genuine FrameCommand path; no native window or worker is opened.
+            // offline capture path; no native window or worker is opened.
             impl.ui_configure_count = 1;
             impl.ui_metrics = {{480, 220}, {480, 220}, 1};
         }
@@ -304,7 +304,7 @@ void CheckPublicationFailureRollsBack()
         }
 
         // Without configure, the Update control request fails. With configure,
-        // publication fails to enqueue the freshly captured immutable frame.
+        // the update control also fails after the offline immutable capture.
         // Neither failed path may strand a task that the caller never received.
         assert(threw && !returned);
         assert(impl.bridge->terminal.Reason() == runtime::TerminalReason::CommandQueueFailure);

@@ -62,7 +62,7 @@ bool ClientRenderOwner::AdvancePopup()
         }
         if (animation_sampling_active_ && !window_.FrameCallbackPending() &&
             !popup_.FrameCallbackPending() && !frame_opportunity_ && !approved_frame_ &&
-            !spontaneous_animation_frame_allowed_) {
+            !animation_sample_answered_) {
             return IssueFrameOpportunity();
         }
         return true;
@@ -93,7 +93,7 @@ bool ClientRenderOwner::AdvancePopup()
         if (pixels && animation_sampling_active_ &&
             (!approved_frame_ || approved_frame_->popup_surface_frame != frame)) {
             if (!window_.FrameCallbackPending() && !frame_opportunity_ &&
-                !spontaneous_animation_frame_allowed_ && !popup_.FrameCallbackPending()) {
+                !animation_sample_answered_ && !popup_.FrameCallbackPending()) {
                 return IssueFrameOpportunity();
             }
             return true;

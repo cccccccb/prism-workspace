@@ -48,8 +48,7 @@ platform::SubmitResult ClientRenderOwner::PrepareSubmit(const platform::SubmitRe
         frame->buffer_size.height != static_cast<std::uint32_t>(request.height) ||
         frame->scale != metrics.scale) {
         if (animation_sampling_active_ && request.allow_pixels && !popup_.FrameCallbackPending() &&
-            !frame_opportunity_ && !spontaneous_animation_frame_allowed_ &&
-            !IssueFrameOpportunity()) {
+            !frame_opportunity_ && !animation_sample_answered_ && !IssueFrameOpportunity()) {
             return platform::SubmitResult::Failed;
         }
         return platform::SubmitResult::AwaitFrame;
@@ -67,7 +66,7 @@ platform::SubmitResult ClientRenderOwner::PrepareSubmit(const platform::SubmitRe
     // commit does not prove that the popup owns a future callback: its last
     // contribution may have been State or checked-identical None.
     if (animation_sampling_active_ && request.allow_pixels && !popup_.FrameCallbackPending() &&
-        !frame_opportunity_ && !spontaneous_animation_frame_allowed_ && !approved_frame_ &&
+        !frame_opportunity_ && !animation_sample_answered_ && !approved_frame_ &&
         !IssueFrameOpportunity()) {
         return platform::SubmitResult::Failed;
     }

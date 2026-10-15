@@ -186,7 +186,7 @@ struct ClientApplication::Impl {
     runtime::BindingValues OwnerPanelDefaults() const;
     std::shared_ptr<const std::vector<runtime::ImageVersion>>
     CollectImageUses(const contracts::DisplayList &list) const;
-    void PublishFramePacket();
+    void PublishFramePacket(const runtime::FrameOpportunityEvent *opportunity = nullptr);
     std::shared_ptr<const runtime::FramePacket>
     CaptureFramePacket(bool pixels, contracts::BufferSize size, double scale, int configure_count);
     void HandlePresentation(const platform::PixelPresentation &event);
@@ -282,7 +282,6 @@ struct ClientApplication::Impl {
     bool animation_worker_active{};
     std::uint64_t last_processed_window_sequence{};
     bool frame_preparation_pending{};
-    bool preparing_frame{};
     bool force_frame_capture{};
     std::function<bool()> on_close_requested;
     const std::thread::id owner_thread{std::this_thread::get_id()};

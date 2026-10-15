@@ -103,7 +103,7 @@ ClientApplication::Impl::CaptureFramePacket(bool pixels, contracts::BufferSize s
     return std::make_shared<const runtime::FramePacket>(std::move(packet));
 }
 
-void ClientApplication::Impl::PublishFramePacket()
+void ClientApplication::Impl::PublishFramePacket(const runtime::FrameOpportunityEvent *opportunity)
 {
     if (!scene || !ui_configure_count) {
         return;
@@ -140,7 +140,7 @@ void ClientApplication::Impl::PublishFramePacket()
         return;
     }
 
-    if (render_owner && !preparing_frame) {
+    if (render_owner && !opportunity) {
         if (!frame_preparation_pending) {
             if (bridge->render_commands.TryPush(runtime::RenderCommand(runtime::PrepareFrameCommand{
                     installed_ui})) != runtime::QueuePushResult::Accepted) {
@@ -153,15 +153,6 @@ void ClientApplication::Impl::PublishFramePacket()
     }
 
     auto next = CaptureFramePacket(pixels, size, metrics.scale, configure_count);
-    runtime::RenderCommand command(runtime::FrameCommand{next});
-    const auto result =
-        bridge->render_commands.TryPushLatest(std::move(command), runtime::ReplaceFrameTail);
-    if (result != runtime::QueuePushResult::Accepted &&
-        result != runtime::QueuePushResult::Replaced) {
-        bridge->terminal.Fail(runtime::TerminalReason::CommandQueueFailure);
-        throw std::runtime_error("Render command queue unavailable");
-    }
-
     queued_frame = std::move(next);
     force_frame_capture = false;
 

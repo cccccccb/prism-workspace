@@ -12,10 +12,6 @@
 
 namespace prism::runtime {
 
-struct FrameCommand {
-    std::shared_ptr<const FramePacket> frame;
-};
-
 // A successful UI installation changes the render baseline and must stay
 // ordered relative to resource registrations and candidate frames.
 struct InstallUiCommand {
@@ -43,9 +39,9 @@ struct SetAnimationSamplingCommand {
 };
 
 // A null frame means that quantization produced no new visible pixels. The
-// immutable ready packet travels in this ordered command, so an earlier
-// candidate cannot be mistaken for the response to this opportunity.
-struct AnswerFrameOpportunityCommand {
+// immutable root/child packet and its permit travel in this single command.
+// No separately published candidate can precede or outlive this answer.
+struct PreparedFrameCommand {
     UiLoadId ui{};
     RenderWorkerGeneration worker{};
     int configure_count{};
@@ -76,21 +72,25 @@ struct ReleaseImageCommand {
 };
 
 // Ordered UI-to-render values. Every control is a replacement barrier;
-// only adjacent frames of the same UI load may replace each other.
+// only adjacent answers for the same preparation permit may replace each other.
 struct AcceptCloseCommand {};
 
 using RenderCommand =
-    std::variant<FrameCommand, InstallUiCommand, InvalidateFrameCommand, RequestRenderCommand,
+    std::variant<InstallUiCommand, InvalidateFrameCommand, RequestRenderCommand,
                  UiEventsProcessedCommand, RegisterImageCommand, ReleaseImageCommand,
-                 SetAnimationSamplingCommand, PrepareFrameCommand, AnswerFrameOpportunityCommand,
+                 SetAnimationSamplingCommand, PrepareFrameCommand, PreparedFrameCommand,
                  RejectPopupCommand, AcceptCloseCommand>;
 
-inline bool ReplaceFrameTail(const RenderCommand &older, const RenderCommand &newer) noexcept
+inline bool ReplacePreparedFrameTail(const RenderCommand &older,
+                                     const RenderCommand &newer) noexcept
 {
-    const auto *previous = std::get_if<FrameCommand>(&older);
-    const auto *current = std::get_if<FrameCommand>(&newer);
-    return previous && current && previous->frame && current->frame &&
-           previous->frame->ui == current->frame->ui;
+    const auto *previous = std::get_if<PreparedFrameCommand>(&older);
+    const auto *current = std::get_if<PreparedFrameCommand>(&newer);
+    return previous && current && previous->id && previous->id == current->id &&
+           previous->ui == current->ui && previous->worker == current->worker &&
+           previous->configure_count == current->configure_count && previous->frame &&
+           current->frame && previous->frame->ui == current->frame->ui &&
+           previous->frame->sequence <= current->frame->sequence;
 }
 
 } // namespace prism::runtime

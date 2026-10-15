@@ -7,12 +7,11 @@
 #include <variant>
 
 namespace {
-using prism::runtime::AnswerFrameOpportunityCommand;
-using prism::runtime::FrameCommand;
 using prism::runtime::FrameOpportunityEvent;
 using prism::runtime::InstallUiCommand;
 using prism::runtime::InvalidateFrameCommand;
 using prism::runtime::PollableQueue;
+using prism::runtime::PreparedFrameCommand;
 using prism::runtime::QueuePushResult;
 using prism::runtime::RegisterImageCommand;
 using prism::runtime::ReleaseImageCommand;
@@ -34,6 +33,11 @@ std::shared_ptr<const prism::runtime::FramePacket> Frame(std::uint64_t ui, std::
     return frame;
 }
 
+PreparedFrameCommand Prepared(std::shared_ptr<const prism::runtime::FramePacket> frame)
+{
+    return {frame->ui, {1}, 1, 1, std::move(frame)};
+}
+
 std::shared_ptr<const prism::runtime::InputSnapshot> InputGeometry(std::uint64_t version,
                                                                    std::uint64_t scene = 1)
 {
@@ -46,23 +50,23 @@ std::shared_ptr<const prism::runtime::InputSnapshot> InputGeometry(std::uint64_t
 void VerifyFrameReplacement()
 {
     PollableQueue<RenderCommand> queue(3);
-    RenderCommand first(FrameCommand{Frame(1, 1)});
-    RenderCommand latest(FrameCommand{Frame(1, 2)});
-    RenderCommand master(FrameCommand{Frame(2, 1)});
+    RenderCommand first(Prepared(Frame(1, 1)));
+    RenderCommand latest(Prepared(Frame(1, 2)));
+    RenderCommand master(Prepared(Frame(2, 1)));
 
-    assert(queue.TryPushLatest(std::move(first), prism::runtime::ReplaceFrameTail) ==
+    assert(queue.TryPushLatest(std::move(first), prism::runtime::ReplacePreparedFrameTail) ==
            QueuePushResult::Accepted);
-    assert(queue.TryPushLatest(std::move(latest), prism::runtime::ReplaceFrameTail) ==
+    assert(queue.TryPushLatest(std::move(latest), prism::runtime::ReplacePreparedFrameTail) ==
            QueuePushResult::Replaced);
-    assert(queue.TryPushLatest(std::move(master), prism::runtime::ReplaceFrameTail) ==
+    assert(queue.TryPushLatest(std::move(master), prism::runtime::ReplacePreparedFrameTail) ==
            QueuePushResult::Accepted);
 
     auto preview = queue.TryPop();
     auto next = queue.TryPop();
     assert(preview && next && !queue.TryPop());
-    assert(std::get<FrameCommand>(*preview).frame->scene_revision == 2);
+    assert(std::get<PreparedFrameCommand>(*preview).frame->scene_revision == 2);
     const prism::runtime::UiLoadId master_id{1, 2};
-    assert(std::get<FrameCommand>(*next).frame->ui == master_id);
+    assert(std::get<PreparedFrameCommand>(*next).frame->ui == master_id);
 }
 
 void VerifyResourceBarriersAndLease()
@@ -72,27 +76,27 @@ void VerifyResourceBarriersAndLease()
     auto pixels = std::make_shared<const prism::runtime::DecodedImage>();
     std::weak_ptr<const prism::runtime::DecodedImage> retained = pixels;
     RenderCommand registration(RegisterImageCommand{version, pixels});
-    RenderCommand frame(FrameCommand{Frame(1, 3)});
+    RenderCommand frame(Prepared(Frame(1, 3)));
     RenderCommand release(ReleaseImageCommand{version});
     pixels.reset();
 
     assert(queue.TryPush(std::move(registration)) == QueuePushResult::Accepted);
-    assert(queue.TryPushLatest(std::move(frame), prism::runtime::ReplaceFrameTail) ==
+    assert(queue.TryPushLatest(std::move(frame), prism::runtime::ReplacePreparedFrameTail) ==
            QueuePushResult::Accepted);
     assert(queue.TryPush(std::move(release)) == QueuePushResult::Accepted);
     assert(!retained.expired());
 
-    RenderCommand after_barrier(FrameCommand{Frame(1, 4)});
-    assert(queue.TryPushLatest(std::move(after_barrier), prism::runtime::ReplaceFrameTail) ==
-           QueuePushResult::Busy);
-    assert(std::get<FrameCommand>(after_barrier).frame->scene_revision == 4);
+    RenderCommand after_barrier(Prepared(Frame(1, 4)));
+    assert(queue.TryPushLatest(std::move(after_barrier),
+                               prism::runtime::ReplacePreparedFrameTail) == QueuePushResult::Busy);
+    assert(std::get<PreparedFrameCommand>(after_barrier).frame->scene_revision == 4);
 
     auto first = queue.TryPop();
     auto second = queue.TryPop();
     auto third = queue.TryPop();
     assert(first && second && third && !queue.TryPop());
     assert(std::get<RegisterImageCommand>(*first).version == version);
-    assert(std::get<FrameCommand>(*second).frame->scene_revision == 3);
+    assert(std::get<PreparedFrameCommand>(*second).frame->scene_revision == 3);
     assert(std::get<ReleaseImageCommand>(*third).version == version);
     first.reset();
     assert(retained.expired());
@@ -101,24 +105,24 @@ void VerifyResourceBarriersAndLease()
 void VerifyInstallAndRequestBarriers()
 {
     PollableQueue<RenderCommand> queue(6);
-    RenderCommand before(FrameCommand{Frame(1, 1)});
+    RenderCommand before(Prepared(Frame(1, 1)));
     RenderCommand install(InstallUiCommand{{1, 2}});
-    RenderCommand after(FrameCommand{Frame(2, 2)});
+    RenderCommand after(Prepared(Frame(2, 2)));
     RenderCommand request(RequestRenderCommand{RenderRequestKind::Redraw, true});
     RenderCommand processed(UiEventsProcessedCommand{21});
-    RenderCommand latest(FrameCommand{Frame(2, 3)});
-    RenderCommand replacement(FrameCommand{Frame(2, 4)});
+    RenderCommand latest(Prepared(Frame(2, 3)));
+    RenderCommand replacement(Prepared(Frame(2, 4)));
 
-    assert(queue.TryPushLatest(std::move(before), prism::runtime::ReplaceFrameTail) ==
+    assert(queue.TryPushLatest(std::move(before), prism::runtime::ReplacePreparedFrameTail) ==
            QueuePushResult::Accepted);
     assert(queue.TryPush(std::move(install)) == QueuePushResult::Accepted);
-    assert(queue.TryPushLatest(std::move(after), prism::runtime::ReplaceFrameTail) ==
+    assert(queue.TryPushLatest(std::move(after), prism::runtime::ReplacePreparedFrameTail) ==
            QueuePushResult::Accepted);
     assert(queue.TryPush(std::move(processed)) == QueuePushResult::Accepted);
     assert(queue.TryPush(std::move(request)) == QueuePushResult::Accepted);
-    assert(queue.TryPushLatest(std::move(latest), prism::runtime::ReplaceFrameTail) ==
+    assert(queue.TryPushLatest(std::move(latest), prism::runtime::ReplacePreparedFrameTail) ==
            QueuePushResult::Accepted);
-    assert(queue.TryPushLatest(std::move(replacement), prism::runtime::ReplaceFrameTail) ==
+    assert(queue.TryPushLatest(std::move(replacement), prism::runtime::ReplacePreparedFrameTail) ==
            QueuePushResult::Replaced);
 
     auto first = queue.TryPop();
@@ -128,38 +132,38 @@ void VerifyInstallAndRequestBarriers()
     auto fifth = queue.TryPop();
     auto sixth = queue.TryPop();
     assert(first && second && third && fourth && fifth && sixth && !queue.TryPop());
-    assert(std::get<FrameCommand>(*first).frame->sequence == 1);
+    assert(std::get<PreparedFrameCommand>(*first).frame->sequence == 1);
     assert((std::get<InstallUiCommand>(*second).ui == prism::runtime::UiLoadId{1, 2}));
-    assert(std::get<FrameCommand>(*third).frame->sequence == 2);
+    assert(std::get<PreparedFrameCommand>(*third).frame->sequence == 2);
     assert(std::get<UiEventsProcessedCommand>(*fourth).sequence == 21);
     assert(std::get<RequestRenderCommand>(*fifth).kind == RenderRequestKind::Redraw);
     assert(std::get<RequestRenderCommand>(*fifth).deferred);
-    assert(std::get<FrameCommand>(*sixth).frame->sequence == 4);
+    assert(std::get<PreparedFrameCommand>(*sixth).frame->sequence == 4);
 }
 
 void VerifyInvalidationBarrier()
 {
     PollableQueue<RenderCommand> queue(3);
-    RenderCommand stale(FrameCommand{Frame(1, 10)});
+    RenderCommand stale(Prepared(Frame(1, 10)));
     RenderCommand invalidate(InvalidateFrameCommand{{1, 1}});
-    RenderCommand candidate(FrameCommand{Frame(1, 11)});
-    RenderCommand latest(FrameCommand{Frame(1, 12)});
+    RenderCommand candidate(Prepared(Frame(1, 11)));
+    RenderCommand latest(Prepared(Frame(1, 12)));
 
-    assert(queue.TryPushLatest(std::move(stale), prism::runtime::ReplaceFrameTail) ==
+    assert(queue.TryPushLatest(std::move(stale), prism::runtime::ReplacePreparedFrameTail) ==
            QueuePushResult::Accepted);
     assert(queue.TryPush(std::move(invalidate)) == QueuePushResult::Accepted);
-    assert(queue.TryPushLatest(std::move(candidate), prism::runtime::ReplaceFrameTail) ==
+    assert(queue.TryPushLatest(std::move(candidate), prism::runtime::ReplacePreparedFrameTail) ==
            QueuePushResult::Accepted);
-    assert(queue.TryPushLatest(std::move(latest), prism::runtime::ReplaceFrameTail) ==
+    assert(queue.TryPushLatest(std::move(latest), prism::runtime::ReplacePreparedFrameTail) ==
            QueuePushResult::Replaced);
 
     auto first = queue.TryPop();
     auto second = queue.TryPop();
     auto third = queue.TryPop();
     assert(first && second && third && !queue.TryPop());
-    assert(std::get<FrameCommand>(*first).frame->sequence == 10);
+    assert(std::get<PreparedFrameCommand>(*first).frame->sequence == 10);
     assert((std::get<InvalidateFrameCommand>(*second).ui == prism::runtime::UiLoadId{1, 1}));
-    assert(std::get<FrameCommand>(*third).frame->sequence == 12);
+    assert(std::get<PreparedFrameCommand>(*third).frame->sequence == 12);
 }
 
 void VerifyOrderedStatusReplacement()
@@ -229,23 +233,23 @@ void VerifyFrameOpportunityOrdering()
     const prism::runtime::RenderWorkerGeneration worker{2};
     const auto packet = Frame(3, 11);
     RenderCommand sampling(SetAnimationSamplingCommand{ui, true});
-    RenderCommand candidate(FrameCommand{packet});
-    RenderCommand ready(AnswerFrameOpportunityCommand{ui, worker, 4, 7, packet});
-    RenderCommand later(FrameCommand{Frame(3, 12)});
+    RenderCommand candidate(Prepared(packet));
+    RenderCommand ready(PreparedFrameCommand{ui, worker, 4, 7, packet});
+    RenderCommand later(Prepared(Frame(3, 12)));
 
     assert(commands.TryPush(std::move(sampling)) == QueuePushResult::Accepted);
-    assert(commands.TryPushLatest(std::move(candidate), prism::runtime::ReplaceFrameTail) ==
+    assert(commands.TryPushLatest(std::move(candidate), prism::runtime::ReplacePreparedFrameTail) ==
            QueuePushResult::Accepted);
     assert(commands.TryPush(std::move(ready)) == QueuePushResult::Accepted);
-    assert(commands.TryPushLatest(std::move(later), prism::runtime::ReplaceFrameTail) ==
+    assert(commands.TryPushLatest(std::move(later), prism::runtime::ReplacePreparedFrameTail) ==
            QueuePushResult::Accepted);
 
     assert(std::holds_alternative<SetAnimationSamplingCommand>(*commands.TryPop()));
-    assert(std::get<FrameCommand>(*commands.TryPop()).frame == packet);
-    const auto response = std::get<AnswerFrameOpportunityCommand>(*commands.TryPop());
+    assert(std::get<PreparedFrameCommand>(*commands.TryPop()).frame == packet);
+    const auto response = std::get<PreparedFrameCommand>(*commands.TryPop());
     assert(response.ui == ui && response.worker == worker && response.configure_count == 4);
     assert(response.id == 7 && response.frame == packet);
-    assert(std::get<FrameCommand>(*commands.TryPop()).frame->sequence == 12);
+    assert(std::get<PreparedFrameCommand>(*commands.TryPop()).frame->sequence == 12);
 
     PollableQueue<RenderEvent> events(3);
     RenderEvent before(RenderStatusEvent{});
@@ -472,8 +476,8 @@ void VerifyInputSnapshotLeases()
         packet->ui = {1, 1};
         packet->input_snapshot = InputGeometry(3);
         discarded = packet->input_snapshot;
-        RenderCommand first(FrameCommand{std::move(packet)});
-        assert(commands.TryPushLatest(std::move(first), prism::runtime::ReplaceFrameTail) ==
+        RenderCommand first(Prepared(std::move(packet)));
+        assert(commands.TryPushLatest(std::move(first), prism::runtime::ReplacePreparedFrameTail) ==
                QueuePushResult::Accepted);
         assert(!discarded.expired());
 
@@ -481,8 +485,9 @@ void VerifyInputSnapshotLeases()
         packet->ui = {1, 1};
         packet->input_snapshot = InputGeometry(4);
         candidate = packet->input_snapshot;
-        RenderCommand replacement(FrameCommand{std::move(packet)});
-        assert(commands.TryPushLatest(std::move(replacement), prism::runtime::ReplaceFrameTail) ==
+        RenderCommand replacement(Prepared(std::move(packet)));
+        assert(commands.TryPushLatest(std::move(replacement),
+                                      prism::runtime::ReplacePreparedFrameTail) ==
                QueuePushResult::Replaced);
         assert(discarded.expired() && !candidate.expired());
     }

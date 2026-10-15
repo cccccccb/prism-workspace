@@ -126,7 +126,7 @@ void ClientRenderOwner::QueuePopupEvent(const platform::WaylandPopupEvent &event
         if (const auto *ready = std::get_if<platform::WaylandPopupFrameReady>(&event)) {
             if (ready->target == popup_.Target() && animation_sampling_active_ &&
                 !window_.FrameCallbackPending() && !popup_.FrameCallbackPending() &&
-                !frame_opportunity_ && !approved_frame_ && !spontaneous_animation_frame_allowed_) {
+                !frame_opportunity_ && !approved_frame_ && !animation_sample_answered_) {
                 IssueFrameOpportunity();
             }
             return;

@@ -8,7 +8,9 @@ namespace prism::sdk {
 namespace {
 void PushAnimationCommand(ClientRenderBridge &bridge, runtime::RenderCommand command)
 {
-    if (bridge.render_commands.TryPush(std::move(command)) == runtime::QueuePushResult::Accepted) {
+    if (bridge.render_commands.TryPushLatest(std::move(command),
+                                             runtime::ReplacePreparedFrameTail) ==
+        runtime::QueuePushResult::Accepted) {
         return;
     }
 
@@ -135,18 +137,11 @@ void ClientApplication::Impl::HandleFrameOpportunity(const runtime::FrameOpportu
     }
 
     const bool preparation_requested = frame_preparation_pending;
-    preparing_frame = true;
-    try {
-        PublishFramePacket();
-    } catch (...) {
-        preparing_frame = false;
-        throw;
-    }
-    preparing_frame = false;
+    PublishFramePacket(&event);
     frame_preparation_pending = false;
     auto frame = preparation_requested || HasUnsubmittedPixels() ? queued_frame : nullptr;
     PushAnimationCommand(*bridge,
-                         runtime::RenderCommand(runtime::AnswerFrameOpportunityCommand{
+                         runtime::RenderCommand(runtime::PreparedFrameCommand{
                              event.ui, event.worker, event.configure_count, event.id, frame}));
 
     if (HasActiveAnimations()) {
