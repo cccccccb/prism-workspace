@@ -188,6 +188,7 @@ struct SurfaceProjection::Impl {
     bool Group(projection_detail::Capture &);
     bool GroupIfChanged(projection_detail::Capture &, SurfaceEffects *);
     bool Project(const contracts::ProjectiveTransform &, contracts::LogicalRect bounds);
+    bool PresentAffine(const contracts::ProjectiveTransform &);
     void Restore();
     void Hide();
     void Observe(const projection_detail::Capture &);

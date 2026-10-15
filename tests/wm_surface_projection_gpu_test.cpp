@@ -294,6 +294,25 @@ public:
         pixels.width = proxy->dst_width ? proxy->dst_width : int(texture->width);
         pixels.height = proxy->dst_height ? proxy->dst_height : int(texture->height);
         pixels.values.resize(std::size_t(pixels.width) * pixels.height);
+        // Read the presentation, including crop/scaling/group opacity, rather
+        // than assuming the proxy always contains a pre-rendered Project result.
+        wm::projection_detail::TargetPool pool;
+        bool allocated{};
+        auto target = pool.Acquire(renderer, offscreen_allocator, pixels.width, pixels.height,
+                                   false, allocated);
+        Require(bool(target), "Cannot allocate presentation readback");
+        auto *pass = wlr_renderer_begin_buffer_pass(renderer, target->buffer, nullptr);
+        Require(pass, "Cannot begin presentation readback");
+        wlr_render_texture_options paint{};
+        paint.texture = texture;
+        paint.src_box = proxy->src_box;
+        paint.dst_box = {0, 0, pixels.width, pixels.height};
+        paint.alpha = &proxy->opacity;
+        paint.blend_mode = WLR_RENDER_BLEND_MODE_NONE;
+        wlr_render_pass_add_texture(pass, &paint);
+        Require(wlr_render_pass_submit(pass), "Cannot submit presentation readback");
+        auto *presented = wlr_texture_from_buffer(renderer, target->buffer);
+        Require(presented, "Cannot import presentation readback");
         const wlr_texture_read_pixels_options options{
             .data = pixels.values.data(),
             .format = DRM_FORMAT_ABGR8888,
@@ -301,7 +320,8 @@ public:
             .dst_x = 0,
             .dst_y = 0,
             .src_box = {0, 0, pixels.width, pixels.height}};
-        const bool read = wlr_texture_read_pixels(texture, &options);
+        const bool read = wlr_texture_read_pixels(presented, &options);
+        wlr_texture_destroy(presented);
         if (imported) {
             wlr_texture_destroy(texture);
         }
@@ -536,11 +556,14 @@ void CheckProjection()
     const auto allocations = f.projection->Counters().allocations;
     const auto group_passes = f.projection->Counters().group_passes;
     const auto stable_pixels = f.Read();
+    const auto project_passes = f.projection->Counters().projection_passes;
     for (int i = 0; i < 12; ++i) {
         f.RequestFrame();
         Require(f.Render(), "Stable pooled projection failed");
         Require(f.Read().values == stable_pixels.values, "Pooled target retained stale pixels");
     }
+    Require(f.projection->Counters().projection_passes == project_passes,
+            "Axis-aligned presentation still renders an intermediate target");
     Require(f.projection->Counters().group_passes == group_passes,
             "Callback-only frames recaptured unchanged group pixels");
     Require(f.projection->Counters().allocations - allocations <= 8,

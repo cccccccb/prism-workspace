@@ -129,7 +129,7 @@ void SurfaceProjection::Freeze()
     s.Detach();
     s.view = nullptr;
     s.frozen = true;
-    if (s.proxy && s.result) {
+    if (s.proxy && s.proxy->buffer) {
         wlr_scene_node_set_enabled(&s.proxy->node, true);
     }
 }
@@ -168,7 +168,8 @@ bool SurfaceProjection::Prepare(SurfaceEffects *effects)
     const auto mapped =
         transform ? contracts::MapProjectiveBounds(*transform, s.source_bounds) : std::nullopt;
     if (!mapped || !projection_detail::Bounded(projection_detail::Rounded(*mapped)) ||
-        !s.Project(*transform, projection_detail::Rounded(*mapped))) {
+        (!s.PresentAffine(*transform) &&
+         !s.Project(*transform, projection_detail::Rounded(*mapped)))) {
         ++s.counters.failures;
         s.Restore();
         return false;

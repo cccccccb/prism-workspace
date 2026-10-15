@@ -254,6 +254,7 @@ bool SurfaceProjection::Impl::Project(const contracts::ProjectiveTransform &tran
     const wlr_fbox crop{0, 0, bounds.width, bounds.height};
     wlr_scene_buffer_set_source_box(proxy, &crop);
     wlr_scene_buffer_set_dest_size(proxy, int(bounds.width), int(bounds.height));
+    wlr_scene_buffer_set_opacity(proxy, 1);
     wlr_scene_buffer_set_buffer(proxy, output->buffer);
     project_pool.Submitted(output->buffer);
     result = std::move(output);
