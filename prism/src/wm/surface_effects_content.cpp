@@ -28,8 +28,11 @@ void SurfaceEffects::Impl::NotifySurfaceCommit(wlr_surface *surface)
         content.identity = ++next_surface_identity;
     }
     const auto mapping = SurfaceMapping(surface);
-    const bool mapping_changed = !content.initialized || content.mapping != mapping ||
-                                 (surface->current.committed & WLR_SURFACE_STATE_OFFSET);
+    // Version 4 attach(0, 0) commits OFFSET without changing the mapping.
+    const bool offset_changed = (surface->current.committed & WLR_SURFACE_STATE_OFFSET) &&
+                                (surface->current.dx != 0 || surface->current.dy != 0);
+    const bool mapping_changed =
+        !content.initialized || content.mapping != mapping || offset_changed;
     const bool first_content =
         mapping.has_buffer && (!content.initialized || !content.mapping.has_buffer);
     if (mapping_changed) {

@@ -452,7 +452,7 @@ private:
         auto &self = *static_cast<Fixture *>(data);
         if (std::strcmp(interface, wl_compositor_interface.name) == 0) {
             self.client_compositor = static_cast<wl_compositor *>(
-                wl_registry_bind(registry, name, &wl_compositor_interface, std::min(version, 5u)));
+                wl_registry_bind(registry, name, &wl_compositor_interface, std::min(version, 4u)));
         } else if (std::strcmp(interface, wl_shm_interface.name) == 0) {
             self.client_shm =
                 static_cast<wl_shm *>(wl_registry_bind(registry, name, &wl_shm_interface, 1));
@@ -954,6 +954,14 @@ void NativeTargetPixelsAndDependencies()
             "Native parent metadata-only commit forced capture");
 
     previous = fixture.effects->Counters();
+    wl_surface_attach(parent.client, parent.buffer->native, 0, 0);
+    wl_surface_commit(parent.client);
+    Require(fixture.Sync(), "Version 4 empty reattach failed");
+    Require(!fixture.Update(nullptr, targets).scene_changed &&
+                fixture.effects->Counters().capture_passes == previous.capture_passes,
+            "Zero offset with empty damage invalidated native mapping");
+
+    previous = fixture.effects->Counters();
     fixture.Repaint(parent, 1, 1, 2, 2, 0xffffff00u);
     Require(!fixture.Update(nullptr, targets).scene_changed &&
                 fixture.effects->Counters().partial_damage_cache_hits >
@@ -970,6 +978,14 @@ void NativeTargetPixelsAndDependencies()
     Require(repaired.At(144, 100)[0] > 200 && repaired.At(144, 100)[1] > 180 &&
                 repaired.At(144, 100)[2] < 8 && repaired.At(124, 76)[3] == 0,
             "Parent damage repair changed geometry or did not sample committed pixels");
+
+    previous = fixture.effects->Counters();
+    wl_surface_attach(parent.client, parent.buffer->native, 1, 0);
+    wl_surface_commit(parent.client);
+    Require(fixture.Sync(), "Version 4 nonzero offset failed");
+    Require(fixture.Update(nullptr, targets).scene_changed &&
+                fixture.effects->Counters().capture_passes > previous.capture_passes,
+            "Nonzero offset reused native mapping");
 
     wl_surface_set_buffer_transform(parent.client, WL_OUTPUT_TRANSFORM_180);
     wl_surface_commit(parent.client);
