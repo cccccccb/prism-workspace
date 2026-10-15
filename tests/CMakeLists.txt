@@ -1371,3 +1371,7 @@ add_dependencies(author_tool_test prism-frontend)
 add_test(NAME author_tool_test COMMAND author_tool_test $<TARGET_FILE:prism-frontend>
     "${PROJECT_SOURCE_DIR}/docs/skills/prism-app-ui/assets/starter" "${CMAKE_BINARY_DIR}/share/prism")
 set_tests_properties(author_tool_test PROPERTIES TIMEOUT 45)
+
+add_executable(wm_output_frame_reuse_test wm_output_frame_reuse_test.cpp)
+target_link_libraries(wm_output_frame_reuse_test PRIVATE prism_core)
+add_test(NAME wm_output_frame_reuse_test COMMAND wm_output_frame_reuse_test)

@@ -62,6 +62,8 @@ namespace prism::ipc {
 class IpcServer;
 }
 
+struct wlr_session;
+
 namespace prism::wm {
 
 struct OutputModeInfo {
@@ -98,12 +100,14 @@ class SurfaceFade;
 class SurfaceGeometry;
 class SurfaceProjection;
 class GroupSurfaceGeometry;
+class OutputFrameReuse;
 struct WlrSurfaceWatch;
 
 struct FrameWorkCounters {
     std::uint64_t frame_events{}, idle_skips{}, scene_commit_calls{}, scene_commit_noops{};
     std::uint64_t output_commits{}, output_buffer_commits{}, frame_done_dispatches{};
     std::uint64_t needs_frame_events{}, damage_events{};
+    std::uint64_t output_reuse_candidates{}, output_reuse_hits{}, output_reuse_failures{};
     std::uint64_t layout_requests{}, effects_requests{}, mode_requests{};
     std::uint64_t surface_commits{}, surface_buffer_commits{}, surface_callback_commits{},
         surface_nonvisual_commits{};
@@ -115,6 +119,8 @@ struct WlrOutput {
 
     struct wlr_output *wlr_output{nullptr};
     struct wlr_scene_output *scene_output{nullptr};
+    std::unique_ptr<OutputFrameReuse> frame_reuse;
+    bool cursor_frame_demand{};
     WlrServer *server{nullptr};
     struct wl_listener frame;
     struct wl_listener present;
@@ -265,14 +271,12 @@ public:
     void HandleOutputFrame(WlrOutput *output);
     void HandleOutputCommit(const void *event);
 
-    void HandleOutputNeedsFrame()
-    {
-        ++frame_work_.needs_frame_events;
-    }
+    void HandleOutputNeedsFrame(WlrOutput *output);
 
-    void HandleOutputDamage()
+    void HandleOutputDamage(WlrOutput *output)
     {
         ++frame_work_.damage_events;
+        output->cursor_frame_demand = false;
     }
 
     void HandleNewSurface(wlr_surface *surface);
@@ -381,6 +385,8 @@ private:
     struct wl_event_source *effects_idle_{nullptr};
     struct wlr_backend *backend_{nullptr};
     struct wlr_renderer *renderer_{nullptr};
+    struct wlr_session *session_{nullptr};
+    bool moving_cursor_{};
     struct wlr_allocator *allocator_{nullptr};
     struct wlr_compositor *wlr_compositor_{nullptr};
     struct wlr_subcompositor *subcompositor_{nullptr};

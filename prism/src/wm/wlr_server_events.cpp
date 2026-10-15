@@ -52,13 +52,13 @@ void handle_output_commit(wl_listener *listener, void *data)
 void handle_output_needs_frame(wl_listener *listener, void *)
 {
     auto *output = WlContainerOf<WlrOutput>(listener, offsetof(WlrOutput, needs_frame));
-    output->server->HandleOutputNeedsFrame();
+    output->server->HandleOutputNeedsFrame(output);
 }
 
 void handle_output_damage(wl_listener *listener, void *)
 {
     auto *output = WlContainerOf<WlrOutput>(listener, offsetof(WlrOutput, damage));
-    output->server->HandleOutputDamage();
+    output->server->HandleOutputDamage(output);
 }
 
 void handle_server_new_surface(wl_listener *listener, void *data)
@@ -159,6 +159,7 @@ WlrOutput::WlrOutput(struct wlr_output *out, WlrServer *s) : wlr_output(out), se
 
 WlrOutput::~WlrOutput()
 {
+    frame_reuse.reset();
     if (scene_output) {
         wlr_scene_output_destroy(scene_output);
         scene_output = nullptr;

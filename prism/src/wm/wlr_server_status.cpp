@@ -16,6 +16,9 @@ ipc::SchedulingMessage ToScheduling(const FrameWorkCounters &counters)
     message.idle_skips = counters.idle_skips;
     message.scene_commit_calls = counters.scene_commit_calls;
     message.scene_commit_noops = counters.scene_commit_noops;
+    message.output_reuse_candidates = counters.output_reuse_candidates;
+    message.output_reuse_hits = counters.output_reuse_hits;
+    message.output_reuse_failures = counters.output_reuse_failures;
     message.output_commits = counters.output_commits;
     message.output_buffer_commits = counters.output_buffer_commits;
     message.frame_done_dispatches = counters.frame_done_dispatches;

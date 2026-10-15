@@ -254,7 +254,9 @@ void WlrServer::HandleCursorMotion(uint32_t time_msec, double dx, double dy,
     if (age < 60000) {
         pointer_event_age_.Record(age);
     }
+    moving_cursor_ = true;
     wlr_cursor_move(cursor_, device, dx, dy);
+    moving_cursor_ = false;
     SampleBoundaryPointer();
     UpdateGroupRecovery();
     UpdateXdgPointerFocus(time_msec);
@@ -279,7 +281,9 @@ void WlrServer::HandleCursorMotionAbsolute(uint32_t time_msec, double x, double 
     if (age < 60000) {
         pointer_event_age_.Record(age);
     }
+    moving_cursor_ = true;
     wlr_cursor_warp_absolute(cursor_, device, x, y);
+    moving_cursor_ = false;
     SampleBoundaryPointer();
     UpdateGroupRecovery();
     UpdateXdgPointerFocus(time_msec);

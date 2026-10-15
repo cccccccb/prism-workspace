@@ -3,6 +3,9 @@
 namespace prism::wm {
 void WlrServer::ScheduleFrames(FrameReason reason)
 {
+    for (const auto &output : outputs_) {
+        output->cursor_frame_demand = false;
+    }
     switch (reason) {
     case FrameReason::Layout:
         ++frame_work_.layout_requests;
@@ -60,6 +63,13 @@ bool WlrServer::UpdateSurfaceEffects()
     surface_effects_->Update(scene_, views, focused_xdg_view_, theme_snapshot_.get(), popups);
     effects_cpu_.Record((core::CurrentTimeNs() - start) / 1e6);
     return true;
+}
+
+void WlrServer::HandleOutputNeedsFrame(WlrOutput *output)
+{
+    ++frame_work_.needs_frame_events;
+    output->cursor_frame_demand = moving_cursor_ && output->wlr_output->hardware_cursor &&
+                                  !output->wlr_output->software_cursor_locks;
 }
 
 void WlrServer::HandleOutputCommit(const void *data)
@@ -175,6 +185,9 @@ void WlrServer::HandleNewOutput(struct wlr_output *output)
 
     // 1. Attach listeners
     auto wlr_out = std::make_unique<WlrOutput>(output, this);
+    if (config_.scanout == ScanoutPolicy::Compose && wlr_output_is_drm(output)) {
+        wlr_out->frame_reuse = std::make_unique<OutputFrameReuse>(output, session_);
+    }
     if (!next_output_id_) {
         throw std::overflow_error("WM output identity exhausted");
     }
@@ -350,8 +363,26 @@ void WlrServer::HandleOutputFrame(WlrOutput *output)
         // pass & Direct Scanout!)
         uint64_t t_gpu_start = core::CurrentTimeNs();
         const auto commit_sequence = output->wlr_output->commit_seq;
-        ++frame_work_.scene_commit_calls;
-        commit_ok = wlr_scene_output_commit(output->scene_output, nullptr);
+        auto reuse = OutputFrameReuse::Result::Unavailable;
+        if (output->frame_reuse && output->cursor_frame_demand && !motion_active &&
+            !effects_updated) {
+            ++frame_work_.output_reuse_candidates;
+            reuse = output->frame_reuse->Submit(output->scene_output, frame_work_.surface_commits);
+        }
+        output->cursor_frame_demand = false;
+        if (reuse == OutputFrameReuse::Result::Submitted) {
+            ++frame_work_.output_reuse_hits;
+            commit_ok = true;
+        } else {
+            if (reuse == OutputFrameReuse::Result::Failed) {
+                ++frame_work_.output_reuse_failures;
+            }
+            ++frame_work_.scene_commit_calls;
+            commit_ok = output->frame_reuse
+                            ? output->frame_reuse->CommitScene(output->scene_output,
+                                                               frame_work_.surface_commits)
+                            : wlr_scene_output_commit(output->scene_output, nullptr);
+        }
         uint64_t t_gpu_done = core::CurrentTimeNs();
         commit_cpu_.Record((t_gpu_done - t_gpu_start) / 1e6);
         if (commit_ok) {

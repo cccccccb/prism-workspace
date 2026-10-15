@@ -50,7 +50,7 @@ bool WlrServer::Initialize(const std::string &socket_name)
     wl_event_loop_ = wl_display_get_event_loop(wl_display_);
 
     // 2. Autocreate multi-backend (DRM/KMS, Wayland-nested, or Headless)
-    backend_ = wlr_backend_autocreate(wl_event_loop_, nullptr);
+    backend_ = wlr_backend_autocreate(wl_event_loop_, &session_);
     if (!backend_) {
         PRISM_LOG_ERROR("WLR-SERVER", "Failed to create wlr_backend");
         return false;

@@ -380,6 +380,7 @@ struct SchedulingMessage {
     std::uint64_t surface_buffer_commits{};
     std::uint64_t surface_callback_commits{};
     std::uint64_t surface_nonvisual_commits{};
+    std::uint64_t output_reuse_candidates{}, output_reuse_hits{}, output_reuse_failures{};
     ScheduleRequestsMessage schedule_requests;
 };
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(SchedulingMessage, frame_events, idle_skips, scene_commit_calls,
@@ -387,7 +388,8 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(SchedulingMessage, frame_events, idle_skips, 
                                    frame_done_dispatches, needs_frame_events, damage_events,
                                    surface_commits, surface_buffer_commits,
                                    surface_callback_commits, surface_nonvisual_commits,
-                                   schedule_requests)
+                                   output_reuse_candidates, output_reuse_hits,
+                                   output_reuse_failures, schedule_requests)
 
 struct EffectsWorkMessage {
     std::uint64_t update_calls{};

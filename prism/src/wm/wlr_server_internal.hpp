@@ -11,6 +11,7 @@
 #include "prism/wm/wlr_server.hpp"
 #include "prism/wm/xdg_view.hpp"
 #include "wlr_group_geometry.hpp"
+#include "wlr_output_frame_reuse.hpp"
 #include "wlr_server_dialog_p.hpp"
 #include "wlr_server_popup_p.hpp"
 #include "wlr_surface_fade.hpp"
@@ -21,6 +22,7 @@ extern "C" {
 #include <drm_fourcc.h>
 #include <wayland-server-core.h>
 #include <wlr/backend.h>
+#include <wlr/backend/drm.h>
 #include <wlr/backend/headless.h>
 #include <wlr/backend/multi.h>
 #include <wlr/backend/wayland.h>
