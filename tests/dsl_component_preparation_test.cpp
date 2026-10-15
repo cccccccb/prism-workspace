@@ -2,6 +2,7 @@
 #include "fixtures/png_bytes.hpp"
 #include "prism/runtime/dsl_component_preparation.hpp"
 #include "prism/runtime/load_plan.hpp"
+#include "prism/runtime/region_transaction.hpp"
 #include "prism/runtime/scene_construction.hpp"
 #include "prism/runtime/scene_snapshot.hpp"
 #include <algorithm>
@@ -227,13 +228,9 @@ export document Main(width:C.Number=10) { Limit($width) })",
     assert(!scene.ReplaceRegions(std::span(&update, 1), {}));
     assert(scene.AcceptsBinding("width", 100.0));
     assert(scene.ReplaceRegions(std::span(&update, 1), {{"width", 25.0}}));
-    const auto current = scene.TransactionRevision();
-    Scene wrong(scene.ReplacementBlueprint(std::span(&update, 1)), Shape);
-    assert(!scene.ReplaceRegions(std::span(&update, 1), {}, wrong, current));
-    Scene stale(scene.ReplacementBlueprint(std::span(&update, 1)), Shape, {}, {},
-                {{"width", 25.0}});
+    auto prepared = scene.PrepareRegions(std::span(&update, 1), {}, true);
     assert(scene.SetBinding("width", 20.0));
-    assert(!scene.ReplaceRegions(std::span(&update, 1), {}, stale, current));
+    assert(!scene.CommitRegions(*prepared, {}));
 }
 
 void CheckCriticalComposition()

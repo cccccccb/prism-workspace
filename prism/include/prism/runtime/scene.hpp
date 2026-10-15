@@ -137,6 +137,7 @@ struct InteractionResult {
 };
 
 class SceneConstruction;
+class PreparedRegionTransaction;
 class Scene;
 
 class Scene {
@@ -192,22 +193,17 @@ public:
     bool Preflight(const BindingValues &, std::string *diagnostic = nullptr);
     // Throwaway candidates only: avoids duplicating budgeted node construction.
     // A failed candidate may be mutated and must not be installed.
-    // Layout-only preparation for text projection. Never authorizes installation;
-    // Mount/ReplaceRegions still validates the final drawing and retained state.
-    bool PrepareDetachedLayout(const BindingValues &, std::string *diagnostic = nullptr);
     bool PrepareDetached(const BindingValues &, std::string *diagnostic = nullptr);
     bool MountRegions(std::span<const RegionUpdate>, const BindingValues &,
                       std::string *diagnostic = nullptr);
     Blueprint RegionBlueprint(std::span<const RegionUpdate>) const;
-    Blueprint ReplacementBlueprint(std::span<const RegionUpdate>) const;
     // Atomic child replacement also supports regions that have already mounted.
     bool ReplaceRegions(std::span<const RegionUpdate>, const BindingValues &,
                         std::string *diagnostic = nullptr);
-    bool ReplaceRegions(std::span<const RegionUpdate>, const BindingValues &, Scene &candidate,
-                        std::uint64_t expected_revision, std::string *diagnostic = nullptr);
-    // Success consumes the detached candidate; failure never mutates the live scene.
-    bool MountRegions(std::span<const RegionUpdate>, const BindingValues &, Scene &candidate,
-                      std::uint64_t expected_revision, std::string *diagnostic = nullptr);
+    std::unique_ptr<PreparedRegionTransaction>
+    PrepareRegions(std::span<const RegionUpdate>, const BindingValues &, bool replacement = false);
+    bool CommitRegions(PreparedRegionTransaction &, const BindingValues &,
+                       std::string *diagnostic = nullptr);
     bool RegionMounted(std::string_view region) const;
 
     std::uint64_t TransactionRevision() const noexcept
@@ -337,6 +333,9 @@ public:
 
 private:
     friend class SceneConstruction;
+    friend class PreparedRegionTransaction;
+    std::shared_ptr<const unsigned char> region_lifetime_{std::make_shared<const unsigned char>(0)};
+    struct NodeValues;
     struct Node;
     SceneSnapshot CaptureResolvedSnapshot() const;
     void ApplyResolvedLayout(const SceneSnapshot &snapshot);
@@ -358,10 +357,10 @@ private:
     BindingValues model_values_;
     std::map<std::string, std::vector<const ModelSlotContract *>, std::less<>> model_slots_;
     std::vector<std::shared_ptr<const ComponentModelContract>> model_contracts_;
+    bool ProjectPreparedLayout(const BindingValues &, std::string *diagnostic);
     void ProjectCandidateBindings(Scene &, const BindingValues &) const;
     void ValidateCandidate(Scene &, const BindingValues &) const;
-    void ValidateRetainedValues(const std::vector<std::pair<Node *, Node *>> &,
-                                const BindingValues &) const;
+
     void CopyResources(const Node &, Node &) const;
     void CollectPairs(Node &, Node &, std::vector<std::pair<Node *, Node *>> &) const;
     void CommitValues(const std::vector<std::pair<Node *, Node *>> &) noexcept;
@@ -370,8 +369,7 @@ private:
                            std::vector<std::pair<Node *, Node *>> &) const;
     Blueprint CurrentBlueprint(const Node &) const;
     Blueprint BuildRegionBlueprint(std::span<const RegionUpdate>, bool replacement) const;
-    bool CommitRegions(std::span<const RegionUpdate>, const BindingValues &, Scene &candidate,
-                       std::uint64_t expected_revision, bool replacement, std::string *diagnostic);
+    std::unique_ptr<Node> CopyRegionNode(const Node &, Scene &, std::size_t depth) const;
     Node *Find(contracts::NodeId id) const;
     bool IsVisible(const Node &) const;
     const PropertyDescriptor *NodeProperty(const Node &, DslProperty) const;

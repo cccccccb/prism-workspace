@@ -11,7 +11,7 @@
 #include <set>
 
 namespace prism::runtime {
-struct Scene::Node {
+struct Scene::NodeValues {
     contracts::NodeId id{};
     Kind kind{Kind::Box};
     std::string region;
@@ -62,7 +62,6 @@ struct Scene::Node {
     std::string selected_key;
     std::string option_key;
     std::uint64_t control_revision{};
-    std::unique_ptr<ControlValueSession> control_session;
     contracts::ResourceId image{};
     contracts::LogicalSize intrinsic_size{};
     bool image_ready{false};
@@ -71,6 +70,10 @@ struct Scene::Node {
     std::uint64_t revision{1};
     bool enabled{true};
     InteractionState interaction{};
+};
+
+struct Scene::Node : NodeValues {
+    std::unique_ptr<ControlValueSession> control_session;
     std::vector<std::unique_ptr<Node>> children;
 };
 

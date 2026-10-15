@@ -2,6 +2,7 @@
 #include "prism/contracts/display_list_validation.hpp"
 #include "prism/contracts/rounded_region.hpp"
 #include "prism/runtime/contour_recipe.hpp"
+#include "prism/runtime/region_transaction.hpp"
 #include "prism/runtime/scene.hpp"
 #include "support/paint_commands.hpp"
 
@@ -554,7 +555,8 @@ void CheckProjectionAndProvenance()
     const auto pixels = scene.PixelsRevision();
     const auto snapshot = scene.InputGeometry();
     std::string diagnostic;
-    assert(!scene.MountRegions(std::span(&update, 1), {}, candidate, revision, &diagnostic));
+    auto prepared = candidate.PrepareRegions(std::span(&update, 1), {}, true);
+    assert(!scene.CommitRegions(*prepared, {}, &diagnostic));
     assert(!diagnostic.empty() && candidate.RootId());
     assert(scene.TransactionRevision() == revision && scene.PixelsRevision() == pixels);
     assert(scene.InputGeometry() == snapshot && !scene.RegionMounted("future"));
@@ -580,7 +582,8 @@ void CheckShapeProvenance()
     const auto snapshot = scene.InputGeometry();
     const auto token = scene.PopupToken();
     std::string diagnostic;
-    assert(!scene.MountRegions(std::span(&update, 1), {}, candidate, revision, &diagnostic));
+    auto prepared = candidate.PrepareRegions(std::span(&update, 1), {}, true);
+    assert(!scene.CommitRegions(*prepared, {}, &diagnostic));
     assert(!diagnostic.empty() && candidate.RootId());
     assert(scene.TransactionRevision() == revision && scene.PixelsRevision() == pixels);
     assert(scene.InputGeometry() == snapshot && scene.PopupToken() == token);

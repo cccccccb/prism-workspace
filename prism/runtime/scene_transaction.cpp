@@ -1,4 +1,5 @@
 #include "prism/contracts/display_list_validation.hpp"
+#include "prism/runtime/region_transaction.hpp"
 #include "prism/runtime/render_tree.hpp"
 #include "prism/runtime/scene_construction.hpp"
 #include "scene_p.hpp"
@@ -32,81 +33,6 @@ void ApplyRegionUpdates(Blueprint &node, std::span<const RegionUpdate> updates,
     }
 }
 
-template <typename A, typename B> bool SameContract(const A &a, const B &b)
-{
-    if (!a.property_contract || !b.property_contract) {
-        return a.property_contract == b.property_contract;
-    }
-    return a.property_contract->Catalog() == b.property_contract->Catalog() &&
-           a.property_contract->Type() == b.property_contract->Type();
-}
-
-template <typename A, typename B> bool SameDescriptor(const A &a, const B &b)
-{
-    if (!SameContract(a, b) || a.model_contract != b.model_contract ||
-        a.component_trace != b.component_trace || a.origin != b.origin || a.kind != b.kind ||
-        a.contour_recipe != b.contour_recipe || a.region != b.region ||
-        a.allowed_properties != b.allowed_properties || a.transitions != b.transitions ||
-        a.state_rules != b.state_rules || a.gesture != b.gesture ||
-        a.bindings.size() != b.bindings.size()) {
-        return false;
-    }
-    for (std::size_t i = 0; i < a.bindings.size(); ++i) {
-        if (a.bindings[i].name != b.bindings[i].name ||
-            a.bindings[i].target != b.bindings[i].target) {
-            return false;
-        }
-    }
-    return true;
-}
-
-template <typename Node> bool SameBlueprint(const Blueprint &expected, const Node &candidate)
-{
-    if (!SameDescriptor(expected, candidate) ||
-        bool(expected.contour) != bool(candidate.contour_source) ||
-        (expected.contour && *expected.contour != *candidate.contour_source) ||
-        expected.region_mounted != candidate.region_mounted ||
-        expected.children.size() != candidate.children.size()) {
-        return false;
-    }
-    for (std::size_t i = 0; i < expected.children.size(); ++i) {
-        if (!SameBlueprint(expected.children[i], *candidate.children[i])) {
-            return false;
-        }
-    }
-    return true;
-}
-
-template <typename Node>
-bool SameRegionStructure(const Node &live, const Node &candidate,
-                         std::span<const RegionUpdate> updates, bool replacement,
-                         std::set<std::string> &found)
-{
-    if (!SameDescriptor(live, candidate) ||
-        bool(live.contour_source) != bool(candidate.contour_source) ||
-        (live.contour_source && *live.contour_source != *candidate.contour_source)) {
-        return false;
-    }
-    for (const auto &update : updates) {
-        if (live.region == update.region) {
-            return (replacement || !live.region_mounted) && found.insert(update.region).second &&
-                   candidate.region_mounted && candidate.children.size() == 1 &&
-                   SameBlueprint(update.content, *candidate.children.front());
-        }
-    }
-    if (live.region_mounted != candidate.region_mounted ||
-        live.children.size() != candidate.children.size()) {
-        return false;
-    }
-    for (std::size_t i = 0; i < live.children.size(); ++i) {
-        if (!SameRegionStructure(*live.children[i], *candidate.children[i], updates, replacement,
-                                 found)) {
-            return false;
-        }
-    }
-    return true;
-}
-
 void Success(std::string *diagnostic)
 {
     if (diagnostic) {
@@ -138,11 +64,6 @@ bool Scene::RegionMounted(std::string_view region) const
 Blueprint Scene::RegionBlueprint(std::span<const RegionUpdate> updates) const
 {
     return BuildRegionBlueprint(updates, false);
-}
-
-Blueprint Scene::ReplacementBlueprint(std::span<const RegionUpdate> updates) const
-{
-    return BuildRegionBlueprint(updates, true);
 }
 
 Blueprint Scene::BuildRegionBlueprint(std::span<const RegionUpdate> updates, bool replacement) const
@@ -291,71 +212,6 @@ void Scene::ValidateCandidate(Scene &candidate, const BindingValues &values) con
     }
 }
 
-void Scene::ValidateRetainedValues(const std::vector<std::pair<Node *, Node *>> &pairs,
-                                   const BindingValues &values) const
-{
-    for (const auto &[live, candidate] : pairs) {
-        // Multiple binding names for one target retain the same lexicographic
-        // projection order as ValidateCandidate's ordered BindingValues map.
-        if (bool(live->contour_source) != bool(candidate->contour_source) ||
-            (live->contour_source && *live->contour_source != *candidate->contour_source) ||
-            live->contour_recipe != candidate->contour_recipe ||
-            live->contour_spec != candidate->contour_spec) {
-            throw std::invalid_argument("Candidate changes retained contour descriptor");
-        }
-        std::map<DslProperty, std::pair<std::string, const PropertyValue *>> projected;
-        for (const auto &binding : live->bindings) {
-            const auto value = values.find(binding.name);
-            if (value == values.end()) {
-                continue;
-            }
-            auto [position, inserted] =
-                projected.emplace(binding.target, std::pair{binding.name, &value->second});
-            if (!inserted && position->second.first < binding.name) {
-                position->second = {binding.name, &value->second};
-            }
-        }
-        for (unsigned id = 0; id <= static_cast<unsigned>(DslProperty::Last); ++id) {
-            const auto property = static_cast<DslProperty>(id);
-            const auto projection = projected.find(property);
-            const auto expected = projection == projected.end() ? CurrentProperty(*live, property)
-                                                                : *projection->second.second;
-            if (expected != CurrentProperty(*candidate, property)) {
-                throw std::invalid_argument(
-                    "Candidate changes retained node outside binding projection");
-            }
-        }
-        if (live->explicit_properties != candidate->explicit_properties) {
-            throw std::invalid_argument("Candidate changes retained property provenance");
-        }
-        if (live->transitions != candidate->transitions) {
-            throw std::invalid_argument("Candidate changes retained transition descriptors");
-        }
-        if (live->gesture != candidate->gesture) {
-            throw std::invalid_argument("Candidate changes retained gesture descriptors");
-        }
-        if (live->state_rules != candidate->state_rules) {
-            throw std::invalid_argument("Candidate changes retained state descriptors");
-        }
-        auto expected_refs = live->theme_refs;
-        for (const auto &[property, projection] : projected) {
-            if (CurrentProperty(*live, property) != *projection.second) {
-                std::erase_if(expected_refs,
-                              [property](const ThemeRef &ref) { return ref.target == property; });
-            }
-        }
-        if (expected_refs.size() != candidate->theme_refs.size()) {
-            throw std::invalid_argument("Candidate changes retained theme references");
-        }
-        for (std::size_t i = 0; i < expected_refs.size(); ++i) {
-            if (expected_refs[i].name != candidate->theme_refs[i].name ||
-                expected_refs[i].target != candidate->theme_refs[i].target) {
-                throw std::invalid_argument("Candidate changes retained theme references");
-            }
-        }
-    }
-}
-
 void Scene::CommitValues(const std::vector<std::pair<Node *, Node *>> &pairs) noexcept
 {
     for (const auto &[live, candidate] : pairs) {
@@ -412,7 +268,7 @@ void Scene::CommitValues(const std::vector<std::pair<Node *, Node *>> &pairs) no
     }
 }
 
-bool Scene::PrepareDetachedLayout(const BindingValues &values, std::string *diagnostic)
+bool Scene::ProjectPreparedLayout(const BindingValues &values, std::string *diagnostic)
 {
     try {
         ProjectCandidateBindings(*this, values);
@@ -471,9 +327,8 @@ bool Scene::MountRegions(std::span<const RegionUpdate> updates, const BindingVal
                          std::string *diagnostic)
 {
     try {
-        const auto revision = transaction_revision_;
-        Scene candidate(RegionBlueprint(updates), shaper_, font_, theme_, MergedModels(values));
-        return MountRegions(updates, values, candidate, revision, diagnostic);
+        auto prepared = PrepareRegions(updates, values);
+        return CommitRegions(*prepared, values, diagnostic);
     } catch (const std::exception &error) {
         return Failure(diagnostic, error);
     }
@@ -483,51 +338,28 @@ bool Scene::ReplaceRegions(std::span<const RegionUpdate> updates, const BindingV
                            std::string *diagnostic)
 {
     try {
-        const auto revision = transaction_revision_;
-        Scene candidate(BuildRegionBlueprint(updates, true), shaper_, font_, theme_,
-                        MergedModels(values));
-        return CommitRegions(updates, values, candidate, revision, true, diagnostic);
+        auto prepared = PrepareRegions(updates, values, true);
+        return CommitRegions(*prepared, values, diagnostic);
     } catch (const std::exception &error) {
         return Failure(diagnostic, error);
     }
 }
 
-bool Scene::ReplaceRegions(std::span<const RegionUpdate> updates, const BindingValues &values,
-                           Scene &candidate, std::uint64_t expected_revision,
-                           std::string *diagnostic)
-{
-    return CommitRegions(updates, values, candidate, expected_revision, true, diagnostic);
-}
-
-bool Scene::MountRegions(std::span<const RegionUpdate> updates, const BindingValues &values,
-                         Scene &candidate, std::uint64_t expected_revision, std::string *diagnostic)
-{
-    return CommitRegions(updates, values, candidate, expected_revision, false, diagnostic);
-}
-
-bool Scene::CommitRegions(std::span<const RegionUpdate> updates, const BindingValues &values,
-                          Scene &candidate, std::uint64_t expected_revision, bool replacement,
+bool Scene::CommitRegions(PreparedRegionTransaction &prepared, const BindingValues &values,
                           std::string *diagnostic)
 {
     try {
-        if (&candidate == this || expected_revision != transaction_revision_ ||
-            candidate.theme_ != theme_ || candidate.font_ != font_) {
-            throw std::invalid_argument("Stale or incompatible region candidate");
+        if (prepared.owner_ != input_scene_id_ || prepared.revision_ != transaction_revision_ ||
+            !prepared.candidate_ || prepared.candidate_->theme_ != theme_ ||
+            prepared.candidate_->font_ != font_) {
+            throw std::invalid_argument("Stale or consumed region preparation");
         }
-        if (!candidate.root_) {
-            throw std::invalid_argument("Scene candidate has been consumed");
-        }
+        prepared.Complete();
+        auto &candidate = *prepared.candidate_;
+        const auto &updates = prepared.updates_;
         std::set<std::string> names;
         for (const auto &update : updates) {
-            if (update.region.empty() || !names.insert(update.region).second) {
-                throw std::invalid_argument("Empty or duplicate region transaction");
-            }
-        }
-        std::set<std::string> found;
-        if (updates.empty() ||
-            !SameRegionStructure(*root_, *candidate.root_, updates, replacement, found) ||
-            found.size() != updates.size()) {
-            throw std::invalid_argument("Region candidate does not match transaction topology");
+            names.insert(update.region);
         }
         std::vector<std::pair<Node *, Node *>> pairs;
         CollectMountPairs(*root_, *candidate.root_, names, pairs);
@@ -543,18 +375,6 @@ bool Scene::CommitRegions(std::span<const RegionUpdate> updates, const BindingVa
             }
         }
         ValidateCandidate(candidate, values);
-        for (const auto &[name, value] : model_values_) {
-            if (!HasModel(name) || !candidate.HasModel(name)) {
-                continue;
-            }
-            const auto update = values.find(name);
-            const auto &expected_value = update == values.end() ? value : update->second;
-            if (candidate.model_values_.at(name) != expected_value) {
-                throw std::invalid_argument("Region candidate changes retained model: " + name);
-            }
-        }
-        ValidateRetainedValues(pairs, values);
-
         auto next_nodes = nodes_;
         auto next_generations = node_generations_;
         std::vector<Node *> added;
@@ -654,6 +474,7 @@ bool Scene::CommitRegions(std::span<const RegionUpdate> updates, const BindingVa
         candidate.regions_.clear();
         candidate.root_.reset();
         candidate.render_tree_.reset();
+        prepared.candidate_.reset();
         render_tree_.reset();
         input_dirty_ = true;
         ++transaction_revision_;

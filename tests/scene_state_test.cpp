@@ -1,5 +1,6 @@
 #include "prism/animation/timeline.hpp"
 #include "prism/runtime/dsl_frontend.hpp"
+#include "prism/runtime/region_transaction.hpp"
 #include "prism/runtime/scene.hpp"
 #include "support/paint_commands.hpp"
 
@@ -482,7 +483,8 @@ void CheckRegionStateLifetimes()
     const auto transaction = scene.TransactionRevision();
     const auto pixels = scene.PixelsRevision();
     std::string diagnostic;
-    assert(!scene.MountRegions(std::span(&update, 1), {}, forged, transaction, &diagnostic));
+    auto prepared = forged.PrepareRegions(std::span(&update, 1), {}, true);
+    assert(!scene.CommitRegions(*prepared, {}, &diagnostic));
     assert(!diagnostic.empty() && !scene.RegionMounted("body"));
     assert(scene.TransactionRevision() == transaction && scene.PixelsRevision() == pixels);
 

@@ -226,7 +226,7 @@ runtime::UiInstallState ClientApplication::AdvanceUiInstall(const runtime::Bindi
                    runtime::LoadStage::Cancelled);
             return app.install_state;
         }
-        if ((stage.construction || stage.scene) &&
+        if ((stage.construction || stage.scene || stage.region_preparation) &&
             (stage.constructed_theme != app.theme ||
              (stage.regions && stage.transaction_revision != app.scene->TransactionRevision()))) {
             stage.ResetCandidate();
@@ -295,7 +295,7 @@ runtime::UiInstallState ClientApplication::AdvanceUiInstall(const runtime::Bindi
             ++app.install_stats.budget_yields;
             return runtime::UiInstallState::Pending;
         }
-        if (!stage.construction && !stage.scene) {
+        if (!stage.construction && !stage.scene && !stage.region_preparation) {
             if (stage.updates.empty()) {
                 for (const auto &unit : stage.units) {
                     auto content = runtime::LinkComponent(
@@ -310,25 +310,46 @@ runtime::UiInstallState ClientApplication::AdvanceUiInstall(const runtime::Bindi
                     stage.updates.push_back({unit.region, std::move(content)});
                 }
             }
-            auto blueprint = stage.regions ? app.scene->RegionBlueprint(stage.updates)
-                                           : std::move(stage.updates.front().content);
-            if (!stage.regions && (app.owner_task_panel_template || app.owner_file_panel_template ||
-                                   app.owner_feedback_panel_template)) {
-                blueprint = app.ComposeOwnerPanels(std::move(blueprint));
-            }
-            stage.result_images.clear();
-            CollectImageIds(blueprint, stage.result_images);
             stage.transaction_revision = stage.regions ? app.scene->TransactionRevision() : 0;
             stage.constructed_theme = app.theme;
-            // Required document models must exist before node construction, not only
-            // during final preflight. CommitInstall rebases to the latest values.
             auto initial_models = app.binding_values;
             for (const auto &[name, value] : bindings) {
                 initial_models.insert_or_assign(name, value);
             }
-            stage.construction = std::make_unique<runtime::SceneConstruction>(
-                std::move(blueprint), std::bind_front(&Impl::ShapeText, &app), app.shaper.FontId(),
-                app.theme, std::move(initial_models));
+            stage.result_images.clear();
+            if (stage.regions) {
+                stage.region_preparation = app.scene->PrepareRegions(stage.updates, initial_models);
+            } else {
+                auto blueprint = std::move(stage.updates.front().content);
+                if (app.owner_task_panel_template || app.owner_file_panel_template ||
+                    app.owner_feedback_panel_template) {
+                    blueprint = app.ComposeOwnerPanels(std::move(blueprint));
+                }
+                CollectImageIds(blueprint, stage.result_images);
+                stage.construction = std::make_unique<runtime::SceneConstruction>(
+                    std::move(blueprint), std::bind_front(&Impl::ShapeText, &app),
+                    app.shaper.FontId(), app.theme, std::move(initial_models));
+            }
+        }
+        if (stage.region_preparation && !stage.region_preparation->Ready()) {
+            if (app.owner_turn_nodes >= app.config.install_limits.nodes_per_turn) {
+                ++app.install_stats.budget_yields;
+                return runtime::UiInstallState::Pending;
+            }
+            const auto before = stage.region_preparation->ConstructedNodes();
+            const bool ready = stage.region_preparation->Advance(
+                app.config.install_limits.nodes_per_turn - app.owner_turn_nodes, deadline);
+            const auto constructed = stage.region_preparation->ConstructedNodes() - before;
+            app.owner_turn_nodes += constructed;
+            app.install_stats.nodes += constructed;
+            if (!ready) {
+                ++app.install_stats.budget_yields;
+                return runtime::UiInstallState::Pending;
+            }
+            stage.result_images = stage.region_preparation->ReferencedImages();
+            for (auto value : stage.result_images) {
+                stage.candidate_images.push_back({value});
+            }
         }
         if (stage.construction) {
             if (app.owner_turn_nodes >= app.config.install_limits.nodes_per_turn) {
@@ -365,8 +386,13 @@ runtime::UiInstallState ClientApplication::AdvanceUiInstall(const runtime::Bindi
                Clock::now() < deadline) {
             const auto id = stage.candidate_images[stage.candidate_images_ready++];
             if (const auto *image = app.resources.Get(id)) {
-                stage.scene->ImageReady(
-                    id, {static_cast<double>(image->width), static_cast<double>(image->height)});
+                const contracts::LogicalSize size{static_cast<double>(image->width),
+                                                  static_cast<double>(image->height)};
+                if (stage.regions) {
+                    stage.region_preparation->ImageReady(id, size);
+                } else {
+                    stage.scene->ImageReady(id, size);
+                }
             }
             ++app.owner_turn_image_ready;
         }

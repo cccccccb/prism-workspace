@@ -1,6 +1,7 @@
 #include "client_application_p.hpp"
 #include "prism/contracts/rounded_region.hpp"
 #include "prism/runtime/owner_task_panel.hpp"
+#include "prism/runtime/region_transaction.hpp"
 
 #include <algorithm>
 #include <array>
@@ -10,7 +11,8 @@
 
 namespace prism::sdk {
 namespace {
-runtime::TextLayoutInfo TextLayout(const runtime::Scene &scene, std::string_view region)
+template <typename Scene>
+runtime::TextLayoutInfo TextLayout(const Scene &scene, std::string_view region)
 {
     const auto layout = scene.TextLayoutInRegion(region);
     if (!layout || !std::isfinite(layout->width) || layout->width <= 0 ||
@@ -135,7 +137,8 @@ void ValidateControl(const runtime::InputSnapshot &input, std::string_view actio
     }
 }
 
-void ProjectFeedback(runtime::Scene &scene, const contracts::OwnerFeedbackRequest &request,
+template <typename Scene>
+void ProjectFeedback(Scene &scene, const contracts::OwnerFeedbackRequest &request,
                      runtime::BindingValues &values, const runtime::ShapeText &shape,
                      std::uint64_t generation)
 {
@@ -228,16 +231,10 @@ bool ClientApplication::ShowOwnerFeedback(const contracts::OwnerFeedbackRequest 
         for (const auto &[key, value] : feedback) {
             values.insert_or_assign(key, value);
         }
-        const auto revision = app.scene->TransactionRevision();
-        runtime::Scene candidate(app.scene->ReplacementBlueprint(updates),
-                                 std::bind_front(&Impl::ShapeText, &app), app.shaper.FontId(),
-                                 app.theme, values);
-        candidate.SetViewport(app.ui_configure_count
-                                  ? app.ui_metrics.logical_size
-                                  : contracts::LogicalSize{static_cast<double>(app.config.width),
-                                                           static_cast<double>(app.config.height)});
+        auto prepared = app.scene->PrepareRegions(updates, values, true);
+        auto &candidate = *prepared;
         std::string failure;
-        if (!candidate.PrepareDetachedLayout(values, &failure)) {
+        if (!candidate.PrepareLayout(values, &failure)) {
             return false;
         }
         ProjectFeedback(candidate, request, feedback, std::bind_front(&Impl::ShapeText, &app),
@@ -249,7 +246,7 @@ bool ClientApplication::ShowOwnerFeedback(const contracts::OwnerFeedbackRequest 
         }
         // Copy all owned state before the live transaction. Rejection preserves the old feedback.
         std::optional<contracts::OwnerFeedbackRequest> next(request);
-        if (!app.scene->ReplaceRegions(updates, values, candidate, revision, &failure)) {
+        if (!app.scene->CommitRegions(candidate, values, &failure)) {
             return false;
         }
         committed = true;

@@ -70,7 +70,9 @@ bool ClientApplication::Impl::CommitInstall(const runtime::BindingValues &bindin
                               ? ui_metrics.logical_size
                               : contracts::LogicalSize{static_cast<double>(config.width),
                                                        static_cast<double>(config.height)};
-    stage.scene->SetViewport(viewport);
+    if (!stage.regions) {
+        stage.scene->SetViewport(viewport);
+    }
     auto current = binding_values;
     for (const auto &[key, value] : bindings) {
         current.insert_or_assign(key, value);
@@ -86,8 +88,8 @@ bool ClientApplication::Impl::CommitInstall(const runtime::BindingValues &bindin
 
     if (stage.regions &&
         (owner_task_panel_template || owner_file_panel_template || owner_feedback_panel_template) &&
-        (runtime::HasOwnerTaskPanel(*stage.scene) ||
-         runtime::HasOwnerFeedbackPanel(*stage.scene))) {
+        (runtime::HasOwnerTaskPanel(stage.region_preparation->Preview()) ||
+         runtime::HasOwnerFeedbackPanel(stage.region_preparation->Preview()))) {
         for (const auto &[key, value] : OwnerPanelDefaults()) {
             current.insert_or_assign(key, value);
         }
@@ -102,8 +104,7 @@ bool ClientApplication::Impl::CommitInstall(const runtime::BindingValues &bindin
     if (stage.regions) {
         auto next_images = stage.result_images;
         const auto old_images = scene_images;
-        if (!scene->MountRegions(stage.updates, current, *stage.scene, stage.transaction_revision,
-                                 &failure)) {
+        if (!scene->CommitRegions(*stage.region_preparation, current, &failure)) {
             if (diagnostic) {
                 *diagnostic = {runtime::LoadStage::Install, stage.units.front().prepared.Source(),
                                0, std::move(failure)};

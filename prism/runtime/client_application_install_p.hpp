@@ -1,5 +1,6 @@
 #pragma once
 
+#include "prism/runtime/region_transaction.hpp"
 #include "prism/runtime/scene_construction.hpp"
 #include "prism/sdk/client_application.hpp"
 #include <map>
@@ -30,6 +31,7 @@ struct StagedUiInstall {
     std::vector<runtime::RegionUpdate> updates;
     std::unique_ptr<runtime::SceneConstruction> construction;
     std::unique_ptr<runtime::Scene> scene;
+    std::unique_ptr<runtime::PreparedRegionTransaction> region_preparation;
     std::optional<contracts::ThemeSnapshot> constructed_theme;
     std::uint64_t transaction_revision{};
     std::vector<contracts::ResourceId> candidate_images;
@@ -46,6 +48,7 @@ struct StagedUiInstall {
     void ResetCandidate()
     {
         scene.reset();
+        region_preparation.reset();
         construction.reset();
         candidate_images.clear();
         candidate_images_ready = 0;

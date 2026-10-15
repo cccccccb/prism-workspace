@@ -3,6 +3,7 @@
 #include "prism/contracts/rounded_region.hpp"
 #include "prism/render_skia/raster_renderer.hpp"
 #include "prism/runtime/dsl_frontend.hpp"
+#include "prism/runtime/region_transaction.hpp"
 #include "prism/runtime/scene.hpp"
 #include "support/paint_commands.hpp"
 
@@ -606,8 +607,8 @@ void CheckRegionProvenance()
             blueprint.children[1].children.front().contour = rectangle;
         }
         Scene candidate(std::move(blueprint), Shape);
-        assert(!scene.MountRegions(std::span(&update, 1), {}, candidate, original.transaction,
-                                   &diagnostic));
+        auto prepared = candidate.PrepareRegions(std::span(&update, 1), {}, true);
+        assert(!scene.CommitRegions(*prepared, {}, &diagnostic));
         assert(!diagnostic.empty() && candidate.RootId());
         original.Check(scene, retained);
         assert(scene.RootId() == root_id && scene.RegionId("first") == region_id);
@@ -616,9 +617,9 @@ void CheckRegionProvenance()
         assert(scene.ActionAt({10, 10}) == "retained" && !scene.ActionAt({40, 25}));
     }
 
-    Scene candidate(scene.RegionBlueprint(std::span(&update, 1)), Shape);
-    assert(scene.MountRegions(std::span(&update, 1), {}, candidate, original.transaction));
-    assert(!candidate.RootId() && scene.RegionMounted("first"));
+    auto candidate = scene.PrepareRegions(std::span(&update, 1), {});
+    assert(scene.CommitRegions(*candidate, {}));
+    assert(candidate->Consumed() && scene.RegionMounted("first"));
     assert(scene.RootId() == root_id && scene.RegionId("first") == region_id);
     const auto list = Build(scene);
     const auto snapshot = scene.InputGeometry();
