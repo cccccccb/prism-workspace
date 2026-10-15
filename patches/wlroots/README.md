@@ -9,8 +9,9 @@ or intercept GL calls. Replacement blending remains untouched.
 Build into an isolated prefix with `tools/build-wlroots.sh ARCHIVE WORK PREFIX`;
 append a Meson cross file for a cross build. The script accepts the original Debian
 upstream archive, not an arbitrary distro binary. Keep the complete Meson feature
-summary and dependency provenance. Packaging must ship this library in its private
-runtime library directory and select it with the existing runtime loader mechanism;
+summary and dependency provenance. Configure Prism with `-DPRISM_WLROOTS_RUNTIME_LIBRARY=PREFIX/lib/libwlroots-0.18.so`.
+CMake copies it into the build and installs it in `lib/prism/wm`; only prism-wm
+receives a relative runtime search path. The complete build manifest includes this copy;
 using an unpatched system wlroots remains functional but does not gain this saving.
 Do not replace system wlroots in a test. Compare against an unpatched build of the
 same upstream source/configuration to separate distro/build differences from the patch.
