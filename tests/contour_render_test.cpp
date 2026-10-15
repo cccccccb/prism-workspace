@@ -218,7 +218,7 @@ void Damage(RasterRenderer &renderer, const Contour &panel)
     CompareRepair(renderer, previous, next);
     previous = next;
     std::get<PushClipContour>(next.commands[6]).contour = Rectangle(70, 40, 110, 90);
-    CompareRepair(renderer, previous, next, true);
+    CompareRepair(renderer, previous, next);
 }
 
 template <typename Callable> void Rejected(Callable callable)
