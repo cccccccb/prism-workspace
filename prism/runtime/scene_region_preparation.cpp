@@ -142,7 +142,7 @@ bool PreparedRegionTransaction::Advance(std::size_t max_nodes,
 
 void PreparedRegionTransaction::Complete()
 {
-    if (!Ready()) {
+    while (!Ready()) {
         Advance(8192, std::chrono::steady_clock::time_point::max());
     }
 }
