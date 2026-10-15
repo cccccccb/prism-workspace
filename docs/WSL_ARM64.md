@@ -6,6 +6,25 @@
 打包和验证副本，保留当前完整构建、SDK、最新验收及历史原始证据。先验证可恢复归档，
 再删重复或已归档的展开产物；维护不触及 Pi 和 Windows 备份。
 
+## 2026-10-15：外部 wlroots 与 WM 基线定稿
+
+生产 `291557f` 恢复外部 wlroots，删除私有库构建/安装/RUNPATH，保留 P1/P3 与既有
+WM 优化。旧版本标签 `wm-private-wlroots-baseline-20261015` 保存源码与补丁历史；
+新功能基线 `wm-external-baseline-20261015` 固定本轮验收，非性能上限声明。
+完整 GCC14 ARM64 267 ELF 哈希通过，安装树不含私有 wlroots 或测试，17/17相关测试、
+6轮物理会话、2160输入及会话恢复/载荷核验通过；实际 maps 均为 Pi 系统 wlroots。
+
+固定 Host/apps，旧fc6fcc5／新291557f／旧fc6fcc5 warm10 WM CPU为500/480/440ms，
+elapsed为5.887/5.847/5.804秒，呈现189/194/188；仍未建立最新优化的稳定净收益。
+输入三段CPU合计380/370/400ms，各段事件age p99<=1ms，最大3/1/2ms；并非USB到光子。
+新WM下Host Pump线程CPU2205.765ms，客户端进程CPU2656.882ms；前者是后者的部分，
+不可相加，也不能仅由总量断定关键路径。开始按独立线程/帧序列分析Host。
+供电仍见current_flags 5/0，按此前有限RAM授权测试；不称健康供电、稳定60FPS或跨设备验收。
+
+报告、完整manifest和原始结果：
+`/home/ss/build/prism/validation/wm-external-baseline-20261015`。
+正式桌面、系统库、电源策略未修改。原始基线和所有历史失败证据保留。
+
 ## 2026-10-15：WM P1/P2/P3实现与统一验证
 
 保存`wm-portable-implementation-baseline-20261015`（4192407，生产fc6fcc5）。
