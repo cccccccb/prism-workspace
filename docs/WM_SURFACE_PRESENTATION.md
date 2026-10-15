@@ -539,3 +539,38 @@ DSO/字体校验及进程/VT/seat/getty恢复通过。供电仍记录current_fla
 和保守fallback范围，不因光标复用收益放宽。详细实现、限制和后续方案见
 `/home/ss/build/prism/validation/wm-output-reuse-20261015/REPORT.txt`；完整身份、轮次结果和
 哈希见同目录`FINAL_CHECK.json`，逐段数据见`final/summary.json`。
+
+## 16. 剩余输入、KMS与真实合成拆分（2026-10-15）
+
+沿用654d88d已验证生产基线，本轮只构建仓库外计时镜像，未改生产优化行为。
+六个有限RAM物理DRM会话、2880个虚拟输入精确匹配；四trace分别29476/30744/
+31684/30492行，零丢失。载荷/DSO/字体、进程及VT/seat/getty恢复通过。
+
+三段720输入中，诊断主线程PointerAbsolute CPU82.095ms（wall均值0.116ms/事件），
+其中Focus CPU24.248ms；711次atomic CPU106.143ms、wall107.138ms，均为
+NONBLOCK|PAGE_FLIP_EVENT。真实SceneBuildState117次CPU117.937ms。各范围存在
+嵌套，不能相加。生产前后CPU450/450ms、诊断580ms，计时扰动约29%；独占scope
+覆盖413.414ms，剩余进程CPU未归因，不能算给Host。提交到呈现约17ms不是atomic阻塞。
+
+动画warm10的SceneBuildState为379.330wall/134.878CPUms。其中70次
+V3D_SUBMIT_TFU热点累计234.550wall/8.418CPUms、最大24.772ms。关闭异步timer后
+仍复现253.403ms热点；27个记录到的WM分配buffer全部LINEAR。精确buffer/inode和
+TextureUse关联到一个1900×908的WM材质目标，其80次TFU累计122.244ms；未关联的
+143.270ms仍保留为未知，不能全部归给同一目标。原生scene timer包含CPU阶段与GPU
+完成尾部，不是纯GPU耗时，warm10仅16个有效抽样。
+
+**实施方案：**第一阶段将WM离屏材质/投影allocator与KMS输出allocator分开，按渲染
+设备与能力选择真实的render+sample modifier，验证FBO和采样后使用，失败回退当前
+分配路径；保持现有池预算、buffer引用/设备生命周期和像素语义。第二阶段为材质目标
+增加有限存储复用，初始8个空闲槽/32MiB空闲预算，纳入WM总预算，LRU淘汰并重新建立
+valid/damage历史；warm10另有10次材质CREATE_DUMB约24.445ms wall可优化。
+两阶段分别提交后统一验证像素、资源生命周期/失败回退及生产A/B/A性能，不能靠少画帧
+宣称改善。具体allocator公共接口、修改点、边界和验收步骤见完整报告。
+
+输入/KMS策略及局部Blur范围当前保留。光标move只更新pending状态，不能任意省略
+后续提交；Square无Blur也复现TFU热点，优先处理离屏buffer布局。供电仍见0/5，沿
+用户既有有限RAM授权，非健康供电、端到端延迟、整体FPS或纯GPU验收。
+
+报告：`/home/ss/build/prism/validation/wm-remaining-20261015/REPORT.txt`。
+身份/校验：同目录`FINAL_CHECK.json`。分项：`detail-summary.json`、
+`remaining-summary.json`及`buffers/buffer-summary.json`。正式构建、Host和桌面保持。
