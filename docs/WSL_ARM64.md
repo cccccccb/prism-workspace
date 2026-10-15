@@ -6,6 +6,21 @@
 打包和验证副本，保留当前完整构建、SDK、最新验收及历史原始证据。先验证可恢复归档，
 再删重复或已归档的展开产物；维护不触及 Pi 和 Windows 备份。
 
+## 2026-10-15：Host结构损伤、区域事务与统一提交验证
+
+保存 `host-transaction-baseline-20261015`；27b3a95/d3c1371/63e575b 分别提交结构化
+局部损伤、框架持有的区域准备事务和单一许可回答；8922b15/f26e883 补准备完成检查与
+裁剪测试预期。完整 GCC14 ARM64 267 ELF，WM 保持外部 wlroots 基线字节。
+首轮63/64，旧Full断言修正后64/64；11个物理会话、720 motion、三trace与会话恢复通过。
+
+生产 A/B/A/B：UI CPU均值−5.35%，修复像素−87.49%，但进程CPU **+15.18%**、耗时
+**+3.13%**，保留旧性能基线。新增开销定位到Host root Render，补充计时约79%在
+RasterReplay，尚未证明复杂裁剪的因果。ShowFeedback仍最长51.65ms；区域准备仍复制
+保留节点，P2有界提交/回收尚未完成。motion p99未证明改善，不宣布整体优化定稿。
+供电边界仍见0/5，沿已有有限RAM授权。正式桌面与系统库未替换。
+详见 [Host事务实现与验证](HOST_TRANSACTION_IMPLEMENTATION.md)，原始证据在
+`/home/ss/build/prism/validation/host-transaction-implementation-20261015`。
+
 ## 2026-10-15：Host绘制、修复与事务细化
 
 保留4ca374a验收标签与07e9103完整267 ELF，仅增加仓库外诊断。Pi共7个物理会话、
