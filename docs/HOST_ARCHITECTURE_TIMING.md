@@ -1,5 +1,7 @@
 # Host 分段计时与架构判断（2026-10-15）
 
+后续实施与验收见[Host首轮实现](HOST_IMPLEMENTATION_VALIDATION.md)；本文保留改造前计时依据。
+
 ## 结论
 
 本轮证据支持保留 WM/Host 职责分工、UI 单线程拥有可变 Scene、渲染线程消费不可变

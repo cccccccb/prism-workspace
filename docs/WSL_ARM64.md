@@ -6,6 +6,22 @@
 打包和验证副本，保留当前完整构建、SDK、最新验收及历史原始证据。先验证可恢复归档，
 再删重复或已归档的展开产物；维护不触及 Pi 和 Windows 备份。
 
+## 2026-10-15：Host首轮实现与统一Pi验证
+
+保存`host-implementation-baseline-20261015`；134aac8/a03f2ed/9ac2ac2分别提交普通帧准备、
+反馈事务去重、child绘制缓存，07e9103补动画启停许可。GCC14完整267 ELF核验通过，
+WM字节与291557f基线相同，继续使用外部wlroots。Pi相关60/60及8轮物理会话通过，
+另有1轮脚本缺少hover输出环境变量的失败，证据保留、修正后重跑。
+
+生产A/B/A/B warm10：Host UI CPU旧2193/2207ms、新1427/1518ms，均值约−33%；
+进程CPU约−29%、耗时约−11%。hover+18次更新的诊断motion排队p99由17.296降至7.917ms。
+但ShowFeedback仍最长38ms；root绘制40/41增至51/55次，修复像素均值约+23.5%。
+P2有界提交、增量快照及GPU归因尚未完成，不宣称性能最终定稿或稳定60FPS。
+
+供电仍0/5，沿已有有限RAM授权，未改正式桌面或系统库。报告见
+[Host首轮实现](HOST_IMPLEMENTATION_VALIDATION.md)，完整证据在
+`/home/ss/build/prism/validation/host-implementation-20261015`。
+
 ## 2026-10-15：Host分段计时与架构归因
 
 固定291557f生产WM/外部wlroots与267 ELF；未改Host核心。仓库外GCC14源码镜像与
