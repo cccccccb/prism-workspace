@@ -38,6 +38,15 @@ bool ClientRenderOwner::AdvancePopup()
     if (terminal_.StopRequested() || terminal_.Reason() != runtime::TerminalReason::None) {
         return true;
     }
+    if (frame_preparation_pending_) {
+        if (processed_event_sequence_ == issued_event_sequence_ && commands_.Size() == 0 &&
+            !window_.FrameCallbackPending() && !popup_.FrameCallbackPending() &&
+            !frame_opportunity_ && !IssueFrameOpportunity()) {
+            return false;
+        }
+        return true;
+    }
+
     ReconcilePopup();
     if (!popup_frame_ || !PopupFrameMatches(*popup_frame_) ||
         processed_event_sequence_ != issued_event_sequence_ || commands_.Size()) {

@@ -28,9 +28,16 @@ platform::SubmitResult ClientRenderOwner::PrepareSubmit(const platform::SubmitRe
         return platform::SubmitResult::AwaitFrame;
     }
 
-    if (animation_sampling_active_ && frame_opportunity_ &&
-        frame_opportunity_->configure_count != window_.ConfigureCount()) {
+    if (frame_opportunity_ && frame_opportunity_->configure_count != window_.ConfigureCount()) {
         ResetFrameOpportunity();
+    }
+
+    if (frame_preparation_pending_) {
+        if (request.allow_pixels && !popup_.FrameCallbackPending() && !frame_opportunity_ &&
+            !IssueFrameOpportunity()) {
+            return platform::SubmitResult::Failed;
+        }
+        return platform::SubmitResult::AwaitFrame;
     }
 
     const auto frame = root_target_.render_frame;

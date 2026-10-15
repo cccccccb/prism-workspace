@@ -26,6 +26,7 @@ void ClientApplication::Impl::CommitScene(runtime::UiLoadId load,
     scene_images.swap(next_images);
     installed_ui = load;
     animation_worker_active = false;
+    frame_preparation_pending = false;
     animation_deadline_ns.reset();
     pending_animation_finish_sequence.reset();
     ui_presentation.Install(load);

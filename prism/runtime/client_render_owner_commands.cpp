@@ -27,6 +27,7 @@ bool ClientRenderOwner::DrainCommands()
                 installed_ui_ = installed->ui;
                 root_target_.ResetSubmission();
                 root_target_.input_ui = installed_ui_;
+                frame_preparation_pending_ = false;
                 animation_sampling_active_ = false;
                 ResetFrameOpportunity();
             }
@@ -48,6 +49,18 @@ bool ClientRenderOwner::DrainCommands()
                 }
                 window_.RequestUpdate(true);
             }
+            continue;
+        }
+
+        if (const auto *prepare = std::get_if<runtime::PrepareFrameCommand>(&*command)) {
+            if (prepare->ui != installed_ui_ || !prepare->ui.owner || !prepare->ui.generation) {
+                throw std::runtime_error("Invalid frame preparation UI");
+            }
+            frame_preparation_pending_ = true;
+            root_target_.render_frame.reset();
+            popup_frame_.reset();
+            ApproveFrame({});
+            window_.RequestUpdate(true);
             continue;
         }
 
@@ -227,6 +240,10 @@ void ClientRenderOwner::AnswerFrameOpportunity(runtime::AnswerFrameOpportunityCo
         return;
     }
 
+    if (frame_preparation_pending_ && !command.frame) {
+        throw std::runtime_error("Frame preparation response is empty");
+    }
+    frame_preparation_pending_ = false;
     frame_opportunity_.reset();
     opportunity_candidate_sequence_ = 0;
     spontaneous_animation_frame_allowed_ = true;
@@ -239,8 +256,8 @@ void ClientRenderOwner::AnswerFrameOpportunity(runtime::AnswerFrameOpportunityCo
 
 bool ClientRenderOwner::IssueFrameOpportunity()
 {
-    if (!animation_sampling_active_ || !installed_ui_.owner || !installed_ui_.generation ||
-        frame_opportunity_ ||
+    if ((!animation_sampling_active_ && !frame_preparation_pending_) || !installed_ui_.owner ||
+        !installed_ui_.generation || frame_opportunity_ ||
         next_frame_opportunity_id_ == std::numeric_limits<std::uint64_t>::max()) {
         terminal_.Fail(runtime::TerminalReason::InternalFailure);
         return false;

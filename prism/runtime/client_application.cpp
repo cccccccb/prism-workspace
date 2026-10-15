@@ -187,6 +187,7 @@ void ClientApplication::Impl::FailFrontend()
     uploaded_image_versions.clear();
     pending_release_versions.clear();
     animation_worker_active = false;
+    frame_preparation_pending = false;
     animation_deadline_ns.reset();
     pending_animation_finish_sequence.reset();
     ui_metrics = {};
@@ -473,6 +474,7 @@ void ClientApplication::Close()
     impl_->uploaded_image_versions.clear();
     impl_->pending_release_versions.clear();
     impl_->animation_worker_active = false;
+    impl_->frame_preparation_pending = false;
     impl_->animation_deadline_ns.reset();
     impl_->pending_animation_finish_sequence.reset();
     impl_->on_ui_submitted = {};

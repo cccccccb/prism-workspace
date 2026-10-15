@@ -256,10 +256,51 @@ void ReadyChildClockRequestsOneSample()
     assert(!f.events.TryPop());
     assert(f.owner.frame_opportunity_->id == first.id);
 }
+
+void OrdinaryChangesWaitForOpportunity()
+{
+    Fixture f;
+    f.owner.animation_sampling_active_ = false;
+    f.owner.issued_event_sequence_ = 1;
+    assert(f.commands.TryPush(runtime::PrepareFrameCommand{f.frame->ui}) ==
+           runtime::QueuePushResult::Accepted);
+    assert(f.owner.DrainCommands());
+    assert(!f.owner.root_target_.render_frame && !f.owner.popup_frame_);
+    assert(f.owner.root_target_.committed_frame == f.frame);
+    assert(f.Prepare() == platform::SubmitResult::AwaitFrame);
+    f.ExpectNoOpportunity();
+    assert(f.commands.TryPush(runtime::UiEventsProcessedCommand{1}) ==
+           runtime::QueuePushResult::Accepted);
+    assert(f.owner.DrainCommands());
+    {
+        PendingCallbackScope pending(f.owner.popup_.popup_.frame_callback_);
+        assert(f.Prepare() == platform::SubmitResult::AwaitFrame);
+        assert(f.owner.AdvancePopup());
+        f.ExpectNoOpportunity();
+    }
+    assert(f.owner.AdvancePopup());
+    const auto opportunity = f.TakeOpportunity();
+    assert(f.Prepare() == platform::SubmitResult::AwaitFrame);
+    assert(!f.events.TryPop());
+    auto stale = opportunity;
+    ++stale.id;
+    f.owner.AnswerFrameOpportunity(
+        {stale.ui, stale.worker, stale.configure_count, stale.id, f.frame});
+    assert(f.owner.frame_preparation_pending_);
+    f.owner.AnswerFrameOpportunity(
+        {opportunity.ui, opportunity.worker, opportunity.configure_count, opportunity.id, f.frame});
+    assert(!f.owner.frame_preparation_pending_);
+    assert(f.owner.root_target_.render_frame == f.frame);
+    assert(!f.owner.frame_opportunity_);
+    assert(f.Prepare() == platform::SubmitResult::None);
+    assert(!f.events.TryPop());
+}
+
 } // namespace
 
 int main()
 {
+    OrdinaryChangesWaitForOpportunity();
     MetadataCompletionRequestsNextSample();
     CallbackAndApprovalBarriers();
     InvalidCandidateWaitsForChildCallback();

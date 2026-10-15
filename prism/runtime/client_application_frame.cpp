@@ -140,6 +140,18 @@ void ClientApplication::Impl::PublishFramePacket()
         return;
     }
 
+    if (render_owner && !preparing_frame) {
+        if (!frame_preparation_pending) {
+            if (bridge->render_commands.TryPush(runtime::RenderCommand(runtime::PrepareFrameCommand{
+                    installed_ui})) != runtime::QueuePushResult::Accepted) {
+                bridge->terminal.Fail(runtime::TerminalReason::CommandQueueFailure);
+                throw std::runtime_error("Frame preparation queue unavailable");
+            }
+            frame_preparation_pending = true;
+        }
+        return;
+    }
+
     auto next = CaptureFramePacket(pixels, size, metrics.scale, configure_count);
     runtime::RenderCommand command(runtime::FrameCommand{next});
     const auto result =

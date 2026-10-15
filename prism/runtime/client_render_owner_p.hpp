@@ -131,6 +131,7 @@ private:
     bool approved_root_consumed_{}, approved_popup_consumed_{};
     std::uint64_t next_frame_opportunity_id_{};
     std::uint64_t opportunity_candidate_sequence_{};
+    bool frame_preparation_pending_{};
     bool animation_sampling_active_{};
     bool spontaneous_animation_frame_allowed_{};
     std::uint64_t issued_event_sequence_{}, processed_event_sequence_{};

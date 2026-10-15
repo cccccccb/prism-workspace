@@ -281,6 +281,8 @@ struct ClientApplication::Impl {
     std::optional<std::uint64_t> pending_animation_finish_sequence;
     bool animation_worker_active{};
     std::uint64_t last_processed_window_sequence{};
+    bool frame_preparation_pending{};
+    bool preparing_frame{};
     bool force_frame_capture{};
     std::function<bool()> on_close_requested;
     const std::thread::id owner_thread{std::this_thread::get_id()};

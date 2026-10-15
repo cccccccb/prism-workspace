@@ -122,9 +122,9 @@ void ClientApplication::Impl::SyncAnimationSampling()
 
 void ClientApplication::Impl::HandleFrameOpportunity(const runtime::FrameOpportunityEvent &event)
 {
-    if (!scene || !animation_worker_active || event.ui != installed_ui || !worker_generation ||
-        event.worker != *worker_generation || event.configure_count != ui_configure_count ||
-        !event.id) {
+    if (!scene || (!animation_worker_active && !frame_preparation_pending) ||
+        event.ui != installed_ui || !worker_generation || event.worker != *worker_generation ||
+        event.configure_count != ui_configure_count || !event.id) {
         return;
     }
 
@@ -134,8 +134,17 @@ void ClientApplication::Impl::HandleFrameOpportunity(const runtime::FrameOpportu
         InvalidateQueuedFrame();
     }
 
-    PublishFramePacket();
-    auto frame = HasUnsubmittedPixels() ? queued_frame : nullptr;
+    const bool preparation_requested = frame_preparation_pending;
+    preparing_frame = true;
+    try {
+        PublishFramePacket();
+    } catch (...) {
+        preparing_frame = false;
+        throw;
+    }
+    preparing_frame = false;
+    frame_preparation_pending = false;
+    auto frame = preparation_requested || HasUnsubmittedPixels() ? queued_frame : nullptr;
     PushAnimationCommand(*bridge,
                          runtime::RenderCommand(runtime::AnswerFrameOpportunityCommand{
                              event.ui, event.worker, event.configure_count, event.id, frame}));
