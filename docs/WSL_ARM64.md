@@ -6,6 +6,18 @@
 打包和验证副本，保留当前完整构建、SDK、最新验收及历史原始证据。先验证可恢复归档，
 再删重复或已归档的展开产物；维护不触及 Pi 和 Windows 备份。
 
+## 2026-10-15：Host stencil实现与flush/submit拆分
+
+保留8048925基线；319499f/10fd287分别提交通用EGL stencil优先选择/回退与测试能力
+对齐。GCC14完整267 ELF、WM字节不变；Pi相关65/65，12个物理会话、两轮原生
+103场景/104读回、480 motion通过。生产A/B/A/B进程CPU均值−7.04%、耗时−2.85%，
+UI CPU+2.96%。两trace157836条零丢失：root flush约211ms CPU，submit约0.2ms；
+50帧1060次stencil清除，小范围R8/MSAA resolve有长墙钟，未证明是全屏复制或纯GPU
+等待。下一步减少无关绘制/重复展开，关联小路径resolve和驱动等待；有界事务提交仍未
+完成。供电沿既有有限RAM授权记录，正式桌面与系统库未替换。
+见 [Host stencil实现与验证](HOST_STENCIL_IMPLEMENTATION.md)，完整证据在
+`/home/ss/build/prism/validation/host-stencil-implementation-20261015`。
+
 ## 2026-10-15：Host Replay回退定位到EGL目标能力
 
 保留 `host-replay-analysis-baseline-20261015`（362036b），生产仍f26e883/267 ELF，
