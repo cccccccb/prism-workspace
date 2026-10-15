@@ -95,8 +95,17 @@ struct ContentKey {
     bool operator==(const ContentKey &) const = default;
 };
 
+struct LogicalNode {
+    wlr_scene_node *node{};
+    bool enabled{};
+    float opacity{1};
+};
+
 struct Capture {
     wlr_renderer *renderer{};
+    std::vector<LogicalNode> logical;
+    bool Enabled(wlr_scene_node *) const;
+    float Opacity(wlr_scene_buffer *) const;
     std::vector<std::unique_ptr<Leaf>> leaves;
     contracts::LogicalRect bounds{};
     unsigned nodes{};

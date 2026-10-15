@@ -2,12 +2,27 @@
 
 namespace prism::wm::projection_detail {
 
+bool Capture::Enabled(wlr_scene_node *node) const
+{
+    const auto saved = std::find_if(logical.begin(), logical.end(),
+                                    [node](const auto &entry) { return entry.node == node; });
+    return saved == logical.end() ? node->enabled : saved->enabled;
+}
+
+float Capture::Opacity(wlr_scene_buffer *buffer) const
+{
+    const auto saved = std::find_if(logical.begin(), logical.end(), [buffer](const auto &entry) {
+        return entry.node == &buffer->node;
+    });
+    return saved == logical.end() ? buffer->opacity : saved->opacity;
+}
+
 bool Capture::Visit(wlr_scene_node *node, int x, int y, bool root)
 {
     if (++nodes > 512) {
         return false;
     }
-    if (!root && !node->enabled) {
+    if (!root && !Enabled(node)) {
         return true;
     }
     x += node->x;
@@ -72,7 +87,7 @@ bool Capture::Add(wlr_scene_node *node, int x, int y)
         leaf->source = buffer->src_box;
         leaf->transform = wlr_output_transform_invert(buffer->transform);
         leaf->filter = buffer->filter_mode;
-        leaf->opacity = buffer->opacity;
+        leaf->opacity = Opacity(buffer);
         leaf->surface = surface ? surface->surface : nullptr;
     } else {
         return false;
@@ -106,7 +121,7 @@ bool SurfaceProjection::Impl::Capture(SurfaceEffects *effects)
         return false;
     }
 
-    hidden.clear();
+    std::vector<std::unique_ptr<Node>> next_hidden;
     std::vector<wlr_scene_node *> roots;
     if (effects) {
         roots = effects->PresentationNodes(view->toplevel->base->surface);
@@ -114,8 +129,18 @@ bool SurfaceProjection::Impl::Capture(SurfaceEffects *effects)
     roots.push_back(&view->scene_tree->node);
     projection_detail::Capture capture;
     capture.renderer = renderer;
+    if (!native_restored) {
+        for (const auto &entry : hidden) {
+            if (entry->node && entry->kind != Node::Kind::Watch) {
+                capture.logical.push_back(
+                    {entry->node,
+                     entry->kind == Node::Kind::Hidden ? entry->enabled : entry->node->enabled,
+                     entry->opacity});
+            }
+        }
+    }
     for (auto *root : roots) {
-        if (!root->enabled) {
+        if (!capture.Enabled(root)) {
             continue;
         }
         int x{}, y{};
@@ -127,14 +152,19 @@ bool SurfaceProjection::Impl::Capture(SurfaceEffects *effects)
             return false;
         }
         const bool client_tree = root == &view->scene_tree->node;
-        hidden.push_back(std::make_unique<Node>(
-            this, root, client_tree ? Node::Kind::Watch : Node::Kind::Hidden));
+        auto watched = std::make_unique<Node>(this, root,
+                                              client_tree ? Node::Kind::Watch : Node::Kind::Hidden);
+        watched->enabled = capture.Enabled(root);
+        next_hidden.push_back(std::move(watched));
         if (client_tree) {
             for (auto i = first_leaf; i < capture.leaves.size(); ++i) {
                 auto *node = capture.leaves[i]->node;
                 const auto kind = node->type == WLR_SCENE_NODE_BUFFER ? Node::Kind::Transparent
                                                                       : Node::Kind::Hidden;
-                hidden.push_back(std::make_unique<Node>(this, node, kind));
+                auto saved = std::make_unique<Node>(this, node, kind);
+                saved->enabled = capture.Enabled(node);
+                saved->opacity = capture.leaves[i]->opacity;
+                next_hidden.push_back(std::move(saved));
             }
         }
     }
@@ -143,6 +173,7 @@ bool SurfaceProjection::Impl::Capture(SurfaceEffects *effects)
         return false;
     }
 
+    hidden.swap(next_hidden);
     Observe(capture);
     source_bounds = capture.bounds;
     wlr_box geometry{};
@@ -294,7 +325,7 @@ void SurfaceProjection::Impl::Hide()
         if (entry->node) {
             if (entry->kind == Node::Kind::Transparent) {
                 // Keep client leaves enabled so native output membership survives.
-                // wlroots still submits their alpha-zero draws in the output pass.
+                // The maintained scene patch elides the zero-alpha draw only.
                 wlr_scene_buffer_set_opacity(wlr_scene_buffer_from_node(entry->node), 0);
             } else if (entry->kind == Node::Kind::Hidden) {
                 wlr_scene_node_set_enabled(entry->node, false);

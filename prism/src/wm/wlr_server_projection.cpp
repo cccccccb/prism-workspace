@@ -225,8 +225,12 @@ bool WlrServer::PrepareDialogPresentations()
     if (!refresh) {
         return UpdateSurfaceEffects();
     }
-    for (auto &[view, projection] : window_projections_) {
-        projection->RestoreNative();
+    // Effects capture still needs the native logical backdrop when its content
+    // changes. Pure animation frames capture saved logical leaves directly.
+    if (surface_effects_ && surface_effects_->NeedsUpdate()) {
+        for (auto &[view, projection] : window_projections_) {
+            projection->RestoreNative();
+        }
     }
     const bool effects = UpdateSurfaceEffects();
     std::vector<WlrXdgView *> failed;

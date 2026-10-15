@@ -253,7 +253,6 @@ public:
     bool Render(bool prepare = true)
     {
         if (prepare) {
-            projection->RestoreNative();
             Require(projection->Prepare(nullptr), "GPU projection preparation failed");
         }
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);

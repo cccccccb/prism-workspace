@@ -153,11 +153,11 @@ bool SurfaceProjection::Prepare(SurfaceEffects *effects)
     }
 
     if (s.view) {
-        s.Restore();
         s.window_bounds = {double(s.view->x), double(s.view->y), double(s.view->width),
                            double(s.view->height)};
         if (!s.Capture(effects)) {
             ++s.counters.failures;
+            s.Restore();
             return false;
         }
     }
