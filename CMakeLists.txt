@@ -105,22 +105,6 @@ install(TARGETS
     DESTINATION ${CMAKE_INSTALL_BINDIR}
 )
 
-# Optional maintained wlroots build. Keep it private to Prism instead of
-# replacing the distribution library; no build-host paths enter the executable.
-set(PRISM_WLROOTS_RUNTIME_LIBRARY "" CACHE FILEPATH "Maintained libwlroots-0.18.so runtime")
-if(PRISM_WLROOTS_RUNTIME_LIBRARY)
-    if(NOT EXISTS "${PRISM_WLROOTS_RUNTIME_LIBRARY}")
-        message(FATAL_ERROR "PRISM_WLROOTS_RUNTIME_LIBRARY does not exist")
-    endif()
-    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/lib/prism/wm")
-    configure_file("${PRISM_WLROOTS_RUNTIME_LIBRARY}"
-        "${CMAKE_BINARY_DIR}/lib/prism/wm/libwlroots-0.18.so" COPYONLY)
-    target_link_options(prism-wm PRIVATE "LINKER:-rpath,$ORIGIN/../lib/prism/wm")
-    install(FILES "${PRISM_WLROOTS_RUNTIME_LIBRARY}"
-        DESTINATION lib/prism/wm RENAME libwlroots-0.18.so)
-    install(FILES patches/wlroots/LICENSE DESTINATION share/doc/prism/wlroots)
-endif()
-
 # Install Session Entry Script
 install(PROGRAMS session/prism-session
     DESTINATION ${CMAKE_INSTALL_BINDIR}

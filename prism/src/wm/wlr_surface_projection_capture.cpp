@@ -342,7 +342,6 @@ void SurfaceProjection::Impl::Hide()
         if (entry->node) {
             if (entry->kind == Node::Kind::Transparent) {
                 // Keep client leaves enabled so native output membership survives.
-                // The maintained scene patch elides the zero-alpha draw only.
                 wlr_scene_buffer_set_opacity(wlr_scene_buffer_from_node(entry->node), 0);
             } else if (entry->kind == Node::Kind::Hidden) {
                 wlr_scene_node_set_enabled(entry->node, false);
