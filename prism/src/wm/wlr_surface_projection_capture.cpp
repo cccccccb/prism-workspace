@@ -138,7 +138,8 @@ bool SurfaceProjection::Impl::Capture(SurfaceEffects *effects)
             }
         }
     }
-    if (capture.leaves.empty() || !projection_detail::Bounded(capture.bounds) || !Group(capture)) {
+    if (capture.leaves.empty() || !projection_detail::Bounded(capture.bounds) ||
+        !GroupIfChanged(capture, effects)) {
         return false;
     }
 
@@ -148,6 +149,44 @@ bool SurfaceProjection::Impl::Capture(SurfaceEffects *effects)
     wlr_xdg_surface_get_geometry(view->toplevel->base, &geometry);
     source_geometry = {double(geometry.x), double(geometry.y), double(geometry.width),
                        double(geometry.height)};
+    return true;
+}
+
+bool SurfaceProjection::Impl::GroupIfChanged(projection_detail::Capture &capture,
+                                             SurfaceEffects *effects)
+{
+    pending_content_keys.clear();
+    bool cacheable = true;
+    for (const auto &entry : capture.leaves) {
+        const auto &leaf = *entry;
+        projection_detail::ContentKey key;
+        key.node = leaf.node;
+        key.buffer = leaf.buffer;
+        key.surface = leaf.surface;
+        key.rectangle = leaf.rectangle;
+        key.geometry = {double(leaf.box.x),      double(leaf.box.y), double(leaf.box.width),
+                        double(leaf.box.height), leaf.source.x,      leaf.source.y,
+                        leaf.source.width,       leaf.source.height, leaf.opacity};
+        key.color = leaf.color;
+        key.transform = leaf.transform;
+        key.filter = leaf.filter;
+        if (!leaf.rectangle && !leaf.surface) {
+            key.material_revision = effects ? effects->PresentationRevision(leaf.node) : 0;
+            cacheable &= key.material_revision != 0;
+        }
+        pending_content_keys.push_back(key);
+    }
+    if (cacheable && !content_dirty && source && source_bounds == capture.bounds &&
+        content_keys == pending_content_keys) {
+        ++counters.group_cache_hits;
+        return true;
+    }
+    if (!Group(capture)) {
+        content_dirty = true;
+        return false;
+    }
+    content_keys.swap(pending_content_keys);
+    content_dirty = !cacheable;
     return true;
 }
 

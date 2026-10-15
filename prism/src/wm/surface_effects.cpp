@@ -344,6 +344,18 @@ std::vector<wlr_scene_node *> SurfaceEffects::PresentationNodes(wlr_surface *sur
     return result;
 }
 
+std::uint64_t SurfaceEffects::PresentationRevision(wlr_scene_node *node) const
+{
+    for (const auto &[surface, paints] : impl_->paints) {
+        for (const auto &paint : paints) {
+            if (paint->node && &paint->node->node == node && paint->valid) {
+                return paint->generation;
+            }
+        }
+    }
+    return 0;
+}
+
 bool SurfaceEffects::NeedsUpdate() const
 {
     return impl_->needs_update;

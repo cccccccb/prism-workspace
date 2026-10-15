@@ -23,6 +23,7 @@ public:
         // draws for enabled client leaves; allocation is not a physical VRAM cap.
         std::uint64_t group_pass_attempts{}, projection_pass_attempts{};
         std::uint64_t group_passes{}, projection_passes{}, group_pixels{}, projection_pixels{};
+        std::uint64_t group_cache_hits{};
         std::uint64_t source_leaves{}, allocations{}, failures{}, source_commits{};
         std::uint64_t frame_callbacks{}, presentation_samples{};
     };

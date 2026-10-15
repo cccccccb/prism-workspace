@@ -80,6 +80,19 @@ struct Leaf {
     ~Leaf();
 };
 
+struct ContentKey {
+    wlr_scene_node *node{};
+    wlr_buffer *buffer{};
+    wlr_surface *surface{};
+    std::array<double, 9> geometry{};
+    std::array<float, 4> color{};
+    wl_output_transform transform{};
+    wlr_scale_filter_mode filter{};
+    std::uint64_t material_revision{};
+    bool rectangle{};
+    bool operator==(const ContentKey &) const = default;
+};
+
 struct Capture {
     wlr_renderer *renderer{};
     std::vector<std::unique_ptr<Leaf>> leaves;
@@ -143,6 +156,8 @@ struct SurfaceProjection::Impl {
     std::vector<std::unique_ptr<Node>> hidden;
     std::vector<std::unique_ptr<Surface>> surfaces;
     std::vector<wlr_scene_output *> outputs;
+    std::vector<projection_detail::ContentKey> content_keys, pending_content_keys;
+    bool content_dirty{true};
     projection_detail::TargetPool group_pool, project_pool;
     std::unique_ptr<projection_detail::Buffer> source, result;
     animation::SystemAnimationClock clock;
@@ -163,6 +178,7 @@ struct SurfaceProjection::Impl {
                                                         bool project = false);
     bool Capture(SurfaceEffects *);
     bool Group(projection_detail::Capture &);
+    bool GroupIfChanged(projection_detail::Capture &, SurfaceEffects *);
     bool Project(const contracts::ProjectiveTransform &, contracts::LogicalRect bounds);
     void Restore();
     void Hide();

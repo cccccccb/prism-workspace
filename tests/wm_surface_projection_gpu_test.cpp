@@ -528,12 +528,15 @@ void CheckProjection()
     Require(f.projection->Retarget(open, instant) && f.Render(),
             "Cannot restore opaque window endpoint");
     const auto allocations = f.projection->Counters().allocations;
+    const auto group_passes = f.projection->Counters().group_passes;
     const auto stable_pixels = f.Read();
     for (int i = 0; i < 12; ++i) {
         f.RequestFrame();
         Require(f.Render(), "Stable pooled projection failed");
         Require(f.Read().values == stable_pixels.values, "Pooled target retained stale pixels");
     }
+    Require(f.projection->Counters().group_passes == group_passes,
+            "Callback-only frames recaptured unchanged group pixels");
     Require(f.projection->Counters().allocations - allocations <= 8,
             "Stable projection still allocates targets per frame");
     double sx{}, sy{};

@@ -70,6 +70,8 @@ public:
     bool NeedsUpdate() const;
     // Borrowed backend paint nodes, ordered below this surface. Event-thread only.
     std::vector<wlr_scene_node *> PresentationNodes(wlr_surface *) const;
+    // Stable successful publication identity for a generated scene buffer.
+    std::uint64_t PresentationRevision(wlr_scene_node *) const;
     const WorkCounters &Counters() const;
     UpdateResult Update(wlr_scene *, std::span<WlrXdgView *const>, WlrXdgView *focused,
                         const contracts::ThemeSnapshot *theme, std::span<const Target> popups = {});

@@ -21,6 +21,7 @@ SurfaceProjection::Impl::Node::~Node()
 void SurfaceProjection::Impl::Node::Gone(wl_listener *listener, void *)
 {
     auto *entry = reinterpret_cast<Listener *>(listener)->node;
+    entry->owner->content_dirty = true;
     if (entry->owner->view && entry->node == &entry->owner->view->scene_tree->node) {
         entry->owner->view = nullptr;
         entry->owner->frozen = true;
@@ -51,6 +52,11 @@ void SurfaceProjection::Impl::Surface::Commit(wl_listener *listener, void *)
 {
     auto *entry = reinterpret_cast<Listener *>(listener)->surface;
     ++entry->owner->counters.source_commits;
+    constexpr auto content_fields = WLR_SURFACE_STATE_BUFFER | WLR_SURFACE_STATE_SURFACE_DAMAGE |
+                                    WLR_SURFACE_STATE_BUFFER_DAMAGE | WLR_SURFACE_STATE_TRANSFORM |
+                                    WLR_SURFACE_STATE_SCALE | WLR_SURFACE_STATE_VIEWPORT |
+                                    WLR_SURFACE_STATE_OFFSET;
+    entry->owner->content_dirty |= (entry->surface->current.committed & content_fields) != 0;
     for (const auto &saved : entry->owner->hidden) {
         if (!saved->node || saved->kind != Node::Kind::Transparent) {
             continue;
@@ -69,6 +75,7 @@ void SurfaceProjection::Impl::Surface::Commit(wl_listener *listener, void *)
 void SurfaceProjection::Impl::Surface::Gone(wl_listener *listener, void *)
 {
     auto *entry = reinterpret_cast<Listener *>(listener)->surface;
+    entry->owner->content_dirty = true;
     entry->surface = nullptr;
     wl_list_remove(&entry->commit.listener.link);
     wl_list_init(&entry->commit.listener.link);
