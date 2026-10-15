@@ -637,6 +637,99 @@ void CheckProjection()
     PrintWork("frozen", f.projection->Counters());
 }
 
+Pixels ReadCanvas(Fixture &f, wlr_scene_buffer *proxy)
+{
+    wm::projection_detail::TargetPool pool;
+    bool allocated{};
+    auto target = pool.Acquire(f.renderer, f.offscreen_allocator, 256, 256, false, allocated);
+    Require(bool(target), "Cannot allocate affine comparison canvas");
+    auto *texture = wlr_texture_from_buffer(f.renderer, proxy->buffer);
+    Require(texture, "Cannot import affine comparison source");
+    auto *pass = wlr_renderer_begin_buffer_pass(f.renderer, target->buffer, nullptr);
+    Require(pass, "Cannot begin affine comparison");
+    wlr_render_rect_options clear{};
+    clear.box = {0, 0, 256, 256};
+    clear.blend_mode = WLR_RENDER_BLEND_MODE_NONE;
+    wlr_render_pass_add_rect(pass, &clear);
+    wlr_render_texture_options paint{};
+    paint.texture = texture;
+    paint.src_box = proxy->src_box;
+    paint.dst_box = {proxy->node.x, proxy->node.y, proxy->dst_width, proxy->dst_height};
+    paint.alpha = &proxy->opacity;
+    wlr_render_pass_add_texture(pass, &paint);
+    Require(wlr_render_pass_submit(pass), "Cannot submit affine comparison");
+    wlr_texture_destroy(texture);
+    auto *result = wlr_texture_from_buffer(f.renderer, target->buffer);
+    Require(result, "Cannot import affine comparison canvas");
+    Pixels pixels{256, 256, {}};
+    pixels.values.resize(256 * 256);
+    const wlr_texture_read_pixels_options options{.data = pixels.values.data(),
+                                                  .format = DRM_FORMAT_ABGR8888,
+                                                  .stride = 256 * 4,
+                                                  .src_box = {0, 0, 256, 256}};
+    Require(wlr_texture_read_pixels(result, &options), "Cannot read affine comparison");
+    wlr_texture_destroy(result);
+    return pixels;
+}
+
+void CheckAffinePixels()
+{
+    Fixture f;
+    for (int y = 0; y < 8; ++y) {
+        for (int x = 0; x < 8; ++x) {
+            const float color[4]{float(x % 2) * .5f, float(y % 2) * .5f, .25f, .5f};
+            auto *tile = wlr_scene_rect_create(f.view.scene_tree, 7, 7, color);
+            Require(tile, "Cannot create affine sample pattern");
+            wlr_scene_node_set_position(&tile->node, x * 8, y * 8);
+        }
+    }
+    wm::SurfaceProjection::Impl state(f.renderer, f.offscreen_allocator);
+    Require(state.Initialize(), "Cannot initialize reference projection");
+    state.proxy = wlr_scene_buffer_create(&f.scene->tree, nullptr);
+    Require(state.proxy, "Cannot create affine proxy");
+    wm::projection_detail::Capture capture;
+    capture.renderer = f.renderer;
+    Require(capture.Visit(&f.view.scene_tree->node, 0, 0, true) && state.Group(capture),
+            "Cannot group affine sample pattern");
+    state.source_bounds = capture.bounds;
+    unsigned cases{};
+    for (double scale : {.5, .73, .98, 1.0, 1.2}) {
+        for (double shift : {-.23, 0.0, .17, .33}) {
+            contracts::ProjectiveTransform matrix;
+            matrix.values = {scale, 0, shift, 0, scale, shift, 0, 0, 1};
+            const auto bounds = contracts::MapProjectiveBounds(matrix, capture.bounds);
+            Require(bool(bounds), "Cannot map affine sample");
+            for (float opacity : {1.f, .5f, 0.f}) {
+                state.candidate.plane.opacity = opacity;
+                Require(state.Project(matrix, wm::projection_detail::Rounded(*bounds)),
+                        "Reference Project failed");
+                const auto expected = ReadCanvas(f, state.proxy);
+                Require(state.PresentAffine(matrix), "Supported affine sample rejected");
+                const auto actual = ReadCanvas(f, state.proxy);
+                int maximum{};
+                for (std::size_t i = 0; i < expected.values.size(); ++i) {
+                    for (int channel = 0; channel < 4; ++channel) {
+                        maximum = std::max(maximum, std::abs(int(expected.values[i][channel]) -
+                                                             int(actual.values[i][channel])));
+                    }
+                }
+                if (maximum > 2) {
+                    std::fprintf(stderr, "Affine mismatch scale=%g shift=%g alpha=%g max=%d\n",
+                                 scale, shift, opacity, maximum);
+                }
+                Require(maximum <= 2, "Affine coverage/sampling differs from Project");
+                ++cases;
+            }
+        }
+    }
+    contracts::ProjectiveTransform edge;
+    edge.values = {1, 0, .5, 0, 1, 0, 0, 0, 1};
+    Require(!state.PresentAffine(edge), "Ambiguous half-pixel edge did not fall back");
+    edge.values[6] = .01;
+    Require(!state.PresentAffine(edge), "Perspective did not fall back");
+    std::printf("Affine whole-canvas comparisons: %u\n", cases);
+}
+
 void CheckPoolLifetimes()
 {
     Fixture f;
@@ -684,6 +777,7 @@ int main()
     }
     try {
         CheckProjection();
+        CheckAffinePixels();
         CheckPoolLifetimes();
     } catch (const std::exception &error) {
         std::fprintf(stderr, "WM projection GPU test: %s\n", error.what());
