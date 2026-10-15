@@ -611,3 +611,34 @@ EffectAllocate wall37.418降至5.487ms。SceneBuildState从130增至178次，累
 
 完整报告：`/home/ss/build/prism/validation/wm-offscreen-20261015/REPORT.txt`；
 校验：同目录`FINAL_CHECK.json`，生产`summary.json`与`diagnostic/comparison.json`。
+
+## 18. CL长提交定位到runtime-PM唤醒（2026-10-15）
+
+保留fc6fcc5生产基线与完整267 ELF，仅扩展仓库外诊断。六轮物理DRM会话、2160输入
+完整，cost/input trace为38898/30557行，零丢失。独立tracefs实例记录WM休眠栈、
+V3D/fence/runtime-PM事件，四CPU均无overrun/drop，实例移除且全局配置原样恢复。
+生产warm前后CPU470/470ms、诊断650ms；输入390/390ms、诊断520ms，不能忽略扰动。
+
+507次warm CL中12次超过1ms，均在Scene flush，累计140.014wall/6.819CPUms，
+最大13.467ms。12次内核栈全部经过`v3d_job_init → rpm_resume → genpd_runtime_resume
+→ bcm2835_asb_power_on → rpi_firmware_property_list → wait_for_completion_timeout`。
+对应RPM_RESUMING到ACTIVE累计138.290ms，占慢调用98.77%，定位到同步GPU唤醒。
+只读确认V3D `control=auto`、`autosuspend_delay_ms=50`。这是runtime-PM机制定位，
+并未证明其由另行记录的欠压告警导致，也未修改设备电源策略。
+
+CL完整BO列表与PRIME inode关联12/12通过；目标是两个LINEAR输出buffer，均不同于
+最新呈现buffer。in_sync_rcl/out_sync同为1并不代表主线程在等待这个sync；实际栈为
+固件电源/时钟操作。atomic最大0.875ms，不能把本批慢调用归于交换链或KMS提交。
+WAIT_BO仍有68.638wall/19.753CPUms、最大6.704ms，待压低PM噪声后按buffer/fence细分。
+
+**实施优先级：**先增加验证控制器，保持生产WM与`control=auto`，做50→250→50ms
+可回滚对照，必要时试500ms；独立超时恢复、设备发现与参数读回必备。测相同负载、
+不同间隔突发交互及长空闲首帧，同时记录runtime驻留时间/温度和输入/呈现尾延迟。
+250/500尚未验证，长空闲首次唤醒不会因延长grace自动消失，不用假重绘维持GPU唤醒。
+通过后把可配置策略放入Pi部署helper/unit，不让WM输入/渲染线程写sysfs；再细分剩余
+WAIT_BO，证据支持时才调整缓冲或输出布局。Host、Blur及输入/KMS当前保持。
+
+报告：`/home/ss/build/prism/validation/wm-cl-20261015/REPORT.txt`；同目录
+`FINAL_CHECK.json`、`cl-summary.json`、`correlation.json`、`buffer-correlation.json`。
+阶段部署曾因RAM不足拒绝；已归档核验上一轮8个结束会话运行目录1160文件并检查无
+引用后回收，未降低门槛。原始证据与生产构建保持，未关闭历史无关SDK/native问题。

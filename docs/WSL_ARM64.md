@@ -6,6 +6,17 @@
 打包和验证副本，保留当前完整构建、SDK、最新验收及历史原始证据。先验证可恢复归档，
 再删重复或已归档的展开产物；维护不触及 Pi 和 Windows 备份。
 
+## 2026-10-15：WM CL尖峰定位到GPU运行时唤醒
+
+fc6fcc5生产/267 ELF保持，仅外置诊断。六会话2160输入完整；用户态两trace零丢失，
+独立内核trace无overrun/drop且清理恢复。12次慢CL累计140.014ms，其中runtime-PM
+resume138.290ms（98.77%）；内核栈指向固件时钟/电源域唤醒。当前auto/50ms，未修改。
+输出BO关联12/12且均非最新呈现buffer，atomic最大0.875ms。下一步先做保持auto的
+50→250→50ms可回滚验证，必要时500ms，接受后再集成Pi部署策略；随后细分WAIT_BO。
+诊断warm CPU650ms、生产470/470ms，仅用于归因。保留现有Blur、Host和输入/KMS。
+报告/校验位于`/home/ss/build/prism/validation/wm-cl-20261015`，见
+[WM第18节](WM_SURFACE_PRESENTATION.md#18-cl长提交定位到runtime-pm唤醒2026-10-15)。
+
 ## 2026-10-15：WM离屏allocator与材质存储池
 
 基线`wm-offscreen-baseline-20261015`；fe24c25/da8892b分别实现GPU离屏分配与8槽/
