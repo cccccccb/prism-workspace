@@ -160,7 +160,8 @@ struct Allocator {
         for (size_t i = 0; sample && i < format->len; ++i) {
             const auto modifier = format->modifiers[i];
             if (modifier != DRM_FORMAT_MOD_INVALID && modifier != DRM_FORMAT_MOD_LINEAR &&
-                wlr_drm_format_has(sample, modifier)) {
+                std::find(sample->modifiers, sample->modifiers + sample->len, modifier) !=
+                    sample->modifiers + sample->len) {
                 modifiers.push_back(modifier);
             }
         }

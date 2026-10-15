@@ -1,6 +1,7 @@
 #include "../prism/src/wm/wlr_material_storage.hpp"
 #include "../prism/src/wm/wlr_offscreen_allocator.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <fcntl.h>
@@ -79,7 +80,9 @@ void Run()
     Require(buffer, "GPU-only allocation failed");
     wlr_dmabuf_attributes attributes{};
     Require(wlr_buffer_get_dmabuf(buffer, &attributes), "DMA-BUF export failed");
-    Require(wlr_drm_format_has(format, attributes.modifier), "Unadvertised modifier");
+    Require(std::find(format->modifiers, format->modifiers + format->len, attributes.modifier) !=
+                format->modifiers + format->len,
+            "Unadvertised modifier");
     std::printf("offscreen modifier=%016llx planes=%d stride=%u\n",
                 static_cast<unsigned long long>(attributes.modifier), attributes.n_planes,
                 attributes.stride[0]);

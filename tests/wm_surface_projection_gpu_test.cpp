@@ -1,3 +1,4 @@
+#include "../prism/src/wm/wlr_offscreen_allocator.hpp"
 #include "../prism/src/wm/wlr_surface_projection.hpp"
 #include "../prism/src/wm/wlr_surface_projection_p.hpp"
 #include "presentation-time-client-protocol.h"
@@ -110,6 +111,8 @@ public:
         PrintRenderer();
         allocator = wlr_allocator_autocreate(backend, renderer);
         Require(allocator, "Cannot create real GPU allocator");
+        offscreen_allocator = wm::CreateOffscreenAllocator(renderer, allocator);
+        Require(offscreen_allocator, "Cannot create offscreen allocator");
         compositor = wlr_compositor_create(server, 5, renderer);
         Require(compositor && wlr_shm_create_with_renderer(server, 1, renderer),
                 "Cannot create compositor/SHM globals");
@@ -180,6 +183,7 @@ public:
         wl_display_destroy_clients(server);
         wl_list_remove(&new_surface.listener.link);
         wlr_scene_node_destroy(&scene->tree.node);
+        wlr_allocator_destroy(offscreen_allocator);
         wlr_allocator_destroy(allocator);
         wlr_renderer_destroy(renderer);
         wlr_backend_destroy(backend);
@@ -309,6 +313,7 @@ public:
     wlr_backend *backend{};
     wlr_renderer *renderer{};
     wlr_allocator *allocator{};
+    wlr_allocator *offscreen_allocator{};
     wlr_compositor *compositor{};
     wlr_scene *scene{};
     wlr_output *output{};
@@ -472,7 +477,7 @@ void CheckProjection()
     open.projection.distance = 256;
     const contracts::MotionTransition slow{"probe", 2000, contracts::MotionEasing::Linear};
     const contracts::MotionTransition instant{"probe", 0, contracts::MotionEasing::Linear};
-    f.projection = std::make_unique<wm::SurfaceProjection>(f.renderer, f.allocator);
+    f.projection = std::make_unique<wm::SurfaceProjection>(f.renderer, f.offscreen_allocator);
     Require(f.projection->Start(&f.view, nullptr, folded, open, slow), "Cannot begin projection");
     f.RequestFrame();
     Require(!f.Render() && !f.projection->Finished(), "Opening completed before its duration");
@@ -575,7 +580,7 @@ void CheckProjection()
 
     unsigned reopen_allocations{};
     for (int cycle = 0; cycle < 100; ++cycle) {
-        f.projection = std::make_unique<wm::SurfaceProjection>(f.renderer, f.allocator);
+        f.projection = std::make_unique<wm::SurfaceProjection>(f.renderer, f.offscreen_allocator);
         Require(f.projection->Start(&f.view, nullptr, open, open, slow),
                 "Cross-lifetime projection failed");
         f.Render();
@@ -588,7 +593,7 @@ void CheckProjection()
     }
     Require(reopen_allocations == 0, "Warm reopen still allocated projection storage");
 
-    f.projection = std::make_unique<wm::SurfaceProjection>(f.renderer, f.allocator);
+    f.projection = std::make_unique<wm::SurfaceProjection>(f.renderer, f.offscreen_allocator);
     Require(f.projection->Start(&f.view, nullptr, open, open, slow),
             "Cannot prepare exit snapshot");
     f.Render();

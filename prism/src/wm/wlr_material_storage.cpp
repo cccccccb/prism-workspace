@@ -30,6 +30,13 @@ struct MaterialStorage::Impl {
     Impl(wlr_renderer *renderer, wlr_allocator *a) : allocator(a)
     {
         idle.reserve(SlotLimit);
+        for (auto *hook : {&renderer_destroy, &renderer_lost, &allocator_destroy}) {
+            wl_list_init(&hook->listener.link);
+        }
+        if (!renderer || !allocator) {
+            allocator = nullptr;
+            return;
+        }
         Connect(renderer_destroy, renderer->events.destroy);
         Connect(renderer_lost, renderer->events.lost);
         Connect(allocator_destroy, allocator->events.destroy);
@@ -91,7 +98,8 @@ wlr_buffer *MaterialStorage::Acquire(int width, int height, const wlr_drm_format
     const auto found = std::find_if(impl_->idle.begin(), impl_->idle.end(), [&](const auto &entry) {
         return entry.buffer->width == width && entry.buffer->height == height &&
                entry.attributes.format == format->format &&
-               wlr_drm_format_has(format, entry.attributes.modifier);
+               std::find(format->modifiers, format->modifiers + format->len,
+                         entry.attributes.modifier) != format->modifiers + format->len;
     });
     if (found != impl_->idle.end()) {
         auto *buffer = found->buffer;

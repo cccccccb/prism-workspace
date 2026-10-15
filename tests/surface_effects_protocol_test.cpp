@@ -1,3 +1,4 @@
+#include "../prism/src/wm/wlr_offscreen_allocator.hpp"
 #include "prism-surface-effects-client.h"
 #include "prism/contracts/contour.hpp"
 #include "prism/wm/surface_effects.hpp"
@@ -161,6 +162,8 @@ public:
             Require(renderer, "Cannot initialize real GLES renderer");
             allocator = wlr_allocator_autocreate(backend, renderer);
             Require(allocator, "Cannot initialize GPU allocator");
+            offscreen_allocator = wm::CreateOffscreenAllocator(renderer, allocator);
+            Require(offscreen_allocator, "Cannot initialize offscreen allocator");
         } else {
             renderer = wlr_pixman_renderer_create();
             Require(renderer, "Cannot initialize pixman renderer");
@@ -187,7 +190,8 @@ public:
         view.width = view.height = 128;
         view.shell_role = 2;
 
-        effects = std::make_unique<wm::SurfaceEffects>(server, renderer, allocator);
+        effects = std::make_unique<wm::SurfaceEffects>(
+            server, renderer, offscreen_allocator ? offscreen_allocator : allocator);
         Require(effects->Supported() == gpu, "Backdrop capability does not match renderer");
         effects->Update(scene, {}, nullptr, nullptr);
 
@@ -220,6 +224,9 @@ public:
             wlr_scene_node_destroy(&scene->tree.node);
         }
         wl_list_remove(&surface_listener.listener.link);
+        if (offscreen_allocator) {
+            wlr_allocator_destroy(offscreen_allocator);
+        }
         if (allocator) {
             wlr_allocator_destroy(allocator);
         }
@@ -409,6 +416,7 @@ public:
     wlr_backend *backend{};
     wlr_renderer *renderer{};
     wlr_allocator *allocator{};
+    wlr_allocator *offscreen_allocator{};
     wlr_compositor *compositor{};
     wlr_scene *scene{};
     wlr_scene_rect *lower_top{}, *lower_bottom{};
