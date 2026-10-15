@@ -4,7 +4,8 @@ namespace prism::wm::projection_detail {
 namespace {
 // Event-thread-only reservations include all four lazy slots and survive pool
 // retirement until the last allocated buffer is destroyed. Logical bytes only.
-constexpr std::uint64_t PixelBudget = 64 * 1024 * 1024;
+// Reserve 32 MiB of the existing 256 MiB logical cache budget for material idle storage.
+constexpr std::uint64_t PixelBudget = 56 * 1024 * 1024;
 std::uint64_t reserved_pixels{};
 unsigned reserved_pools{};
 

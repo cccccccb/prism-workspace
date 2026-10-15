@@ -1,3 +1,4 @@
+#include "../prism/src/wm/wlr_material_storage.hpp"
 #include "../prism/src/wm/wlr_offscreen_allocator.hpp"
 
 #include <array>
@@ -22,6 +23,40 @@ void Require(bool value, const char *message)
     if (!value) {
         throw std::runtime_error(message);
     }
+}
+
+void CheckStorage(wlr_renderer *renderer, wlr_allocator *allocator, const wlr_drm_format *format)
+{
+    prism::wm::MaterialStorage storage(renderer, allocator);
+    bool reused{};
+    auto *first = storage.Acquire(64, 64, format, reused);
+    Require(first && !reused, "Initial allocation failed");
+    storage.Release(first);
+    Require(storage.IdleCount() == 1, "Released storage not retained");
+    auto *second = storage.Acquire(64, 64, format, reused);
+    Require(second == first && reused && storage.IdleCount() == 0, "Exact storage reuse failed");
+    wlr_buffer_lock(second);
+    storage.Release(second);
+    Require(storage.IdleCount() == 0, "Consumer-locked storage retained");
+    wlr_buffer_unlock(second);
+
+    for (int i = 0; i < 12; ++i) {
+        auto *buffer = storage.Acquire(32 + i * 8, 32, format, reused);
+        Require(buffer && !reused, "Different size reused");
+        storage.Release(buffer);
+        Require(storage.IdleCount() <= prism::wm::MaterialStorage::SlotLimit &&
+                    storage.IdleBytes() <= prism::wm::MaterialStorage::ByteLimit,
+                "Storage budget exceeded");
+    }
+    Require(storage.IdleCount() == 8, "Idle slot eviction failed");
+    auto *evicted = storage.Acquire(32, 32, format, reused);
+    Require(evicted && !reused, "Oldest idle storage was not evicted");
+    storage.Release(evicted);
+
+    wl_signal_emit_mutable(&renderer->events.lost, nullptr);
+    Require(storage.IdleCount() == 0 && storage.IdleBytes() == 0,
+            "Lost renderer retained idle storage");
+    Require(!storage.Acquire(64, 64, format, reused), "Retired storage accepted work");
 }
 
 void Run()
@@ -82,7 +117,7 @@ void Run()
 
     allocator = prism::wm::CreateOffscreenAllocator(renderer, fallback);
     Require(allocator, "Second allocator unavailable");
-    wl_signal_emit_mutable(&renderer->events.lost, nullptr);
+    CheckStorage(renderer, allocator, format);
     Require(!wlr_allocator_create_buffer(allocator, 64, 64, format), "Lost renderer accepted work");
     wlr_allocator_destroy(allocator);
     wlr_allocator_destroy(fallback);

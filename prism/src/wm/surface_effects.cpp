@@ -6,7 +6,7 @@
 
 namespace prism::wm {
 SurfaceEffects::Impl::Impl(wl_display *display, wlr_renderer *r, wlr_allocator *a)
-    : renderer(r), allocator(a)
+    : renderer(r), allocator(a), storage(std::make_shared<MaterialStorage>(r, a))
 {
     supported = wlr_renderer_is_gles2(renderer);
     if (supported) {

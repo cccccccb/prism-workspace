@@ -28,7 +28,8 @@ std::unique_ptr<Buffer> SurfaceEffects::Impl::Allocate(int width, int height)
         return fail();
     }
     auto result = std::make_unique<Buffer>();
-    result->buffer = wlr_allocator_create_buffer(allocator, width, height, fmt);
+    bool reused{};
+    result->buffer = storage->Acquire(width, height, fmt, reused);
     if (!result->buffer) {
         return fail();
     }
@@ -50,7 +51,10 @@ std::unique_ptr<Buffer> SurfaceEffects::Impl::Allocate(int width, int height)
     if (!result->texture) {
         return fail();
     }
-    ++counters.allocated_buffers;
+    result->storage = storage;
+    if (!reused) {
+        ++counters.allocated_buffers;
+    }
     return result;
 }
 

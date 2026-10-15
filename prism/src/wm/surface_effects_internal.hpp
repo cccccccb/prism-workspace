@@ -1,3 +1,4 @@
+#include "wlr_material_storage.hpp"
 #pragma once
 #include "prism-surface-effects-server.h"
 #include "prism/contracts/surface_effect.hpp"
@@ -181,13 +182,16 @@ gl_FragColor=c;})";
 struct Buffer {
     wlr_buffer *buffer{};
     wlr_texture *texture{};
+    std::shared_ptr<MaterialStorage> storage;
 
     ~Buffer()
     {
         if (texture) {
             wlr_texture_destroy(texture);
         }
-        if (buffer) {
+        if (buffer && storage) {
+            storage->Release(buffer);
+        } else if (buffer) {
             wlr_buffer_drop(buffer);
         }
     }
@@ -448,6 +452,7 @@ struct SurfaceEffects::Impl {
 
     wlr_renderer *renderer{};
     wlr_allocator *allocator{};
+    std::shared_ptr<MaterialStorage> storage;
     wl_global *global{};
     std::set<wl_resource *> managers, objects;
     std::map<wlr_surface *, std::unique_ptr<State>> states;
