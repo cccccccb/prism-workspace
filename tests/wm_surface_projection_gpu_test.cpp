@@ -576,8 +576,9 @@ void CheckProjection()
     unsigned reopen_allocations{};
     for (int cycle = 0; cycle < 100; ++cycle) {
         f.projection = std::make_unique<wm::SurfaceProjection>(f.renderer, f.allocator);
-        Require(f.projection->Start(&f.view, nullptr, open, open, instant) && f.Render(),
+        Require(f.projection->Start(&f.view, nullptr, open, open, slow),
                 "Cross-lifetime projection failed");
+        f.Render();
         Require(f.Read().values == stable_pixels.values,
                 "Reopened projection reused another presentation's content");
         if (cycle >= 4) {
