@@ -691,3 +691,53 @@ Scene中540次纹理提交含240次alpha零/PREMULTIPLIED绘制，累计13.740ms
 同目录`FINAL_CHECK.json`、`work-summary.json`、`remaining-summary.json`、
 `summary.json`及原始trace保留。供电记录0x50000沿既有有限测试授权，不称健康供电
 验收；本轮未重新运行上一轮17项回归，也不关闭历史无关SDK/native问题。
+
+## 20. P1/P2/P3实现与统一验收（2026-10-15）
+
+基线`wm-portable-implementation-baseline-20261015`保存4192407文档头和fc6fcc5生产。
+6e1253f、633a2a9、c762cfc分别实现P1/P2/P3，再统一测试；最终生产6cade3c。
+
+P1保留Group，在可表达的正向轴对齐变换下，用像素中心覆盖和浮点crop直接呈现源纹理。
+透视、半像素边界附近、空目标及越界crop回退Project。首轮真实GPU触发wlroots源框
+必须位于纹理内的断言；ecd02b8收紧条件，没有靠裁剪改变采样。小尺寸60候选中15组
+直接路径整幅像素比较通过、45组回退；这是测试比例，生产命中率尚未测出。
+
+P2维护wlroots 0.18.2 scene补丁，仅省alpha=0且PREMULTIPLIED纹理导入/绘制，保留
+output_sample/frame及输出归属，不跳过blend NONE。`tools/build-wlroots.sh`固定源
+SHA并构建；两份对照库源码仅该补丁不同，编译功能宏与sysroot一致。3464f54增加
+可选`PRISM_WLROOTS_RUNTIME_LIBRARY`，仅WM用相对RUNPATH加载私有lib/prism/wm库，
+依赖许可证随安装提供。系统库未替换；不启用私有库仍可运行，但没有P2收益。
+
+P3从保存的enabled/opacity逻辑状态Capture，纯动画帧不再Restore/Hide。真实
+Effects更新仍Restore，保留背景采样；未宣称完整改造Effects遍历。6cade3c补齐移出
+投影树但未销毁叶节点的状态归还。内容/材质key、失败恢复和销毁监听仍有效。
+
+最终完整268 ELF哈希通过，Pi相关17/17通过。额外独立探针将源扩至1903×903、画布
+2048×1152，另15组直接路径整幅像素误差<=2/255、45组回退，6.489s完成。覆盖callback、
+presentation、重叠透明、更新、失败提交、reparent、资源回退、Freeze/reopen与renderer
+loss。初始失败、网络中断和修复日志保留；未把历史测试冒充本轮结果。
+
+生产固定Host/apps，八轮物理DRM、2160输入及进程/VT/载荷/系统库恢复通过。实际maps
+确认每轮选择的wlroots。以下warm10均为生产二进制，无诊断探针：
+
+| 配置 | WM CPU | 耗时 | 呈现帧 |
+| --- | ---: | ---: | ---: |
+| 基线+同源未补丁库 A1 | 540ms | 6.018s | 171 |
+| 优化+补丁库 B | 510ms | 6.063s | 197 |
+| 基线+同源未补丁库 A2 | 470ms | 5.770s | 192 |
+| 基线+Pi系统库 | 480ms | 5.845s | 192 |
+| 优化+同源未补丁库 | 470ms | 5.924s | 192 |
+
+**未建立整体性能收益。**B落在基线波动内，耗时未改善；额外两轮不构成独立补丁收益
+或回退的统计证明。输入CPU380/390/370ms，各段age p99<=1ms，最坏3/2/1ms，未稳定
+改善。这不是鼠标到光子延迟；突发负载呈现数/耗时不是持续FPS，discarded=0不等于
+没有错过刷新。滚动frame/commit统计含阻塞，不是线程CPU或纯GPU时间。
+
+建议保留本轮功能候选和旧性能基线，下一阶段优先分析Host的事件到buffer提交链路。
+当前负载继续扩大WM改动的边际收益可能变小，尚不能断言跨平台WM达到极限。P2保持
+可选私有依赖；局部Blur、Host、输入/KMS及auto/50ms电源策略均未改。供电仍0/5波动，
+沿既有有限RAM授权；未完成健康供电、x86/其他ARM或新内核trace验收。
+
+完整报告：`/home/ss/build/prism/validation/wm-portable-opt-20261015/REPORT.txt`；
+同目录`FINAL_CHECK.json`、`BUILD_CHECK.json`、`summary.json`、`dependency-proof.json`、
+`install-check.json`及`large-pixels/`提供身份、明细与大尺寸像素证据。

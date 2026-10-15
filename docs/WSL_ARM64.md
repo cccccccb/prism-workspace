@@ -6,6 +6,22 @@
 打包和验证副本，保留当前完整构建、SDK、最新验收及历史原始证据。先验证可恢复归档，
 再删重复或已归档的展开产物；维护不触及 Pi 和 Windows 备份。
 
+## 2026-10-15：WM P1/P2/P3实现与统一验证
+
+保存`wm-portable-implementation-baseline-20261015`（4192407，生产fc6fcc5）。
+6e1253f/633a2a9/c762cfc分别提交二维直接呈现、透明绘制依赖补丁、逻辑Capture；
+最终6cade3c补齐crop回退与移出叶恢复，GCC14完整268 ELF。私有wlroots保留相同功能
+配置并使用相对RUNPATH，可选安装，不替换系统库。首轮GPU断言证据保留，修正后
+17/17及1项大尺寸补充通过，8物理会话、2160输入与恢复/载荷/实际库映射检查通过。
+
+**没有建立整体性能收益。**同源库生产warm10 A/B/A CPU540/510/470ms，呈现171/197/192；
+输入CPU380/390/370ms、事件age各段p99<=1ms。优化版落在基线波动内，不能宣称提速。
+保留旧性能基线，建议下一步优先分析Host。P1对越界crop/半像素边界等回退；P3仅省纯
+动画帧切换，Effects更新仍恢复原生采样。Blur、Host、输入/KMS、电源策略保持。
+供电0/5仍有波动，沿已有有限RAM授权，非健康供电/FPS/端到端或跨设备验收。
+详情见[WM第20节](WM_SURFACE_PRESENTATION.md#20-p1p2p3实现与统一验收2026-10-15)，
+报告/完整校验：`/home/ss/build/prism/validation/wm-portable-opt-20261015`。
+
 ## 2026-10-15：WM跨平台渲染开销分析
 
 保存`wm-portable-analysis-baseline-20261015`（b9e6ab6），生产fc6fcc5/267 ELF保持。
