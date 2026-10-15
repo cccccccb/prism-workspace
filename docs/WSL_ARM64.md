@@ -6,6 +6,23 @@
 打包和验证副本，保留当前完整构建、SDK、最新验收及历史原始证据。先验证可恢复归档，
 再删重复或已归档的展开产物；维护不触及 Pi 和 Windows 备份。
 
+## 2026-10-15：Host分段计时与架构归因
+
+固定291557f生产WM/外部wlroots与267 ELF；未改Host核心。仓库外GCC14源码镜像与
+同源无观察器负载完成7个物理会话、720次持续motion；3份trace共271178条记录零丢失。
+生产warm10 Host CPU2211/2249ms，诊断2397/2391ms，有6.3%–8.4%观察器扰动。
+
+确认输入确认前强制完整FramePacket准备：hover两段140/118次候选全被消费，却仅29/14
+个用于root Render；实际motion排队p99为6.559/17.296ms（后段叠加18次内容更新）。
+10次反馈各有两次candidate Build，ShowFeedback最长76.308/60.359ms主要是CPU，
+阻塞了已到达的焦点/cancel等事件；不能将其89.634/75.509ms等待称为motion延迟。
+每轮200次646槽位快照、约45300次内容展开，支持修正Host内部职责和增量复用边界。
+
+完整产物、输入/库映射、会话恢复与观察器校验通过；供电仍0/5，沿既有有限RAM授权。
+方案见[Host架构计时](HOST_ARCHITECTURE_TIMING.md)，证据在
+`/home/ss/build/prism/validation/host-architecture-20261015`。
+不声称健康供电、稳定FPS、纯GPU或USB到光子验收；Glass全桌面与跨平台另行验证。
+
 ## 2026-10-15：外部 wlroots 与 WM 基线定稿
 
 生产 `291557f` 恢复外部 wlroots，删除私有库构建/安装/RUNPATH，保留 P1/P3 与既有
