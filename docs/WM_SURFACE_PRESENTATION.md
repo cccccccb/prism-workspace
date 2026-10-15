@@ -321,3 +321,61 @@ VT/PAM/seat/原会话恢复。多数电源5→5，最后原版5→0，沿有限R
 或实体USB/photon/FPS验收。正式VNC/原项目/备份保留，旧失败与本轮原始证据完整。
 详见`/home/ss/build/prism/validation/wm-effects-preblur-20261014/REPORT.md`及同目录
 `OPTIMIZATION_PLAN.md`。目标后Markdown补记，另核其他输入不变，非新目标测试。
+
+## 12. WM 基线细化与局部 Blur 范围（2026-10-15）
+
+以 `eba95a77`（`wm-baseline-20261015`）为基线，先完成三项再统一测试：
+
+- `300284f`：v4 `attach(0,0)` 不再误增 mapping epoch；非零偏移与真实映射变化仍失效。
+- `1bced6d`：投影存储跨 presentation 生命周期复用，renderer/allocator 事件退休，
+  空闲 LRU；保留四槽 reservation、32 池/64Mi 逻辑像素预算、活动借用和在途锁。
+  只复用存储，Group/Project 重新清除绘制；空闲驻留增加，不声称实测 VRAM 降低。
+- `d09a528`：将可信材质 damage 转为本地 buffer 像素，向外取整/裁剪后提交给 scene；
+  结构/几何/首次/失败等保持 full。此步仍完整离屏重绘。
+
+最终 GCC14 ARM64 完整构建 `e38c3ca`，265 ELF。该补充提交只修正新增测试误用零时长
+Start，生产 ELF 与 `d09a528` 全部一致。首轮 13/14 失败保留；修正后相关选择 **14/14**，
+包含真实 V3D 的 100 次开合预热零分配、旧槽锁、LRU/renderer loss，以及局部 scene
+损伤逐像素覆盖和映射变化 full 回退。风格、行数与 diff 检查通过；非全部历史 CTest。
+
+同 Host/应用下，实体 baseline→new→baseline：Notepad warm10 的 WM CPU 为
+750/490/860ms，总时长 6.357/6.254/6.551s；结束时滚动 Frame wall P95 为
+22.81/16.02/24.24ms。现有 `frame_cpu` 字段实际记录墙钟且包含 cold/warmup，
+不能称为 warm10 独占 CPU 分布或稳定动画 FPS。Glass 三段鼠标 WM CPU 合计
+870/580/830ms；Capture 次数186/6/172，历史回退93/0/86，新版局部缓存命中77次。
+新 WM 个别事件仍有13–15ms整数 age，不能宣称最坏鼠标延迟改善。
+
+独立计时版两个 trace 为19,454/11,586行，零丢失/时钟/上下文溢出。warm10 实际新
+分配0次，分配路径CPU1.653ms（上一轮基线80次/229.667ms）。本轮诊断CPU550ms，
+生产490ms，计时与调度扰动不能忽略。最长精确输入延迟24.615ms与 frame 外
+EffectsUpdate24.919wall/3.882CPUms重叠，其中Blur提交的glFlush累计
+21.378wall/0.567CPUms；这是等待/抢占证据，不是纯GPU执行时间。SceneBuild内绘制
+仍有170.337wall/54.405CPUms，最后OutputCommit只有53.833/53.509ms。
+
+**局部 Blur 下一阶段范围**：只做几何/样式/映射/资源稳定、history可信的 blur Paint，
+覆盖 native 与 generated 下层依赖。实测残余8次局部发布，下层damage41,712/635,160
+像素（6.57%），上层5,724/119,784（4.78%），仍完整离屏绘制。应同时局部化
+Capture→横Blur→纵Blur→Material，保留现有半分辨率、半径和画质。沿用
+`ceil(radius)+16` guard，从最终损伤反推各pass所需halo、半尺寸向外取整和双线性边界，
+保持完整坐标系与UV，仅裁剪每pass的clear/draw。
+
+保留每Paint私有result有效内容；当前source被纵Blur覆写，不能把其未重采集区域当作
+原始Capture。每次重新准备全部所需Capture halo，所有pass成功才推进history和scene
+damage。首次、resize、移动/投影映射、style/mask、history缺口、资源失效/失败重试
+都full。首版建议M占目标≤25%且逆推总绘制像素≤全量50%才启用，作为待A/B校准门槛，
+不是已测最优值。以完整路径作像素参考，统一覆盖连续/边缘/奇数/多层/变换/失败恢复。
+本轮没有实现ROI或缩减guard。
+
+其他方向：以有界异步GPU query分离GPU执行与驱动等待；追踪硬件光标场景的
+needs_frame、damage ring和UpdateSceneGraph（本轮712次输出buffer commit、118次
+客户端buffer commit，不能直接断言全冗余）；证据充分后再研究pass组织、renderer级
+program/texture缓存。不要直接删flush、增加无界缓存或先扩散到Host。
+
+六轮生产对照+两轮诊断，共2880次输入完整；载荷、指定DSO/字体、进程回收与物理
+VT/PAM/seat/原会话恢复通过。供电端点仍见0/5，沿用户有限RAM授权，非健康供电性能
+保证；虚拟输入不含USB/libinput、Host hover或photon，未测VRAM/带宽/纯GPU时间。
+正式桌面/原项目/备份未替换。完整报告、方案、原始失败与最终证据在
+`/home/ss/build/prism/validation/wm-refinement-20261015/REPORT.txt`、
+`MEASUREMENTS.json`、`FINAL_CHECK.json`、`final/captured`和`diagnostic/captured`。
+本段为目标后Markdown补记；另核所有非Markdown文件和构建记录不变，测试绑定
+`e38c3ca`，不冒称文档补记后的新构建/新目标测试。
