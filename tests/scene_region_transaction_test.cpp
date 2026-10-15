@@ -420,6 +420,25 @@ void CheckStructuralRollback()
     assert(scene.RegionMounted("first"));
 }
 
+void CheckLayoutPreparationDoesNotAuthorizeCommit()
+{
+    Scene scene(Layout(), StructuralShape);
+    assert(scene.SetViewport({300, 200}));
+    Build(scene);
+    const auto revision = scene.TransactionRevision();
+    Blueprint text;
+    text.kind = Kind::Text;
+    text.properties.push_back({DslProperty::Text, std::string("invalid-glyph")});
+    const RegionUpdate update{"first", text};
+    Scene candidate(scene.RegionBlueprint(std::span(&update, 1)), StructuralShape);
+    assert(candidate.SetViewport({300, 200}));
+    assert(candidate.PrepareDetachedLayout({}));
+    assert(Has(candidate.PendingDirty(), Dirty::Paint));
+    assert(!scene.MountRegions(std::span(&update, 1), {}, candidate, revision));
+    assert(scene.TransactionRevision() == revision && !scene.RegionMounted("first"));
+    assert(scene.ActionAt({10, 40}) == "old-first");
+}
+
 void CheckCombinedLimits()
 {
     Scene scene(Layout(), Shape);
@@ -465,5 +484,6 @@ int main()
     CheckShapingFailure();
     CheckCandidateProvenance();
     CheckStructuralRollback();
+    CheckLayoutPreparationDoesNotAuthorizeCommit();
     CheckCombinedLimits();
 }

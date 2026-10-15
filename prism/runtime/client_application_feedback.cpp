@@ -237,7 +237,7 @@ bool ClientApplication::ShowOwnerFeedback(const contracts::OwnerFeedbackRequest 
                                   : contracts::LogicalSize{static_cast<double>(app.config.width),
                                                            static_cast<double>(app.config.height)});
         std::string failure;
-        if (!candidate.PrepareDetached(values, &failure)) {
+        if (!candidate.PrepareDetachedLayout(values, &failure)) {
             return false;
         }
         ProjectFeedback(candidate, request, feedback, std::bind_front(&Impl::ShapeText, &app),

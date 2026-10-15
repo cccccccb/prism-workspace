@@ -192,6 +192,9 @@ public:
     bool Preflight(const BindingValues &, std::string *diagnostic = nullptr);
     // Throwaway candidates only: avoids duplicating budgeted node construction.
     // A failed candidate may be mutated and must not be installed.
+    // Layout-only preparation for text projection. Never authorizes installation;
+    // Mount/ReplaceRegions still validates the final drawing and retained state.
+    bool PrepareDetachedLayout(const BindingValues &, std::string *diagnostic = nullptr);
     bool PrepareDetached(const BindingValues &, std::string *diagnostic = nullptr);
     bool MountRegions(std::span<const RegionUpdate>, const BindingValues &,
                       std::string *diagnostic = nullptr);
@@ -355,6 +358,7 @@ private:
     BindingValues model_values_;
     std::map<std::string, std::vector<const ModelSlotContract *>, std::less<>> model_slots_;
     std::vector<std::shared_ptr<const ComponentModelContract>> model_contracts_;
+    void ProjectCandidateBindings(Scene &, const BindingValues &) const;
     void ValidateCandidate(Scene &, const BindingValues &) const;
     void ValidateRetainedValues(const std::vector<std::pair<Node *, Node *>> &,
                                 const BindingValues &) const;

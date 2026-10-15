@@ -32,7 +32,7 @@ void ApplyRegionUpdates(Blueprint &node, std::span<const RegionUpdate> updates,
     }
 }
 
-bool SameContract(const Blueprint &a, const Blueprint &b)
+template <typename A, typename B> bool SameContract(const A &a, const B &b)
 {
     if (!a.property_contract || !b.property_contract) {
         return a.property_contract == b.property_contract;
@@ -41,15 +41,14 @@ bool SameContract(const Blueprint &a, const Blueprint &b)
            a.property_contract->Type() == b.property_contract->Type();
 }
 
-bool SameStructure(const Blueprint &a, const Blueprint &b)
+template <typename A, typename B> bool SameDescriptor(const A &a, const B &b)
 {
     if (!SameContract(a, b) || a.model_contract != b.model_contract ||
         a.component_trace != b.component_trace || a.origin != b.origin || a.kind != b.kind ||
-        a.contour != b.contour || a.contour_recipe != b.contour_recipe || a.region != b.region ||
-        a.region_mounted != b.region_mounted || a.allowed_properties != b.allowed_properties ||
-        a.transitions != b.transitions || a.state_rules != b.state_rules ||
-        a.gesture != b.gesture || a.bindings.size() != b.bindings.size() ||
-        a.children.size() != b.children.size()) {
+        a.contour_recipe != b.contour_recipe || a.region != b.region ||
+        a.allowed_properties != b.allowed_properties || a.transitions != b.transitions ||
+        a.state_rules != b.state_rules || a.gesture != b.gesture ||
+        a.bindings.size() != b.bindings.size()) {
         return false;
     }
     for (std::size_t i = 0; i < a.bindings.size(); ++i) {
@@ -58,8 +57,50 @@ bool SameStructure(const Blueprint &a, const Blueprint &b)
             return false;
         }
     }
-    for (std::size_t i = 0; i < a.children.size(); ++i) {
-        if (!SameStructure(a.children[i], b.children[i])) {
+    return true;
+}
+
+template <typename Node> bool SameBlueprint(const Blueprint &expected, const Node &candidate)
+{
+    if (!SameDescriptor(expected, candidate) ||
+        bool(expected.contour) != bool(candidate.contour_source) ||
+        (expected.contour && *expected.contour != *candidate.contour_source) ||
+        expected.region_mounted != candidate.region_mounted ||
+        expected.children.size() != candidate.children.size()) {
+        return false;
+    }
+    for (std::size_t i = 0; i < expected.children.size(); ++i) {
+        if (!SameBlueprint(expected.children[i], *candidate.children[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+template <typename Node>
+bool SameRegionStructure(const Node &live, const Node &candidate,
+                         std::span<const RegionUpdate> updates, bool replacement,
+                         std::set<std::string> &found)
+{
+    if (!SameDescriptor(live, candidate) ||
+        bool(live.contour_source) != bool(candidate.contour_source) ||
+        (live.contour_source && *live.contour_source != *candidate.contour_source)) {
+        return false;
+    }
+    for (const auto &update : updates) {
+        if (live.region == update.region) {
+            return (replacement || !live.region_mounted) && found.insert(update.region).second &&
+                   candidate.region_mounted && candidate.children.size() == 1 &&
+                   SameBlueprint(update.content, *candidate.children.front());
+        }
+    }
+    if (live.region_mounted != candidate.region_mounted ||
+        live.children.size() != candidate.children.size()) {
+        return false;
+    }
+    for (std::size_t i = 0; i < live.children.size(); ++i) {
+        if (!SameRegionStructure(*live.children[i], *candidate.children[i], updates, replacement,
+                                 found)) {
             return false;
         }
     }
@@ -190,7 +231,7 @@ void Scene::CopyResources(const Node &live, Node &candidate) const
     }
 }
 
-void Scene::ValidateCandidate(Scene &candidate, const BindingValues &values) const
+void Scene::ProjectCandidateBindings(Scene &candidate, const BindingValues &values) const
 {
     if (!candidate.root_) {
         throw std::invalid_argument("Scene candidate has been consumed");
@@ -207,6 +248,11 @@ void Scene::ValidateCandidate(Scene &candidate, const BindingValues &values) con
         }
     }
     candidate.ValidateTooltipTree();
+}
+
+void Scene::ValidateCandidate(Scene &candidate, const BindingValues &values) const
+{
+    ProjectCandidateBindings(candidate, values);
     if (scene_detail::ValidSize(viewport_)) {
         candidate.SetViewport(viewport_);
         candidate.dirty_ = candidate.dirty_ | Dirty::Layout | Dirty::Paint;
@@ -366,6 +412,18 @@ void Scene::CommitValues(const std::vector<std::pair<Node *, Node *>> &pairs) no
     }
 }
 
+bool Scene::PrepareDetachedLayout(const BindingValues &values, std::string *diagnostic)
+{
+    try {
+        ProjectCandidateBindings(*this, values);
+        ResolveLayout();
+        Success(diagnostic);
+        return true;
+    } catch (const std::exception &error) {
+        return Failure(diagnostic, error);
+    }
+}
+
 bool Scene::PrepareDetached(const BindingValues &values, std::string *diagnostic)
 {
     try {
@@ -459,13 +517,17 @@ bool Scene::CommitRegions(std::span<const RegionUpdate> updates, const BindingVa
         if (!candidate.root_) {
             throw std::invalid_argument("Scene candidate has been consumed");
         }
-        const auto expected = BuildRegionBlueprint(updates, replacement);
-        if (!SameStructure(expected, candidate.CurrentBlueprint(*candidate.root_))) {
-            throw std::invalid_argument("Region candidate does not match transaction topology");
-        }
         std::set<std::string> names;
         for (const auto &update : updates) {
-            names.insert(update.region);
+            if (update.region.empty() || !names.insert(update.region).second) {
+                throw std::invalid_argument("Empty or duplicate region transaction");
+            }
+        }
+        std::set<std::string> found;
+        if (updates.empty() ||
+            !SameRegionStructure(*root_, *candidate.root_, updates, replacement, found) ||
+            found.size() != updates.size()) {
+            throw std::invalid_argument("Region candidate does not match transaction topology");
         }
         std::vector<std::pair<Node *, Node *>> pairs;
         CollectMountPairs(*root_, *candidate.root_, names, pairs);
