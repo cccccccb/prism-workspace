@@ -6,6 +6,20 @@
 打包和验证副本，保留当前完整构建、SDK、最新验收及历史原始证据。先验证可恢复归档，
 再删重复或已归档的展开产物；维护不触及 Pi 和 Windows 备份。
 
+## 2026-10-15：WM 硬件光标调度与交换链补绘分析
+
+保存 `wm-scheduling-baseline-20261015`（9dd425e）；生产仍93b0a9a，未改生产行为。
+仓库外诊断确认606次needs_frame来自硬件光标；605个无新增damage/动画/材质更新候选
+帧仍构建scene。补充trace中616候选帧轮换两个buffer，93帧因旧buffer历史补绘
+8,365,326像素。UpdateSceneGraph未制造额外损伤。建议严格限定的上次合成buffer复用，
+保留正常page-flip和回调语义；本轮只给方案，未实现或宣称收益。
+五会话、2880测量输入完整；三trace零丢失，载荷/DSO/字体与物理会话恢复通过。
+生产前后CPU580/590ms、计时版680ms，测量扰动不能忽略。供电仍有0/5，沿有限RAM
+授权，非健康性能/纯GPU/FPS验收。原生产构建、正式桌面和历史证据保持。
+见[WM第14节](WM_SURFACE_PRESENTATION.md#14-硬件光标调度与交换链补绘定位2026-10-15)
+和 `/home/ss/build/prism/validation/wm-scheduling-20261015/REPORT.txt`、`FINAL_CHECK.json`。
+目标后仅补文档，另核非Markdown和原构建记录不变。
+
 ## 2026-10-15：WM 局部 Capture / Blur / Material
 
 以 `wm-roi-baseline-20261015`（93fe1f0）冻结前轮基线，最终93b0a9a完成可信damage下

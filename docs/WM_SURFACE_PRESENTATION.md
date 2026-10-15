@@ -439,3 +439,65 @@ Pi临时RAM部署；不降低128MiB容量余量。所有WSL构建、失败与最
 详见 `/home/ss/build/prism/validation/wm-roi-20261015/REPORT.txt`、`MEASUREMENTS.json`、
 `FINAL_CHECK.json`、`final/captured`、`diagnostic-final/captured`。
 此段为目标后文档补记，测试绑定 `93b0a9a`；单独核其他文件及构建记录不变。
+
+## 14. 硬件光标调度与交换链补绘定位（2026-10-15）
+
+保存 `wm-scheduling-baseline-20261015` → `9dd425e`，生产仍为已验证的 `93b0a9a`。
+本轮只在仓库外诊断镜像增加调度、scene gate/构建前后、output state与damage ring
+rotate观察；没有修改生产行为或重编生产构建。当前265 ELF和Host/应用保持不变。
+
+首轮三段720鼠标输入：708次needs_frame由false变true，其中606次源于硬件光标移动，
+102次其他ScheduleFrame。目标一致哈希的wlroots ELF中，光标路径调用返回偏移
+`0x7739c`与trace匹配，720次移动均hardware cursor、software locks=0。
+707次scene commit中605帧满足观测候选条件：pending damage与ring.current皆空、
+needs_frame为真、无动画/本帧材质更新、硬件光标无软件锁。UpdateSceneGraph前后
+损伤及标志均不变；593候选帧最初由光标触发，12帧来自其他调度，不能只按零damage
+直接启用快路。候选SceneBuild169.360wall/145.006CPUms，最后OutputCommit仍有
+109.179CPUms，后者不能算可省。145.006ms是诊断候选构建成本上界，尚未扣除更严格
+生产门槛及复用管理成本，不是已经实现的收益。
+
+补充damage诊断：714次scene commit中616候选帧全部进入rotate_buffer，调用前
+ring.current均0、轮换两个buffer；93帧却返回非空历史修复区域，共8,365,326像素，
+另523帧修复区域为空。候选帧393次DriverDraw、SceneBuild151.209CPUms。
+这明确区分了“无新增场景损伤”和“所选旧buffer不需要补绘”：不能清空damage ring
+来省绘制，应考虑复用最新完整合成结果，避免轮换到旧buffer。
+
+**首选实施方案：严格限定的硬件光标帧复用上次合成buffer，仍正常page-flip。**
+
+1. 按output持有至多一个成功scene/output提交的compositor-owned buffer引用和有效性
+   key，使用lock/unlock，无CPU像素复制。沿用现有GPU/DRM同步，不加glFinish。
+2. 首版限定DRM compose、hardware cursor、无software lock；正常执行准备/场景更新
+   后再检查pending damage和ring.current皆空、无动画/材质更新、输出配置及缓存仍有效。
+3. 记录需求来源和客户端commit revision；只接受已确认的光标需求。任何surface commit
+   （包括callback-only/nonvisual/presentation请求）、unknown需求或其他输出状态变化
+   保守回退。首版允许全局revision保守失效，不先追求最大命中率。
+4. 快路以缓存buffer和空output damage构造state，正常调用output commit，保留
+   page-flip、frame_done和提交后状态机；只跳过scene build、swapchain acquire、damage
+   rotate与GLES pass，不手工改ring。真实damage出现时仍走完整scene路径。
+5. renderer/output销毁、模式/尺寸/scale/transform/格式/色彩变化、session停用、
+   scanout切换、提交失败全部失效释放；失败不推进缓存，恢复有界，不忙循环。
+6. 验收覆盖缓存生命周期、旧buffer历史、hover真实更新、callback/presentation、
+   动画/弹窗/Blur、输出变更/多输出/VT与软件光标回退；验证同buffer重提实际支持和
+   page-flip完成，再做生产baseline→new→baseline对照。输出提交仍应存在，统计需
+   区分scene render和output present，不能把少绘制说成更高动画FPS。
+
+不直接采用“空state光标提交”：所保留0.18.2上游DRM源码对无BUFFER的非modeset提交
+使用blocking，带buffer保留nonblock路径。上游源码不等于目标发行版逐字证明；实际
+后端支持与失败恢复仍须目标验收。这是设计约束，不是本轮已测试了复用快路。
+
+次优先级是外部有界异步GPU query，按Capture/H/V/Material/Scene区分，只读available、
+disjoint丢弃、不阻塞、不逐帧IO，并与无query/生产版对照。wlroots render timer包含
+CPU和队列成分，不能直接称纯shader时间。本轮未加GPU query，前轮Blur提交等待仍未
+闭合，不直接删flush或加线程/完整背景缓存。必要动画帧的Group/Project与SceneBuild
+另查；本轮warm10投影205次Allocate、实际新分配0，CPU1.472ms，继续保留现有池。
+
+第一轮调度/开合及第二轮damage trace分别26,792/18,305/28,012行，零drop/clock/context
+错误。生产输入前后WM CPU580/590ms，计时版680ms，扰动显著；不拿诊断极值当优化
+成果。共五会话、2880测量输入完整；载荷/指定DSO/字体与进程/物理会话恢复通过。
+生产代码未改，未重跑全部历史CTest；风格检查通过。供电仍见5及0，沿用户有限RAM
+授权，不称健康供电性能保证；未测USB/libinput、Host hover完成、photon或纯GPU时间。
+仅核对WSL归档与/proc无引用后回收已结束临时RAM部署，保留原容量门槛，正式桌面、
+原项目、Windows备份未改。基线、报告、诊断源码和证据：
+`/home/ss/build/prism/validation/wm-scheduling-20261015/BASELINE.json`、`REPORT.txt`、
+`FINAL_CHECK.json`、`scheduling-summary.json`、`damage/damage-summary.json`及两套captured。
+本段仅补文档，另核非Markdown文件、原构建manifest及生产ELF未改变。
