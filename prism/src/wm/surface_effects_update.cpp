@@ -147,11 +147,11 @@ SurfaceEffects::UpdateResult SurfaceEffects::Impl::Update(wlr_scene *scene,
         }
     }
 
-    std::map<wlr_scene_buffer *, std::uint64_t> paint_generations;
+    std::map<wlr_scene_buffer *, Paint *> paint_contents;
     for (const auto &[surface, list] : paints) {
         for (const auto &paint : list) {
             if (paint->node) {
-                paint_generations[paint->node] = paint->generation;
+                paint_contents[paint->node] = paint.get();
             }
         }
     }
@@ -211,13 +211,14 @@ SurfaceEffects::UpdateResult SurfaceEffects::Impl::Update(wlr_scene *scene,
         }
         auto &list = paints[surface];
         while (list.size() > regions.size()) {
-            paint_generations.erase(list.back()->node);
+            paint_contents.erase(list.back()->node);
             list.pop_back();
             ++counters.removed_regions;
             result.scene_changed = true;
         }
         while (list.size() < regions.size()) {
             list.push_back(std::make_unique<Paint>());
+            list.back()->identity = ++next_surface_identity;
         }
         for (auto &paint : list) {
             if (!paint->tree) {
@@ -297,7 +298,7 @@ SurfaceEffects::UpdateResult SurfaceEffects::Impl::Update(wlr_scene *scene,
             }
             Walk walk{&target->tree->node, &p.tree->node, renderer};
             walk.excluded = &own;
-            walk.paint_generations = &paint_generations;
+            walk.paint_contents = &paint_contents;
             walk.footprint = effects::CaptureFootprint(x, y, w, h);
             walk.contents = &contents;
             walk.previous = &p.dependencies;
@@ -418,11 +419,20 @@ SurfaceEffects::UpdateResult SurfaceEffects::Impl::Update(wlr_scene *scene,
             }
 
             wlr_scene_buffer_set_buffer(p.node, p.result->buffer);
+            const LogicalRect output_bounds{double(x), double(y), double(w), double(h)};
+            const bool full = !p.valid || walk.full_damage ||
+                              p.structure_key != walk.structure_hash || p.bounds != output_bounds ||
+                              effects::IsEmpty(walk.damage);
+            const auto damage = effects::MaterialDamage(walk.damage, output_bounds, r.blur_radius);
+            const std::array damages{damage};
+            p.history.Record(damages, 0, full);
+            p.bounds = output_bounds;
+            p.structure_key = walk.structure_hash;
             p.key = walk.hash;
             p.valid = true;
             p.dependencies = std::move(walk.candidates);
             p.generation = ++generated;
-            paint_generations[p.node] = p.generation;
+            paint_contents[p.node] = &p;
             ++counters.rendered_regions;
             counters.rendered_pixels += std::uint64_t(w) * std::uint64_t(h);
             result.scene_changed = true;

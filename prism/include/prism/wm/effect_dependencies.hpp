@@ -15,6 +15,9 @@ bool IsFinite(const Rect &);
 bool IsEmpty(const Rect &);
 bool Intersects(const Rect &, const Rect &);
 Rect Intersection(const Rect &, const Rect &);
+Rect Union(const Rect &, const Rect &);
+// Conservative final material support in logical output coordinates.
+Rect MaterialDamage(const Rect &input, const Rect &output, double blur_radius);
 // The capture uses ceil(result / 2) texels. The guard accounts for its raster
 // rounding and linear sampling; it does not reduce the existing blur padding.
 Rect CaptureFootprint(double x, double y, int result_width, int result_height, double guard = 2.0);
@@ -29,6 +32,7 @@ public:
 
     struct QueryResult {
         bool changed{}, fallback{};
+        Rect damage{}; // Bounded union, clipped to the query; full/fallback returns the query.
     };
 
     // Empty damage does not advance the pixel revision. Excess rectangles are

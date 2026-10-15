@@ -192,10 +192,44 @@ void FractionalProjectionAndSamplingBoundaries()
     Record(history, {9.999, 0, 0.01, 1});
     assert(history.Since(1, sample, 7).changed);
 }
+
+void GeneratedDamageKeepsIndependentUpperSamples()
+{
+    DamageHistory native, generated;
+    const Rect bounds{0, 0, 801, 601}, upper{0, 0, 801, 30};
+    assert(native.Record({}, 0, true));
+    assert(generated.Record({}, 0, true));
+    auto lower = Observe(native, {}, 10, bounds).stamp;
+    auto top = Observe(generated, {}, 20, upper).stamp;
+    const std::array changed{Rect{300, 400, 3, 3}, Rect{310, 410, 2, 2}};
+    assert(native.Record(changed));
+    const auto query = native.Since(lower.observed_revision, bounds);
+    ExpectRect(query.damage, {300, 400, 12, 12});
+    const std::array output{MaterialDamage(query.damage, bounds, 12)};
+    assert(generated.Record(output));
+    const auto outside = Observe(generated, top, 20, upper);
+    assert(!outside.changed && outside.advanced_without_damage);
+    assert(outside.stamp.sampled_revision == top.sampled_revision);
+    top = outside.stamp;
+
+    // Kernel/filter support must turn a near-edge input into upper damage.
+    const auto halo = MaterialDamage({300, 35, 1, 1}, bounds, 12);
+    assert(Intersects(halo, upper));
+    const std::array edge{halo};
+    assert(generated.Record(edge));
+    assert(Observe(generated, top, 20, upper).changed);
+    // A failed publication keeps the old stamp and still sees the edge on retry.
+    assert(Observe(generated, top, 20, upper).changed);
+    assert(generated.Record({}, 0, true));
+    assert(Observe(generated, top, 20, upper).changed);
+    ExpectRect(MaterialDamage({800, 600, 1, 1}, bounds, 0), {784, 584, 17, 17});
+    ExpectRect(MaterialDamage({}, bounds, 12), {});
+}
 } // namespace
 
 int main()
 {
+    GeneratedDamageKeepsIndependentUpperSamples();
     OutsideDamageAdvancesObservationWithoutChangingSamples();
     BufferReplacementDoesNotInventPixelDamage();
     IndependentConsumersAndUnpublishedCandidates();

@@ -208,7 +208,9 @@ struct Paint {
     std::unique_ptr<Buffer> source, intermediate, result;
     std::unique_ptr<ContourMask> mask;
     int width{}, height{};
-    std::uint64_t key{}, generation{};
+    std::uint64_t key{}, generation{}, identity{}, structure_key{};
+    effects::DamageHistory history;
+    LogicalRect bounds;
     bool valid{};
     std::map<wlr_scene_buffer *, effects::DependencyStamp> dependencies;
 
@@ -250,10 +252,12 @@ struct Walk {
     wlr_render_pass *pass{};
     double origin_x{}, origin_y{}, scale{1};
     bool stopped{}, dependency_changed{}, advanced_without_damage{}, capture_failed{};
-    std::uint64_t hash{1469598103934665603ULL};
+    std::uint64_t hash{1469598103934665603ULL}, structure_hash{1469598103934665603ULL};
+    LogicalRect damage;
+    bool full_damage{};
     LogicalRect footprint;
     const std::set<wlr_scene_node *> *excluded{};
-    const std::map<wlr_scene_buffer *, std::uint64_t> *paint_generations{};
+    const std::map<wlr_scene_buffer *, Paint *> *paint_contents{};
     const std::map<wlr_surface *, SurfaceContent> *contents{};
     const std::map<wlr_scene_buffer *, effects::DependencyStamp> *previous{};
     std::map<wlr_scene_buffer *, effects::DependencyStamp> candidates;
@@ -278,6 +282,8 @@ struct Walk {
     {
         const auto *p = static_cast<const unsigned char *>(ptr);
         while (size--) {
+            structure_hash ^= *p;
+            structure_hash *= 1099511628211ULL;
             hash ^= *p++;
             hash *= 1099511628211ULL;
         }
@@ -304,73 +310,10 @@ struct Walk {
         return included;
     }
 
-    void Dependency(wlr_scene_buffer *buffer, const LogicalRect &destination)
-    {
-        if (paint_generations) {
-            if (auto it = paint_generations->find(buffer); it != paint_generations->end()) {
-                Value(it->second);
-                return;
-            }
-        }
-        auto *scene_surface = wlr_scene_surface_try_from_buffer(buffer);
-        if (!scene_surface || !contents) {
-            dependency_changed = true;
-            return;
-        }
-        auto it = contents->find(scene_surface->surface);
-        if (it == contents->end() || !it->second.initialized) {
-            dependency_changed = true;
-            return;
-        }
-        const auto &content = it->second;
-        LogicalRect source{0, 0, double(content.mapping.width), double(content.mapping.height)};
-        const auto &clip = scene_surface->clip;
-        const bool clipped = clip.width > 0 && clip.height > 0;
-        if (clipped) {
-            source = {double(clip.x), double(clip.y),
-                      double(std::min(clip.width, content.mapping.width - clip.x)),
-                      double(std::min(clip.height, content.mapping.height - clip.y))};
-        }
-        // Effective damage is already in logical post-transform/viewport space.
-        // Complex clipping combined with a viewport remains conservative.
-        auto query = effects::MapRect(footprint, destination, source);
-        // wlroots 0.18 effective damage rounds fractional viewport sources,
-        // while scene texture sampling retains their floating point extent.
-        // Without raw buffer damage projection, that mismatch is unprovable.
-        const auto integral = [](double value) {
-            return std::isfinite(value) && std::floor(value) == value;
-        };
-        const bool fractional_source =
-            content.mapping.has_source &&
-            (!integral(content.mapping.source_x) || !integral(content.mapping.source_y) ||
-             !integral(content.mapping.source_width) || !integral(content.mapping.source_height));
-        if (!query || fractional_source ||
-            (clipped && (content.mapping.has_source || content.mapping.has_destination))) {
-            dependency_changed = true;
-            Value(content.identity);
-            Value(content.history.Revision());
-            if (counters) {
-                ++counters->damage_history_fallbacks;
-            }
-            return;
-        }
-        effects::DependencyStamp old;
-        if (previous) {
-            if (auto prior = previous->find(buffer); prior != previous->end()) {
-                old = prior->second;
-            }
-        }
-        auto observation =
-            effects::Observe(content.history, old, content.identity, *query, content.mapping_epoch);
-        candidates[buffer] = observation.stamp;
-        Value(observation.stamp.identity);
-        Value(observation.stamp.sampled_revision);
-        dependency_changed |= observation.changed;
-        advanced_without_damage |= observation.advanced_without_damage;
-        if (observation.fallback && counters) {
-            ++counters->damage_history_fallbacks;
-        }
-    }
+    void Dependency(wlr_scene_buffer *buffer, const LogicalRect &destination);
+    void ObserveDependency(wlr_scene_buffer *, const effects::DamageHistory &, std::uint64_t,
+                           std::uint64_t, const LogicalRect &, const LogicalRect &,
+                           const LogicalRect &, bool precise);
 
     void Node(wlr_scene_node *n, int x = 0, int y = 0)
     {
