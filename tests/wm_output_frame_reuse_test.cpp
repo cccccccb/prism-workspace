@@ -12,7 +12,9 @@ extern "C" {
 
 #include <cassert>
 #include <cstdio>
+#include <cstring>
 #include <memory>
+#include <vector>
 
 namespace {
 using Reuse = prism::wm::OutputFrameReuse;
@@ -22,6 +24,11 @@ struct TestOutput {
     bool reject{};
     unsigned commits{};
     wlr_buffer *last{};
+
+    static void Destroy(wlr_output *output)
+    {
+        delete reinterpret_cast<TestOutput *>(output);
+    }
 
     static bool Commit(wlr_output *output, const wlr_output_state *state)
     {
@@ -37,6 +44,22 @@ struct TestOutput {
     }
 };
 
+std::vector<unsigned char> Pixels(wlr_buffer *buffer)
+{
+    void *data{};
+    std::uint32_t format{};
+    std::size_t stride{};
+    assert(wlr_buffer_begin_data_ptr_access(buffer, WLR_BUFFER_DATA_PTR_ACCESS_READ, &data, &format,
+                                            &stride));
+    std::vector<unsigned char> pixels(buffer->width * buffer->height * 4);
+    for (int row = 0; row < buffer->height; ++row) {
+        std::memcpy(pixels.data() + row * buffer->width * 4,
+                    static_cast<unsigned char *>(data) + row * stride, buffer->width * 4);
+    }
+    wlr_buffer_end_data_ptr_access(buffer);
+    return pixels;
+}
+
 void Verify()
 {
     auto *display = wl_display_create();
@@ -47,8 +70,8 @@ void Verify()
     assert(backend && renderer);
     auto *allocator = wlr_allocator_autocreate(backend, renderer);
     assert(allocator);
-    TestOutput target;
-    static const wlr_output_impl impl{.commit = TestOutput::Commit};
+    auto &target = *new TestOutput;
+    static const wlr_output_impl impl{.destroy = TestOutput::Destroy, .commit = TestOutput::Commit};
     wlr_output_state initial;
     wlr_output_state_init(&initial);
     wlr_output_state_set_custom_mode(&initial, 64, 48, 60000);
@@ -72,6 +95,7 @@ void Verify()
     assert(reuse->CommitScene(scene_output, 1));
     auto *first = target.last;
     assert(first && first->n_locks > 0);
+    const auto initial_pixels = Pixels(first);
     // Backend frame completion admits the next commit. No scene damage is changed.
     wlr_output_send_frame(&target.output);
     target.output.hardware_cursor = &cursor;
@@ -83,6 +107,7 @@ void Verify()
     const auto sequence = target.output.commit_seq;
     assert(reuse->Submit(scene_output, 1) == Reuse::Result::Submitted);
     assert(target.last == first && first->n_locks == locks);
+    assert(Pixels(target.last) == initial_pixels);
     assert(target.output.commit_seq == sequence + 1);
     assert(reuse->Submit(scene_output, 1) == Reuse::Result::Unavailable);
     wlr_output_send_frame(&target.output);
@@ -92,9 +117,12 @@ void Verify()
     target.output.hardware_cursor = nullptr;
     assert(reuse->CommitScene(scene_output, 2));
     assert(target.last != first);
+    const auto changed_pixels = Pixels(target.last);
+    assert(changed_pixels != initial_pixels);
     wlr_output_send_frame(&target.output);
     target.output.hardware_cursor = &cursor;
     assert(reuse->Submit(scene_output, 2) == Reuse::Result::Submitted);
+    assert(Pixels(target.last) == changed_pixels);
     wlr_output_send_frame(&target.output);
 
     target.reject = true;
