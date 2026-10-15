@@ -6,6 +6,21 @@
 打包和验证副本，保留当前完整构建、SDK、最新验收及历史原始证据。先验证可恢复归档，
 再删重复或已归档的展开产物；维护不触及 Pi 和 Windows 备份。
 
+## 2026-10-15：WM 局部 Capture / Blur / Material
+
+以 `wm-roi-baseline-20261015`（93fe1f0）冻结前轮基线，最终93b0a9a完成可信damage下
+四阶段ROI；Capture用scissor保持完整几何，修复clip插值造成的1色阶差异。GCC14
+ARM64完整265 ELF，相关15/15及六轮生产、两轮独立计时通过，2880输入完整。
+真实Glass局部Material覆盖少93.72%，但WM CPU580/590/590ms、输入最坏age未稳定
+优于回夹基线；Square无Blur路径warm10 CPU510/520/500ms。不能将覆盖减幅当整体提速。
+诊断仍有Blur提交等待及独立SceneBuild驱动CPU尖峰；下一步先查输出调度和异步GPU
+计时，保持ROI保守边界。供电仍见0/5，沿用户有限RAM授权，不称健康性能/FPS验收。
+载荷、DSO/字体、进程及VT/PAM/seat恢复通过；正式桌面/原项目/备份保留。仅回收已
+结束、已在WSL归档核对且无引用的本轮Pi临时RAM部署，未降低容量门槛。
+见[WM第13节](WM_SURFACE_PRESENTATION.md#13-局部-capture--blur--material-实现与验证2026-10-15)
+及 `/home/ss/build/prism/validation/wm-roi-20261015/REPORT.txt`、`FINAL_CHECK.json`。
+此为目标后文档补记，另核非Markdown和构建记录不变，测试绑定93b0a9a。
+
 ## 2026-10-14：Glass材质细分与损伤传播方案
 
 当前5f3b88455131完整265 ELF与上轮逐一一致；仅仓库外诊断构建。再次复现模糊前

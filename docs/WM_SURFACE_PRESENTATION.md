@@ -379,3 +379,63 @@ VT/PAM/seat/原会话恢复通过。供电端点仍见0/5，沿用户有限RAM�
 `MEASUREMENTS.json`、`FINAL_CHECK.json`、`final/captured`和`diagnostic/captured`。
 本段为目标后Markdown补记；另核所有非Markdown文件和构建记录不变，测试绑定
 `e38c3ca`，不冒称文档补记后的新构建/新目标测试。
+
+## 13. 局部 Capture / Blur / Material 实现与验证（2026-10-15）
+
+保存 `wm-roi-baseline-20261015` → `93fe1f0`，沿用此前已验证的 `e38c3ca` 运行时。
+`df8589a` 实现四阶段局部更新与覆盖计数；`81a8230` 补足两轴采样保护；
+`c31eb00` 增加测试差异输出；最终 `93b0a9a` 修正 Capture 裁剪插值。
+Host、应用及其他运行时文件保持相同；不改变模糊半径、采样数、半分辨率或协议版本。
+
+只对可信损伤、几何/样式/映射/资源稳定的有效 blur Paint 启用：Material M≤目标25%，
+逆推 Capture/H/V/M 覆盖总量≤全量50%。沿用 `ceil(radius)+16` 损伤保护，Material
+半尺寸采样保护2 texel，Blur每轴保护8 texel加实际kernel支持。完整viewport/UV下仅
+scissor限制写入；每轮重新Capture所需C，不能把上轮纵Blur覆写后的source当原始背景。
+首次、映射/资源等变化、历史缺口与失败恢复仍full；所有pass成功才推进有效history。
+新增 `partial_regions/capture_pixels/blur_pixels/material_pixels` 是提交目标覆盖，
+不代表含overdraw的GPU工作、复制字节、实际带宽或纯GPU时间。
+
+首轮相关选择14/15，新增GPU像素检查失败；独立定位为连续更新后11个像素相差1色阶。
+wlroots clip会重建顶点并改变插值舍入，Capture改scissor保留原几何后，严格逐像素
+检查通过，未放宽容差。最终GCC14 ARM64完整265 ELF，相关 **15/15**，包括奇偶尺寸、
+半径4/24、连续/边缘更新、叠层contour、scale、缓存命中和四提交阶段失败后的full恢复。
+风格/行数/diff通过；不是全仓库历史CTest，也不自动关闭历史SIGILL等未结事项。
+
+实体DRM/V3D、同Host/应用，六轮生产 baseline→new→baseline：
+
+- Glass三段鼠标WM CPU合计580/590/590ms，无明显改善。Material重建6/2/2次，定时
+  更新落入时间窗不同，不能把次数差异归给ROI。新WM两次重建均局部，完整Material
+  754,944像素→提交47,436（少93.72%）；Capture23,894，两个Blur30,520。
+  同一对670×948和1932×62目标完整四阶段1,321,152→101,850（少92.29%），
+  这是覆盖工作量，不是整体性能加速比例。
+- 三段最大整数事件age：20/21/1、9/1/1、6/1/1ms；新WM未稳定优于回夹基线。
+  输出buffer commit总数705/716/715，新WM只有117次client buffer commit；数量
+  差不能直接证明输出冗余。端点吞吐约51.2–53.0Hz含准备/排空，不是动画或光标FPS。
+- Square Light Notepad warm10 WM CPU510/520/500ms，总时长6.337/6.354/6.164s，
+  输出present130/128/130；结束时滚动Frame wall P95为21.209/21.404/16.957ms，
+  仍含cold/warmup。三轮Capture/Blur均0、Material均30，不在本次blur ROI收益范围。
+
+独立计时版trace18,607/11,669行，零drop/clock/context错误。诊断warm10 CPU580ms，
+生产520ms，计时扰动须单独看。第二段精确输入最大12.046ms，重叠frame外EffectsUpdate
+18.966wall/3.382CPUms；其四次Blur实际glFlush累计16.100wall/0.511CPUms，局部
+计算后仍有等待。第一段最大10.080ms则重叠普通Frame13.017wall/12.983CPUms，
+SceneBuild内glFlush12.237wall/12.201CPUms，是独立的驱动CPU尖峰，不能归给Blur。
+warm10投影209次Allocate、实际新分配0，CPU1.595ms；SceneOutputCommit
+293.520wall/184.205CPUms，其中SceneBuild235.057/125.842，最后OutputCommit
+56.817/56.259。嵌套项不能相加，glFlush时间不是pureGPU时间。
+
+**下一步WM优先级**：先诊断needs_frame来源、damage ring/pending state与
+UpdateSceneGraph变化，区分硬件光标/回调提交和必要场景绘制，证明语义保持后才减少
+空更新；再用有界异步GPU query（只读available、disjoint丢弃、不glFinish/阻塞）区分
+GPU执行、资源依赖与驱动CPU/抢占，证据支持后才调整pass组织；然后研究Square投影
+Group/Project和SceneBuild的重复工作。不要直接删flush、扩大缓存/线程，或继续缩小
+halo。局部Blur维持当前保守范围，整体CPU与输入长尾仍未解决。
+
+15项、六轮生产和两轮诊断完成，2880输入完整；载荷/指定DSO/字体、回收及物理会话
+恢复通过。沿用户有限RAM授权，生产端点有5→0及0→0，诊断0→5及5→0，非健康供电
+性能保证；虚拟输入不含USB/libinput、Host hover完成或photon，未测纯GPU/VRAM/带宽。
+正式桌面/原项目/备份未替换。仅回收本轮已归档、逐文件核对且无进程引用的已结束
+Pi临时RAM部署；不降低128MiB容量余量。所有WSL构建、失败与最终证据保留。
+详见 `/home/ss/build/prism/validation/wm-roi-20261015/REPORT.txt`、`MEASUREMENTS.json`、
+`FINAL_CHECK.json`、`final/captured`、`diagnostic-final/captured`。
+此段为目标后文档补记，测试绑定 `93b0a9a`；单独核其他文件及构建记录不变。
