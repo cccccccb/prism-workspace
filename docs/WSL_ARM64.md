@@ -6,6 +6,18 @@
 打包和验证副本，保留当前完整构建、SDK、最新验收及历史原始证据。先验证可恢复归档，
 再删重复或已归档的展开产物；维护不触及 Pi 和 Windows 备份。
 
+## 2026-10-15：Host绘制、修复与事务细化
+
+保留4ca374a验收标签与07e9103完整267 ELF，仅增加仓库外诊断。Pi共7个物理会话、
+四trace 217356条零丢失，前后载荷/系统wlroots映射/进程与VT恢复通过。
+每warm10的30次内容Full已在两份补充trace中全部定位到命令数量改变即Full的回退；
+另20次局部更新因稳定age=2继承上次全损伤，历史修复逻辑正确。不能跳过repair或移除
+child接管/root clean屏障。同步ShowFeedback仍有40.85–73.93ms最大耗时。
+下一步为结构化局部damage、不可变区域事务与有界提交、统一root/child准备结果。
+这轮不是新优化性能验收，也未新增全套多事务交错或持续motion测试。供电仍沿既有
+有限RAM授权。报告见[Host绘制与事务细化](HOST_DRAW_TRANSACTION_ANALYSIS.md)，证据在
+`/home/ss/build/prism/validation/host-submit-analysis-20261015`。
+
 ## 2026-10-15：Host首轮实现与统一Pi验证
 
 保存`host-implementation-baseline-20261015`；134aac8/a03f2ed/9ac2ac2分别提交普通帧准备、
