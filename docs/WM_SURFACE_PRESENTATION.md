@@ -631,7 +631,7 @@ CL完整BO列表与PRIME inode关联12/12通过；目标是两个LINEAR输出buf
 固件电源/时钟操作。atomic最大0.875ms，不能把本批慢调用归于交换链或KMS提交。
 WAIT_BO仍有68.638wall/19.753CPUms、最大6.704ms，待压低PM噪声后按buffer/fence细分。
 
-**实施优先级：**先增加验证控制器，保持生产WM与`control=auto`，做50→250→50ms
+**历史建议（已撤回，当前方案见第19节）：**先增加验证控制器，保持生产WM与`control=auto`，做50→250→50ms
 可回滚对照，必要时试500ms；独立超时恢复、设备发现与参数读回必备。测相同负载、
 不同间隔突发交互及长空闲首帧，同时记录runtime驻留时间/温度和输入/呈现尾延迟。
 250/500尚未验证，长空闲首次唤醒不会因延长grace自动消失，不用假重绘维持GPU唤醒。
@@ -642,3 +642,52 @@ WAIT_BO，证据支持时才调整缓冲或输出布局。Host、Blur及输入/K
 `FINAL_CHECK.json`、`cl-summary.json`、`correlation.json`、`buffer-correlation.json`。
 阶段部署曾因RAM不足拒绝；已归档核验上一轮8个结束会话运行目录1160文件并检查无
 引用后回收，未降低门槛。原始证据与生产构建保持，未关闭历史无关SDK/native问题。
+
+## 19. WM跨平台渲染开销与实施方案（2026-10-15）
+
+保存标签`wm-portable-analysis-baseline-20261015`指向b9e6ab6；生产仍为fc6fcc5、
+完整267 ELF。Pi只承担验证，第18节的PM机制结论保留，但其Pi策略调整建议不再作为
+项目优化计划。本轮没有修改生产源码、系统电源策略、Host、输入/KMS或局部Blur。
+
+四轮物理DRM会话通过，720输入完整。生产warm10 CPU480/490ms、呈现192/192帧，
+诊断CPU680ms、呈现191帧，存在明显探针扰动。两用户trace与内核trace无丢失，
+会话/tracefs恢复通过。输入诊断三段age p99为5/1/1ms，不是鼠标到光子的延迟。
+
+**已确认的工作量：**Group缓存150/220命中，220次成功Project无完全相同输入，
+因此不优先新增重复结果缓存。父窗口141次Project全是正向轴对齐二维变换，累计
+236,703,760逻辑像素，占全部Project的93.21%；85.770ms wall/65.480ms CPU。
+Dialog为79次、17,237,882像素，仅10次轴对齐。WM此时有Group、Project、最终
+scene多级渲染，并非只合成一次客户端buffer；这是中间GPU渲染机会，不是已测出的
+CPU memcpy热点。逻辑像素不等于实际显存带宽或GPU耗时。
+
+Scene中540次纹理提交含240次alpha零/PREMULTIPLIED绘制，累计13.740ms CPU，
+其内部没有WAIT_BO。Restore在200次转换中累计增加177,211,910中间damage面积，
+但尚未扣除真实新旧投影边界与内容更新的必要覆盖，不能宣称全部可省。
+19次慢CL累计225.541ms，其中RPM resume221.253ms；全部有固件等待栈，18次仅见
+该类休眠栈。目标BO关联19/19且非最新呈现buffer。atomic最大0.536ms；WAIT_BO
+98.696wall/20.781CPUms按Group/Project/scene调用路径拆分，仍非纯GPU时间。
+
+**建议实施顺序：**
+
+1. 为可准确表达的二维变换直接呈现Group纹理，省去中间Project目标。保留Group，
+   避免重叠叶节点单独透明混合改变画面。小数坐标、裁剪、透明边缘、采样和输出变换
+   必须通过像素验证；不能只round位置/尺寸。不可表达、透视或失败时走原路径。
+   本样本141次父窗口pass是机会范围，不是已验证全部可省或已有性能收益。
+2. 在保持逻辑场景参与的前提下省alpha零/PREMULTIPLIED绘制。窄实现需要通用
+   wlroots scene补丁，保留output_sample/frame及输出归属，排除blend NONE；
+   若不采用维护依赖补丁的路线，则延后到Prism渲染列表抽象，不用私有结构或全局
+   GL包装器代替，也不直接disable客户端节点。
+3. 将Capture/EffectsUpdate所需逻辑状态与可见scene切换分开，避免每帧Restore/Hide。
+   先比较实际最终damage与必要区域，证明收益；保留真实内容损伤、投影旧新边界、
+   Blur/阴影扩张、buffer-age历史、销毁及动画结束恢复，不能直接屏蔽damage。
+
+后续可研究Group局部修复及Capture元数据复用，但需补内容damage、存储有效区和
+分配热点证据。当前不调整Blur范围。实现阶段每项独立commit，随后统一像素、生命周期、
+失败回退、完整交叉构建与Pi生产A/B/A验证；计时版单独归因，电源策略固定。
+跨平台分支按几何/能力判断，不按Pi型号；其他x86/ARM物理性能尚未验证。
+
+完整可实施边界、文件及验收清单：
+`/home/ss/build/prism/validation/wm-portable-20261015/REPORT.txt`。
+同目录`FINAL_CHECK.json`、`work-summary.json`、`remaining-summary.json`、
+`summary.json`及原始trace保留。供电记录0x50000沿既有有限测试授权，不称健康供电
+验收；本轮未重新运行上一轮17项回归，也不关闭历史无关SDK/native问题。

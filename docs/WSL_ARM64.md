@@ -6,13 +6,27 @@
 打包和验证副本，保留当前完整构建、SDK、最新验收及历史原始证据。先验证可恢复归档，
 再删重复或已归档的展开产物；维护不触及 Pi 和 Windows 备份。
 
+## 2026-10-15：WM跨平台渲染开销分析
+
+保存`wm-portable-analysis-baseline-20261015`（b9e6ab6），生产fc6fcc5/267 ELF保持。
+Pi仅作为验证设备；撤回下节将autosuspend调整作为实施优先级的建议，保留PM归因证据。
+本轮四会话、720输入、两用户trace及内核trace无丢失，恢复与载荷校验通过。
+生产warm10 CPU480/490ms、呈现192/192，诊断680ms，不能用诊断值宣称收益。
+220次Project无完全相同输入；Group已有150次缓存命中。141次父窗口Project全部二维
+轴对齐变换，占Project逻辑像素93.21%；建议优先验证直接合成Group纹理，省中间目标。
+另有240次透明PREMULTIPLIED绘制（13.740ms CPU），以及Restore造成的中间damage
+扩张；后者尚不能等同可避免的最终重绘。下一步方案、边界及统一验收见
+[WM第19节](WM_SURFACE_PRESENTATION.md#19-wm跨平台渲染开销与实施方案2026-10-15)。
+报告/校验：`/home/ss/build/prism/validation/wm-portable-20261015`。
+未修改生产代码、Host、Blur、KMS或电源策略；未完成x86/其他ARM物理性能验收。
+
 ## 2026-10-15：WM CL尖峰定位到GPU运行时唤醒
 
 fc6fcc5生产/267 ELF保持，仅外置诊断。六会话2160输入完整；用户态两trace零丢失，
 独立内核trace无overrun/drop且清理恢复。12次慢CL累计140.014ms，其中runtime-PM
 resume138.290ms（98.77%）；内核栈指向固件时钟/电源域唤醒。当前auto/50ms，未修改。
-输出BO关联12/12且均非最新呈现buffer，atomic最大0.875ms。下一步先做保持auto的
-50→250→50ms可回滚验证，必要时500ms，接受后再集成Pi部署策略；随后细分WAIT_BO。
+输出BO关联12/12且均非最新呈现buffer，atomic最大0.875ms。此前提出的保持auto、
+50→250→50ms及500ms验证/部署建议已被上节跨平台方案取代，未实施该策略调整。
 诊断warm CPU650ms、生产470/470ms，仅用于归因。保留现有Blur、Host和输入/KMS。
 报告/校验位于`/home/ss/build/prism/validation/wm-cl-20261015`，见
 [WM第18节](WM_SURFACE_PRESENTATION.md#18-cl长提交定位到runtime-pm唤醒2026-10-15)。
