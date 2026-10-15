@@ -118,6 +118,7 @@ if(PRISM_WLROOTS_RUNTIME_LIBRARY)
     target_link_options(prism-wm PRIVATE "LINKER:-rpath,$ORIGIN/../lib/prism/wm")
     install(FILES "${PRISM_WLROOTS_RUNTIME_LIBRARY}"
         DESTINATION lib/prism/wm RENAME libwlroots-0.18.so)
+    install(FILES patches/wlroots/LICENSE DESTINATION share/doc/prism/wlroots)
 endif()
 
 # Install Session Entry Script

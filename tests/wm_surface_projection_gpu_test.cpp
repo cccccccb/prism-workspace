@@ -694,7 +694,7 @@ void CheckAffinePixels()
     Require(capture.Visit(&f.view.scene_tree->node, 0, 0, true) && state.Group(capture),
             "Cannot group affine sample pattern");
     state.source_bounds = capture.bounds;
-    unsigned cases{};
+    unsigned cases{}, fallbacks{};
     for (double scale : {.5, .73, .98, 1.0, 1.2}) {
         for (double shift : {-.23, 0.0, .17, .33}) {
             contracts::ProjectiveTransform matrix;
@@ -706,7 +706,10 @@ void CheckAffinePixels()
                 Require(state.Project(matrix, wm::projection_detail::Rounded(*bounds)),
                         "Reference Project failed");
                 const auto expected = ReadCanvas(f, state.proxy);
-                Require(state.PresentAffine(matrix), "Supported affine sample rejected");
+                if (!state.PresentAffine(matrix)) {
+                    ++fallbacks;
+                    continue;
+                }
                 const auto actual = ReadCanvas(f, state.proxy);
                 int maximum{};
                 for (std::size_t i = 0; i < expected.values.size(); ++i) {
@@ -729,7 +732,8 @@ void CheckAffinePixels()
     Require(!state.PresentAffine(edge), "Ambiguous half-pixel edge did not fall back");
     edge.values[6] = .01;
     Require(!state.PresentAffine(edge), "Perspective did not fall back");
-    std::printf("Affine whole-canvas comparisons: %u\n", cases);
+    Require(cases >= 6 && fallbacks > 0, "Affine test did not cover both paths");
+    std::printf("Affine whole-canvas comparisons: %u; safe fallbacks: %u\n", cases, fallbacks);
 }
 
 void CheckPoolLifetimes()

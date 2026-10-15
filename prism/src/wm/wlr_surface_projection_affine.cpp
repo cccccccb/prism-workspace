@@ -41,6 +41,13 @@ bool SurfaceProjection::Impl::PresentAffine(const contracts::ProjectiveTransform
     // translation/scaling. Group targets have exact dimensions, without padding.
     const wlr_fbox crop{(x - mapped->x) / m[0], (y - mapped->y) / m[4], width / m[0],
                         height / m[4]};
+    // The public render-pass contract requires the entire source box inside
+    // the texture, even when out-of-range edges contain no sampled centers.
+    // Clamping the crop would change the mapping, so use Project in that case.
+    if (crop.x < 0 || crop.y < 0 || crop.x + crop.width > source->buffer->width ||
+        crop.y + crop.height > source->buffer->height) {
+        return false;
+    }
     int parent_x{}, parent_y{};
     projection_detail::GlobalPosition(&proxy->node.parent->node, parent_x, parent_y);
     wlr_scene_node_set_position(&proxy->node, x - parent_x, y - parent_y);
