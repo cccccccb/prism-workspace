@@ -7,6 +7,8 @@
 #include <limits>
 #include <new>
 #include <string_view>
+#include <tuple>
+#include <vector>
 
 namespace prism::platform {
 namespace {
@@ -21,6 +23,61 @@ std::uint64_t NextLifetimeIdentity() noexcept
         }
     }
     return 0;
+}
+
+// EGL's default ordering prefers smaller stencil buffers. Rank all matching window
+// configurations explicitly so borrowed default framebuffers can use stencil clips.
+EGLConfig SelectWindowConfig(EGLDisplay display)
+{
+    const EGLint attributes[] = {EGL_SURFACE_TYPE,
+                                 EGL_WINDOW_BIT,
+                                 EGL_RENDERABLE_TYPE,
+                                 EGL_OPENGL_ES3_BIT,
+                                 EGL_RED_SIZE,
+                                 8,
+                                 EGL_GREEN_SIZE,
+                                 8,
+                                 EGL_BLUE_SIZE,
+                                 8,
+                                 EGL_ALPHA_SIZE,
+                                 8,
+                                 EGL_NONE};
+    EGLint count{};
+    if (!eglChooseConfig(display, attributes, nullptr, 0, &count) || count <= 0) {
+        return nullptr;
+    }
+
+    std::vector<EGLConfig> configs;
+    try {
+        configs.resize(static_cast<std::size_t>(count));
+    } catch (const std::bad_alloc &) {
+        return nullptr;
+    }
+    EGLint returned{};
+    if (!eglChooseConfig(display, attributes, configs.data(), count, &returned) || returned <= 0 ||
+        returned > count) {
+        return nullptr;
+    }
+
+    EGLConfig selected{};
+    std::tuple<bool, EGLint, EGLint, EGLint, EGLint, EGLint> best{};
+    for (EGLint index = 0; index < returned; ++index) {
+        const auto config = configs[static_cast<std::size_t>(index)];
+        EGLint stencil{}, samples{}, depth{}, color{}, id{};
+        if (!eglGetConfigAttrib(display, config, EGL_STENCIL_SIZE, &stencil) ||
+            !eglGetConfigAttrib(display, config, EGL_SAMPLES, &samples) ||
+            !eglGetConfigAttrib(display, config, EGL_DEPTH_SIZE, &depth) ||
+            !eglGetConfigAttrib(display, config, EGL_BUFFER_SIZE, &color) ||
+            !eglGetConfigAttrib(display, config, EGL_CONFIG_ID, &id)) {
+            continue;
+        }
+        const auto rank = std::make_tuple(stencil < 8, samples, depth, color, stencil, id);
+        if (!selected || rank < best) {
+            selected = config;
+            best = rank;
+        }
+    }
+    return selected;
 }
 
 bool HasExtension(std::string_view extensions, std::string_view extension)
@@ -70,21 +127,8 @@ bool WaylandEglContext::Open(wl_display *display)
         Close();
         return false;
     }
-    const EGLint attributes[] = {EGL_SURFACE_TYPE,
-                                 EGL_WINDOW_BIT,
-                                 EGL_RENDERABLE_TYPE,
-                                 EGL_OPENGL_ES3_BIT,
-                                 EGL_RED_SIZE,
-                                 8,
-                                 EGL_GREEN_SIZE,
-                                 8,
-                                 EGL_BLUE_SIZE,
-                                 8,
-                                 EGL_ALPHA_SIZE,
-                                 8,
-                                 EGL_NONE};
-    EGLint count{};
-    if (!eglChooseConfig(egl_display_, attributes, &egl_config_, 1, &count) || count != 1) {
+    egl_config_ = SelectWindowConfig(egl_display_);
+    if (!egl_config_) {
         Close();
         return false;
     }
