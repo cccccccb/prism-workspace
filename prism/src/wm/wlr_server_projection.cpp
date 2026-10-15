@@ -95,7 +95,8 @@ void WlrServer::ReconcileDialogPresentations()
             continue;
         }
 
-        auto panel = std::make_unique<SurfaceProjection>(renderer_, allocator_);
+        auto panel = std::make_unique<SurfaceProjection>(
+            renderer_, offscreen_allocator_ ? offscreen_allocator_ : allocator_);
         auto panel_open = Hidden(geometry);
         panel_open.plane.translate_x = panel_open.plane.translate_y = 0;
         panel_open.plane.scale = panel_open.plane.opacity = 1;
@@ -113,7 +114,8 @@ void WlrServer::ReconcileDialogPresentations()
                 ReturnWindowToNative(dialog);
             }
         } else {
-            auto background = std::make_unique<SurfaceProjection>(renderer_, allocator_);
+            auto background = std::make_unique<SurfaceProjection>(
+                renderer_, offscreen_allocator_ ? offscreen_allocator_ : allocator_);
             auto resting = owner;
             resting.plane.translate_x = resting.plane.translate_y = 0;
             resting.plane.scale = resting.plane.opacity = 1;

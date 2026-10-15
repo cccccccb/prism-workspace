@@ -1375,3 +1375,8 @@ set_tests_properties(author_tool_test PROPERTIES TIMEOUT 45)
 add_executable(wm_output_frame_reuse_test wm_output_frame_reuse_test.cpp)
 target_link_libraries(wm_output_frame_reuse_test PRIVATE prism_core)
 add_test(NAME wm_output_frame_reuse_test COMMAND wm_output_frame_reuse_test)
+
+add_executable(wm_offscreen_allocator_test wm_offscreen_allocator_test.cpp)
+target_link_libraries(wm_offscreen_allocator_test PRIVATE prism_core)
+add_test(NAME wm_offscreen_allocator_test COMMAND wm_offscreen_allocator_test)
+set_tests_properties(wm_offscreen_allocator_test PROPERTIES TIMEOUT 45 RUN_SERIAL TRUE)

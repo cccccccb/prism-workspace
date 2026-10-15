@@ -388,6 +388,7 @@ private:
     struct wlr_session *session_{nullptr};
     bool moving_cursor_{};
     struct wlr_allocator *allocator_{nullptr};
+    struct wlr_allocator *offscreen_allocator_{nullptr};
     struct wlr_compositor *wlr_compositor_{nullptr};
     struct wlr_subcompositor *subcompositor_{nullptr};
     struct wlr_output_layout *output_layout_{nullptr};

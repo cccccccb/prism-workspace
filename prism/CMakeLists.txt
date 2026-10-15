@@ -56,6 +56,7 @@ add_library(prism_core
     src/wm/surface_effects.cpp
     src/wm/surface_effects_dependencies.cpp
     src/wm/surface_effects_content.cpp
+    src/wm/wlr_offscreen_allocator.cpp
     src/wm/surface_effects_gpu.cpp
     src/wm/surface_effects_contour.cpp
     src/wm/surface_effects_mask.cpp

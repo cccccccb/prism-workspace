@@ -1,3 +1,4 @@
+#include "wlr_offscreen_allocator.hpp"
 #include "wlr_server_internal.hpp"
 
 namespace prism::wm {
@@ -70,6 +71,8 @@ bool WlrServer::Initialize(const std::string &socket_name)
         return false;
     }
 
+    offscreen_allocator_ = CreateOffscreenAllocator(renderer_, allocator_);
+
     // 4. Compositor & Subcompositor globals
     wlr_compositor_ = wlr_compositor_create(wl_display_, 5, renderer_);
     signals_.server = this;
@@ -111,7 +114,8 @@ bool WlrServer::Initialize(const std::string &socket_name)
 
     // 6. Initialize 100% Native GPU Scene-Graph hierarchy
     InitSceneGraph();
-    surface_effects_ = std::make_unique<SurfaceEffects>(wl_display_, renderer_, allocator_);
+    surface_effects_ = std::make_unique<SurfaceEffects>(
+        wl_display_, renderer_, offscreen_allocator_ ? offscreen_allocator_ : allocator_);
     surface_effects_->SetWakeHandler(std::bind_front(&WlrServer::HandleEffectsWake, this));
 
     // 7. XDG Shell Protocol (Wayland Window Standard Protocol)
@@ -338,6 +342,10 @@ void WlrServer::Stop()
     if (output_layout_) {
         wlr_output_layout_destroy(output_layout_);
         output_layout_ = nullptr;
+    }
+    if (offscreen_allocator_) {
+        wlr_allocator_destroy(offscreen_allocator_);
+        offscreen_allocator_ = nullptr;
     }
     if (allocator_) {
         wlr_allocator_destroy(allocator_);
