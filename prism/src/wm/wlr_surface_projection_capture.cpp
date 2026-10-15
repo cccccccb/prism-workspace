@@ -173,6 +173,23 @@ bool SurfaceProjection::Impl::Capture(SurfaceEffects *effects)
         return false;
     }
 
+    // A live leaf can be reparented out of this presentation without destruction.
+    // Release our visibility ownership before dropping its listener/state.
+    if (!native_restored) {
+        for (const auto &entry : hidden) {
+            if (!entry->node ||
+                std::any_of(next_hidden.begin(), next_hidden.end(),
+                            [&entry](const auto &next) { return next->node == entry->node; })) {
+                continue;
+            }
+            if (entry->kind == Node::Kind::Transparent) {
+                wlr_scene_buffer_set_opacity(wlr_scene_buffer_from_node(entry->node),
+                                             entry->opacity);
+            } else if (entry->kind == Node::Kind::Hidden) {
+                wlr_scene_node_set_enabled(entry->node, entry->enabled);
+            }
+        }
+    }
     hidden.swap(next_hidden);
     Observe(capture);
     source_bounds = capture.bounds;

@@ -549,6 +549,9 @@ void CheckProjection()
     Require(group.Center()[0] < 8 && group.Center()[1] >= 126 && group.Center()[1] <= 129 &&
                 group.Center()[2] < 8 && group.Center()[3] >= 126 && group.Center()[3] <= 129,
             "Window opacity was applied to overlapping leaves instead of the composed group");
+    wlr_scene_node_reparent(&overlay->node, &f.scene->tree);
+    Require(f.Render() && overlay->node.enabled,
+            "Reparented leaf retained projection-owned hidden state");
     wlr_scene_node_destroy(&overlay->node);
     Require(f.projection->Retarget(open, instant) && f.Render(),
             "Cannot restore opaque window endpoint");
