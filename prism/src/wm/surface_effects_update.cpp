@@ -414,16 +414,18 @@ SurfaceEffects::UpdateResult SurfaceEffects::Impl::Update(wlr_scene *scene,
                     repair ? repair->capture
                            : effects::PixelRegion{0, 0, p.source->buffer->width,
                                                   p.source->buffer->height};
-                effect_detail::RegionClip capture_clip(capture_area);
-                clear.clip = &capture_clip.region;
+                // wlroots clip regenerates vertices and can change bilinear
+                // rounding. Preserve full-pass geometry and limit only writes.
+                glEnable(GL_SCISSOR_TEST);
+                glScissor(capture_area.x, capture_area.y, capture_area.width, capture_area.height);
                 wlr_render_pass_add_rect(pass, &clear);
                 Walk capture{&target->tree->node, &p.tree->node, renderer, pass,
                              double(x),           double(y),     .5};
                 capture.excluded = &own;
-                capture.clip = &capture_clip.region;
                 capture.footprint = walk.footprint;
                 capture.counters = &counters;
                 capture.Node(&scene->tree.node);
+                glDisable(GL_SCISSOR_TEST);
                 const bool submitted = wlr_render_pass_submit(pass);
                 const bool captured = submitted && !capture.capture_failed;
                 if (captured) {
