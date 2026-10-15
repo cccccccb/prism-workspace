@@ -67,6 +67,7 @@ Skill 与参考资料只有一份正文，统一在仓库维护。人和 AI 使�
 | Host首轮实现与Pi验证 | [HOST_IMPLEMENTATION_VALIDATION](HOST_IMPLEMENTATION_VALIDATION.md)（60/60、生产UI CPU约−33%；同步事务与GPU修复放大仍待解决） |
 | Host绘制与事务细化 | [HOST_DRAW_TRANSACTION_ANALYSIS](HOST_DRAW_TRANSACTION_ANALYSIS.md)（7轮物理验证；命令数变化导致Full、age=2修复传播及单一事务改造） |
 | Host事务实现与统一验证 | [HOST_TRANSACTION_IMPLEMENTATION](HOST_TRANSACTION_IMPLEMENTATION.md)（64/64、11轮物理验证；修复像素减少但总CPU回退，定位Host Replay；有界提交未完成） |
+| Host Replay回退归因 | [HOST_REPLAY_ANALYSIS](HOST_REPLAY_ANALYSIS.md)（实际EGL缺stencil；14会话，外置stencil8实验CPU−7.65%，原生像素103场景通过；待实现能力选择与回退） |
 
 修改某项通用能力时，同时更新对应契约、Skill 中受影响的指南和相关示例，避免应用
 作者依赖过期属性或测试结论。

@@ -6,6 +6,19 @@
 打包和验证副本，保留当前完整构建、SDK、最新验收及历史原始证据。先验证可恢复归档，
 再删重复或已归档的展开产物；维护不触及 Pi 和 Windows 备份。
 
+## 2026-10-15：Host Replay回退定位到EGL目标能力
+
+保留 `host-replay-analysis-baseline-20261015`（362036b），生产仍f26e883/267 ELF，
+仅仓库外计时与实验。14个物理会话、4份trace与恢复检查通过。实际Host stencil0，
+像素测试pbuffer却请求stencil8；复杂region引出惰性裁剪准备。外包矩形实验像素失败，
+清屏改写仅把CPU移到FillRect，均不采用。仅请求stencil8的生产负载A/B/A/B进程CPU
+均值−7.65%、耗时−3.54%，修复面积不变；真实Wayland103场景/104读回通过。
+Replay从约428降至115ms，但flush/submit CPU增至183ms，全部回退尚未闭合。
+优先方案为通用EGL能力选择与实际格式验证、无stencil设备回退及测试能力对齐；尚未
+改生产默认。供电沿既有有限RAM授权，28个边界读数中1个current_flags=5。
+见 [Host Replay分析](HOST_REPLAY_ANALYSIS.md)，证据在
+`/home/ss/build/prism/validation/host-replay-analysis-20261015`。
+
 ## 2026-10-15：Host结构损伤、区域事务与统一提交验证
 
 保存 `host-transaction-baseline-20261015`；27b3a95/d3c1371/63e575b 分别提交结构化
