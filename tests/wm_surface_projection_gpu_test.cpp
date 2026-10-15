@@ -666,6 +666,8 @@ Pixels ReadCanvas(Fixture &f, wlr_scene_buffer *proxy)
     const wlr_texture_read_pixels_options options{.data = pixels.values.data(),
                                                   .format = DRM_FORMAT_ABGR8888,
                                                   .stride = 256 * 4,
+                                                  .dst_x = 0,
+                                                  .dst_y = 0,
                                                   .src_box = {0, 0, 256, 256}};
     Require(wlr_texture_read_pixels(result, &options), "Cannot read affine comparison");
     wlr_texture_destroy(result);

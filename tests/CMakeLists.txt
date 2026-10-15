@@ -359,6 +359,10 @@ add_test(NAME wayland_dialog_wm_test COMMAND wayland_dialog_wm_test)
 set_tests_properties(wayland_dialog_wm_test PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
 
 add_executable(wm_surface_projection_gpu_test wm_surface_projection_gpu_test.cpp)
+# White-box pixel comparison exercises both internal presentation paths without
+# adding test switches or entry points to the compositor.
+target_compile_options(wm_surface_projection_gpu_test PRIVATE
+    $<$<CXX_COMPILER_ID:GNU,Clang>:-fno-access-control>)
 target_link_libraries(wm_surface_projection_gpu_test PRIVATE prism_core prism_wayland_client ${WAYLAND_CLIENT_LIBRARIES})
 target_include_directories(wm_surface_projection_gpu_test PRIVATE "${CMAKE_BINARY_DIR}/prism/platform/wayland_client")
 add_test(NAME wm_surface_projection_gpu_test COMMAND wm_surface_projection_gpu_test)
