@@ -29,6 +29,11 @@ bool WaylandPopup::FrameCallbackPending() const noexcept
     return frame_callback_ != nullptr;
 }
 
+bool WaylandPopup::SurfaceStatePending() const noexcept
+{
+    return IsConfigured() && state_pending_;
+}
+
 bool WaylandPopup::PresentationPending(PixelSubmissionId submission) const noexcept
 {
     if (!submission) {

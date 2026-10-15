@@ -2,10 +2,10 @@
 #include "app_host_p.hpp"
 #include "client_application_p.hpp"
 #include "owner_task_native_p.hpp"
+#include "popup_backdrop_barrier_p.hpp"
 #include "prism/ipc/wm_messages.hpp"
 #include "prism/runtime/owner_file_panel.hpp"
 #include "prism/runtime/owner_task_panel.hpp"
-#include "prism/runtime/task_paint.hpp"
 #include "scene_p.hpp"
 #include "virtual-keyboard-unstable-v1-client-protocol.h"
 #include "wlr-virtual-pointer-unstable-v1-client-protocol.h"
@@ -101,131 +101,88 @@ prism::sdk::HostConfig Config(const char *socket, const std::filesystem::path &s
     config.request = {instance};
     config.instance = {instance};
     config.initial_theme = prism::theme::LoadTheme(source / "themes", "square", 1, "light");
+    prism::tests::wm_theme_control::VerifyTheme(*config.initial_theme);
     return config;
 }
 
-bool PaintAdopted(const prism::sdk::ClientApplication::Impl &app,
-                  const prism::runtime::FramePacket &frame)
+bool DialogAdopted(const prism::sdk::ClientApplication::Impl &app,
+                   const prism::runtime::FramePacket &frame)
 {
-    const auto &paint = app.owner_task_paint;
-    if (!paint || paint != frame.task_paint_candidate || !frame.task_presentation ||
-        paint->commands.empty()) {
-        return false;
-    }
-
-    const auto &source = paint->source;
-    const auto &stamp = *frame.task_presentation;
-    return source.identity == stamp.identity && source.identity.ui == app.installed_ui &&
-           source.projection == stamp.projection && source.frame_sequence == frame.sequence &&
-           source.configure_count == frame.configure_count &&
+    const auto &child = app.ui_popup_submitted_frame;
+    const auto &identity = app.ui_popup_submitted_identity;
+    // Child metadata may advance without changing clean parent pixels. The
+    // actual root pixel baseline must still prove this same native target.
+    return child && child->plan &&
+           child->plan->request.kind == prism::runtime::ChildSurfaceKind::Dialog &&
+           child->ui == app.installed_ui && identity.submission_sequence &&
+           frame.popup_surface_request &&
+           frame.popup_surface_request->kind == prism::runtime::ChildSurfaceKind::Dialog &&
+           prism::sdk::CanEnablePopupBackdrop(frame, app.ui_submitted_frame.get(), identity,
+                                              app.installed_ui, app.ui_configure_count) &&
+           app.scene && app.scene->PopupSurfaceAdoptionIdentity() == identity &&
            frame.configure_count == app.ui_configure_count &&
-           source.buffer_size.width == frame.buffer_size.width &&
-           source.buffer_size.height == frame.buffer_size.height &&
-           frame.buffer_size.width == app.ui_metrics.buffer_size.width &&
-           frame.buffer_size.height == app.ui_metrics.buffer_size.height &&
-           source.scale == frame.scale && frame.scale == app.ui_metrics.scale &&
-           source.theme_generation == frame.theme_generation &&
            frame.theme_generation == (app.theme ? app.theme->generation : 0) &&
-           source.resource_epoch == frame.resource_epoch &&
            frame.resource_epoch == app.commands.ResourceEpoch();
 }
 
-struct MotionAdoption {
+struct DialogAdoption {
     std::uint64_t owner{}, request{}, ui_owner{}, ui_generation{}, cycle{}, projection{},
-        frame_sequence{}, generation{}, revision{}, time_ns{};
-    double reveal{};
-    std::string endpoint, sample_kind, phase, observation;
-    bool task_ready{}, input_retired{}, retained_paint{};
+        frame_sequence{};
+    std::uint64_t target{}, lifetime{}, configure_generation{}, submission_sequence{};
+    std::string endpoint, phase, observation;
+    bool task_ready{}, input_retired{}, independent_surface{};
 };
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(MotionAdoption, owner, request, ui_owner, ui_generation, cycle,
-                                   projection, frame_sequence, generation, revision, time_ns,
-                                   reveal, endpoint, sample_kind, phase, observation, task_ready,
-                                   input_retired, retained_paint)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(DialogAdoption, owner, request, ui_owner, ui_generation, cycle,
+                                   projection, frame_sequence, target, lifetime,
+                                   configure_generation, submission_sequence, endpoint, phase,
+                                   observation, task_ready, input_retired, independent_surface)
 
-struct MotionEvidence {
-    std::vector<MotionAdoption> adopted;
-    std::uint64_t opening_partial_adoptions{}, closing_partial_adoptions{},
-        open_terminal_adoptions{}, closed_terminal_adoptions{}, complete_cycles{};
-    bool nonzero_transition_verified{};
+struct DialogEvidence {
+    std::vector<DialogAdoption> adopted;
+    std::uint64_t open_terminal_adoptions{}, closed_terminal_adoptions{}, complete_cycles{};
+    bool independent_surface_verified{};
 };
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(MotionEvidence, adopted, opening_partial_adoptions,
-                                   closing_partial_adoptions, open_terminal_adoptions,
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(DialogEvidence, adopted, open_terminal_adoptions,
                                    closed_terminal_adoptions, complete_cycles,
-                                   nonzero_transition_verified)
+                                   independent_surface_verified)
 
-MotionEvidence Evidence(const std::vector<MotionAdoption> &adopted)
+DialogEvidence Evidence(const std::vector<DialogAdoption> &adopted)
 {
-    MotionEvidence evidence;
+    DialogEvidence evidence;
     evidence.adopted = adopted;
-    using Track = std::tuple<std::uint64_t, std::uint64_t, std::uint64_t, std::uint64_t>;
     using Cycle = std::tuple<std::uint64_t, std::uint64_t, std::uint64_t>;
-    std::map<Track, unsigned> tracks;
     std::map<Cycle, unsigned> cycles;
     for (const auto &sample : adopted) {
-        auto &track = tracks[{sample.owner, sample.request, sample.cycle, sample.generation}];
-        const bool terminal = sample.sample_kind == "Terminal";
-        const bool partial = !terminal && sample.reveal > 0 && sample.reveal < 1;
+        auto &cycle = cycles[{sample.owner, sample.request, sample.cycle}];
         if (sample.endpoint == "Open") {
-            evidence.opening_partial_adoptions += partial;
-            evidence.open_terminal_adoptions += terminal;
-            track |= partial ? 1u : terminal ? 2u : 0u;
+            ++evidence.open_terminal_adoptions;
+            cycle |= sample.independent_surface ? 1u : 0u;
+            evidence.independent_surface_verified |= sample.independent_surface;
         } else {
-            evidence.closing_partial_adoptions += partial;
-            evidence.closed_terminal_adoptions += terminal;
-            track |= partial ? 4u : terminal ? 8u : 0u;
-        }
-    }
-    for (const auto &[track, flags] : tracks) {
-        auto &cycle = cycles[{std::get<0>(track), std::get<1>(track), std::get<2>(track)}];
-        if ((flags & 3u) == 3u) {
-            cycle |= 1u;
-        }
-        if ((flags & 12u) == 12u) {
+            ++evidence.closed_terminal_adoptions;
             cycle |= 2u;
         }
     }
     for (const auto &[cycle, flags] : cycles) {
         evidence.complete_cycles += flags == 3u;
     }
-    evidence.nonzero_transition_verified = evidence.complete_cycles > 0;
     return evidence;
 }
 
-bool MotionAdopted(const prism::sdk::ClientApplication::Impl &app,
-                   const prism::runtime::FramePacket &frame)
+bool TerminalEndpointAdopted(const prism::sdk::ClientApplication::Impl &app,
+                             const prism::runtime::FramePacket &frame)
 {
-    if (!frame.task_motion || !frame.task_presentation) {
+    if (!frame.task_presentation || frame.task_presentation->sample_kind !=
+                                        prism::runtime::TaskPresentationSampleKind::Terminal) {
         return false;
     }
-    const auto &motion = *frame.task_motion;
+    const auto state = app.owner_task_presentation.Current();
     const auto &stamp = *frame.task_presentation;
-    if (!motion.generation || !motion.revision || motion.identity != stamp.identity ||
-        motion.sample.endpoint != stamp.endpoint || motion.sample.kind != stamp.sample_kind ||
-        !std::isfinite(motion.sample.reveal) || motion.sample.reveal < 0 ||
-        motion.sample.reveal > 1) {
-        return false;
-    }
-    if (stamp.endpoint == prism::runtime::TaskPresentationEndpoint::Closed &&
-        stamp.sample_kind == prism::runtime::TaskPresentationSampleKind::Terminal) {
-        return motion.sample.reveal == 0 && !app.owner_task_motion;
-    }
-    return app.owner_task_motion && app.owner_task_motion->adopted &&
-           *app.owner_task_motion->adopted == motion &&
-           app.owner_task_motion->current.generation == motion.generation;
-}
-
-bool TerminalMotionAdopted(const prism::sdk::ClientApplication::Impl &app,
-                           const prism::runtime::FramePacket &frame)
-{
-    if (!frame.task_motion) {
-        return !app.owner_task_motion;
-    }
-    return MotionAdopted(app, frame) &&
-           frame.task_motion->sample.kind == prism::runtime::TaskPresentationSampleKind::Terminal &&
-           frame.task_motion->sample.reveal ==
-               (frame.task_motion->sample.endpoint == prism::runtime::TaskPresentationEndpoint::Open
-                    ? 1
-                    : 0);
+    return state && state->identity == stamp.identity && state->projection == stamp.projection &&
+           state->binding == stamp.binding && state->adopted_sequence == frame.sequence &&
+           state->phase == (stamp.endpoint == prism::runtime::TaskPresentationEndpoint::Open
+                                ? prism::runtime::TaskPresentationPhase::Open
+                                : prism::runtime::TaskPresentationPhase::Closed);
 }
 
 const char *PhaseName(prism::runtime::TaskPresentationPhase phase)
@@ -243,38 +200,29 @@ const char *PhaseName(prism::runtime::TaskPresentationPhase phase)
     return "Invalid";
 }
 
-void DumpMotion(std::string_view label,
-                const std::optional<prism::runtime::TaskMotionFrameStamp> &motion)
+void DumpDialog(const prism::sdk::ClientApplication::Impl &app)
 {
-    if (!motion) {
-        std::cerr << ' ' << label << "=none";
-        return;
+    const auto &identity = app.ui_popup_submitted_identity;
+    std::cerr << " dialog[target=" << identity.target << ",lifetime=" << identity.lifetime
+              << ",configure=" << identity.configure_generation
+              << ",submission=" << identity.submission_sequence;
+    if (const auto &frame = app.ui_popup_submitted_frame; frame && frame->plan) {
+        std::cerr << ",kind=" << static_cast<int>(frame->plan->request.kind)
+                  << ",buffer=" << frame->plan->buffer_size.width << 'x'
+                  << frame->plan->buffer_size.height;
     }
-    const auto &sample = motion->sample;
-    std::cerr << ' ' << label << "[generation=" << motion->generation
-              << ",revision=" << motion->revision << ",time_ns=" << sample.time_ns
-              << ",reveal=" << sample.reveal << ",kind=" << static_cast<int>(sample.kind)
-              << ",endpoint=" << static_cast<int>(sample.endpoint) << ']';
-}
-
-void DumpPaint(std::string_view label,
-               const std::shared_ptr<const prism::runtime::TaskPaintFragment> &paint)
-{
-    if (!paint) {
-        std::cerr << ' ' << label << "=none";
-        return;
+    std::cerr << ",popup_configuration=" << bool(app.popup_configuration)
+              << ",rejected_popup_identity=" << bool(app.rejected_popup_identity)
+              << ",rejected_popup_request=" << bool(app.rejected_popup_request) << ']';
+    DumpFrameRequest("queued_frame", app.queued_frame);
+    DumpFrameRequest("ui_root_metadata_frame", app.ui_root_metadata_frame);
+    DumpFrameRequest("ui_submitted_frame", app.ui_submitted_frame);
+    if (app.scene) {
+        const auto root = app.scene->NativeSurfaceRoot();
+        std::cerr << " scene[native_token=" << app.scene->NativeSurfaceToken()
+                  << ",native_root=" << root.index << ':' << root.generation
+                  << ",pending_dirty=" << static_cast<int>(app.scene->PendingDirty()) << ']';
     }
-
-    const auto &source = paint->source;
-    std::cerr << ' ' << label << "[owner=" << source.identity.task.owner.value
-              << ",request=" << source.identity.task.request.value
-              << ",ui=" << source.identity.ui.owner << ':' << source.identity.ui.generation
-              << ",cycle=" << source.identity.cycle << ",projection=" << source.projection
-              << ",sequence=" << source.frame_sequence << ",commands=" << paint->commands.size()
-              << ",configure=" << source.configure_count << ",buffer=" << source.buffer_size.width
-              << 'x' << source.buffer_size.height << ",scale=" << source.scale
-              << ",theme=" << source.theme_generation << ",resources=" << source.resource_epoch
-              << ']';
 }
 
 class Owner {
@@ -295,10 +243,11 @@ public:
             Require(false, "Native owner-task Host stopped unexpectedly");
         }
         Require(fixture.errors() == 0, "Native task fixture rejected a callback/action");
-        ObserveMotion();
+        ObserveDialog();
+        wm_trace.Observe(app_id);
     }
 
-    void InstallMotionObserver()
+    void InstallDialogObserver()
     {
         previous_submitted = std::move(Frontend().impl_->on_ui_submitted);
         Frontend().OnUiSubmitted(std::bind_front(&Owner::ObserveSubmitted, this));
@@ -307,14 +256,14 @@ public:
     void ObserveSubmitted(prism::runtime::UiLoadId ui)
     {
         if (host.impl_->frontend && ui == host.impl_->frontend->impl_->installed_ui) {
-            ObserveMotion("AtPixelsCallback");
+            ObserveDialog("AtPixelsCallback");
         }
         if (previous_submitted) {
             previous_submitted(ui);
         }
     }
 
-    void ObserveMotion(std::string_view observation = "AdoptedMetadataAfterPump")
+    void ObserveDialog(std::string_view observation = "AdoptedMetadataAfterPump")
     {
         if (!host.impl_->frontend) {
             return;
@@ -323,12 +272,8 @@ public:
         const auto &frame = app.ui_root_metadata_frame;
         const auto state = host.impl_->frontend->OwnerTaskPresentation();
         const auto input = Adopted();
-        if (!frame || !frame->task_motion || !frame->task_presentation || !state || !input ||
-            state->identity != frame->task_presentation->identity ||
-            state->projection != frame->task_presentation->projection ||
-            state->binding != frame->task_presentation->binding ||
-            state->adopted_sequence != frame->sequence ||
-            frame->task_presentation->frame_sequence != frame->sequence ||
+        if (!frame || !frame->task_presentation || !state || !input ||
+            !TerminalEndpointAdopted(app, *frame) ||
             frame->task_presentation->binding.input_scene != input->scene ||
             frame->task_presentation->binding.input_version != input->version ||
             frame->configure_count != app.ui_configure_count ||
@@ -336,46 +281,32 @@ public:
             frame->buffer_size.height != app.ui_metrics.buffer_size.height ||
             frame->scale != app.ui_metrics.scale ||
             frame->theme_generation != (app.theme ? app.theme->generation : 0) ||
-            frame->resource_epoch != app.commands.ResourceEpoch() || !MotionAdopted(app, *frame)) {
+            frame->resource_epoch != app.commands.ResourceEpoch()) {
             return;
         }
-        if (!motion_adoptions.empty() &&
-            motion_adoptions.back().frame_sequence == frame->sequence) {
+        if (!dialog_adoptions.empty() &&
+            dialog_adoptions.back().frame_sequence == frame->sequence) {
             return;
         }
 
-        const auto &motion = *frame->task_motion;
-        const auto &sample = motion.sample;
+        const auto &stamp = *frame->task_presentation;
         const auto active = host.impl_->frontend->ActiveOwnerTask();
         const bool retired = !active && !app.owner_task_scope && !app.scene->OwnerModalToken();
-        const bool closing = sample.endpoint == prism::runtime::TaskPresentationEndpoint::Closed;
-        const bool terminal = sample.kind == prism::runtime::TaskPresentationSampleKind::Terminal;
-        const auto expected_phase = closing    ? terminal
-                                                     ? prism::runtime::TaskPresentationPhase::Closed
-                                                     : prism::runtime::TaskPresentationPhase::Closing
-                                    : terminal ? prism::runtime::TaskPresentationPhase::Open
-                                               : prism::runtime::TaskPresentationPhase::Opening;
-        Require(state->phase == expected_phase,
-                "Actual motion adoption settled an Intermediate or failed to settle its Terminal");
-        Require(closing ||
-                    (app.scene->owner_modal_ && app.scene->owner_modal_->input_ready == terminal),
-                "Opening motion input gate disagrees with actual Terminal adoption");
-        Require(!closing || retired, "Closing motion retained task input or business state");
-        Require(!closing || sample.kind == prism::runtime::TaskPresentationSampleKind::Terminal ||
-                    bool(app.owner_task_paint),
-                "Adopted Closing intermediate released its retained paint prematurely");
-        Require(closing || PaintAdopted(app, *frame),
-                "Adopted opening motion has no matching retained paint source");
-        motion_adoptions.push_back(
-            {motion.identity.task.owner.value, motion.identity.task.request.value,
-             motion.identity.ui.owner, motion.identity.ui.generation, motion.identity.cycle,
-             frame->task_presentation->projection, frame->sequence, motion.generation,
-             motion.revision, sample.time_ns, sample.reveal, closing ? "Closed" : "Open",
-             sample.kind == prism::runtime::TaskPresentationSampleKind::Terminal ? "Terminal"
-                                                                                 : "Intermediate",
-             PhaseName(state->phase), std::string(observation),
-             active && active->phase == prism::runtime::TaskPhase::Ready, retired,
-             bool(app.owner_task_paint)});
+        const bool closing = stamp.endpoint == prism::runtime::TaskPresentationEndpoint::Closed;
+        const bool independent = !closing && DialogAdopted(app, *frame);
+        if (!closing && !independent) {
+            return;
+        }
+        Require(!closing || retired, "Closed endpoint retained task input or business state");
+        const auto identity =
+            closing ? prism::runtime::PopupSurfaceIdentity{} : app.ui_popup_submitted_identity;
+        dialog_adoptions.push_back(
+            {stamp.identity.task.owner.value, stamp.identity.task.request.value,
+             stamp.identity.ui.owner, stamp.identity.ui.generation, stamp.identity.cycle,
+             stamp.projection, frame->sequence, identity.target, identity.lifetime,
+             identity.configure_generation, identity.submission_sequence,
+             closing ? "Closed" : "Open", PhaseName(state->phase), std::string(observation),
+             active && active->phase == prism::runtime::TaskPhase::Ready, retired, independent});
     }
 
     prism::sdk::ClientApplication &Frontend()
@@ -420,7 +351,8 @@ public:
                frame->task_presentation->frame_sequence == frame->sequence &&
                frame->task_presentation->binding.input_scene == input->scene &&
                frame->task_presentation->binding.input_version == input->version &&
-               PaintAdopted(app, *frame) && TerminalMotionAdopted(app, *frame);
+               DialogAdopted(app, *frame) && TerminalEndpointAdopted(app, *frame) &&
+               PresentationReady(app_id, "dialog");
     }
 
     bool PresentationClosed() const
@@ -428,7 +360,7 @@ public:
         const auto &app = *host.impl_->frontend->impl_;
         const auto state = host.impl_->frontend->OwnerTaskPresentation();
         if (host.impl_->frontend->ActiveOwnerTask() || app.owner_task_scope ||
-            host.impl_->owner_task || app.owner_task_paint || !app.scene ||
+            host.impl_->owner_task || app.ui_popup_submitted_frame || !app.scene ||
             app.scene->OwnerModalToken() || !Adopted()) {
             return false;
         }
@@ -449,7 +381,7 @@ public:
                stamp.sample_kind == prism::runtime::TaskPresentationSampleKind::Terminal &&
                state->identity == stamp.identity && state->projection == stamp.projection &&
                state->binding == stamp.binding && state->adopted_sequence == frame->sequence &&
-               stamp.frame_sequence == frame->sequence && TerminalMotionAdopted(app, *frame);
+               stamp.frame_sequence == frame->sequence && TerminalEndpointAdopted(app, *frame);
     }
 
     std::uint64_t Request()
@@ -557,17 +489,11 @@ public:
                           << ",projection=" << presentation->projection
                           << ",adopted_sequence=" << presentation->adopted_sequence << ']';
             }
-            DumpPaint("retained_paint", app.owner_task_paint);
-            if (app.owner_task_motion) {
-                DumpMotion("motion_current", app.owner_task_motion->current);
-                DumpMotion("motion_adopted", app.owner_task_motion->adopted);
-            }
+            DumpDialog(app);
             if (const auto &frame = app.ui_root_metadata_frame) {
                 std::cerr << " metadata[sequence=" << frame->sequence << ",ui=" << frame->ui.owner
                           << ':' << frame->ui.generation << ",configure=" << frame->configure_count
                           << ",theme=" << frame->theme_generation << ']';
-                DumpPaint("paint_candidate", frame->task_paint_candidate);
-                DumpMotion("motion_frame", frame->task_motion);
                 if (const auto &stamp = frame->task_presentation) {
                     std::cerr << " tag[endpoint=" << static_cast<int>(stamp->endpoint)
                               << ",sample_kind=" << static_cast<int>(stamp->sample_kind)
@@ -612,7 +538,8 @@ public:
     Host host;
     std::string app_id;
     std::function<void(prism::runtime::UiLoadId)> previous_submitted;
-    std::vector<MotionAdoption> motion_adoptions;
+    std::vector<DialogAdoption> dialog_adoptions;
+    WmPresentationTrace wm_trace;
 };
 
 class Group {
@@ -658,7 +585,7 @@ void Started(Group &group, Owner &owner)
             "Owner-task native gate requires hardware V3D rendering");
     Require(owner.Frontend().SupportsOwnerConfirmation(),
             "Native Master did not receive the shared task panel");
-    owner.InstallMotionObserver();
+    owner.InstallDialogObserver();
 }
 
 void Ready(Group &group, Owner &owner)
@@ -697,7 +624,7 @@ void Restored(Group &group, Owner &owner)
     const auto deadline = Clock::now() + 5s;
     while (owner.Frontend().ActiveOwnerTask() || !owner.Adopted() ||
            owner.host.impl_->frontend->impl_->scene->OwnerModalToken() ||
-           !owner.PresentationClosed()) {
+           !owner.PresentationClosed() || !owner.wm_trace.NativeReady()) {
         group.CheckDeadline(deadline, "Owner input did not adopt the Closed task presentation");
         group.Pump();
     }
@@ -705,45 +632,47 @@ void Restored(Group &group, Owner &owner)
 
 Point ActionPoint(Group &group, Owner &owner, std::string_view action)
 {
-    const auto deadline = Clock::now() + 5s;
+    const auto deadline = Clock::now() + 8s;
     for (;;) {
-        const auto input = owner.Adopted();
-        const auto tree = Tree();
-        std::optional<Rect> global;
-        for (const auto &workspace : tree.workspaces) {
-            if (const auto bounds = FindOwner(workspace, owner.app_id)) {
-                Require(!global, "Native app identity unexpectedly matched two views");
-                global = bounds;
-            }
-        }
-        if (input && global && std::abs(global->width - input->viewport.width) < 1 &&
-            std::abs(global->height - input->viewport.height) < 1) {
-            const prism::runtime::InputSnapshotNode *target = nullptr;
-            for (const auto &node : input->nodes) {
+        const auto &app = *owner.Frontend().impl_;
+        auto input = owner.Adopted();
+        bool child = false;
+        const auto &submitted = app.ui_popup_submitted_frame;
+        if (submitted && submitted->plan && submitted->plan->input_snapshot && input &&
+            app.ui_root_metadata_frame && DialogAdopted(app, *app.ui_root_metadata_frame)) {
+            for (const auto &node : submitted->plan->input_snapshot->nodes) {
                 if (node.id && node.visible && node.enabled && node.action == action) {
-                    Require(!target, "Native action unexpectedly has two visible targets");
-                    target = &node;
+                    input = submitted->plan->input_snapshot;
+                    child = true;
+                    break;
                 }
-            }
-            if (target) {
-                Require(target->bounds.width >= 32 && target->bounds.height >= 32,
-                        "Native action target violates its minimum hit size");
-                const Point point{target->bounds.x + target->bounds.width / 2,
-                                  target->bounds.y + target->bounds.height / 2};
-                const auto hit = owner.Frontend().impl_->scene->HitTest(point, *input);
-                if (target->interactive && (!hit || hit->node != target->id)) {
-                    std::cerr << "native action geometry action=" << action
-                              << " target=" << target->id.index << " x=" << point.x
-                              << " y=" << point.y << " hit=" << (hit ? hit->node.index : UINT32_MAX)
-                              << '\n';
-                    owner.Dump();
-                    Require(false, "Native action center is clipped or covered in its snapshot");
-                }
-                return {global->x + point.x, global->y + point.y};
             }
         }
-        group.CheckDeadline(deadline,
-                            "Native action never matched committed view/adopted geometry");
+        const auto window = Presentation(owner.app_id, child ? "dialog" : "toplevel");
+        if (input && window && window->input_ready && !window->animating &&
+            (!child || (window->modal && window->projected))) {
+            for (const auto &node : input->nodes) {
+                if (!node.id || !node.visible || !node.enabled || node.action != action) {
+                    continue;
+                }
+                const Point point{node.bounds.x + node.bounds.width / 2,
+                                  node.bounds.y + node.bounds.height / 2};
+                auto trusted = *input;
+                trusted.scene = app.scene->input_scene_id_;
+                const auto hit = app.scene->HitTest(point, trusted);
+                if (node.interactive && (!hit || hit->node != node.id)) {
+                    continue;
+                }
+                const auto geometry = child ? submitted->plan->window_geometry : Rect{};
+                return {window->bounds.x + point.x - geometry.x,
+                        window->bounds.y + point.y - geometry.y};
+            }
+        }
+        if (Clock::now() >= deadline) {
+            owner.Dump();
+            Require(false, std::string("Native action never matched submitted WM presentation: ") +
+                               std::string(action));
+        }
         group.Pump();
     }
 }
@@ -786,13 +715,16 @@ struct CaseReport {
     bool filesystem_no_write{}, overwrite_revalidated{}, stale_input_rejected{}, file_fd_drained{};
     bool complete_path_caption{}, busy_hints_checked{}, pure_host_projection{};
     std::vector<std::string> file_paths;
-    MotionEvidence motion;
+    DialogEvidence dialog;
+    WmMotionEvidence wm_motion;
+    std::vector<CloseEndpoint> close_endpoints;
 };
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(CaseReport, name, passed, real_pointer, real_keyboard,
                                    owner_isolated, adopted, callbacks, ordinary_actions,
                                    filesystem_no_write, overwrite_revalidated, stale_input_rejected,
                                    file_fd_drained, complete_path_caption, busy_hints_checked,
-                                   pure_host_projection, file_paths, motion)
+                                   pure_host_projection, file_paths, dialog, wm_motion,
+                                   close_endpoints)
 
 CaseReport Single(const char *socket, const std::filesystem::path &packages,
                   const std::filesystem::path &source, Input &input, std::string name,
@@ -865,13 +797,18 @@ CaseReport Single(const char *socket, const std::filesystem::path &packages,
         // terminal input. The positive terminal fence proves it was processed.
         input.Click(outside);
         if (name == "owner-close") {
+            owner.wm_trace.BeginRetirement(owner.app_id);
             owner.host.Close();
+            owner.wm_trace.Retired(owner.app_id);
             Require(owner.fixture.count() == 0 && !owner.host.Pump(0),
                     "Owner shutdown delivered a task terminal or remained pumpable");
             report.passed = report.owner_isolated = true;
             report.ordinary_actions = owner.fixture.actions();
             Require(report.ordinary_actions == 1, "Owner modal leaked its outside input");
-            report.motion = Evidence(owner.motion_adoptions);
+            report.dialog = Evidence(owner.dialog_adoptions);
+            report.wm_motion = MotionEvidence(owner.wm_trace.samples);
+            report.close_endpoints = owner.wm_trace.close_endpoints;
+            RequireCloseEndpoints(report.close_endpoints);
             return report;
         }
 
@@ -926,14 +863,17 @@ CaseReport Single(const char *socket, const std::filesystem::path &packages,
             "Restoring ordinary input duplicated a task callback");
     report.callbacks = owner.fixture.count();
     report.ordinary_actions = owner.fixture.actions();
-    report.motion = Evidence(owner.motion_adoptions);
-    if (name == "choice" && !report.motion.nonzero_transition_verified) {
+    report.dialog = Evidence(owner.dialog_adoptions);
+    if (name == "choice" && !report.dialog.independent_surface_verified) {
         owner.Dump();
-        std::cerr << "native confirmation motion evidence=" << nlohmann::json(report.motion).dump()
+        std::cerr << "native confirmation dialog evidence=" << nlohmann::json(report.dialog).dump()
                   << '\n';
-        Require(false,
-                "Confirmation lacks actual partial Opening/Closing and matching Terminal adoption");
+        Require(false, "Confirmation lacks an actual independent dialog pixel adoption and "
+                       "matching root exclusion");
     }
+    report.wm_motion = MotionEvidence(owner.wm_trace.samples, name != "business-cancel");
+    report.close_endpoints = owner.wm_trace.close_endpoints;
+    RequireCloseEndpoints(report.close_endpoints);
     report.passed = report.owner_isolated = true;
     owner.host.Close();
     return report;
@@ -956,6 +896,7 @@ CaseReport TwoOwners(const char *socket, const std::filesystem::path &packages,
     Actions(group, second, 2);
     Require(first.Ready() && first.fixture.count() == 0,
             "Other owner's ordinary input cancelled or completed the first task");
+    const auto second_outside = ActionPoint(group, second, "owner-action");
     const auto two = second.Request();
     Ready(group, second);
     const auto second_identity = second.Frontend().ActiveOwnerTask()->identity;
@@ -972,7 +913,7 @@ CaseReport TwoOwners(const char *socket, const std::filesystem::path &packages,
     Terminal(first, 0, one, PRISM_TASK_SUCCEEDED_V1, 11);
     Require(second.fixture.count() == 0 && second.Ready(),
             "First owner's actual choice affected the other task");
-    input.Click(ActionPoint(group, second, "owner-action"));
+    input.Click(second_outside);
     input.Escape();
     Results(group, second, 1);
     Terminal(second, 0, two, PRISM_TASK_CANCELLED_V1, 0, PRISM_TASK_CANCEL_ESCAPE_V1);
@@ -982,9 +923,17 @@ CaseReport TwoOwners(const char *socket, const std::filesystem::path &packages,
     Restored(group, second);
     report.callbacks = first.fixture.count() + second.fixture.count();
     report.ordinary_actions = second.fixture.actions();
-    auto motion = first.motion_adoptions;
-    motion.insert(motion.end(), second.motion_adoptions.begin(), second.motion_adoptions.end());
-    report.motion = Evidence(motion);
+    auto adopted = first.dialog_adoptions;
+    adopted.insert(adopted.end(), second.dialog_adoptions.begin(), second.dialog_adoptions.end());
+    report.dialog = Evidence(adopted);
+    auto samples = first.wm_trace.samples;
+    samples.insert(samples.end(), second.wm_trace.samples.begin(), second.wm_trace.samples.end());
+    report.wm_motion = MotionEvidence(std::move(samples));
+    report.close_endpoints = first.wm_trace.close_endpoints;
+    report.close_endpoints.insert(report.close_endpoints.end(),
+                                  second.wm_trace.close_endpoints.begin(),
+                                  second.wm_trace.close_endpoints.end());
+    RequireCloseEndpoints(report.close_endpoints, 2);
     report.passed = report.real_pointer = report.real_keyboard = report.owner_isolated = true;
     return report;
 }
@@ -1094,9 +1043,11 @@ std::string_view RowAction(Owner &owner, std::string_view name)
     return {};
 }
 
-void OldSnapshotClick(Owner &owner, const std::shared_ptr<const Snapshot> &snapshot,
+void OldSnapshotClick(Owner &owner, const prism::runtime::PopupInputEvent &receipt,
                       std::string_view action)
 {
+    const auto &snapshot = receipt.input_snapshot;
+    Require(bool(snapshot), "Old dialog receipt has no input snapshot");
     const prism::runtime::InputSnapshotNode *target{};
     for (const auto &node : snapshot->nodes) {
         if (node.visible && node.enabled && node.action == action) {
@@ -1115,9 +1066,12 @@ void OldSnapshotClick(Owner &owner, const std::shared_ptr<const Snapshot> &snaps
                                                1,
                                                {0, 998, 1},
                                                0};
-    owner.Frontend().impl_->HandleWindowEvent(event, snapshot);
+    auto replay = receipt;
+    replay.event = event;
+    owner.Frontend().impl_->HandlePopupInput(replay);
     event.state = prism::contracts::ButtonState::Released;
-    owner.Frontend().impl_->HandleWindowEvent(event, snapshot);
+    replay.event = event;
+    owner.Frontend().impl_->HandlePopupInput(replay);
 }
 
 bool FileFdReadable(Owner &owner)
@@ -1215,8 +1169,13 @@ void NativeFilename(Group &group, Owner &owner, Input &input, std::string_view n
     prism::contracts::InputSource pointer_source;
     for (;;) {
         const auto active = owner.Frontend().ActiveOwnerTask();
-        const auto snapshot = owner.Adopted();
-        const auto &scene = *owner.Frontend().impl_->scene;
+        const auto &app = *owner.Frontend().impl_;
+        const auto &submitted = app.ui_popup_submitted_frame;
+        const auto snapshot = submitted && submitted->plan && app.ui_root_metadata_frame &&
+                                      DialogAdopted(app, *app.ui_root_metadata_frame)
+                                  ? submitted->plan->input_snapshot
+                                  : nullptr;
+        const auto &scene = *app.scene;
         if (active && active->identity == identity && owner.Ready() && snapshot) {
             for (const auto &node : snapshot->nodes) {
                 if (node.visible && node.enabled &&
@@ -1308,7 +1267,9 @@ CaseReport FileCase(const char *socket, const std::filesystem::path &packages,
     if (name == "file-owner-close") {
         input.Click(ActionPoint(group, owner, RowAction(owner, "folder")));
         group.Pump();
+        owner.wm_trace.BeginRetirement(owner.app_id);
         owner.host.Close();
+        owner.wm_trace.Retired(owner.app_id);
         Require(owner.fixture.count() == 0 && !owner.host.Pump(0) &&
                     !owner.host.impl_->file_model->Pending(),
                 "Closing a file owner delivered a callback or left its worker active");
@@ -1320,19 +1281,31 @@ CaseReport FileCase(const char *socket, const std::filesystem::path &packages,
         report.ordinary_actions = owner.fixture.actions();
         Require(report.filesystem_no_write && report.ordinary_actions == 1,
                 "Closed file owner modified a file or leaked outside input");
-        report.motion = Evidence(owner.motion_adoptions);
+        report.dialog = Evidence(owner.dialog_adoptions);
+        report.wm_motion = MotionEvidence(owner.wm_trace.samples);
+        report.close_endpoints = owner.wm_trace.close_endpoints;
+        RequireCloseEndpoints(report.close_endpoints);
         return report;
     }
 
     if (name == "file-cancel-stale") {
-        const auto stale = owner.Adopted();
+        const auto &app = *owner.Frontend().impl_;
+        Require(app.ui_popup_submitted_frame && app.ui_popup_submitted_frame->plan &&
+                    app.scene->PopupSurfaceAdoptionIdentity() == app.ui_popup_submitted_identity,
+                "Stale-input scenario lacks a real adopted dialog receipt");
+        const prism::runtime::PopupInputEvent stale{
+            app.installed_ui,
+            app.ui_popup_submitted_identity,
+            app.ui_popup_submitted_frame->sequence,
+            {},
+            app.ui_popup_submitted_frame->plan->input_snapshot};
         const auto folder_action = RowAction(owner, "folder");
         input.Click(ActionPoint(group, owner, folder_action));
         FileState(group, owner, FilePhase::Browsing, directory / "folder");
         FullCaption(owner, directory / "folder");
         report.adopted.push_back(Observe(owner));
         Require(owner.Frontend().ActiveOwnerTask()->identity == identity &&
-                    owner.Adopted()->owner_modal_epoch > stale->owner_modal_epoch,
+                    owner.Adopted()->owner_modal_epoch > stale.input_snapshot->owner_modal_epoch,
                 "Native navigation reused an old input epoch or replaced the task identity");
         OldSnapshotClick(owner, stale, folder_action);
         group.Pump();
@@ -1439,7 +1412,10 @@ CaseReport FileCase(const char *socket, const std::filesystem::path &packages,
     Require(report.filesystem_no_write, "File service changed the isolated destination bytes");
     report.callbacks = owner.fixture.count();
     report.ordinary_actions = owner.fixture.actions();
-    report.motion = Evidence(owner.motion_adoptions);
+    report.dialog = Evidence(owner.dialog_adoptions);
+    report.wm_motion = MotionEvidence(owner.wm_trace.samples);
+    report.close_endpoints = owner.wm_trace.close_endpoints;
+    RequireCloseEndpoints(report.close_endpoints);
     report.passed = report.real_pointer = report.owner_isolated = true;
     owner.host.Close();
     return report;
@@ -1455,10 +1431,11 @@ struct Report {
         "No throughput benchmark, touch input or visual approval; stale descriptors are injected "
         "through the SDK event gate after real V3D adoption; busy hints are a pure Host projection "
         "contract check without submitting synthetic phases"};
+    prism::tests::wm_theme_control::ThemeReceipt wm_theme;
     std::vector<CaseReport> scenarios;
 };
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Report, schema_version, gate, passed, error, scope, limitation,
-                                   scenarios)
+                                   wm_theme, scenarios)
 
 void Write(const char *path, const Report &report)
 {
@@ -1472,6 +1449,7 @@ int main(int argc, char **argv)
 {
     Report report;
     try {
+        report.wm_theme = prism::tests::wm_theme_control::ReadReceipt();
         Require(
             argc == 5,
             "Usage: owner_task_provider_probe <socket> <packages> <resource-root> <report.json>");

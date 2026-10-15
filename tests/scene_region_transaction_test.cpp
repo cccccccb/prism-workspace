@@ -1,4 +1,5 @@
 #include "prism/runtime/scene_construction.hpp"
+#include "support/paint_commands.hpp"
 #include <cassert>
 #include <chrono>
 #include <limits>
@@ -104,7 +105,7 @@ contracts::DisplayList Build(Scene &scene)
 
 bool HasColor(const contracts::DisplayList &list, contracts::Color color)
 {
-    for (const auto &command : list.commands) {
+    for (const auto &command : prism::tests::ExpandedPaintCommands(list.commands)) {
         if (const auto *fill = std::get_if<contracts::FillRect>(&command)) {
             if (fill->color == color) {
                 return true;
@@ -141,7 +142,7 @@ void CheckConstruction()
     auto built = builder.TakeScene();
     Scene direct(source, Shape);
     assert(built->SetViewport({300, 200}) && direct.SetViewport({300, 200}));
-    assert(Build(*built).commands == Build(direct).commands);
+    assert(contracts::SamePaintCommands(Build(*built).commands, Build(direct).commands));
     bool consumed = false;
     try {
         (void)builder.TakeScene();
@@ -295,7 +296,7 @@ void CheckBatchOrderAndDetached()
     assert(scene.MountRegions(updates, {}, *candidate, scene.TransactionRevision()));
     const auto list = Build(scene);
     std::vector<contracts::Color> colors;
-    for (const auto &command : list.commands) {
+    for (const auto &command : prism::tests::ExpandedPaintCommands(list.commands)) {
         if (const auto *fill = std::get_if<contracts::FillRect>(&command)) {
             if (fill->color == red || fill->color == blue) {
                 colors.push_back(fill->color);

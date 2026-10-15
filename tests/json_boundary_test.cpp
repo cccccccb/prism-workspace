@@ -100,8 +100,24 @@ void VerifyWireNumbers()
 {
     prism::ipc::StatusReply reply;
     reply.fps = prism::ipc::WireFixedValue(59.9F, 1);
+    prism::ipc::WindowPresentationMessage presentation;
+    presentation.app_id = "diagnostic \"dialog\"";
+    presentation.kind = "dialog";
+    presentation.instance = 18;
+    presentation.modal = presentation.mapped = presentation.visible = true;
+    presentation.projected = presentation.animating = true;
+    presentation.bounds = prism::ipc::RectMessage({120, 90, 300, 180});
+    reply.window_presentations.push_back(presentation);
     const auto json = nlohmann::json::parse(nlohmann::json(reply).dump());
     assert(json.at("fps").get<double>() == 59.9);
+    const auto restored = json.get<prism::ipc::StatusReply>();
+    assert(restored.window_presentations.size() == 1);
+    const auto &window = restored.window_presentations.front();
+    assert(window.app_id == presentation.app_id && window.kind == "dialog");
+    assert(window.instance == 18 && window.modal && window.mapped && window.visible);
+    assert(!window.input_ready && window.projected && window.animating);
+    assert(window.bounds.x == 120 && window.bounds.y == 90 && window.bounds.width == 300 &&
+           window.bounds.height == 180);
 
     const prism::ipc::OutputModeMessage mode{1024, 600, 59.9, false, true};
     const auto output = nlohmann::json::parse(nlohmann::json(mode).dump());

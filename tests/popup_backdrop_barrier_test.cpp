@@ -69,6 +69,23 @@ void FirstPixelAndCheckedBaseline()
     assert(!fixture.Ready());
 }
 
+void DialogAlsoWaitsForCleanParentPixels()
+{
+    BarrierFixture fixture;
+    auto request =
+        std::make_shared<runtime::PopupSurfaceRequest>(*fixture.metadata.popup_surface_request);
+    request->kind = runtime::ChildSurfaceKind::Dialog;
+    fixture.metadata.popup_surface_request = std::move(request);
+    assert(fixture.Ready());
+    fixture.metadata.popup_surface_excluded = {};
+    assert(!fixture.Ready());
+    fixture.metadata.popup_surface_excluded = fixture.child;
+    auto fallback = std::make_shared<contracts::DisplayList>(*fixture.pixels.display_list);
+    fallback->commands.push_back(contracts::FillRect{{200, 150, 240, 180}, {32, 42, 65, 255}});
+    fixture.pixels.display_list = std::move(fallback);
+    assert(!fixture.Ready());
+}
+
 void RetiredChildAndUi()
 {
     {
@@ -207,6 +224,7 @@ void InvalidPixelBaselines()
 int main()
 {
     FirstPixelAndCheckedBaseline();
+    DialogAlsoWaitsForCleanParentPixels();
     RetiredChildAndUi();
     ParentConfigureAndResources();
     InvalidPixelBaselines();

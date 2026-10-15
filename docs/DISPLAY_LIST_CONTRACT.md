@@ -1,6 +1,6 @@
 # DisplayList 绘制契约
 
-`DisplayList` 是客户端进程内的有序命令序列。`window` 指明目标窗口，`generation` 是 Scene 提交序号；该 C++ 对象不是 IPC 格式。列表生成后，提交者应保持其内容不变，直到回放结束。
+`DisplayList` 是客户端进程内的有序绘制组合，可包含直接图元及 `PaintInstance` 不可变内容引用。`window` 指明目标窗口，`generation` 是 Scene 提交序号；该 C++ 对象不是 IPC 格式。列表生成后，提交者应保持其内容不变，直到回放结束。
 
 - 坐标使用窗口内逻辑像素，原点在左上，X 向右、Y 向下。矩形为 `x/y/width/height`；宽高非负。当前 CPU 与 GLES 回放都按目标画布的 1:1 坐标执行；窗口输出缩放由平台层负责，尚未纳入命令本身。
 - `Color` 是非预乘的 sRGB RGBA 字节；绘制采用 Skia 的 source-over 合成。回放开始时清为透明（RGBA 0），随后严格按命令顺序绘制。CPU BGRA8888 诊断目标与 GLES RGBA8888 输出均为预乘 alpha；颜色与 PNG 解码输入保持非预乘，由 Skia 转换。客户端默认不声明不透明区域，圆角之外可透出 compositor 的真实下层。图片支持 `fill/contain/cover`，采用线性采样；cover 在回放层按资源实际尺寸居中裁源，contain 居中留透明边。尚无九宫格和颜色空间转换选项。
@@ -66,3 +66,31 @@ opacity=1 使用普通 save，opacity=0 使用空 clip，两端不需要新建�
 描边宽度向内计算，阴影使用 Gaussian sigma。轮廓命令沿用变换、分组透明度与损伤
 语义；裁剪变化保守整帧修复。详细 API、二值几何、payload 及后续协议边界见
 [通用轮廓契约](SURFACE_CONTOUR_CONTRACT.md)。当前仅 C++ DrawList 可用，尚非 DSL 属性。
+
+
+## 不可变绘制内容与实例（2026-10-13）
+
+`PaintContent` 持有数字身份、真实绘制 revision、可选 local ink、有序命令和字体/图片
+依赖闭包，以 `shared_ptr<const PaintContent>` 发布。`PaintInstance` 包含内容强引用
+及有序外部 push scopes；回放按逆序自动关闭这些 scopes。内容内部 scopes 必须自平衡，
+不能 pop 调用者状态。同一内容可在一帧出现多次，每次都按所在顺序绘制。
+
+`PaintContentPool` 只在真实绘制 payload 或依赖身份/revision 改变时生成新内容；帧
+sequence、UI generation 和输入 enabled 不充当内容失效依据。资源闭包使用本地
+ResourceId，注册/上传版本仍按原资源所有者验证。旧帧强引用不被后续发布或退役修改。
+
+`PaintCommandView` 是验证、回放、资源及损伤消费者的公共有界顺序视图。视图不复制
+图元或 glyph 数组，输入帧及内容必须活得比视图久。空内容、非法身份、循环、深度/
+展开预算超限或局部 scope 失衡均拒绝。内容图的1024层预算与绘图 scope 的256层预算
+独立，组合层不消耗绘图栈；不允许由图结构绕过原始命令验证。
+
+`DisplayList` 同时承担 [内容复用设计](RETAINED_PAINT_DESIGN.md) 的 PaintFrame 职责；
+没有并行旧契约或 IPC 新版本。Scene/任务/popup 生产者已经统一组合内容引用；CPU/GLES
+仍可执行直绘。可选 local ink 未知时沿已有后端 bounds 分析，不凭节点矩形推断文字/阴影
+覆盖。B3 在 GLES Renderer 内提供默认关闭的严格隔离组缓存，资格、预算与回退见
+[B3 首轮规范](RETAINED_PAINT_DESIGN.md#11-b3-首轮严格策略2026-10-13)，不改变标准
+Wayland surface/WM 边界。
+
+`PaintCommandView::Instances()` 同时提供原始不可变实例的有序半开范围：`begin` 为外部
+push 前，`content_begin/content_end` 包围内容，`end` 为逆序 pop 后。重复/空实例保留
+各自范围；索引指向 `Commands()`，实例指针由原输入内容持有，生命周期规则相同。

@@ -45,6 +45,12 @@ static void handle_xdg_commit(wl_listener *listener, void *)
     item->server->HandleXdgCommit(item);
 }
 
+static void handle_xdg_set_parent(wl_listener *listener, void *)
+{
+    auto *view = WlContainerOf<WlrXdgView>(listener, offsetof(WlrXdgView, set_parent));
+    view->server->HandleXdgParentChanged(view);
+}
+
 void WlrServer::HandleNewXdgToplevel(struct wlr_xdg_toplevel *toplevel)
 {
     if (!toplevel || !windows_tree_) {
@@ -77,6 +83,7 @@ void WlrServer::HandleNewXdgToplevel(struct wlr_xdg_toplevel *toplevel)
     view->server = this;
     view->toplevel = toplevel;
     view->instance = instance;
+    view->authorized_instance = instance;
     view->pid = peer;
     view->shell_role = role;
     view->x = 0;
@@ -118,17 +125,30 @@ void WlrServer::HandleNewXdgToplevel(struct wlr_xdg_toplevel *toplevel)
     view->set_app_id.notify = handle_xdg_set_app_id;
     wl_signal_add(&toplevel->events.set_title, &view->set_title);
     wl_signal_add(&toplevel->events.set_app_id, &view->set_app_id);
+    view->set_parent.notify = handle_xdg_set_parent;
+    wl_signal_add(&toplevel->events.set_parent, &view->set_parent);
     PRISM_LOG_INFO("WLR-XDG", "New XDG toplevel registered: title='%s' app_id='%s'",
                    toplevel->title ? toplevel->title : "(untitled)",
                    toplevel->app_id ? toplevel->app_id : "(none)");
     PRISM_LOG_INFO("WLR-XDG", "Client pid=%d authorized shell role=%d", peer, view->shell_role);
     xdg_views_.push_back(std::move(view));
+    if (dialog_manager_) {
+        dialog_manager_->Attach(xdg_views_.back().get());
+    }
 }
 
 void WlrServer::HandleXdgMap(WlrXdgView *view)
 {
     view->mapped = true;
-    if (!view->shell_role && compositor_) {
+    if (!RefreshDialogRelation(view)) {
+        ArrangeXdgViews();
+        return;
+    }
+    if (view->modal && view->dialog_parent) {
+        CloseXdgPopups(view->dialog_parent);
+        CancelTouchesForSurface(view->dialog_parent->toplevel->base->surface);
+    }
+    if (!view->shell_role && !view->dialog && compositor_) {
         view->managed = compositor_->ManageNativeWindow(
             view->toplevel->app_id ? view->toplevel->app_id : "",
             view->toplevel->title ? view->toplevel->title : "", view->pid, view->instance);
@@ -146,8 +166,11 @@ void WlrServer::HandleXdgMap(WlrXdgView *view)
                                           view->toplevel->current.min_height);
         }
     }
-    NotifyView(view, launch::ControlType::Mapped);
+    if (!view->dialog) {
+        NotifyView(view, launch::ControlType::Mapped);
+    }
     ArrangeXdgViews();
+    ReconcileDialogPresentations();
     if (!view->shell_role) {
         FocusXdgView(view);
     } else {
@@ -160,6 +183,8 @@ void WlrServer::HandleXdgMap(WlrXdgView *view)
 
 void WlrServer::HandleXdgUnmap(WlrXdgView *view)
 {
+    CloseDialogPresentation(view);
+    CloseXdgDialogs(view);
     CloseXdgPopups(view);
     if (group_geometry_ && group_geometry_->ForView(view)) {
         group_geometry_.reset();
@@ -172,14 +197,18 @@ void WlrServer::HandleXdgUnmap(WlrXdgView *view)
         control_fade_->Reset(surface_effects_.get());
     }
 
-    layout_controls_.Revoke({view->instance});
+    if (!view->dialog) {
+        layout_controls_.Revoke({view->instance});
+    }
     if (dragged_xdg_view_ == view) {
         dragged_xdg_view_ = nullptr;
     }
     view->mapped = false;
     view->visible = false;
     HandleShellUnavailable(view->shell_role);
-    NotifyView(view, launch::ControlType::Unmapped);
+    if (!view->dialog) {
+        NotifyView(view, launch::ControlType::Unmapped);
+    }
     wlr_scene_node_set_enabled(&view->scene_tree->node, false);
     if (view->managed && compositor_) {
         compositor_->DestroyWindow(view->managed);
@@ -198,6 +227,8 @@ void WlrServer::HandleXdgUnmap(WlrXdgView *view)
 
 void WlrServer::HandleXdgDestroy(WlrXdgView *view)
 {
+    CloseDialogPresentation(view);
+    CloseXdgDialogs(view);
     CloseXdgPopups(view);
     if (group_geometry_ && group_geometry_->ForView(view)) {
         group_geometry_.reset();
@@ -205,7 +236,9 @@ void WlrServer::HandleXdgDestroy(WlrXdgView *view)
     if (surface_geometry_ && surface_geometry_->View() == view) {
         surface_geometry_.reset();
     }
-    layout_controls_.Revoke({view->instance});
+    if (!view->dialog) {
+        layout_controls_.Revoke({view->instance});
+    }
     if (dragged_xdg_view_ == view) {
         dragged_xdg_view_ = nullptr;
     }
@@ -230,7 +263,7 @@ void WlrServer::HandleXdgDestroy(WlrXdgView *view)
 
 void WlrServer::SetXdgFullscreen(WlrXdgView *view, bool enabled)
 {
-    if (!view || view->shell_role) {
+    if (!view || view->shell_role || view->dialog) {
         return;
     }
     if (view->fullscreen == enabled) {
@@ -293,6 +326,11 @@ void WlrServer::HandleXdgMaximize(WlrXdgView *view)
     if (!view || !view->toplevel || view->shell_role) {
         return;
     }
+    if (view->dialog) {
+        wlr_xdg_toplevel_set_maximized(view->toplevel, false);
+        wlr_xdg_toplevel_set_fullscreen(view->toplevel, false);
+        return;
+    }
     view->maximized = view->toplevel->requested.maximized;
     wlr_xdg_toplevel_set_maximized(view->toplevel, view->maximized);
     // Maximization keeps the existing tile: tiled clients cannot overlap their
@@ -344,7 +382,8 @@ void WlrServer::ArrangeXdgViews()
         }
     }
     for (auto &view : xdg_views_) {
-        if (view->shell_role == static_cast<int>(contracts::WindowRole::LayoutControls)) {
+        if (view->dialog ||
+            view->shell_role == static_cast<int>(contracts::WindowRole::LayoutControls)) {
             continue;
         }
         core::Rect bounds{};
@@ -423,6 +462,7 @@ void WlrServer::ArrangeXdgViews()
             }
         }
     }
+    ArrangeXdgDialogs();
     if (group_geometry_ && !group_geometry_->ValidTarget()) {
         group_geometry_.reset();
     }
@@ -444,6 +484,12 @@ void WlrServer::SynchronizeXdgFocus()
     }
     compositor_->SynchronizeFocus();
     const auto win = compositor_->GetTreeEngine().GetFocusedWindow();
+    if (focused_xdg_view_ && focused_xdg_view_->dialog && focused_xdg_view_->mapped &&
+        focused_xdg_view_->visible && focused_xdg_view_->dialog_parent &&
+        focused_xdg_view_->dialog_parent->managed == win) {
+        FocusXdgView(focused_xdg_view_);
+        return;
+    }
     for (auto &view : xdg_views_) {
         if (win && view->managed == win && view->visible) {
             FocusXdgView(view.get());
@@ -461,7 +507,12 @@ void WlrServer::SynchronizeXdgFocus()
 
 void WlrServer::FocusXdgView(WlrXdgView *view)
 {
-    if (!view || !view->mapped || view->shell_role || !view->managed) {
+    view = DialogFocusTarget(view);
+    if (!view || !view->mapped || view->shell_role || view->dialog_orphaned) {
+        return;
+    }
+    auto *owner = view->dialog ? view->dialog_parent : view;
+    if (!owner || !owner->managed) {
         return;
     }
     if (group_geometry_ && focused_xdg_view_ != view) {
@@ -470,14 +521,14 @@ void WlrServer::FocusXdgView(WlrXdgView *view)
     if (surface_geometry_ && surface_geometry_->View() != view) {
         surface_geometry_.reset();
     }
-    const auto node = compositor_->GetTreeEngine().FindViewForWindow(view->managed);
+    const auto node = compositor_->GetTreeEngine().FindViewForWindow(owner->managed);
     if (!node) {
         return;
     }
     // Activating an existing instance switches to its actual workspace.
     bool rearrange = node->GetWorkspace() != compositor_->GetTreeEngine().GetActiveWorkspace();
     for (auto &other : xdg_views_) {
-        if (other.get() == view || !other->managed || !other->fullscreen) {
+        if (other.get() == owner || !other->managed || !other->fullscreen) {
             continue;
         }
         const auto other_node = compositor_->GetTreeEngine().FindViewForWindow(other->managed);
@@ -488,7 +539,7 @@ void WlrServer::FocusXdgView(WlrXdgView *view)
             rearrange = true;
         }
     }
-    compositor_->GetTreeEngine().SetFocusedWindow(view->managed);
+    compositor_->GetTreeEngine().SetFocusedWindow(owner->managed);
     compositor_->SynchronizeFocus();
     if (rearrange) {
         ArrangeXdgViews();
@@ -502,6 +553,12 @@ void WlrServer::FocusXdgView(WlrXdgView *view)
     }
     focused_xdg_view_ = view;
     InvalidateLayoutSnapshot();
+    wlr_scene_node_raise_to_top(&owner->scene_tree->node);
+    for (const auto &dialog : xdg_views_) {
+        if (dialog->dialog_parent == owner && dialog->visible) {
+            wlr_scene_node_raise_to_top(&dialog->scene_tree->node);
+        }
+    }
     wlr_scene_node_raise_to_top(&view->scene_tree->node);
     if (changed) {
         InvalidateEffects();

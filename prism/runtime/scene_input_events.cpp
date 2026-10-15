@@ -283,7 +283,7 @@ InteractionResult Scene::DispatchInput(const contracts::WindowEvent &event,
     } else if (const auto *focus = std::get_if<contracts::FocusEvent>(&event)) {
         // Root and native popup share a Scene and seat. An internal keyboard
         // transfer in either direction must preserve its pointer capture.
-        if (!focus->focused && (!focus->internal_transfer || !HasPopupSurfaceAdoption())) {
+        if (!focus->focused && (!focus->internal_transfer || !HasPopupSurfacePresentation())) {
             CancelSeatInput(focus->source.seat);
         }
     } else if (std::holds_alternative<contracts::CloseRequestedEvent>(event)) {

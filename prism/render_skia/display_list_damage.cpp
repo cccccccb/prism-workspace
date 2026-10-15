@@ -1,3 +1,4 @@
+#include "prism/contracts/paint_content.hpp"
 #include "prism/runtime/buffer_damage.hpp"
 #include "render_geometry_p.hpp"
 #include <variant>
@@ -117,13 +118,19 @@ contracts::DamageRegion CompareDisplayListDamage(const contracts::DisplayList &p
                                                  const contracts::DisplayList &next, int width,
                                                  int height, const ResourceTable &resources)
 {
+    const contracts::PaintCommandView old_commands(previous);
+    const contracts::PaintCommandView new_commands(next);
+    if (old_commands.Commands().size() != new_commands.Commands().size()) {
+        return contracts::DamageRegion::Full();
+    }
+
     DamageTraversal old_state(width, height);
     DamageTraversal new_state(width, height);
     contracts::DamageRegion damage;
 
-    for (std::size_t i = 0; i < next.commands.size(); ++i) {
-        const auto &old = previous.commands[i];
-        const auto &current = next.commands[i];
+    for (std::size_t i = 0; i < new_commands.Commands().size(); ++i) {
+        const auto &old = *old_commands.Commands()[i];
+        const auto &current = *new_commands.Commands()[i];
         if (old.index() != current.index()) {
             return contracts::DamageRegion::Full();
         }

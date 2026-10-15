@@ -92,9 +92,11 @@ struct WlrXdgPopup;
 struct WlrKeyboardBinding;
 struct WlrTouchBinding;
 struct WlrPointerBinding;
+class XdgDialogManager;
 class SurfaceEffects;
 class SurfaceFade;
 class SurfaceGeometry;
+class SurfaceProjection;
 class GroupSurfaceGeometry;
 struct WlrSurfaceWatch;
 
@@ -239,6 +241,7 @@ public:
     void HandleXdgUnmap(WlrXdgView *view);
     void HandleXdgDestroy(WlrXdgView *view);
     void HandleXdgMaximize(WlrXdgView *view);
+    void HandleXdgParentChanged(WlrXdgView *view);
     void HandleKeyboardKey(WlrKeyboardBinding *binding, void *event);
     void HandleKeyboardModifiers(WlrKeyboardBinding *binding);
     void HandleKeyboardKeymap(WlrKeyboardBinding *binding);
@@ -331,6 +334,13 @@ private:
     void FocusXdgView(WlrXdgView *view);
     void ArrangeXdgViews();
     void SynchronizeXdgFocus();
+    friend class XdgDialogManager;
+    bool RefreshDialogRelation(WlrXdgView *view);
+    void ArrangeXdgDialogs();
+    void CloseXdgDialogs(WlrXdgView *parent);
+    WlrXdgView *ActiveModalDialog(WlrXdgView *parent) const;
+    WlrXdgView *DialogFocusTarget(WlrXdgView *view) const;
+    bool DialogInputAllowed(WlrXdgView *view) const;
     void SetXdgFullscreen(WlrXdgView *view, bool enabled);
     friend struct WlrXdgPopup;
     WlrXdgView *XdgOwner(wlr_surface *surface) const;
@@ -340,7 +350,7 @@ private:
     void RemoveXdgPopup(WlrXdgPopup *popup);
     void CloseXdgPopups(WlrXdgView *owner = nullptr);
     void RestorePopupFocus();
-    void UpdateXdgPointerFocus(uint32_t time_msec);
+    WlrXdgView *UpdateXdgPointerFocus(uint32_t time_msec);
     void AttachTouchDevice(wlr_touch *);
     void CancelTouchDevice(WlrTouchBinding *);
     void CancelTouchClient(wlr_seat_client *);
@@ -351,6 +361,14 @@ private:
     void InvalidateEffects();
     std::vector<SurfaceEffects::Target> PopupEffectTargets() const;
     bool UpdateSurfaceEffects();
+    void ReconcileDialogPresentations();
+    void CloseDialogPresentation(WlrXdgView *, bool exiting = true);
+    bool PrepareDialogPresentations();
+    void SubmitDialogPresentations(bool success);
+    bool DialogPresentationsNeedFrame() const noexcept;
+    bool DialogPresentationInputAllowed(WlrXdgView *) const;
+    void ClearDialogPresentations(bool forget = false);
+    void ReturnWindowToNative(WlrXdgView *);
 
     WlrServerSignals signals_{};
     std::shared_ptr<Compositor> compositor_;
@@ -419,7 +437,19 @@ private:
     std::vector<std::unique_ptr<WlrOutput>> outputs_;
     std::vector<std::unique_ptr<WlrXdgView>> xdg_views_;
     std::vector<std::unique_ptr<WlrXdgPopup>> xdg_popups_;
+    std::unique_ptr<XdgDialogManager> dialog_manager_;
     std::unique_ptr<SurfaceEffects> surface_effects_;
+    std::map<WlrXdgView *, std::unique_ptr<SurfaceProjection>> window_projections_;
+    std::map<WlrXdgView *, WlrXdgView *> presented_dialogs_;
+    std::set<WlrXdgView *> native_presentation_pending_;
+
+    struct DialogExit {
+        WlrXdgView *parent{};
+        std::unique_ptr<SurfaceProjection> projection;
+    };
+
+    std::vector<DialogExit> dialog_exits_;
+    std::uint64_t projection_theme_generation_{};
     std::map<wlr_surface *, std::unique_ptr<WlrSurfaceWatch>> surface_watches_;
     FrameWorkCounters frame_work_;
 

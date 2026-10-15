@@ -109,6 +109,9 @@ add_test(NAME notepad_file_work_test COMMAND notepad_file_work_test)
 set_tests_properties(notepad_file_work_test PROPERTIES TIMEOUT 30)
 
 if(TARGET prism_app_host_runtime)
+    add_executable(wm_theme_control_helper probes/wm_theme_control_helper.cpp)
+    target_link_libraries(wm_theme_control_helper PRIVATE prism_control prism_theme_compiler
+        nlohmann_json::nlohmann_json)
     add_executable(notepad_task_probe probes/notepad_task_probe.cpp
         ${VIRTUAL_INPUT_PROTOCOL_SOURCES})
     target_include_directories(notepad_task_probe PRIVATE "${VIRTUAL_INPUT_PROTOCOL_DIR}"
@@ -148,6 +151,16 @@ if(TARGET prism_music_module)
         $<TARGET_FILE:prism_music_module>)
     set_tests_properties(demo_player_work_test PROPERTIES TIMEOUT 25)
 endif()
+add_executable(paint_content_test paint_content_test.cpp)
+target_link_libraries(paint_content_test PRIVATE prism_display_list_contract)
+target_compile_options(paint_content_test PRIVATE -UNDEBUG)
+add_test(NAME paint_content_test COMMAND paint_content_test)
+
+add_executable(paint_scene_test paint_scene_test.cpp support/reference_display_list_builder.cpp)
+target_link_libraries(paint_scene_test PRIVATE prism_client_scene)
+target_compile_options(paint_scene_test PRIVATE -UNDEBUG)
+add_test(NAME paint_scene_test COMMAND paint_scene_test)
+
 add_executable(render_tree_test render_tree_test.cpp)
 target_link_libraries(render_tree_test PRIVATE prism_client_scene)
 add_test(NAME render_tree_test COMMAND render_tree_test)
@@ -208,7 +221,7 @@ if(TARGET prism_skia_raster)
     set_tests_properties(opacity_layer_bounds_test PROPERTIES TIMEOUT 30)
 
     add_executable(projective_paint_test projective_paint_test.cpp)
-    target_link_libraries(projective_paint_test PRIVATE prism_skia_raster prism_task_motion_core)
+    target_link_libraries(projective_paint_test PRIVATE prism_skia_raster)
     target_compile_options(projective_paint_test PRIVATE -UNDEBUG)
     add_test(NAME projective_paint_test COMMAND projective_paint_test)
     add_executable(skia_raster_test skia_raster_test.cpp)
@@ -254,6 +267,25 @@ if(TARGET prism_client_app)
 endif()
 
 if(TARGET prism_skia_gles)
+    add_executable(paint_cache_cost_probe probes/paint_cache_cost_probe.cpp)
+    target_link_libraries(paint_cache_cost_probe PRIVATE prism_skia_gles
+        prism_display_list_contract nlohmann_json::nlohmann_json)
+    target_compile_options(paint_cache_cost_probe PRIVATE -UNDEBUG)
+    add_executable(paint_layer_cache_test paint_layer_cache_test.cpp
+        support/paint_cache_snapshot_fault.cpp)
+    target_link_libraries(paint_layer_cache_test PRIVATE prism_skia_gles prism_display_list_contract)
+    target_include_directories(paint_layer_cache_test PRIVATE "${PRISM_SKIA_ROOT}")
+    target_link_options(paint_layer_cache_test PRIVATE
+        "LINKER:--wrap=_ZN15SkSpecialImages19MakeDeferredFromGpuEP18GrRecordingContextRK7SkIRectj18GrSurfaceProxyViewRK11GrColorInfoRK14SkSurfaceProps")
+    target_compile_options(paint_layer_cache_test PRIVATE -UNDEBUG)
+    add_test(NAME paint_layer_cache_test COMMAND paint_layer_cache_test)
+    set_tests_properties(paint_layer_cache_test PROPERTIES TIMEOUT 60)
+    add_executable(paint_graph_render_test paint_graph_render_test.cpp
+        support/reference_display_list_builder.cpp)
+    target_link_libraries(paint_graph_render_test PRIVATE prism_client_scene prism_skia_gles)
+    target_compile_options(paint_graph_render_test PRIVATE -UNDEBUG)
+    add_test(NAME paint_graph_render_test COMMAND paint_graph_render_test)
+    set_tests_properties(paint_graph_render_test PROPERTIES TIMEOUT 30)
     add_executable(skia_gles_parity_test skia_gles_parity_test.cpp)
     target_link_libraries(skia_gles_parity_test PRIVATE prism_skia_gles)
     add_test(NAME skia_gles_parity_test COMMAND skia_gles_parity_test)
@@ -310,6 +342,31 @@ target_include_directories(wayland_popup_client_test PRIVATE ${WAYLAND_SERVER_IN
 add_dependencies(wayland_popup_client_test prism_wayland_protocol_headers prism_surface_protocol)
 add_test(NAME wayland_popup_client_test COMMAND wayland_popup_client_test)
 set_tests_properties(wayland_popup_client_test PROPERTIES TIMEOUT 35)
+
+add_executable(child_surface_intent_test child_surface_intent_test.cpp)
+target_link_libraries(child_surface_intent_test PRIVATE prism_client_scene)
+target_include_directories(child_surface_intent_test PRIVATE "${CMAKE_SOURCE_DIR}/prism/runtime")
+add_test(NAME child_surface_intent_test COMMAND child_surface_intent_test)
+
+add_executable(dialog_surface_test dialog_surface_test.cpp)
+target_link_libraries(dialog_surface_test PRIVATE prism_client_scene)
+add_test(NAME dialog_surface_test COMMAND dialog_surface_test)
+
+add_executable(wayland_dialog_wm_test wayland_dialog_wm_test.cpp)
+target_link_libraries(wayland_dialog_wm_test PRIVATE prism_core prism_wayland_client)
+target_include_directories(wayland_dialog_wm_test PRIVATE "${CMAKE_BINARY_DIR}/prism/platform/wayland_client")
+add_test(NAME wayland_dialog_wm_test COMMAND wayland_dialog_wm_test)
+set_tests_properties(wayland_dialog_wm_test PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
+
+add_executable(wm_surface_projection_gpu_test wm_surface_projection_gpu_test.cpp)
+target_link_libraries(wm_surface_projection_gpu_test PRIVATE prism_core prism_wayland_client ${WAYLAND_CLIENT_LIBRARIES})
+target_include_directories(wm_surface_projection_gpu_test PRIVATE "${CMAKE_BINARY_DIR}/prism/platform/wayland_client")
+add_test(NAME wm_surface_projection_gpu_test COMMAND wm_surface_projection_gpu_test)
+set_tests_properties(wm_surface_projection_gpu_test PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 45 RUN_SERIAL TRUE)
+
+add_executable(wm_surface_projection_math_test wm_surface_projection_math_test.cpp)
+target_link_libraries(wm_surface_projection_math_test PRIVATE prism_contracts)
+add_test(NAME wm_surface_projection_math_test COMMAND wm_surface_projection_math_test)
 
 add_executable(wayland_popup_wm_test wayland_popup_wm_test.cpp)
 target_link_libraries(wayland_popup_wm_test PRIVATE prism_core prism_wayland_client)
@@ -898,31 +955,10 @@ target_link_libraries(task_presentation_test PRIVATE prism_task_presentation_cor
 target_compile_options(task_presentation_test PRIVATE -UNDEBUG -fno-access-control)
 add_test(NAME task_presentation_test COMMAND task_presentation_test)
 
-add_executable(task_motion_test task_motion_test.cpp)
-target_link_libraries(task_motion_test PRIVATE prism_task_motion_core)
-target_compile_options(task_motion_test PRIVATE -UNDEBUG -fno-access-control)
-add_test(NAME task_motion_test COMMAND task_motion_test)
-
-add_executable(scene_task_paint_test scene_task_paint_test.cpp)
-target_link_libraries(scene_task_paint_test PRIVATE prism_client_scene)
-target_compile_options(scene_task_paint_test PRIVATE -UNDEBUG)
-add_test(NAME scene_task_paint_test COMMAND scene_task_paint_test)
-
 add_executable(scene_owner_modal_motion_test scene_owner_modal_motion_test.cpp)
 target_link_libraries(scene_owner_modal_motion_test PRIVATE prism_client_scene prism_client_dsl)
 target_compile_options(scene_owner_modal_motion_test PRIVATE -UNDEBUG)
 add_test(NAME scene_owner_modal_motion_test COMMAND scene_owner_modal_motion_test)
-
-if(TARGET prism_skia_raster)
-    add_executable(task_opacity_composition_test task_opacity_composition_test.cpp)
-    target_link_libraries(task_opacity_composition_test PRIVATE prism_client_scene prism_task_presentation_core prism_skia_raster)
-    target_compile_options(task_opacity_composition_test PRIVATE -UNDEBUG)
-    add_test(NAME task_opacity_composition_test COMMAND task_opacity_composition_test)
-    add_executable(task_paint_composition_test task_paint_composition_test.cpp)
-    target_link_libraries(task_paint_composition_test PRIVATE prism_task_presentation_core prism_skia_raster)
-    target_compile_options(task_paint_composition_test PRIVATE -UNDEBUG)
-    add_test(NAME task_paint_composition_test COMMAND task_paint_composition_test)
-endif()
 
 add_executable(scene_owner_modal_test scene_owner_modal_test.cpp)
 target_link_libraries(scene_owner_modal_test PRIVATE prism_client_scene prism_client_dsl

@@ -35,6 +35,16 @@ std::shared_ptr<const InputSnapshot> Scene::CaptureInputSnapshot()
     return InputGeometry();
 }
 
+std::shared_ptr<const InputSnapshot> Scene::CaptureLayoutGeometrySnapshot()
+{
+    CaptureInputSnapshot();
+
+    auto snapshot = *input_snapshot_;
+    snapshot.scene = 0;
+    snapshot.version = 0;
+    return std::make_shared<const InputSnapshot>(std::move(snapshot));
+}
+
 void Scene::UpdateInputSnapshot()
 {
     if (!input_snapshot_dirty_) {
@@ -146,8 +156,8 @@ bool Scene::IsInteractive(contracts::NodeId id, const InputSnapshot *snapshot) c
     const auto *item =
         snapshot && snapshot->scene == input_scene_id_ ? snapshot->Find(id) : nullptr;
     const auto *node = Find(id);
-    if (HasPopupSurfaceAdoption() && !IsPopupInputSnapshot(snapshot) && node &&
-        DescendantOf(node, *Find(active_popup_))) {
+    if (HasPopupSurfacePresentation() && !IsPopupInputSnapshot(snapshot) && node &&
+        DescendantOf(node, *Find(NativeSurfaceRoot()))) {
         return false;
     }
     return CurrentOwnerModalSnapshot(snapshot) && snapshot->popup_token == PopupToken() && item &&

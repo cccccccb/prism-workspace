@@ -1,4 +1,5 @@
 #include "client_application_p.hpp"
+#include "prism/contracts/paint_content.hpp"
 #include <algorithm>
 #include <limits>
 #include <stdexcept>
@@ -22,6 +23,22 @@ bool SameImageUses(const std::shared_ptr<const std::vector<runtime::ImageVersion
 }
 } // namespace
 
+bool ClientApplication::Impl::HasActiveAnimations() const noexcept
+{
+    return scene && scene->HasActiveAnimations();
+}
+
+bool ClientApplication::Impl::AdvanceAnimations(std::uint64_t now)
+{
+    return scene && scene->AdvanceAnimations(now);
+}
+
+std::optional<std::uint64_t>
+ClientApplication::Impl::NextAnimationDeadlineNs(std::uint64_t now) const noexcept
+{
+    return scene ? scene->NextAnimationDeadlineNs(now) : std::nullopt;
+}
+
 bool ClientApplication::Impl::HasUnsubmittedPopupPixels() const noexcept
 {
     const auto next = queued_frame ? queued_frame->popup_surface_frame : nullptr;
@@ -33,17 +50,24 @@ bool ClientApplication::Impl::HasUnsubmittedPopupPixels() const noexcept
         return true;
     }
 
-    return next->ui != old->ui || next->worker != old->worker ||
-           next->identity.worker != old->identity.worker ||
-           next->identity.target != old->identity.target ||
-           next->identity.lifetime != old->identity.lifetime ||
-           next->identity.configure_generation != old->identity.configure_generation ||
-           next->resource_epoch != old->resource_epoch ||
-           next->plan->buffer_size.width != old->plan->buffer_size.width ||
-           next->plan->buffer_size.height != old->plan->buffer_size.height ||
-           next->plan->window_geometry != old->plan->window_geometry ||
-           next->plan->display_list->commands != old->plan->display_list->commands ||
-           !SameImageUses(next->image_uses, old->image_uses);
+    try {
+        return next->ui != old->ui || next->worker != old->worker ||
+               next->identity.worker != old->identity.worker ||
+               next->identity.target != old->identity.target ||
+               next->identity.lifetime != old->identity.lifetime ||
+               next->identity.configure_generation != old->identity.configure_generation ||
+               next->resource_epoch != old->resource_epoch ||
+               next->plan->buffer_size.width != old->plan->buffer_size.width ||
+               next->plan->buffer_size.height != old->plan->buffer_size.height ||
+               next->plan->window_geometry != old->plan->window_geometry ||
+               !contracts::SamePaintCommands(next->plan->display_list->commands,
+                                             old->plan->display_list->commands) ||
+               !SameImageUses(next->image_uses, old->image_uses);
+    } catch (...) {
+        // Equality is a scheduling hint. Invalid content or allocation failure
+        // must reach the normal submission failure path instead of terminating.
+        return true;
+    }
 }
 
 bool ClientApplication::Impl::HasUnsubmittedPixels() const noexcept
@@ -77,7 +101,7 @@ void ClientApplication::Impl::SyncAnimationSampling()
         pending_animation_finish_sequence.reset();
     } else {
         animation_deadline_ns.reset();
-        if (animation_worker_active && (HasUnsubmittedPixels() || HasPendingTaskMotionEndpoint())) {
+        if (animation_worker_active && (HasUnsubmittedPixels())) {
             pending_animation_finish_sequence = queued_frame->sequence;
             return;
         }
@@ -111,7 +135,7 @@ void ClientApplication::Impl::HandleFrameOpportunity(const runtime::FrameOpportu
     }
 
     PublishFramePacket();
-    auto frame = HasUnsubmittedPixels() || HasPendingTaskMotionEndpoint() ? queued_frame : nullptr;
+    auto frame = HasUnsubmittedPixels() ? queued_frame : nullptr;
     PushAnimationCommand(*bridge,
                          runtime::RenderCommand(runtime::AnswerFrameOpportunityCommand{
                              event.ui, event.worker, event.configure_count, event.id, frame}));

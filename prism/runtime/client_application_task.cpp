@@ -12,19 +12,12 @@ void ClientApplication::Impl::RevokeOwnerTaskScope()
         ClearOwnerConfirmation();
         ClearOwnerFilePanel();
         if (!owner_task_presentation.BeginClose(binding->presentation, scene->OwnerModalEpoch())) {
-            owner_task_paint.reset();
             owner_task_presentation.Interrupt(
                 binding->presentation, runtime::TaskPresentationInterruptReason::ScopeUnavailable);
         }
-        if (!ClosingOwnerTaskPaint()) {
-            owner_task_paint.reset();
-        }
-        BeginClosingOwnerTaskMotion();
         CollectGestureEvents();
         CollectControlEvents();
     } else if (binding) {
-        ResetOwnerTaskMotion();
-        owner_task_paint.reset();
         owner_task_presentation.Interrupt(
             binding->presentation, runtime::TaskPresentationInterruptReason::ScopeUnavailable);
     }
@@ -112,7 +105,14 @@ void ClientApplication::Impl::RetireOwnerTasks(runtime::TaskCancelReason reason)
 
 void ClientApplication::Impl::PublishOwnerTaskChange()
 {
-    ResetPopupSurface();
+    const bool keep_native =
+        scene && popup_configuration && popup_configuration->request &&
+        popup_configuration->request->kind == runtime::ChildSurfaceKind::Dialog &&
+        popup_configuration->request->popup_token == scene->NativeSurfaceToken() &&
+        popup_configuration->request->active_node == scene->NativeSurfaceRoot();
+    if (!keep_native) {
+        ResetPopupSurface();
+    }
     InvalidateQueuedFrame();
     PublishFramePacket();
     QueueRenderUpdate(true);
@@ -172,10 +172,8 @@ std::optional<runtime::TaskIdentity> ClientApplication::BeginOwnerTask(std::stri
 
     app.owner_task_scope =
         Impl::OwnerTaskScope{*identity, app.installed_ui, *token, root, *presentation};
-    app.owner_task_paint.reset();
-    app.ResetOwnerTaskMotion();
     try {
-        if (app.IsStandardOwnerTask() && !app.scene->SetOwnerModalInputReady(*token, false)) {
+        if (!app.scene->SetOwnerModalInputReady(*token, false)) {
             throw std::runtime_error("Task opening input gate unavailable");
         }
         app.PublishOwnerTaskChange();

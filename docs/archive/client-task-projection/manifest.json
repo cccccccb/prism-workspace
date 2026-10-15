@@ -1,0 +1,307 @@
+{
+  "scope": "Client task projection before WM migration; source reference only, not a standalone build or target test result",
+  "base_commit": "29fd20238f30acbae7c5e728a1adcac92a2541ae",
+  "files": [
+    {
+      "path": "docs/MOTION_PRESENTATION_SPEC.md",
+      "size": 27198,
+      "sha256": "106e210b65d034ffd055aaafc6a67871411424ffa45b76a76f5cbfdf122ee34f"
+    },
+    {
+      "path": "docs/OWNER_TASK_GEOMETRY_CONTRACT.md",
+      "size": 5639,
+      "sha256": "b80847df25cc82fbeaee1443a3a46e27cf600000e4cf374cc1ce2ce4bcb5963a"
+    },
+    {
+      "path": "docs/OWNER_TASK_MOTION_CONTRACT.md",
+      "size": 14645,
+      "sha256": "97d9c830a8492af01c6e57507bc782054e160a04eb4c93b5a7d7151e4b03a31b"
+    },
+    {
+      "path": "docs/OWNER_TASK_PROJECTIVE_CONTRACT.md",
+      "size": 8635,
+      "sha256": "39ee406ccb32b6b72f622a3d91e852b7e2bc175716a9df85b2f601153078b09f"
+    },
+    {
+      "path": "prism/contracts/display_list_validation.cpp",
+      "size": 7136,
+      "sha256": "8f08f199d21d896918ebdb728c014dd17e9f2a14064ad3aea3ebeb3108afbc81"
+    },
+    {
+      "path": "prism/contracts/motion.cpp",
+      "size": 2429,
+      "sha256": "4559ee497ad028dad7fe2bf7cbe2901680a15af5d4e905a5f46747958d244c14"
+    },
+    {
+      "path": "prism/contracts/paint_command_view.cpp",
+      "size": 6796,
+      "sha256": "ca59e148acfeef4c33cb50e19bd62ba9f021159729b6bfbf43b5969857d4cee2"
+    },
+    {
+      "path": "prism/contracts/theme.cpp",
+      "size": 16680,
+      "sha256": "575599f74c82a0baa138dd8c9c71fd716064bd20159549f0045b356e0d5247dc"
+    },
+    {
+      "path": "prism/include/prism/contracts/display_list.hpp",
+      "size": 6455,
+      "sha256": "ed0344d5300f91fbe1f91b5d7bc48ecfa360660e5dbc184f4e58a8cb72d28eb9"
+    },
+    {
+      "path": "prism/include/prism/contracts/motion.hpp",
+      "size": 1546,
+      "sha256": "af1ecfd7c3e5d4d3a3b2d472113c3128da8aab7aba0ea73ba461e70817963cb1"
+    },
+    {
+      "path": "prism/include/prism/runtime/dsl_domain_catalog.hpp",
+      "size": 2102,
+      "sha256": "1953e155590de7a1d8865a6ab29172fab61795bdf6e75ed4d0bac5ad8c133e6b"
+    },
+    {
+      "path": "prism/include/prism/runtime/frame_packet.hpp",
+      "size": 2947,
+      "sha256": "82451f98e7fcdb744301abd8f3d87f9585e0a12cd0c4d92acdeefa6a9bfb2016"
+    },
+    {
+      "path": "prism/include/prism/runtime/subtree_paint.hpp",
+      "size": 3675,
+      "sha256": "ec7da74a306dbd1726e3b7532c83812f6c2ee94a44cc9499ed50422d2c4dc62b"
+    },
+    {
+      "path": "prism/include/prism/runtime/task_motion.hpp",
+      "size": 3184,
+      "sha256": "c6a10bf5040a6fe53a0d8d01a7c4e646614f6688bb0cae681989f0e6a217970e"
+    },
+    {
+      "path": "prism/include/prism/runtime/task_paint.hpp",
+      "size": 2187,
+      "sha256": "5c071f92117860dc1cf5e890a40819e1de05eb34ccf2c4d2dfad20d6f3f52eb5"
+    },
+    {
+      "path": "prism/include/prism/runtime/task_presentation.hpp",
+      "size": 5811,
+      "sha256": "1831e869b317137919cf98b8a0524200e4642a68cab9573998fbb269816e68d5"
+    },
+    {
+      "path": "prism/include/prism/sdk/client_application.hpp",
+      "size": 11444,
+      "sha256": "8bffd9538b8dd6187e50b597e9f008f1e7f2ebec1a02a2c6a2776b3ab4863a39"
+    },
+    {
+      "path": "prism/render_skia/display_list_damage.cpp",
+      "size": 6459,
+      "sha256": "f41f4da34b8594d034d0f5c96fc07fc62caca0c8f6ad98b3968466bc031cea5c"
+    },
+    {
+      "path": "prism/render_skia/opacity_layers.cpp",
+      "size": 8538,
+      "sha256": "c8a0ddf94125e24045ad7686d16b338de7d74ee764eca4b19c032444982c29f9"
+    },
+    {
+      "path": "prism/render_skia/paint_layer_plan.cpp",
+      "size": 10382,
+      "sha256": "46a9bf9a7f78c94ed473e0c0e31f3b94f1b680f229891a2c497e45020e79fe35"
+    },
+    {
+      "path": "prism/render_skia/paint_replay.cpp",
+      "size": 9371,
+      "sha256": "a6d8ff325c1fdbcaeb63436703d5f96bed115ea87d7497787855a5b0838606a3"
+    },
+    {
+      "path": "prism/render_skia/render_geometry.cpp",
+      "size": 8700,
+      "sha256": "bf8aa67c3e08509aa24cb474e0b35e6ab4c33777892c743af989606d168ac1c9"
+    },
+    {
+      "path": "prism/render_skia/render_geometry_p.hpp",
+      "size": 1359,
+      "sha256": "3dd12d98d435a37722e5da8332c30747e2b97c6cd19eec5bb4791569e7621dea"
+    },
+    {
+      "path": "prism/runtime/client_application.cpp",
+      "size": 16102,
+      "sha256": "506d6f84cb11bec7093950a81df57e7bf8bd2b3fef6e3c2e3d69e43b877ed01f"
+    },
+    {
+      "path": "prism/runtime/client_application_animation.cpp",
+      "size": 6442,
+      "sha256": "dd3f0e7f44c14aaa6383411aa00c4e98b1ff45cc0bebc77c4f93e23a338b5d3e"
+    },
+    {
+      "path": "prism/runtime/client_application_frame.cpp",
+      "size": 7739,
+      "sha256": "7b1896e0dc87ab6f50291077a75b11ba671f234e4dc6e0dc9deea338d406e135"
+    },
+    {
+      "path": "prism/runtime/client_application_p.hpp",
+      "size": 15742,
+      "sha256": "f35feda4c1811ff72a030f26260848c7fad95248ff01f5ff6b41cb1fe2b79262"
+    },
+    {
+      "path": "prism/runtime/client_application_render.cpp",
+      "size": 13381,
+      "sha256": "e130dc8fb6f4f6ab78d08e8351af0e6331761c111c36198ba92794f5073ee0ff"
+    },
+    {
+      "path": "prism/runtime/client_application_task.cpp",
+      "size": 9711,
+      "sha256": "95cfd843f26a96a6f24c249b067bcbbdbc777d5a8c4fdc4f0f54734bd7b4824b"
+    },
+    {
+      "path": "prism/runtime/client_application_task_motion.cpp",
+      "size": 7118,
+      "sha256": "93d7410ebe878c5372a326d32e2767b8740c24d328547f9b860cb6294f5c00fc"
+    },
+    {
+      "path": "prism/runtime/client_application_task_motion_frame.cpp",
+      "size": 5567,
+      "sha256": "3109e5e963a813693a0ded3fa595945542e571eedf94268f25e5f0f714e35759"
+    },
+    {
+      "path": "prism/runtime/client_application_task_motion_p.hpp",
+      "size": 740,
+      "sha256": "225dd319e02539463c2c5139d1f563ced7789599537eab43ed16f7b4410b0638"
+    },
+    {
+      "path": "prism/runtime/client_application_task_paint.cpp",
+      "size": 5140,
+      "sha256": "b6698bdcb17f285f5c11fd8f602aa87911619c358318a1b73552f12a6345a376"
+    },
+    {
+      "path": "prism/runtime/client_application_task_presentation.cpp",
+      "size": 6974,
+      "sha256": "71536427c1fb36425656c6844f74234677a76f114454f927320ac6aa7c2cd5d3"
+    },
+    {
+      "path": "prism/runtime/dsl_standard_motion.cpp",
+      "size": 4562,
+      "sha256": "bba7397f11c484f93cd5a402249e377231bdceada4573d3fc40265576e99eecb"
+    },
+    {
+      "path": "prism/runtime/task_motion.cpp",
+      "size": 4361,
+      "sha256": "2280f946dc86f27665f6a24eeefdea381cd6128cbe1eb8f65bb28d856de55491"
+    },
+    {
+      "path": "prism/runtime/task_paint.cpp",
+      "size": 2985,
+      "sha256": "e49506fbfa6b2c1edd0a6b6d75a2b2bdb49d61115c2004942586b9fea7bc4129"
+    },
+    {
+      "path": "prism/runtime/task_presentation.cpp",
+      "size": 8355,
+      "sha256": "223046abb0254e63f7369cba03771f3be0aa2f14d164a725b7e11871a4dd2f7d"
+    },
+    {
+      "path": "prism/theme/motion_domain.cpp",
+      "size": 6237,
+      "sha256": "5c7a6616e676851212ff77edd5f66cb5d7d386a7a591dda9141df28c23bb8529"
+    },
+    {
+      "path": "resources/motions/prism/motion.prism",
+      "size": 1080,
+      "sha256": "3d95f9c542c9fa351c707ca1315ae04eb179e2ec5a29505b58cdf151ccec2b51"
+    },
+    {
+      "path": "resources/motions/subtle/motion.prism",
+      "size": 1079,
+      "sha256": "42a385726b103eed5ae5400add58182c6d7d944e7b822b9f348406fa37508a25"
+    },
+    {
+      "path": "tests/client_owner_file_panel_test.cpp",
+      "size": 18972,
+      "sha256": "f3ef1ea0026aad9da33e07dc81c8bad85fb1f6b24fe44c9841b5d85ae169b605"
+    },
+    {
+      "path": "tests/client_owner_task_motion_test.cpp",
+      "size": 44320,
+      "sha256": "28112b4ce9439c38319faaa730f9413357e180a296480e07ecd1dabd53fca37e"
+    },
+    {
+      "path": "tests/client_owner_task_paint_test.cpp",
+      "size": 29671,
+      "sha256": "fbe1dc051509f062a8ca4c4aecfaa0968f08cfa51a4227f8072342205b1a8259"
+    },
+    {
+      "path": "tests/client_owner_task_presentation_test.cpp",
+      "size": 30776,
+      "sha256": "e2480b1fdaa3566f737bacbb57eb212d6913bf09036f4235efe892cb1a94fedb"
+    },
+    {
+      "path": "tests/dsl_motion_domain_test.cpp",
+      "size": 15004,
+      "sha256": "2eff3302eb185d3bae646f271248782632feceb3a75e1051fa2c004d696adb6b"
+    },
+    {
+      "path": "tests/motion_contract_test.cpp",
+      "size": 10010,
+      "sha256": "eb51daa9036cc73b469e0fdd898be436d176825b8415fe1f72c1d43aab02b63a"
+    },
+    {
+      "path": "tests/opacity_layer_bounds_test.cpp",
+      "size": 19012,
+      "sha256": "77e4cb6d051f547ba2b3835de14eaf490f2fef1d794af54e3ee2d1ad40d2a1cc"
+    },
+    {
+      "path": "tests/paint_content_test.cpp",
+      "size": 16659,
+      "sha256": "e6295e860bdee8d9e91f81b243de943d4ae3a11822f866ddebbb3aef1437d5fb"
+    },
+    {
+      "path": "tests/paint_graph_render_test.cpp",
+      "size": 9628,
+      "sha256": "50804106608c6fb9d018b760fbca06653f0de1bf6d1d077065bcf0646dd4fa9e"
+    },
+    {
+      "path": "tests/paint_layer_cache_test.cpp",
+      "size": 39174,
+      "sha256": "fa265dd155e254b45f3b6658ba1c5e2934a7175f0b0f412e46ac2e9a0e33b785"
+    },
+    {
+      "path": "tests/paint_scene_test.cpp",
+      "size": 10726,
+      "sha256": "9793d9b0470751ab65d8ad0e6f3df21bfb09efdf01f471c78586563f498d9272"
+    },
+    {
+      "path": "tests/probes/notepad_task_probe.cpp",
+      "size": 52765,
+      "sha256": "fd9300f71e0c53143f152eb3bd82ef077fc47526e30b95aad36ce259605af24f"
+    },
+    {
+      "path": "tests/probes/owner_task_provider_probe.cpp",
+      "size": 71774,
+      "sha256": "e1db3948c1fb2d727f921aebe0c51eef9c2d8f7baba5d19da6caa6e41df418d6"
+    },
+    {
+      "path": "tests/projective_paint_test.cpp",
+      "size": 9421,
+      "sha256": "0fe07b59e7adaf28c52865ed5121b7b866453d83d436fde6c741757974294ea4"
+    },
+    {
+      "path": "tests/skia_gles_parity_test.cpp",
+      "size": 18618,
+      "sha256": "8f22f418d2d13e6b38991df66ef8456bbb79caf8e00b69d521467fcb348d7de2"
+    },
+    {
+      "path": "tests/task_motion_test.cpp",
+      "size": 20374,
+      "sha256": "254118f4ccf468576300000e441e8fc000fa586fead76e505d8d9298b896a53a"
+    },
+    {
+      "path": "tests/task_opacity_composition_test.cpp",
+      "size": 23003,
+      "sha256": "4a9149069dafb06a97baadf589170c837af3a02f1afa4e6f46b90e1cebd14ec7"
+    },
+    {
+      "path": "tests/task_paint_composition_test.cpp",
+      "size": 5867,
+      "sha256": "022d20940533cf9c41186d381354a84f3ba0038a9ccee72b217cf8761d584f34"
+    },
+    {
+      "path": "tests/task_presentation_test.cpp",
+      "size": 31298,
+      "sha256": "df71cced1d5a7b4dc23cbd6ea5475d409b39ca10b5a84a8cc68dfbb2089c6134"
+    }
+  ],
+  "archive_sha256": "024a1df90164d0a1ddede41d034c0ee81f02a2d2dc296a7172d679fcaa2bf173"
+}

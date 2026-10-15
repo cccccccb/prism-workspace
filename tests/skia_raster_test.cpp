@@ -3,6 +3,7 @@
 #include "prism/runtime/png_codec.hpp"
 #include "prism/runtime/scene.hpp"
 #include "prism/runtime/text_shaper.hpp"
+#include "support/paint_commands.hpp"
 #include <cassert>
 #include <cmath>
 #include <cstddef>
@@ -67,7 +68,7 @@ int main()
     assert(pixels[static_cast<int>(card.y) * 120] ==
            0xFF102030);               // rounded corner remains background
     assert(pixels[90] == 0xFFFF0000); // PNG resource reached Skia drawImageRect
-    auto alternate = *list;
+    auto alternate = prism::tests::ExpandedPaintList(*list);
     for (auto &command : alternate.commands) {
         if (auto *run = std::get_if<prism::contracts::DrawGlyphRun>(&command)) {
             run->font = alternate_font;
@@ -83,7 +84,7 @@ int main()
         }
     }
     assert(!renderer.Render(missing_font, pixels.data(), 120, 80, 120 * 4));
-    auto missing_image = *list;
+    auto missing_image = prism::tests::ExpandedPaintList(*list);
     for (auto &command : missing_image.commands) {
         if (auto *image_command = std::get_if<prism::contracts::DrawImage>(&command)) {
             image_command->image = prism::contracts::ResourceId{998};

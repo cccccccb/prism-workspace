@@ -33,6 +33,10 @@ struct PopupSurfacePrepared {
     bool layout_reused{};
 };
 
+contracts::LogicalRect DialogSurfaceBounds(const SceneSnapshot &, contracts::NodeId);
+contracts::LogicalRect DialogSurfacePaintBounds(const SceneSnapshot &, contracts::NodeId);
+bool DialogSurfaceNodeHasContent(const SnapshotNode &) noexcept;
+
 void ApplyPopupControlVisuals(SceneSnapshot &, const PopupSurfaceSource &);
 std::shared_ptr<const InputSnapshot> PreparePopupInput(const SceneSnapshot &,
                                                        const PopupSurfaceSource &,

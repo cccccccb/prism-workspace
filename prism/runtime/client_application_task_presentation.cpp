@@ -30,8 +30,6 @@ ClientApplication::OwnerTaskPresentation() const noexcept
 void ClientApplication::Impl::InterruptOwnerTaskPresentation(
     runtime::TaskPresentationInterruptReason reason)
 {
-    owner_task_paint.reset();
-    ResetOwnerTaskMotion();
     if (const auto state = owner_task_presentation.Current();
         state && state->phase != runtime::TaskPresentationPhase::Closed) {
         owner_task_presentation.Interrupt(state->identity, reason);
@@ -41,14 +39,12 @@ void ClientApplication::Impl::InterruptOwnerTaskPresentation(
 void ClientApplication::Impl::InvalidateOwnerTaskPresentation(
     runtime::TaskPresentationInterruptReason reason)
 {
-    owner_task_paint.reset();
     const auto state = owner_task_presentation.Current();
     if (!state || state->phase == runtime::TaskPresentationPhase::Closed) {
         return;
     }
 
     if (state->phase == runtime::TaskPresentationPhase::Closing) {
-        ResetOwnerTaskMotion();
         owner_task_presentation.Interrupt(state->identity, reason);
         return;
     }
@@ -59,7 +55,6 @@ void ClientApplication::Impl::InvalidateOwnerTaskPresentation(
         CancelCurrentOwnerTask(runtime::TaskCancelReason::ScopeUnavailable);
         throw std::overflow_error("Task presentation projection exhausted");
     }
-    FallBackOwnerTaskMotion();
 }
 
 void ClientApplication::Impl::CaptureOwnerTaskPresentation(runtime::FramePacket &packet)
@@ -87,12 +82,8 @@ void ClientApplication::Impl::CaptureOwnerTaskPresentation(runtime::FramePacket 
         PresentationBinding(packet, closing ? 0 : owner_task_scope->token,
                             closing ? contracts::NodeId{} : owner_task_scope->root);
     packet.task_presentation = owner_task_presentation.Publish(
-        state->identity, binding, packet.sequence,
-        packet.task_motion ? packet.task_motion->sample.kind
-                           : runtime::TaskPresentationSampleKind::Terminal);
+        state->identity, binding, packet.sequence, runtime::TaskPresentationSampleKind::Terminal);
     if (!packet.task_presentation) {
-        ResetOwnerTaskMotion();
-        owner_task_paint.reset();
         owner_task_presentation.Interrupt(
             state->identity, runtime::TaskPresentationInterruptReason::ScopeUnavailable);
         throw std::runtime_error("Task presentation frame could not be published");
@@ -152,11 +143,8 @@ void ClientApplication::Impl::AdoptOwnerTaskPresentation(const runtime::FramePac
     const auto binding =
         PresentationBinding(packet, closing ? 0 : owner_task_scope->token,
                             closing ? contracts::NodeId{} : owner_task_scope->root);
-    if (binding == stamp.binding && MatchesOwnerTaskMotionFrame(packet) &&
-        owner_task_presentation.Adopt(stamp)) {
-        AdoptOwnerTaskMotion(packet);
-        AdoptOwnerTaskPaint(packet);
-        if (owner_task_scope && IsStandardOwnerTask() &&
+    if (binding == stamp.binding && owner_task_presentation.Adopt(stamp)) {
+        if (owner_task_scope &&
             owner_task_presentation.Current()->phase == runtime::TaskPresentationPhase::Open) {
             scene->SetOwnerModalInputReady(owner_task_scope->token, true);
         }

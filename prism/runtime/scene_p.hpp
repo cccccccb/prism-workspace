@@ -162,7 +162,7 @@ struct Scene::PopupSurfaceAdoption {
 struct Scene::OwnerModalState {
     contracts::NodeId root;
     contracts::NodeId return_region;
-    std::uint64_t token{}, seat{};
+    std::uint64_t token{}, surface_token{}, seat{};
     bool input_ready{true};
     std::vector<InputState::Focus> focus;
 };

@@ -1,0 +1,372 @@
+#include "prism/contracts/display_list_validation.hpp"
+#include "prism/contracts/paint_content.hpp"
+#include <cassert>
+#include <cstdint>
+#include <iostream>
+#include <limits>
+#include <memory>
+#include <stdexcept>
+#include <utility>
+#include <vector>
+
+namespace {
+using namespace prism::contracts;
+
+template <typename Error = std::invalid_argument, typename Callable> void Rejects(Callable call)
+{
+    bool rejected = false;
+    try {
+        call();
+    } catch (const Error &) {
+        rejected = true;
+    }
+    assert(rejected);
+}
+
+DrawCommand Fill(std::uint8_t red = 20)
+{
+    return FillRect{{1, 2, 30, 40}, {red, 30, 40, 255}};
+}
+
+DisplayList Frame(std::vector<DrawCommand> commands)
+{
+    return {{1}, 1, std::move(commands)};
+}
+
+std::shared_ptr<PaintContent> Manual(std::uint64_t value, std::vector<DrawCommand> commands)
+{
+    auto content = std::make_shared<PaintContent>();
+    content->id = {999, value};
+    content->revision = 1;
+    content->commands = std::move(commands);
+    return content;
+}
+
+void IdentityAndLifetime()
+{
+    PaintContentPool producer;
+    PaintContentPool independent;
+    const auto id = producer.Reserve();
+    const auto other_id = independent.Reserve();
+    assert(id.producer != other_id.producer && id.value == other_id.value && id.value != 0);
+
+    const auto first = producer.Publish(id, {Fill()});
+    const auto same = producer.Publish(id, {Fill()});
+    assert(first == same && first->revision == 1 && first->id == id);
+    const auto changed = producer.Publish(id, {Fill(21)});
+    assert(changed != first && changed->id == first->id && changed->revision == 2);
+    assert(std::get<FillRect>(first->commands[0]).color.r == 20);
+    assert(std::get<FillRect>(changed->commands[0]).color.r == 21);
+
+    const auto ink = producer.Publish(id, {Fill(21)}, LogicalRect{1, 2, 30, 40});
+    assert(ink->revision == 3 && ink->local_ink == (LogicalRect{1, 2, 30, 40}));
+    assert(producer.Publish(id, {Fill(21)}, LogicalRect{1, 2, 30, 40}) == ink);
+
+    auto old_frame = Frame({PaintInstance{ink, {}}});
+    auto next_frame = old_frame;
+    next_frame.generation = 200;
+    assert(SamePaintCommands(old_frame.commands, next_frame.commands));
+    const auto independent_value = independent.Publish(other_id, {Fill(21)});
+    assert(SamePaintCommands(old_frame.commands,
+                             Frame({PaintInstance{independent_value, {}}}).commands));
+    assert(!(PaintInstance{ink, {}} == PaintInstance{independent_value, {}}));
+
+    producer.Retire(id);
+    Rejects([&] { producer.Publish(id, {Fill()}); });
+    Rejects([&] { producer.Retire(id); });
+    const auto replacement = producer.Reserve();
+    assert(replacement.producer == id.producer && replacement.value > id.value);
+    ValidateDisplayList(old_frame);
+    assert(PaintCommandView(old_frame).Commands().size() == 1);
+}
+
+void ChildRevisionAndOrder()
+{
+    PaintContentPool pool;
+    const auto child_id = pool.Reserve();
+    const auto sibling_id = pool.Reserve();
+    const auto parent_id = pool.Reserve();
+    const auto child = pool.Publish(child_id, {Fill(10)});
+    const auto sibling = pool.Publish(sibling_id, {Fill(20)});
+    const auto parent =
+        pool.Publish(parent_id, {PaintInstance{child, {}}, PaintInstance{sibling, {}}});
+    assert(pool.Publish(parent_id, {PaintInstance{child, {}}, PaintInstance{sibling, {}}}) ==
+           parent);
+
+    const auto next_child = pool.Publish(child_id, {Fill(11)});
+    const auto next_parent =
+        pool.Publish(parent_id, {PaintInstance{next_child, {}}, PaintInstance{sibling, {}}});
+    assert(next_parent->revision == parent->revision + 1);
+    assert(std::get<PaintInstance>(parent->commands[0]).content == child);
+    assert(pool.Publish(parent_id, next_parent->commands) == next_parent);
+    assert(!SamePaintCommands(parent->commands, next_parent->commands));
+
+    const auto ordered =
+        pool.Publish(parent_id, {PaintInstance{sibling, {}}, PaintInstance{next_child, {}}});
+    assert(ordered->revision == next_parent->revision + 1);
+    assert(!SamePaintCommands(ordered->commands, next_parent->commands));
+    const auto scoped = pool.Publish(
+        parent_id, {PaintInstance{sibling, {PushOpacity{0.5}}}, PaintInstance{next_child, {}}});
+    assert(scoped->revision == ordered->revision + 1);
+    const auto scope_reordered =
+        pool.Publish(parent_id, {PaintInstance{sibling, {PushTransform{}, PushOpacity{0.5}}},
+                                 PaintInstance{next_child, {}}});
+    assert(scope_reordered->revision == scoped->revision + 1);
+    assert(pool.Publish(parent_id, scope_reordered->commands) == scope_reordered);
+}
+
+void ScopeOrderAndLeafReferences()
+{
+    PaintContentPool pool;
+    DrawGlyphRun glyphs;
+    glyphs.font = {7};
+    glyphs.glyphs.assign(1000, {42, {4, 16}});
+    const auto leaf = pool.Publish(pool.Reserve(), {std::move(glyphs)});
+    const PaintInstance instance{
+        leaf,
+        {PushTransform{{1, 0, 3, 0, 1, 4}}, PushOpacity{0.5}, PushClipRect{{0, 0, 100, 100}}}};
+    auto frame = Frame({Fill(), instance, Fill(30), instance});
+    ValidateDisplayList(frame);
+    const PaintCommandView view(frame);
+    const auto commands = view.Commands();
+    assert(commands.size() == 16 && commands[0] == &frame.commands[0]);
+    assert(std::holds_alternative<PushTransform>(*commands[1]));
+    assert(std::holds_alternative<PushOpacity>(*commands[2]));
+    assert(std::holds_alternative<PushClipRect>(*commands[3]));
+    assert(commands[4] == &leaf->commands[0] && commands[12] == &leaf->commands[0]);
+    assert(std::get<DrawGlyphRun>(*commands[4]).glyphs.data() ==
+           std::get<DrawGlyphRun>(leaf->commands[0]).glyphs.data());
+    assert(std::holds_alternative<PopClip>(*commands[5]));
+    assert(std::holds_alternative<PopOpacity>(*commands[6]));
+    assert(std::holds_alternative<PopTransform>(*commands[7]));
+    assert(commands[8] == &frame.commands[2]);
+
+    const std::vector<DrawCommand> expected{Fill(),
+                                            PushTransform{{1, 0, 3, 0, 1, 4}},
+                                            PushOpacity{0.5},
+                                            PushClipRect{{0, 0, 100, 100}},
+                                            leaf->commands[0],
+                                            PopClip{},
+                                            PopOpacity{},
+                                            PopTransform{},
+                                            Fill(30),
+                                            PushTransform{{1, 0, 3, 0, 1, 4}},
+                                            PushOpacity{0.5},
+                                            PushClipRect{{0, 0, 100, 100}},
+                                            leaf->commands[0],
+                                            PopClip{},
+                                            PopOpacity{},
+                                            PopTransform{}};
+    assert(SamePaintCommands(frame.commands, expected));
+
+    PaintCommandView moved(frame);
+    const auto *push = moved.Commands()[1];
+    PaintCommandView destination(std::move(moved));
+    assert(destination.Commands()[1] == push && moved.Commands().empty());
+}
+
+void ResourceClosure()
+{
+    PaintContentPool pool;
+    const auto image_child =
+        pool.Publish(pool.Reserve(), {DrawImage{{9}, {0, 0, 20, 20}, ImageFit::Fill},
+                                      DrawImage{{3}, {0, 0, 10, 10}, ImageFit::Cover}});
+    const auto font_child =
+        pool.Publish(pool.Reserve(), {DrawGlyphRun{{8}, {{40, {2, 12}}}, {1, 2, 3, 255}, 14},
+                                      DrawGlyphRun{{2}, {}, {1, 2, 3, 255}, 16}});
+    const auto root =
+        pool.Publish(pool.Reserve(), {PaintInstance{image_child, {}}, PaintInstance{font_child, {}},
+                                      PaintInstance{image_child, {PushOpacity{0}}}});
+    assert(root->images == (std::vector<ResourceId>{{3}, {9}}));
+    assert(root->fonts == (std::vector<ResourceId>{{2}, {8}}));
+    const auto frame = Frame({PaintInstance{root, {}}});
+    pool.Retire(image_child->id);
+    pool.Retire(font_child->id);
+    pool.Retire(root->id);
+    ValidateDisplayList(frame);
+    assert(PaintCommandView(frame).Commands().size() == 8);
+}
+
+void CheckRange(const PaintInstanceRange &range, const PaintInstance *instance, std::size_t begin,
+                std::size_t content_begin, std::size_t content_end, std::size_t end)
+{
+    assert(range.instance == instance && range.begin == begin &&
+           range.content_begin == content_begin && range.content_end == content_end &&
+           range.end == end);
+}
+
+void InstanceRanges()
+{
+    PaintContentPool pool;
+    const auto leaf =
+        pool.Publish(pool.Reserve(), {DrawGlyphRun{{7}, {{42, {4, 16}}}, {20, 30, 40, 255}, 14}});
+    const auto empty = pool.Publish(pool.Reserve(), {});
+    const auto branch = pool.Publish(
+        pool.Reserve(),
+        {Fill(10), PaintInstance{leaf, {PushTransform{{1, 0, 3, 0, 1, 4}}, PushOpacity{0.5}}},
+         PaintInstance{empty, {}}, Fill(11)});
+    const auto frame =
+        Frame({Fill(9), PaintInstance{branch, {PushClipRect{{0, 0, 100, 100}}, PushOpacity{0.75}}},
+               PaintInstance{branch, {}}});
+    PaintCommandView view(frame);
+    const auto ranges = view.Instances();
+    const auto commands = view.Commands();
+    assert(commands.size() == 19 && ranges.size() == 6);
+
+    const auto *first = std::get_if<PaintInstance>(&frame.commands[1]);
+    const auto *second = std::get_if<PaintInstance>(&frame.commands[2]);
+    const auto *nested = std::get_if<PaintInstance>(&branch->commands[1]);
+    const auto *blank = std::get_if<PaintInstance>(&branch->commands[2]);
+    CheckRange(ranges[0], first, 1, 3, 10, 12);
+    CheckRange(ranges[1], nested, 4, 6, 7, 9);
+    CheckRange(ranges[2], blank, 9, 9, 9, 9);
+    CheckRange(ranges[3], second, 12, 12, 19, 19);
+    CheckRange(ranges[4], nested, 13, 15, 16, 18);
+    CheckRange(ranges[5], blank, 18, 18, 18, 18);
+    assert(commands[6] == &leaf->commands[0] && commands[15] == commands[6]);
+    assert(std::get<DrawGlyphRun>(*commands[6]).glyphs.data() ==
+           std::get<DrawGlyphRun>(leaf->commands[0]).glyphs.data());
+    assert(std::holds_alternative<PushClipRect>(*commands[ranges[0].begin]));
+    assert(std::holds_alternative<PopClip>(*commands[ranges[0].end - 1]));
+    assert(std::holds_alternative<PushTransform>(*commands[ranges[1].begin]));
+    assert(std::holds_alternative<PopTransform>(*commands[ranges[1].end - 1]));
+
+    PaintCommandView moved(std::move(view));
+    assert(view.Instances().empty() && moved.Instances().data() == ranges.data());
+    PaintCommandView assigned(frame);
+    assigned = std::move(moved);
+    assert(moved.Instances().empty() && assigned.Instances().data() == ranges.data());
+    CheckRange(assigned.Instances()[4], nested, 13, 15, 16, 18);
+
+    const auto flat = Frame({Fill()});
+    assert(PaintCommandView(flat).Instances().empty());
+    const auto blank_frame = Frame({PaintInstance{empty, {PushOpacity{0.5}}}});
+    const PaintCommandView blank_view(blank_frame);
+    assert(blank_view.Commands().size() == 2 && blank_view.Instances().size() == 1);
+    CheckRange(blank_view.Instances()[0], std::get_if<PaintInstance>(&blank_frame.commands[0]), 0,
+               1, 1, 2);
+}
+
+void InvalidGraphAndLocalScopes()
+{
+    Rejects([] { PaintCommandView(Frame({PaintInstance{}})); });
+    auto bad = Manual(1, {Fill()});
+    bad->id.producer = 0;
+    Rejects([&] { PaintCommandView(Frame({PaintInstance{bad, {}}})); });
+    bad->id.producer = 999;
+    bad->id.value = 0;
+    Rejects([&] { PaintCommandView(Frame({PaintInstance{bad, {}}})); });
+    bad->id.value = 1;
+    bad->revision = 0;
+    Rejects([&] { PaintCommandView(Frame({PaintInstance{bad, {}}})); });
+
+    auto a = Manual(10, {});
+    auto b = Manual(11, {PaintInstance{a, {}}});
+    a->commands = {PaintInstance{b, {}}};
+    Rejects([&] { PaintCommandView(Frame({PaintInstance{a, {}}})); });
+    a->commands.clear();
+    b->commands.clear();
+
+    const auto pop = Manual(12, {PopOpacity{}});
+    Rejects([&] { PaintCommandView(Frame({PushOpacity{0.5}, PaintInstance{pop, {}}})); });
+    const auto open = Manual(13, {PushClipRect{{0, 0, 10, 10}}});
+    Rejects([&] { PaintCommandView(Frame({PaintInstance{open, {}}, PopClip{}})); });
+    Rejects([] { PaintCommandView(Frame({PushOpacity{1}, PopTransform{}})); });
+    Rejects([] { ValidateDisplayList(DisplayList{{}, 1, {Fill()}}); });
+}
+
+void IndependentDepthBudgets()
+{
+    std::shared_ptr<const PaintContent> content = Manual(1, {Fill()});
+    for (std::uint64_t depth = 1; depth < 1024; ++depth) {
+        content = Manual(depth + 1, {PaintInstance{content, {}}});
+    }
+    std::vector<DrawCommand> commands(256, PushOpacity{1});
+    commands.emplace_back(PaintInstance{content, {}});
+    commands.insert(commands.end(), 256, PopOpacity{});
+    const auto frame = Frame(commands);
+    ValidateDisplayList(frame);
+    const PaintCommandView view(frame);
+    assert(view.Commands().size() == 513 && view.Instances().size() == 1024);
+    assert(view.Instances().front().begin == 256 && view.Instances().back().content_end == 257 &&
+           view.Instances().front().end == 257);
+
+    const auto too_deep = Manual(1025, {PaintInstance{content, {}}});
+    Rejects([&] { PaintCommandView(Frame({PaintInstance{too_deep, {}}})); });
+    commands.insert(commands.begin(), PushOpacity{1});
+    commands.emplace_back(PopOpacity{});
+    Rejects([&] { PaintCommandView(Frame(commands)); });
+
+    const auto leaf = Manual(1026, {Fill()});
+    std::vector<PaintScope> scopes(256, PushOpacity{1});
+    ValidateDisplayList(Frame({PaintInstance{leaf, scopes}}));
+    scopes.emplace_back(PushOpacity{1});
+    Rejects([&] { PaintCommandView(Frame({PaintInstance{leaf, scopes}})); });
+}
+
+void ExpandedBudgets()
+{
+    const auto content = Manual(1, std::vector<DrawCommand>(1000, Fill()));
+    const auto at_limit = Frame(std::vector<DrawCommand>(100, PaintInstance{content, {}}));
+    ValidateDisplayList(at_limit);
+    assert(PaintCommandView(at_limit).Commands().size() == 100000);
+    Rejects([&] {
+        PaintCommandView(Frame(std::vector<DrawCommand>(101, PaintInstance{content, {}})));
+    });
+    const auto max_leaf = Manual(2, std::vector<DrawCommand>(100000, Fill()));
+    ValidateDisplayList(Frame({PaintInstance{max_leaf, {}}}));
+    Rejects([&] { PaintCommandView(Frame({PaintInstance{max_leaf, {PushOpacity{1}}}})); });
+    Rejects([] { PaintCommandView(Frame(std::vector<DrawCommand>(100001, Fill()))); });
+
+    const auto empty = Manual(3, {});
+    const auto pair = Manual(4, {PaintInstance{empty, {}}, PaintInstance{empty, {}}});
+    Rejects(
+        [&] { PaintCommandView(Frame(std::vector<DrawCommand>(50000, PaintInstance{pair, {}}))); });
+}
+
+void NumericAndNamespaceBounds()
+{
+    PaintContentPool pool;
+    const auto id = pool.Reserve();
+    const auto first = pool.Publish(id, {Fill()});
+    Rejects([&] { pool.Publish({0, id.value}, {Fill()}); });
+    Rejects([&] { pool.Publish({id.producer, 0}, {Fill()}); });
+    Rejects([&] { pool.Publish({id.producer, UINT64_MAX}, {Fill()}); });
+    Rejects([&] { pool.Publish({UINT64_MAX, id.value}, {Fill()}); });
+    Rejects([&] { pool.Publish(id, {Fill()}, LogicalRect{0, 0, -1, 2}); });
+    Rejects([&] { pool.Publish(id, {Fill()}, LogicalRect{0, 0, 1000001, 2}); });
+    Rejects([&] {
+        pool.Publish(id, {Fill()}, LogicalRect{0, std::numeric_limits<double>::infinity(), 1, 2});
+    });
+    Rejects([&] {
+        pool.Publish(id,
+                     {PushOpacity{std::numeric_limits<double>::quiet_NaN()}, Fill(), PopOpacity{}});
+    });
+    assert(pool.Publish(id, {Fill()}) == first);
+
+    const auto leaf = Manual(1, {Fill()});
+    Rejects([&] { ValidateDisplayList(Frame({PaintInstance{leaf, {PushOpacity{2}}}})); });
+    PushTransform transform;
+    transform.values[0] = std::numeric_limits<double>::quiet_NaN();
+    Rejects([&] { ValidateDisplayList(Frame({PaintInstance{leaf, {transform}}})); });
+    PushProjectiveTransform singular;
+    singular.matrix.values = {};
+    Rejects([&] { ValidateDisplayList(Frame({PaintInstance{leaf, {singular}}})); });
+    const auto ink = pool.Publish(id, {Fill()}, LogicalRect{-1000000, 1000000, 1000000, 0});
+    assert(ink->local_ink && ink->revision == 2);
+}
+} // namespace
+
+int main()
+{
+    IdentityAndLifetime();
+    ChildRevisionAndOrder();
+    ScopeOrderAndLeafReferences();
+    InstanceRanges();
+    ResourceClosure();
+    InvalidGraphAndLocalScopes();
+    IndependentDepthBudgets();
+    ExpandedBudgets();
+    NumericAndNamespaceBounds();
+    std::cout << "paint_content_test: identity, lifetime, order, resources and bounds passed\n";
+}

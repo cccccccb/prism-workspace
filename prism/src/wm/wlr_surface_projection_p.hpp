@@ -1,0 +1,163 @@
+#pragma once
+
+#include "prism/animation/timeline.hpp"
+#include "prism/wm/surface_effects.hpp"
+#include "prism/wm/xdg_view.hpp"
+#include "wlr_surface_projection.hpp"
+
+extern "C" {
+#include <drm_fourcc.h>
+#include <wlr/render/allocator.h>
+#include <wlr/render/drm_format_set.h>
+#include <wlr/render/egl.h>
+#include <wlr/render/gles2.h>
+#include <wlr/render/pass.h>
+#include <wlr/render/wlr_texture.h>
+#include <wlr/types/wlr_buffer.h>
+#include <wlr/types/wlr_compositor.h>
+#include <wlr/types/wlr_output.h>
+#include <wlr/types/wlr_presentation_time.h>
+#include <wlr/types/wlr_scene.h>
+#include <wlr/types/wlr_xdg_shell.h>
+#include <wlr/util/transform.h>
+}
+#include <EGL/egl.h>
+#include <GLES2/gl2.h>
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <memory>
+#include <utility>
+#include <vector>
+
+namespace prism::wm::projection_detail {
+
+struct ContextScope {
+    EGLDisplay old_display{eglGetCurrentDisplay()};
+    EGLContext old_context{eglGetCurrentContext()};
+    EGLSurface old_draw{eglGetCurrentSurface(EGL_DRAW)};
+    EGLSurface old_read{eglGetCurrentSurface(EGL_READ)};
+    EGLDisplay display{};
+    bool current{};
+    explicit ContextScope(wlr_renderer *);
+    ~ContextScope();
+};
+
+struct Buffer {
+    wlr_buffer *buffer{};
+    wlr_texture *texture{};
+    ~Buffer();
+};
+
+struct Leaf {
+    wlr_buffer *buffer{};
+    wlr_texture *texture{};
+    bool owned_texture{}, rectangle{};
+    wlr_box box{};
+    wlr_fbox source{};
+    wl_output_transform transform{};
+    wlr_scale_filter_mode filter{};
+    float opacity{1};
+    std::array<float, 4> color{};
+    wlr_surface *surface{};
+    wlr_scene_node *node{};
+    ~Leaf();
+};
+
+struct Capture {
+    wlr_renderer *renderer{};
+    std::vector<std::unique_ptr<Leaf>> leaves;
+    contracts::LogicalRect bounds{};
+    unsigned nodes{};
+    bool Visit(wlr_scene_node *, int x, int y, bool root = false);
+    bool Add(wlr_scene_node *, int x, int y);
+};
+
+bool Bounded(contracts::LogicalRect) noexcept;
+contracts::LogicalRect Rounded(contracts::LogicalRect) noexcept;
+void GlobalPosition(wlr_scene_node *, int &x, int &y);
+bool RejectInput(wlr_scene_buffer *, double *, double *);
+
+} // namespace prism::wm::projection_detail
+
+namespace prism::wm {
+
+struct SurfaceProjection::Impl {
+    struct Node {
+        enum class Kind { Hidden, Transparent, Watch };
+
+        struct Listener {
+            wl_listener listener{};
+            Node *node{};
+        } destroy;
+
+        Impl *owner{};
+        wlr_scene_node *node{};
+        bool enabled{};
+        Kind kind{Kind::Hidden};
+        float opacity{1};
+        Node(Impl *, wlr_scene_node *, Kind = Kind::Hidden);
+        ~Node();
+        static void Gone(wl_listener *, void *);
+    };
+
+    struct Surface {
+        struct Listener {
+            wl_listener listener{};
+            Surface *surface{};
+        } commit, destroy;
+
+        Impl *owner{};
+        wlr_surface *surface{};
+        Surface(Impl *, wlr_surface *);
+        ~Surface();
+        static void Commit(wl_listener *, void *);
+        static void Gone(wl_listener *, void *);
+    };
+
+    struct Listener {
+        wl_listener listener{};
+        Impl *owner{};
+    } output_enter, output_leave, output_sample, frame_done, proxy_destroy;
+
+    wlr_renderer *renderer{};
+    wlr_allocator *allocator{};
+    wlr_scene_buffer *proxy{};
+    WlrXdgView *view{};
+    std::vector<std::unique_ptr<Node>> hidden;
+    std::vector<std::unique_ptr<Surface>> surfaces;
+    std::vector<wlr_scene_output *> outputs;
+    std::unique_ptr<projection_detail::Buffer> source, result;
+    animation::SystemAnimationClock clock;
+    animation::ScalarTimeline timeline{clock};
+    SurfaceProjectionPose from, target, candidate, submitted;
+    animation::MotionState candidate_state{animation::MotionState::Idle};
+    animation::MotionState submitted_state{animation::MotionState::Idle};
+    contracts::LogicalRect source_bounds, window_bounds;
+    contracts::LogicalRect source_geometry, submitted_window, submitted_geometry;
+    GLuint program{};
+    bool dirty{true}, retry{}, prepared{}, sampled{}, frozen{}, native_restored{true};
+    WorkCounters counters;
+
+    Impl(wlr_renderer *, wlr_allocator *);
+    ~Impl();
+    bool Initialize();
+    std::unique_ptr<projection_detail::Buffer> Allocate(int width, int height);
+    bool Capture(SurfaceEffects *);
+    bool Group(projection_detail::Capture &);
+    bool Project(const contracts::ProjectiveTransform &, contracts::LogicalRect bounds);
+    void Restore();
+    void Hide();
+    void Observe(const projection_detail::Capture &);
+    void Wake();
+    void Detach();
+    void Connect(Listener &, wl_signal *, wl_notify_func_t);
+    static void Enter(wl_listener *, void *);
+    static void Leave(wl_listener *, void *);
+    static void Sample(wl_listener *, void *);
+    static void Frame(wl_listener *, void *);
+    static void ProxyGone(wl_listener *, void *);
+};
+
+} // namespace prism::wm

@@ -1,0 +1,323 @@
+# 首版窗口投影：由 WM 呈现客户端 surface
+
+日期：2026-10-14。**W1–W3 已接入，Pi 专项42/42、真实Notepad4/4与Provider14/14通过；W4实体视觉、12项材质/能力降级与独立DRM成本采样已完成；性能仍待分项优化。**
+客户端已有 PaintContent 与严格 GPU 复用保留；旧任务窗口投影运行链已移除并
+[封存源码/测试/设计](archive/client-task-projection/README.md)。共享投影数学与通用绘制能力继续有效；
+[客户端 RasterPolicy 提案](PROJECTED_RASTER_POLICY.md)暂缓，不继续 R0–R5 主线。
+本节以下的架构边界继续有效；新增实现与验证范围见第7节。
+
+## 1. 责任划分
+
+客户端按自己的内容状态与动画生成正常窗口 buffer。WM 对当前可用的最新已提交内容
+执行窗口整体透视、缩放、平移和透明度；纯窗口运动不要求客户端每帧重新绘制。
+客户端提交新内容后，下一次合成采用它，不冻结打开期间的主窗口，也不暂停内部动画。
+
+```text
+同一个 App Host / Scene / 业务模块 / render worker
+    ├─ 主窗口 surface：正常内容与内部动画 → 最新已提交 buffer
+    └─ 对话框 surface：正常面板内容       → 最新已提交 buffer
+                         ↓
+WM：父子关系 + 普通/对话框/模态语义 → 主题动效取值 → GPU 投影与输出
+```
+
+WM 不读取客户端控件、DSL 节点或业务请求；客户端不提供逐帧窗口投影矩阵。
+窗口级动效由 WM 按单调时间求值，应用内部动效仍由原动画系统求值。
+主题的动效参数可通过现有编译后的 typed 数据提供，不能在 Renderer 中判断主题名称。
+窗口级视觉和客户端控件/子树视觉分别归各自所有者，不对同一窗口叠加两次开合投影。
+
+## 2. 必须先分离的 surface
+
+迁移前文件任务和确认任务由 `BeginOwnerTask` 在应用 Scene 内建立局部模态。
+旧 `ApplyOwnerTaskMotionPaint` 和 `ComposeTaskPaint` 将正文及面板提交进同一个根 buffer。
+WM 无法从这一张纹理恢复两个独立窗口，直接投影会把它们一起变换。
+
+应由同一个 Host 将任务面板导出为独立 dialog surface，保留现有业务、绑定和 TaskSession。
+复用已有单 connection、多 GPU target、独立损伤/资源/采用的基础。
+**独立 surface 不增加业务进程、ClientApplication、Scene 或渲染线程。**
+
+当前 `WaylandWindow::Open` 会新建 connection，不能直接再调用一次来实现共享父子窗口。
+需要能够借用父连接的 dialog target。已有 `WaylandPopup` 可借鉴连接与 target 所有权，
+但 Popup/Menu 的定位、关闭与输入语义不能直接套给模态文件任务；当前 popup 导出还会
+明确拒绝活动 OwnerModal，不能把这条限制删掉就称完成迁移。
+
+### 独立对话框的绘制边界
+
+Dialog 导出后是独立顶层 surface，源 Scene 的根窗口装饰不再裁剪它的外阴影、
+抗锯齿边缘或材质。导出校验仍检查所有祖先的变换与透明度；仅 Dialog 可以跨过
+源 Scene 根窗口的 clip/contour，根节点自身为 ScrollView 时仍保留内容 viewport 裁剪。
+所有非根祖先的 clip、contour 与 ScrollView 限制继续有效，Popup/Menu 的原有规则不变。
+这是 surface 边界规则，不按应用、主题或控件名称判断，也不通过裁掉阴影让校验通过。
+首版仍要求对话框正文尺寸可放入父窗口，保留身份、资源、尺寸、输入与采用屏障校验。
+
+窄 BSP 窗口也必须覆盖该规则：例如宽 622 的父窗口内显示宽 600 的对话框时，
+正文可用不代表包含外阴影的绘制范围能放入根窗口裁剪。独立 surface 应保留完整绘制范围，
+首次子像素采用后才从父 buffer 排除；导出失败必须明确记录静态内嵌回退，不能当作 WM 动画通过。
+
+## 3. 通用窗口关系
+
+优先使用 `xdg_toplevel.set_parent` 表达父子归属，使用目标 sysroot 已有的
+`xdg-dialog-v1` 标准协议表达 dialog/modal 提示。首轮已接入该协议；
+wlroots 0.18 当前头文件也没有对应 manager helper，项目通过小型协议适配接入，未修改 wlroots。
+沿用外部协议规定的版本检查，不增加 Prism 产品、SDK、语法或 ABI 版本。
+
+| 窗口语义 | WM 行为 |
+| --- | --- |
+| 普通主窗口 | 按现有 BSP 规则管理 |
+| 有合法父窗口的 dialog | 跟随父窗口工作区/输出，在其上方呈现，不插入 BSP 分割树 |
+| modal dialog | 额外约束父窗口交互；显示/关闭触发通用窗口开合动效 |
+| Popup/Menu | 保持已有锚点、关闭及输入规则，首轮不迁移为 dialog |
+| Desktop/Topbar/Dock 等 Shell | 保持已有可信启动授权，不让普通 dialog 声明取得 Shell 权限 |
+
+只相信真实 Wayland 对象关系，验证父窗口存活、归属合法、无循环；首轮每个主窗口最多
+一个活动模态对话框，嵌套另行设计。不按 app_id、标题、PID 字符串或 DSL 控件名分类。
+当前 launcher 的 Shell role 注册只消费一次，child 不因同 PID 自动取得授权；
+合法 child 的运行实例归属应由已验证父窗口派生。
+modal 提示不替代客户端 TaskSession/局部模态门禁，业务仍须过滤无效父窗口操作。
+点击被模态阻止的父窗口只激活它的合法对话框，整组鼠标按下/松开不进入父窗口控件；
+已有客户端 grab 或系统窗口拖动继续拥有自己的输入序列。其他应用仍可正常激活。
+标准关闭命令发给实际焦点窗口：焦点在 dialog 时关闭该 dialog，并由 Host 取消对应任务；
+它不冒充父窗口的关闭请求。父窗口的重复关闭合并仍属于其业务关闭契约。
+
+## 4. WM 呈现接口与首版效果
+
+以通用窗口呈现对象封装：源 surface/子 surface 的有效内容、目标几何、投影/opacity、
+运动状态和最近成功输出提交的呈现值。使用现有动画时钟与投影数学，不引入第二套 Timer。
+
+首轮只实现主窗口 + 单模态 dialog：
+
+1. dialog 有可用首帧后触发进入；父窗口退后/缩小，dialog 做平面透视翻起。
+2. 运动期间父窗口和 dialog 的新 buffer 正常更新；纯变换只调度 WM 输出帧。
+3. 退出沿最近成功提交的运动值开始；dialog 已 unmap 时，仅退出视觉可保留最后有效 buffer。
+4. 退出完成恢复父窗口；对话框不改变原 BSP 分割。Reduced motion/资源不支持时直接显示或隐藏。
+
+首轮沿用当前鼠标/键盘门禁：dialog 运动期间禁用其控件激活，稳定后开放；父窗口在
+模态期间不可激活，其他应用仍可交互。输入按最近成功输出提交的呈现状态处理。
+不要用未提交的新矩阵命中旧画面；未来允许运动中交互时再扩展通用逆映射。
+触控暂不接入，不扩大当前开发范围。
+
+## 5. 当前 wlroots 后端的实际限制
+
+现有 `SurfaceGeometry` 已支持 WM 侧二维尺寸/位置运动和提交后命中；
+`SurfaceFade` 有退出 buffer 保留，`SurfaceEffects` 有 GLES shader 与局部输出 buffer 基础。
+但 wlroots 0.18 的 scene/pass 只有矩形目标和离散旋转/翻转，**没有直接设置任意透视矩阵的接口**。
+需要在 WM 内补 GPU 投影适配，不能用 `set_dest_size` 冒充透视。
+
+理想路径在输出合成中直接采样客户端纹理投影。首轮若沿用原生 scene 提交，可能先将
+投影写入局部透明 buffer，再由 scene 合成，因此会引入局部离屏 pass；
+需要窗口组时，还可能增加组内容合成，不能只统计最后的投影 pass。
+“一次整体投影”描述变换语义，不承诺整个 GPU 链只有一个 draw、零额外目标或稳定60FPS。
+首个独立原型应明确实际 pass 和面积，再决定是否值得改输出合成入口。
+
+普通单 buffer 窗口可直接使用其源内容。存在子 surface、重叠透明内容或 WM 装饰时，
+必须保留顺序与共同 opacity；不能逐叶乘 alpha 冒充整窗透明度。需要时先合成窗口组。
+无法支持的纹理类型或窗口组首轮采用无投影显示，不能回到解析客户端控件来拼补。
+WM 绘制的材质/边框需与对应窗口一致呈现；复杂动态 backdrop 的投影空间暂不扩展。
+
+原始 scene 节点用替身展示时，需保留源 surface 的输出可见性与 frame callback/呈现反馈。
+当前 callback-only 提交依赖可见 scene_surface 调度；隐藏原节点后若不补调度和反馈，
+客户端可能停止更新。这是“不影响客户端内部动画”的必要条件。
+沿用 wlroots 的 buffer/fence 生命周期，不从当前 surface 偷取裸纹理后提前释放 buffer。
+
+运动损伤先覆盖旧/新投影范围，复杂情况完整修复；投影期间使用 GPU 合成，
+不能把未投影客户端 buffer 送 direct scanout。完成后恢复符合条件的普通路径。
+不逐帧 configure 客户端尺寸来制造缩放，也不做 CPU 截图/像素读回。
+
+## 6. 精简实施顺序
+
+| 步骤 | 交付与验证 |
+| --- | --- |
+| W1 窗口关系 | 同连接 dialog target、标准 parent/modal 适配、BSP 外呈现与焦点；先无动画验证主/子独立更新 |
+| W2 WM 投影 | 独立 GPU 原型与通用呈现对象，验证源更新、透视、旧/新损伤、callback、退出与资源回收；统计实际 pass |
+| W3 Host 迁移 | 真实任务面板接 dialog target，迁移输入/资源/采用屏障，撤下同 buffer 的对应面板与窗口级投影 |
+| W4 实机对照 | 原有业务、鼠标键盘、父窗口持续动画、主题/材质降级与实体视觉；再独立测量客户端/WM 帧成本 |
+
+迁移完成后，任务窗口级投影统一归 WM；客户端通用子树投影 API 可继续用于应用内部效果。
+现有实现与证据保留，新路径未完成前不宣称当前桌面已经迁移。
+WSL 构建和 Pi 原生验证按既有环境规范执行，测试/probe 仍与生产包分离。
+
+
+## 7. 首轮实现边界（2026-10-14）
+
+- 平台 `WaylandDialog` 借父 connection 与 Pump，复用唯一 EGL/Ganesh owner；标准 parent/modal
+  协议、独立 configure/buffer/input/frame/presentation 和销毁前 GPU 屏障已接通。
+- Scene 复用不可变子 surface request/plan/采用协议，通过 typed `ChildSurfaceKind` 区分角色。
+  Dialog 按实际内容边界导出，保留已解析文字/编辑器几何；首个子像素采用后才从 root 排除。
+  背景效果继续等待 root 清除旧面板的真实像素屏障。
+- 同尺寸父/子 activation configure 只更新必要状态；不重开 dialog、不撤销已提交内容。
+  同一模态生命周期使用稳定surface token，目录/状态刷新只推进输入epoch，拒绝旧输入，
+  保留已显示的子像素并重新采用新输入；不因业务刷新重新创建窗口或重播WM开合动效。
+  实际几何、资源与生命周期变化继续校验。首轮 scale=1、保持源布局尺寸；不支持时
+  使用 root 的静态面板，无客户端窗口投影回退。
+- 布局可用性检查使用完整只读几何描述（scene/version为0），不能作为输入采用或交互凭据。
+  root输入快照按真实surface排除已导出的dialog；文件面板刷新仍执行尺寸、clip与文字校验，
+  不因采用独立surface而误判控件消失，也不为通过校验重新暴露root命中。
+- WM 根据标准父子/modal 关系管理窗口，dialog 不进入 BSP，按 typed 主题参数执行动效。
+  状态查询输出窗口呈现摘要，测试据真实输入门禁等待，不按 duration 睡眠猜测完成。
+- `SurfaceProjection` 在 WM 内完成组内容合成与透视两个 GPU 阶段，保留顺序和共同 alpha。
+  单输出且output scale=1先行，每目标最多4,194,304像素、最大边4096；最多4个活动投影及2个退出对象。
+  超限或组内任一准备失败时使用 Native，不阻断业务与客户端更新；这些是增量能力限制，
+  不宣称驱动物理 VRAM 的硬上限。
+- 原客户端 scene 节点保持 enabled、暂将 buffer opacity 置0；代理负责可见结果。
+  通过公开 API 保留客户端输出 membership，并继续 frame/presentation 反馈。
+  当前原生 scene 仍可能添加 alpha0 draw，组/投影阶段也有分配成本，后续单独测量。
+- 稳定 parent/dialog 保留呈现对象，内容提交唤醒更新；没有动画/内容/反馈需求时停止定时帧。
+  退出只保留最后有效 GPU 内容；窗口关闭、取消及资源失败恢复 Native。
+  成对资源降级后，等待一次实际成功的Native输出提交才恢复普通输入；修饰键状态持续同步。
+- 客户端 `FramePacket` 不再携带任务运动样本或任务退出绘制候选；SDK 不再启动该运动时间轴。
+  旧任务专用Timeline、TaskPaint及Scene/Builder同buffer任务投影接口也撤出生产构建/安装；
+  通用子树绘制、局部opacity、投影数学及应用内部动效仍可复用。
+  业务 TaskSession 与终态输入采用校验继续有效。对应旧源码与验证规则在封存包中，
+  新原生门槛验证独立 dialog 与 WM 状态，不伪造旧 reveal 统计。
+  保留的 `TaskPresentationState::projection` 是终态绑定的运行时代次，
+  不携带几何矩阵，也不驱动客户端窗口级动画。
+
+测试包括平台 fake server、Scene 文本/滚动与采用、标准真实 Wayland dialog 管理、WM GPU
+投影和原业务原生探针；尚未执行的目标验证不写为通过。新结果另按冻结源码/构建记录，
+不复用封存像素、FPS 或旧逐帧样本的通过结论。
+
+## 8. 冻结构建与目标结果（2026-10-14）
+
+最终WSL GCC14 ARM64完整构建265 ELF，源码指纹
+`5047651c496b4e23c1057dd125c1411bda53e2833670c4844b2abefe1920e2da`。
+Pi相关专项 **42/42**：平台、Scene、SDK采用/输入屏障、业务生命周期、通用绘制与缓存、
+真实标准dialog管理和V3D投影等通过。新增回归明确覆盖同尺寸父activation、首个子像素、
+旧输入拒绝、模态父窗口焦点重定向、完整点击吞掉及系统拖动中的多按钮序列。
+
+独立headless Wayland/V3D真实 **Notepad4/4、Provider14/14** 通过。tests-only父进程
+通过现有控制通道安装Square Light，客户端核对相同编译主题的SHA；探针记录实际
+projected/animating/blocked与settled/input-ready状态，不以等待时长猜测成功。
+真实独立dialog像素采用、root清除屏障、鼠标/键盘、文件业务和多owner隔离均通过。
+关闭端点区分父窗口恢复Native并成功提交输出，以及owner已退役；后者不冒充动画终值。
+此测试启动夹具不进入生产安装；wlroots未修改。
+
+修正过的早期失败完整保留：输入采用夹具、布局描述误用root-only输入、同尺寸父configure
+清掉child配置，以及过严的“root必须引用最新child State sequence”断言。
+真实业务回归另发现blocked-parent点击不能激活其modal，已通用修复；Notepad旧重复
+CloseFocused假设同步迁移为实际dialog取消并保留草稿，再关闭父窗口继续业务流程。
+没有为通过这些门槛增加客户端窗口重绘或重新启用旧任务投影。
+
+units56项170,523,618字节、native28项32,201,967字节前后全量一致；每项依赖与
+指定图形DSO/字体检查通过。native两个WM、子进程及短运行目录已回收。
+供电端点仍有current flags 5→0，沿既有有限私有RAM授权，非连续健康或性能基线。
+测试有主动IPC观察，不用于推断60FPS、实机KMS成本、全部主题或最终实体屏视觉。
+
+证据保存在WSL：
+
+- `/home/ss/build/prism/validation/wm-surface-units-5047651c496b-20261014T055652Z`
+- `/home/ss/build/prism/validation/wm-surface-native-5047651c496b-20261014T055900Z`
+- `/home/ss/build/prism/validation/wm-surface-summary-20261014/REPORT.md`
+
+源码/构建在目标后核对一致；本节结果为测试后Markdown补记，另核非Markdown、index、
+CMake和构建资源未变，不称补记后的新构建或新目标测试。
+下一步W4：实体屏核对父窗口退后、dialog翻起、连续开合及材质降级，再单独测量
+客户端重绘与WM组内容/投影/输出阶段成本，按数据决定后续优化。
+
+## 9. W4实体视觉、降级与成本（2026-10-14）
+
+真实三窗BSP暴露622px父窗口clip拒绝600px面板完整阴影导出的问题，导致静态内嵌而无
+WM翻起；已按第2节独立窗口边界通用修复，保留中间裁剪、ScrollView、变换/透明度以及
+Popup/Menu限制。用户实体复验“正常了”，相关Pi原生7/7与风格检查通过。
+最终WSL265 ELF指纹81782f19e974；视觉前后仅测试夹具ELF变化，264其他ELF一致。
+
+材质11/11及额外组合能力缺失1/1通过。caps全0时，不需backdrop的任务Card仍可导出
+独立dialog，由WM Native显示；不能把“效果降级”一律等同于“root内嵌”。文件业务、
+真实键鼠、首帧/清屏屏障、Esc/关闭与草稿保留通过。shader/allocator单项故障未注入。
+
+独立实体HDMI1080p60/V3D/compose/Square Light单Notepad采样通过cold、预热3、warm10、
+idle与live8门槛。warm10有111Build/90Layout/32root像素+20child像素，98输出提交；
+客户端CPU5529ms、其中Host4696ms，WM2750ms。WM滚动147样本frame wall P50/P95
+33.79/53.93ms，非warm专属或纯GPU时间。整段97present/8.153s不是动画FPS。
+前后idle无像素/输出；live父内容持续更新且child lifetime不变。
+
+电源端点flags5→5，按用户再次确认的有限RAM例外执行，不是健康性能基线。先分项测量
+Host Build/Layout触发与WM Capture/Group/Project/Allocate，再确定通用复用方案；不先
+接缓存、不冻结live内容。临时物理会话/VT/PAM/seat/原会话恢复，正式VNC与原项目保留。
+各轮payload/指定DSO/字体前后与单项依赖一致，旧失败完整保留。
+
+详细指标、范围和证据：
+`/home/ss/build/prism/validation/wm-surface-w4-20261014/dialog-boundary-fix/REPORT.md`。
+结果为目标后Markdown补记，另核其他源码/index/构建/资源不变，不称新的目标测试。
+
+## 10. W4帧处理与鼠标尾延迟细分（2026-10-14）
+
+本轮只测量与分析，未改生产性能策略。WSL完整265 ELF与W4最终产物逐一相同，
+当前冻结指纹31d8fe86cf85（此前结果Markdown变化）；仓库外WM/Host诊断镜像独立构建。
+真实DRM/V3D/1080p60/compose的Square Light单Notepad执行原版→诊断→原版对照；
+诊断warm10完整119Frame，P50/P95/max 29.57/58.49/64.92ms，71帧超过16.667ms。
+
+父窗口1900×908组内容/投影每次各分配一个目标：62次Prepare共124次Allocate，
+1483.57wall/1442.67thread CPUms，占Frame wall51.3%、CPU56.2%。Group分配
+600.90/572.60ms，Project分配882.67/870.08ms；不是纯GPU时间、驻留显存或三窗
+622px布局的线性估计。SceneCommit另437.36wall/268.68CPUms，差值仅wait_or_preemption。
+
+Host5350.130ms CPU中exclusive DisplayList1005.971ms（18.8%）、任务未展开973.713
+（18.2%）、Snapshot744.119（13.9%）、子plan准备残余412.869（7.7%），Layout主计算
+277.821（5.2%）。关闭反馈ShowOwnerFeedback候选验证/采用重复构建20次；不能误称
+打开Preflight。5330次无修订binding仅60.338ms（1.1%），不是首要热点。
+30个Composite-only packet仍有10个真实RootRender，不能按纯State直接跳过其屏障。
+
+额外完整Glass Dark四Shell/三应用桌面，以独立进程60/120Hz各4秒发送240/480次运动，
+全数处理、无漏期。原版滚动age最大41/5ms；诊断全事件send→handler P95
+1.658/0.651ms、最大34.681/8.939ms（后者非240样本滚动值）。最慢60Hz事件发送时，
+同WM线程正执行frame外idle EffectsUpdate，35.716wall/35.708CPUms，结束后约0.200ms
+进入handler。内部Notepad材质region无分配，32.727ms中约30.481ms发生在首个Blur之前，
+两Blur仅1.452ms、Material0.631ms；依赖Walk/capture提交等尚未进一步分清。
+这定位了实际同步材质工作造成的输入排队尾延迟，不能归成模糊shader慢；也不能只看
+HandleOutputFrame耗时。hardware cursor元数据不保证主线程被阻塞时仍可及时接收运动。
+虚拟输入绕过USB/libinput，未量到实体input-to-photon；单Square静止对照未复现相同尾延迟。
+
+后续按测量→方案→用户确认推进：鼠标先细分材质region的pre-blur阶段；动画优先讨论
+通用有界渲染目标存储复用，保留最新源内容，区分producer所有权、consumer lease及GPU
+同步，处理动态尺寸/renderer代次/预算；Host按事务和已解析产物分析复用。未接缓存或
+另开WM线程，不修改wlroots；不同夹具、嵌套阶段和不同进程CPU不重复相加。
+
+WM/Host trace无丢失，原版对照wall差0.19%～1.09%、client CPU差2.81%～4.14%，
+不精确扣除观察器开销。首次Host trace容量不足的失败保留，仅仓库外logger扩容后重测。
+三轮payload前后全量/单项依赖、六图形DSO/字体一致；VT/PAM/seat/原sessions恢复，
+正式VNC/原项目/备份保留。电源端点仍5→5，沿用户有限RAM例外，非健康性能验收。
+完整结果：`/home/ss/build/prism/validation/wm-surface-breakdown-20261014/REPORT.md`。
+目标后仅补Markdown，另核非Markdown/index/构建输入不变，不称新目标测试或历史全套通过。
+
+## 11. Glass材质细分与损伤传播方案（2026-10-14）
+
+本轮仅诊断和方案，未改生产性能策略。当前5f3b88455131完整265 ELF与上轮逐一一致。
+仓库外镜像添加DependencyWalk、CaptureBegin/Walk/Submit、TextureImport与实际draw
+计时，并以有界DTO观察每paint的缓存输入/成功发布历史；不逐帧IO，不改渲染顺序。
+真实Glass Dark三应用、DRM/V3D/1080p60/compose，每会话重复三段60Hz×4s，各240事件。
+
+再次复现模糊前尖峰，定位CaptureSubmit29.600wall/29.595thread CPUms，所属
+EffectsUpdate36.087ms，匹配鼠标排队30.458ms；内部flush/context/driver贡献尚未分开，
+不能称GPU完成或JIT。另有SceneOutputCommit25.352wall/25.344CPUms独立阻塞。
+依赖检查+纹理导入在首轮仅占Effects CPU约3.1%，不先做持久texture-wrapper缓存。
+
+决策轮6803span、508decision、601generated dependency零drop/clock/context，495条已有
+成功基线generation/key链一致。运动中279hit/106miss，严格分53native依赖变更与53
+generated-generation关联；固定material/capture几何/entry size及下层节点成员/顺序稳定。
+实际Topbar接收后组，下层generated材质属于Notepad；另53次表示Notepad采样的下层
+native依赖改变，非Notepad自身内容。接口设计不使用这些业务名称作判断。
+上层关联组CPU159.095ms；若全部可证明冗余最多避免212/424次submit，仅为候选上界，
+未量native损伤面积，不能宣称53次全可省、generation唯一原因或鼠标收益已实现。
+
+**拟实施首版：通用generated-material损伤历史与阶段有效性。**
+
+1. native/generated输入统一有界内容identity、mapping epoch、revision和保守损伤查询；
+   publication generation继续承担身份/生命周期作用，不能直接代替footprint内内容变化。
+2. native或下层generated损伤按capture映射、半分辨率取整、GL_LINEAR支持与实际shader
+   H/V kernel halo、material上采样/mask/AA传播到最终输出；无法证明时记full damage。
+3. 上层查询footprint不相交时推进observed revision、保留sampled revision，跳过完整
+   capture+两blur+material；相交、首次/历史缺口/映射/样式/资源变化仍完整重建。
+4. 下层到上层按完整成功结果推进history；失败/销毁/重分配/renderer loss保守失效。
+   沿现有固定history界限，不增加client buffer pin；首版不做partial GPU更新或额外raw
+   buffer，不改线程/wlroots/画质。需要更新的region仍走当前完整四pass。
+5. 用户确认后实现并以完整重建作像素参考，覆盖多级依赖、相交/不相交、halo/奇数尺寸、
+   映射/样式/历史缺口/失败/生命周期，再用相同motion负载核实际避免的重建和尾延迟。
+
+纯material失效拆分作为后续能力，本轮固定material变化0；简单合并四个不同target的
+submit没有现成公开API。长CaptureSubmit/SceneOutputCommit仍为独立未闭合路径，
+损伤传播不能被写成已解决这些必要提交的尖峰。动画目标存储复用仍另按第10节推进。
+
+五会话15段3600事件完整；三轮86/167/167文件前后全量/单项依赖及六DSO/字体一致，
+VT/PAM/seat/原会话恢复。多数电源5→5，最后原版5→0，沿有限RAM例外，非健康性能
+或实体USB/photon/FPS验收。正式VNC/原项目/备份保留，旧失败与本轮原始证据完整。
+详见`/home/ss/build/prism/validation/wm-effects-preblur-20261014/REPORT.md`及同目录
+`OPTIMIZATION_PLAN.md`。目标后Markdown补记，另核其他输入不变，非新目标测试。

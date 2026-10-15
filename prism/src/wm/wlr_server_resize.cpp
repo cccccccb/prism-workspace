@@ -15,6 +15,9 @@ void WlrServer::SubmitXdgSize(WlrXdgView *view)
 
 void WlrServer::HandleXdgCommit(WlrXdgView *view)
 {
+    if (view->toplevel->base->initial_commit) {
+        RefreshDialogRelation(view);
+    }
     const auto *surface = view->toplevel->base;
     if (surface->initial_commit) {
         view->size_configure = 0;
@@ -43,7 +46,11 @@ void WlrServer::HandleXdgCommit(WlrXdgView *view)
         }
     }
 
-    SubmitXdgSize(view);
+    if (view->dialog) {
+        ArrangeXdgDialogs();
+    } else {
+        SubmitXdgSize(view);
+    }
     UpdateCommittedGeometry(view);
 }
 

@@ -128,6 +128,53 @@ void CopyInputNode(const SceneSnapshot &snapshot, const PopupSurfaceSource &sour
     }
 }
 
+void CollectDialogInputRegions(const SceneSnapshot &snapshot, contracts::NodeId id, Rect viewport,
+                               std::vector<contracts::Contour> &contours,
+                               std::vector<contracts::SurfaceInputRegion> &rounded,
+                               std::vector<contracts::SurfaceInputRegion> &result)
+{
+    const auto &node = snapshot.Get(id);
+    if (!node.style.visible || node.bounds.width <= 0 || node.bounds.height <= 0) {
+        return;
+    }
+    const bool clipped = node.style.clip || node.style.overflow == "clip" ||
+                         node.kind == Kind::ScrollView || IsPopupKind(node.kind);
+    const bool content = DialogSurfaceNodeHasContent(node);
+    if (clipped || content) {
+        if (node.contour) {
+            contours.push_back(*node.contour);
+        } else {
+            rounded.push_back({node.bounds, node.style.radius});
+        }
+    }
+    if (content) {
+        const auto spans = contracts::RasterizeContourIntersection(contours, viewport, rounded);
+        if (result.size() + spans.size() > 65536) {
+            throw std::length_error("Dialog input region limit is 65536 rectangles");
+        }
+        for (const auto &bounds : spans) {
+            result.push_back({bounds, 0});
+        }
+    }
+    if (content && !clipped) {
+        if (node.contour) {
+            contours.pop_back();
+        } else {
+            rounded.pop_back();
+        }
+    }
+    for (auto child : node.children) {
+        CollectDialogInputRegions(snapshot, child, viewport, contours, rounded, result);
+    }
+    if (clipped) {
+        if (node.contour) {
+            contours.pop_back();
+        } else {
+            rounded.pop_back();
+        }
+    }
+}
+
 void ValidateViewport(contracts::LogicalSize viewport)
 {
     if (!std::isfinite(viewport.width) || !std::isfinite(viewport.height) || viewport.width <= 0 ||
@@ -178,9 +225,6 @@ std::vector<contracts::SurfaceInputRegion> PreparePopupInputRegions(const SceneS
 {
     ValidateViewport(viewport);
     const auto &node = snapshot.Get(root);
-    if (!IsPopupKind(node.kind)) {
-        throw std::logic_error("Popup local input region requires a Popup or Menu root");
-    }
     if (!node.style.visible || node.bounds.width <= 0 || node.bounds.height <= 0) {
         return {};
     }
@@ -189,6 +233,13 @@ std::vector<contracts::SurfaceInputRegion> PreparePopupInputRegions(const SceneS
     }
 
     const Rect clip{0, 0, viewport.width, viewport.height};
+    if (!IsPopupKind(node.kind)) {
+        std::vector<contracts::Contour> contours;
+        std::vector<contracts::SurfaceInputRegion> rounded;
+        std::vector<contracts::SurfaceInputRegion> result;
+        CollectDialogInputRegions(snapshot, root, clip, contours, rounded, result);
+        return result;
+    }
     std::vector<Rect> mask;
     if (node.contour) {
         const std::array contours{*node.contour};

@@ -10,7 +10,7 @@
 | [prism-app-ui Skill](skills/prism-app-ui/SKILL.md) | 给 AI 开发者复用的工作规范与按需阅读入口 |
 | [详细开发指南](skills/prism-app-ui/references/app-development.md) | 包结构、DSL、Preview/Master、并行准备、C ABI、异步业务与完整实例 |
 | [设计尺度与页面配方](skills/prism-app-ui/references/design-system.md) | 字号、间距、图标与命中尺寸、设置/内容页、BSP 空间预算和可复制组件 |
-| [动效与常见陷阱](skills/prism-app-ui/references/motion-and-pitfalls.md) | v19/源码能力边界、命名 Motion、主题适配、输入与加载陷阱、交付验收 |
+| [动效与常见陷阱](skills/prism-app-ui/references/motion-and-pitfalls.md) | 命名Motion、同Host独立dialog与WM动效边界、主题适配、输入与加载陷阱、交付验收 |
 | [视觉设计规范](skills/prism-app-ui/references/visual-design.md) | 图标、排版、主题、明暗配色、材质、阴影、BSP 布局与 DSL 示例 |
 | [Counter 应用模板](skills/prism-app-ui/assets/starter/README.md) | 可复制的独立 CMake 项目、完整 DSL 文件和纯业务模块 |
 | [Notepad 真实应用](../prism-notepad/README.md) | 多文档文本编辑、共享文件任务、异步读写与关闭续接 |
@@ -28,8 +28,8 @@ Skill 与参考资料只有一份正文，统一在仓库维护。人和 AI 使�
 | 界面系统设计与执行计划 | [INTERFACE_SYSTEM_PLAN](INTERFACE_SYSTEM_PLAN.md)（控件状态、浮层、文件任务、动效与能力差异） |
 | 界面系统视觉参考 | [图01—05与连接颈C方案](design/interface-system/README.md)（用户参考稿、修订选择及实机验收边界） |
 | Owner任务与局部模态 | [OWNER_TASK_AND_MODAL_SCOPE](OWNER_TASK_AND_MODAL_SCOPE.md)（5a C++核心、提交输入门禁与生命周期） |
-| Owner任务呈现生命周期 | [OWNER_TASK_PRESENTATION_CONTRACT](OWNER_TASK_PRESENTATION_CONTRACT.md)（7a1 开合状态、帧采用与中断；7a2 独立只读绘制值、采用缓存与资源降级） |
-| Owner任务开合运动 | [OWNER_TASK_MOTION_CONTRACT](OWNER_TASK_MOTION_CONTRACT.md)（7b1 中间/终值协议、独立时序与数值核心；7b2 输入与统一driver接入规范） |
+| Owner任务呈现生命周期 | [OWNER_TASK_PRESENTATION_CONTRACT](OWNER_TASK_PRESENTATION_CONTRACT.md)（TaskSession、输入采用与终态退休继续有效；旧客户端退出绘制值已封存，当前窗口路径见WM surface契约） |
+| Owner任务客户端开合历史（封存） | [OWNER_TASK_MOTION_CONTRACT](OWNER_TASK_MOTION_CONTRACT.md)（原任务时间轴、同buffer开合及采用记录；当前接入见[WM surface呈现](WM_SURFACE_PRESENTATION.md)） |
 | 任务Provider与业务ABI | [OWNER_TASK_PROVIDER_CONTRACT](OWNER_TASK_PROVIDER_CONTRACT.md)（5b Confirmation、Host真实归属与共享DSL面板） |
 | 文件任务与异步目录 | [FILE_TASK_PROVIDER_CONTRACT](FILE_TASK_PROVIDER_CONTRACT.md)（5c typed文件请求、工作线程模型、共享面板与覆盖重验） |
 | 文件业务与异步关闭 | [NOTEPAD_TASK_AND_CLOSE_CONTRACT](NOTEPAD_TASK_AND_CLOSE_CONTRACT.md)（5d Notepad真实读写、保存快照、typed Close ABI与取消恢复） |
@@ -41,7 +41,10 @@ Skill 与参考资料只有一份正文，统一在仓库维护。人和 AI 使�
 | Preview/Master 与并行加载 | [MASTER_PARALLEL_LOADING](MASTER_PARALLEL_LOADING.md) |
 | 客户端 SDK 与 Scene | [CLIENT_APP_SDK](CLIENT_APP_SDK.md)、[CLIENT_SCENE_RUNTIME](CLIENT_SCENE_RUNTIME.md) |
 | DSL 与绘制契约 | [DSL_REWRITE_PLAN](DSL_REWRITE_PLAN.md)、[DISPLAY_LIST_CONTRACT](DISPLAY_LIST_CONTRACT.md) |
-| DSL 模块重设计（D1–D7 相关门禁通过；D8a 实体屏完成；D8b10 compose 通用动画60FPS；D8b14 通用局部投影边界A已落地，panel面积降至1/6、6job→5job；原生/GPU5/5、minimal动画2/2，full冷失败保留；owner/WM总成本仍超过60Hz预算，GPU复用B待讨论；shader cache暂缓） | [模块/资源](DSL_MODULE_SYSTEM_DESIGN.md)、[类型注册与编译](DSL_TYPE_REGISTRY_DESIGN.md)、[只读资源包与工具](DSL_RESOURCE_PACK.md)、[统一编译候选](DSL_FRONTEND_COMPILATION.md)、[来源与任务预算](DSL_FRONTEND_TASKS.md)、[注册式布局与组合](DSL_FRONTEND_COMPOSITION.md)、[包前端与 Host](DSL_PACKAGE_FRONTEND.md)、[主题/动效作者入口](DSL_AUTHOR_FRONTEND.md)、[共享系统面板](DSL_SHARED_PANELS.md)、[实施顺序](DSL_MODULE_IMPLEMENTATION_PLAN.md)、[D8 实机与成本](DSL_D8_VALIDATION.md)、[设计示例](design/dsl-modules/README.md) |
+| 通用绘制内容复用（B1/B2与严格B3完成，Pi36/36、Notepad两模式各4/4；真实负载0hit） | [RETAINED_PAINT_DESIGN](RETAINED_PAINT_DESIGN.md)（内容/呈现分离、原生GPU隔离保留、预算/退役、独立成本与透视RasterPolicy边界） |
+| 首版窗口级投影（W1–W3完成，Pi42/42、Notepad4/4、Provider14/14；实体视觉/帧成本待W4） | [WM_SURFACE_PRESENTATION](WM_SURFACE_PRESENTATION.md)（同 Host 独立 dialog surface、标准父子/模态关系、WM 最新纹理投影及 W1–W4 顺序） |
+| 客户端透视/缩放光栅策略（设计保留，首版暂缓） | [PROJECTED_RASTER_POLICY](PROJECTED_RASTER_POLICY.md)（固定密度、通用运动意图、终态原生提交、质量/预算边界及原 R0–R5 顺序） |
+| DSL 模块重设计（D1–D7 相关门禁通过；D8a 实体屏完成；D8b10 compose 通用动画60FPS；D8b14 通用局部投影边界A已落地，panel面积降至1/6、6job→5job；原生/GPU5/5、minimal动画2/2，full冷失败保留；owner/WM总成本仍超过60Hz预算，严格GPU复用B3已实现、真实Notepad0hit，客户端透视RasterPolicy暂缓，窗口级投影转向WM；shader cache暂缓） | [模块/资源](DSL_MODULE_SYSTEM_DESIGN.md)、[类型注册与编译](DSL_TYPE_REGISTRY_DESIGN.md)、[只读资源包与工具](DSL_RESOURCE_PACK.md)、[统一编译候选](DSL_FRONTEND_COMPILATION.md)、[来源与任务预算](DSL_FRONTEND_TASKS.md)、[注册式布局与组合](DSL_FRONTEND_COMPOSITION.md)、[包前端与 Host](DSL_PACKAGE_FRONTEND.md)、[主题/动效作者入口](DSL_AUTHOR_FRONTEND.md)、[共享系统面板](DSL_SHARED_PANELS.md)、[实施顺序](DSL_MODULE_IMPLEMENTATION_PLAN.md)、[D8 实机与成本](DSL_D8_VALIDATION.md)、[设计示例](design/dsl-modules/README.md) |
 | 主题编写与切换 | [THEME_AUTHORING](THEME_AUTHORING.md)、[DSL_THEME_RUNTIME](DSL_THEME_RUNTIME.md) |
 | DSL 作者工具与模板 | [DSL_AUTHOR_TOOLS](DSL_AUTHOR_TOOLS.md)（统一 CPU 检查、资源打包与 Skill/starter；删除旧 AOT 管线） |
 | 材质与图片资源 | [SURFACE_MATERIALS](SURFACE_MATERIALS.md)、[IMAGE_RESOURCES](IMAGE_RESOURCES.md) |
@@ -53,7 +56,7 @@ Skill 与参考资料只有一份正文，统一在仓库维护。人和 AI 使�
 | Popup 子层生命周期 | [POPUP_TARGET_LIFECYCLE](POPUP_TARGET_LIFECYCLE.md)（自动 native、可信输入、独立提交与聚合动画许可） |
 | 动画运行时与 DSL 契约 | [ANIMATION_RUNTIME_SPEC](ANIMATION_RUNTIME_SPEC.md)（Paint Transition、StateRule 与装饰呈现；保留层后续实施） |
 | 通用交互状态与桌面控制区 | [INTERACTION_AND_PRESENTATION_SPEC](INTERACTION_AND_PRESENTATION_SPEC.md)（固定 InteractionTarget、Visual、状态规则与 Shell 接入；成功提交输入快照、鼠标组沉浸与恢复；鼠标分隔线及窗口控制见专项计划，触屏交互延期） |
-| 独立动效文件与呈现适配 | [MOTION_PRESENTATION_SPEC](MOTION_PRESENTATION_SPEC.md)（命名 Transition、窗口/组呈现）；[OWNER_TASK_GEOMETRY_CONTRACT](OWNER_TASK_GEOMETRY_CONTRACT.md)（二维呈现边界）；[OWNER_TASK_PROJECTIVE_CONTRACT](OWNER_TASK_PROJECTIVE_CONTRACT.md)（当前 Motion 域、Theme schema 5、真实投影与输入/损伤边界） |
+| 独立动效文件与呈现适配 | [MOTION_PRESENTATION_SPEC](MOTION_PRESENTATION_SPEC.md)（当前命名Transition、typed Motion与WM窗口/组呈现；第11节旧客户端任务适配封存）；[OWNER_TASK_GEOMETRY_CONTRACT](OWNER_TASK_GEOMETRY_CONTRACT.md)、[OWNER_TASK_PROJECTIVE_CONTRACT](OWNER_TASK_PROJECTIVE_CONTRACT.md)（旧客户端任务二维/投影设计与验证记录） |
 | 动画与渲染优化假设 | [ANIMATION_RENDERING_HYPOTHESES](ANIMATION_RENDERING_HYPOTHESES.md) |
 | 客户端渲染线程迁移 | [CLIENT_RENDER_THREAD_MIGRATION](CLIENT_RENDER_THREAD_MIGRATION.md) |
 | Wayland 生命周期 | [WAYLAND_LIFECYCLE](WAYLAND_LIFECYCLE.md) |
@@ -67,6 +70,7 @@ Skill 与参考资料只有一份正文，统一在仓库维护。人和 AI 使�
 
 | 文档 | 用途 |
 | --- | --- |
+| [WSL_ARM64](WSL_ARM64.md)、[WSL 产物清理](WSL_ARTIFACT_CLEANUP.md) | GCC14 ARM64 交叉开发、Pi 验证边界与每步前的归档清理 |
 | [PI_BUILD](PI_BUILD.md) | Pi 编译与依赖 |
 | [SKIA_BACKEND_PI](SKIA_BACKEND_PI.md)、[SKIA_GLES_PI](SKIA_GLES_PI.md) | Skia 后端与图形环境 |
 | [PI_DEB_DEPLOYMENT](PI_DEB_DEPLOYMENT.md) | deb、服务、实机版本与验证记录 |

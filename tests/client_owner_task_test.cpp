@@ -1,3 +1,4 @@
+#include "child_surface_intent_p.hpp"
 #include "client_application_p.hpp"
 
 #include <array>
@@ -113,7 +114,9 @@ struct Fixture {
 
     std::shared_ptr<const runtime::InputSnapshot> Capture()
     {
-        Scene().Build(window);
+        if (auto list = Scene().Build(window)) {
+            app.impl_->last_list = std::make_shared<const contracts::DisplayList>(std::move(*list));
+        }
         return Scene().CaptureInputSnapshot();
     }
 
@@ -142,8 +145,33 @@ struct Fixture {
     void Ready(runtime::TaskIdentity identity)
     {
         shown = Capture();
-        Adopt(shown, app.impl_->installed_ui);
+        auto &impl = *app.impl_;
+        if (!impl.ui_configure_count || impl.ui_metrics.logical_size != shown->viewport) {
+            ++impl.ui_configure_count;
+        }
+        impl.ui_metrics = {shown->viewport,
+                           {static_cast<std::uint32_t>(shown->viewport.width),
+                            static_cast<std::uint32_t>(shown->viewport.height)},
+                           1};
+        const auto frame = impl.CaptureFramePacket(false, impl.ui_metrics.buffer_size,
+                                                   impl.ui_metrics.scale, impl.ui_configure_count);
+        shown = frame->input_snapshot;
+        assert(frame->display_list && frame->task_presentation &&
+               frame->task_presentation->sample_kind ==
+                   runtime::TaskPresentationSampleKind::Terminal);
+
+        runtime::SubmittedFrameEvent event;
+        event.ui = frame->ui;
+        event.frame_sequence = frame->sequence;
+        event.frame = frame;
+        event.scene_revision = frame->scene_revision;
+        event.pixels_revision = frame->pixels_revision;
+        event.theme_generation = frame->theme_generation;
+        event.metadata_prepared = true;
+        impl.HandleSubmitted(event);
+        assert(!impl.failed);
         assert(Scene().IsInputSnapshotAdopted(*shown));
+        assert(app.OwnerTaskPresentation()->phase == runtime::TaskPresentationPhase::Open);
         assert(app.ActiveOwnerTask() == (runtime::TaskEntry{identity, runtime::TaskPhase::Ready}));
     }
 
@@ -526,6 +554,11 @@ void CheckLocalScopeAndStablePresentationChanges()
     Fixture first;
     Fixture second;
     const auto a = first.Begin();
+    first.shown = first.Capture();
+    first.Adopt(first.shown, first.app.impl_->installed_ui);
+    assert(first.app.ActiveOwnerTask()->phase == runtime::TaskPhase::Ready);
+    assert(first.app.OwnerTaskPresentation()->phase == runtime::TaskPresentationPhase::Opening);
+    assert(!first.Click("inside").activation);
     first.Ready(a);
     assert(!first.Click("outside").activation);
     const auto inside = first.Click("inside");
@@ -709,10 +742,63 @@ void CheckCallbackAcceptedTerminalSurvivesBeginException()
     }
 }
 
+void RefreshKeepsNativeDialogIntentAndConfigure()
+{
+    Fixture fixture;
+    const auto task = fixture.Begin();
+    auto &app = *fixture.app.impl_;
+    auto &scene = fixture.Scene();
+    // This fixture shapes no glyphs; give the native dialog actual painted content.
+    assert(scene.SetBackground(scene.RegionId("task"), {32, 42, 65, 255}));
+    scene.Build(window);
+    const auto request = scene.CapturePopupSurfaceRequest(4);
+    assert(request && request->kind == runtime::ChildSurfaceKind::Dialog);
+    const runtime::PopupSurfaceConfigure configure{
+        4, 9, {0, 0, request->desired_geometry.width, request->desired_geometry.height}};
+    const auto plan = scene.PreparePopupSurface(*request, configure);
+    assert(plan);
+    const runtime::PopupSurfaceIdentity identity{3, 51, 51, 9, 1};
+    assert(scene.AdoptPopupSurface(*plan, identity));
+    scene.Build(window);
+    runtime::PopupConfigureEvent configured;
+    configured.ui = app.installed_ui;
+    configured.identity = {3, 51, 51, 9, 0};
+    configured.request = std::make_shared<const runtime::PopupSurfaceRequest>(*request);
+    configured.configure = configure;
+    app.popup_configuration = configured;
+    app.ui_popup_submitted_identity = identity;
+    auto submitted = std::make_shared<runtime::PopupFramePacket>();
+    submitted->ui = app.installed_ui;
+    submitted->identity = configured.identity;
+    submitted->plan = std::make_shared<const runtime::PopupSurfacePlan>(*plan);
+    app.ui_popup_submitted_frame = submitted;
+    const auto input_token = scene.OwnerModalToken();
+
+    assert(fixture.app.RefreshOwnerTask(task));
+    assert(fixture.app.ActiveOwnerTask()->identity == task);
+    assert(scene.OwnerModalToken() != input_token &&
+           scene.NativeSurfaceToken() == request->popup_token);
+    assert(app.popup_configuration && app.popup_configuration->identity == configured.identity);
+    assert(app.ui_popup_submitted_identity == identity &&
+           app.ui_popup_submitted_frame == submitted);
+    assert(!scene.HasPopupSurfaceAdoption() && scene.HasPopupSurfacePresentation());
+    scene.Build(window);
+    const auto next = scene.CapturePopupSurfaceRequest(4);
+    assert(next && sdk::SameChildSurfaceIntent(*request, *next));
+    assert(!scene.AdoptPopupSurface(*plan, {3, 51, 51, 9, 2}));
+    assert(fixture.app.CancelOwnerTask(task));
+    assert(!app.popup_configuration && !scene.HasPopupSurfacePresentation());
+    fixture.Take(task, runtime::TaskOutcome::Cancelled);
+    scene.Build(window);
+    const auto next_task = fixture.Begin();
+    assert(next_task != task && scene.NativeSurfaceToken() != request->popup_token);
+}
+
 } // namespace
 
 int main()
 {
+    RefreshKeepsNativeDialogIntentAndConfigure();
     CheckBeginEligibility();
     CheckPublicationFailureRollsBack();
     CheckUnresolvedLayoutCanRetry();

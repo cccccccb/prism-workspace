@@ -71,6 +71,7 @@ void WlrServer::HandleOutputCommit(const void *data)
     }
     if (event->state->committed & (WLR_OUTPUT_STATE_MODE | WLR_OUTPUT_STATE_SCALE |
                                    WLR_OUTPUT_STATE_TRANSFORM | WLR_OUTPUT_STATE_ENABLED)) {
+        ClearDialogPresentations();
         CloseXdgPopups();
         group_geometry_.reset();
         surface_geometry_.reset();
@@ -220,6 +221,7 @@ void WlrServer::HandleNewOutput(struct wlr_output *output)
 
 void WlrServer::RemoveOutput(WlrOutput *output)
 {
+    ClearDialogPresentations();
     group_geometry_.reset();
     surface_geometry_.reset();
     if (control_fade_) {
@@ -294,10 +296,11 @@ void WlrServer::HandleOutputFrame(WlrOutput *output)
         }
         InvalidateEffects();
     }
-    const bool effects_updated = UpdateSurfaceEffects();
+    const bool effects_updated = PrepareDialogPresentations();
     const bool motion_active = (control_fade_ && control_fade_->Advance(surface_effects_.get())) ||
                                (surface_geometry_ && surface_geometry_->NeedsFrame()) ||
-                               (group_geometry_ && group_geometry_->NeedsFrame());
+                               (group_geometry_ && group_geometry_->NeedsFrame()) ||
+                               DialogPresentationsNeedFrame();
     // The headless backend can emit periodic frame events while idle. Damage
     // and needs_frame are the same wlroots 0.18 gates used by scene commit.
     // Callback-only commits set needs_frame through wlr_scene_surface.
@@ -377,6 +380,7 @@ void WlrServer::HandleOutputFrame(WlrOutput *output)
             UpdateXdgPointerFocus(static_cast<std::uint32_t>(core::CurrentTimeNs() / 1000000));
         }
 
+        SubmitDialogPresentations(commit_ok && commit_sequence != output->wlr_output->commit_seq);
         // 3. Send frame_done to client surfaces
         struct timespec now;
         clock_gettime(CLOCK_MONOTONIC, &now);
@@ -398,7 +402,7 @@ void WlrServer::HandleOutputFrame(WlrOutput *output)
     frame_cpu_.Record((core::CurrentTimeNs() - frame_start) / 1e6);
 
     if (motion_active || (surface_geometry_ && surface_geometry_->NeedsFrame()) ||
-        (group_geometry_ && group_geometry_->NeedsFrame())) {
+        (group_geometry_ && group_geometry_->NeedsFrame()) || DialogPresentationsNeedFrame()) {
         wlr_output_schedule_frame(output->wlr_output);
     }
     // The scene/backend schedule real damage and callback demand. Successful
@@ -542,7 +546,13 @@ void WlrServer::HandleEffectsIdle(void *data)
     if (server->surface_geometry_ || server->group_geometry_) {
         server->ScheduleFrames(FrameReason::Layout);
     } else {
-        server->UpdateSurfaceEffects();
+        if (server->window_projections_.empty() && server->dialog_exits_.empty()) {
+            server->UpdateSurfaceEffects();
+        } else {
+            // Projection hides native nodes. Resolve materials only inside the
+            // output's restore/effects/project sequence, then damage that frame.
+            server->ScheduleFrames(FrameReason::Layout);
+        }
     }
 }
 

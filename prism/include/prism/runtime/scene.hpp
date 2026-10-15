@@ -12,7 +12,6 @@
 #include "prism/runtime/animation_sample.hpp"
 #include "prism/runtime/blueprint.hpp"
 #include "prism/runtime/input_snapshot.hpp"
-#include "prism/runtime/subtree_paint.hpp"
 #include "prism/runtime/ui_install.hpp"
 #include <cstddef>
 #include <cstdint>
@@ -34,6 +33,7 @@ class AnimationClock;
 
 namespace prism::runtime {
 struct RenderTree;
+class PaintBuilderState;
 struct SnapshotNode;
 struct SceneSnapshot;
 struct SceneRegionShape;
@@ -84,6 +84,7 @@ struct Style {
 
 // Text shaping belongs to the client. The renderer only receives glyph IDs.
 struct ShapedText {
+    bool operator==(const ShapedText &) const = default;
     std::vector<contracts::GlyphPlacement> glyphs;
     double width{0};
     double height{0};
@@ -222,16 +223,6 @@ public:
     bool SetBackground(contracts::NodeId id, contracts::Color color);
     bool ImageReady(contracts::ResourceId image, contracts::LogicalSize intrinsic_size);
     std::optional<contracts::DisplayList> Build(contracts::WindowId window);
-    // Value-owned paint from the latest resolved build, without actions or input.
-    // Dirty geometry/paint and unsupported resource dependencies return no fragment.
-    std::optional<contracts::DisplayList> CaptureTaskPaint(contracts::NodeId root) const;
-    std::optional<SubtreePaint> CaptureTaskLayer(contracts::NodeId root) const;
-    std::optional<contracts::DisplayList>
-    CaptureOwnerTaskFrame(contracts::NodeId task, const VisualPresentation &panel,
-                          const VisualPresentation &owner,
-                          const SubtreePaint *retained = nullptr) const;
-    std::optional<contracts::DisplayList> CaptureTaskOpacityFrame(contracts::NodeId root,
-                                                                  double reveal) const;
     std::optional<std::string> ActionAt(contracts::LogicalPoint point) const;
     std::optional<HitResult> HitTest(contracts::LogicalPoint point) const;
     std::optional<HitResult> HitTest(contracts::LogicalPoint point,
@@ -240,6 +231,9 @@ public:
     std::shared_ptr<const InputSnapshot> InputGeometry() const noexcept;
     // Freezes input-only changes after layout, without a display-list build attempt.
     std::shared_ptr<const InputSnapshot> CaptureInputSnapshot();
+    // Complete resolved geometry for layout validation, including detached subtrees.
+    // Its scene and version are zero; it grants no submitted input authority.
+    std::shared_ptr<const InputSnapshot> CaptureLayoutGeometrySnapshot();
     // Called only after the worker confirms adopting this input geometry.
     bool ApplyInputSnapshot(const std::shared_ptr<const InputSnapshot> &snapshot);
     bool IsInputSnapshotAdopted(const InputSnapshot &snapshot) const noexcept;
@@ -311,6 +305,8 @@ public:
     bool OpenPopup(contracts::NodeId anchor, std::uint64_t seat = 0);
     bool ClosePopup(PopupCloseReason reason = PopupCloseReason::Escape);
     std::uint64_t PopupToken() const noexcept;
+    std::uint64_t NativeSurfaceToken() const noexcept;
+    contracts::NodeId NativeSurfaceRoot() const noexcept;
     std::optional<PopupSurfaceRequest>
     CapturePopupSurfaceRequest(std::uint64_t parent_configure_generation);
     std::optional<PopupSurfaceRequest>
@@ -324,6 +320,9 @@ public:
     bool AdoptPopupSurface(const PopupSurfacePlan &, const PopupSurfaceIdentity &);
     bool RevokePopupSurface(const PopupSurfaceIdentity &);
     bool HasPopupSurfaceAdoption() const noexcept;
+    // Retains the successful native pixel lease across an input-epoch refresh.
+    // It does not authorize input or adopt a new descriptor without submission.
+    bool HasPopupSurfacePresentation() const noexcept;
     std::optional<PopupSurfaceIdentity> PopupSurfaceAdoptionIdentity() const noexcept;
     InteractionResult HandlePopupSurfaceInput(const contracts::WindowEvent &,
                                               const PopupSurfaceIdentity &,
@@ -391,7 +390,6 @@ private:
     void ResolveNodeStateTargets(Node &, std::uint64_t now, bool animate) noexcept;
     void ApplySnapshotProperty(SnapshotNode &, DslProperty, const PropertyValue &) const;
     void RecordAnimationSample(std::uint64_t now) noexcept;
-    bool CanCaptureTaskPaint(contracts::NodeId root) const;
     void CancelAnimations() noexcept;
     void CancelHiddenAnimations() noexcept;
     void ReconcileCommittedAnimations(const std::vector<std::pair<Node *, Node *>> &pairs) noexcept;
@@ -568,6 +566,8 @@ private:
     std::uint64_t generation_{0};
     std::uint64_t pixels_revision_{1};
     std::uint64_t build_calls_{0}, layout_count_{0};
+    // Preparation ownership survives resolved-tree invalidation/region mounts.
+    std::shared_ptr<PaintBuilderState> paint_state_;
     std::unique_ptr<RenderTree> render_tree_;
     std::shared_ptr<const SceneSnapshot> popup_snapshot_;
     std::shared_ptr<const PopupSurfaceSource> popup_surface_source_;

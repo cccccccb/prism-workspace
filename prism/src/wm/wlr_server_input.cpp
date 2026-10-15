@@ -1,5 +1,7 @@
 #include "wlr_server_internal.hpp"
 
+#include <linux/input-event-codes.h>
+
 namespace prism::wm {
 void WlrServer::HandleNewInput(struct wlr_input_device *device)
 {
@@ -175,8 +177,15 @@ void WlrServer::HandleKeyboardKey(WlrKeyboardBinding *binding, void *data)
             SynchronizeXdgFocus();
         }
     }
-    if (!handled) {
+    auto *focused = XdgOwner(seat_->keyboard_state.focused_surface);
+    const bool modal_escape = event->keycode == KEY_ESC && focused && focused->modal &&
+                              focused->mapped && focused->visible && focused->dialog_parent &&
+                              !focused->dialog_orphaned;
+    if (!handled && (DialogInputAllowed(focused) || modal_escape)) {
         wlr_seat_keyboard_notify_key(seat_, event->time_msec, event->keycode, event->state);
+    } else if (!handled && event->state == WL_KEYBOARD_KEY_STATE_PRESSED &&
+               event->keycode < binding->consumed_keys.size()) {
+        binding->consumed_keys[event->keycode] = true;
     }
 }
 
@@ -187,7 +196,12 @@ void WlrServer::HandleKeyboardModifiers(WlrKeyboardBinding *binding)
     }
 
     wlr_seat_set_keyboard(seat_, binding->keyboard);
-    wlr_seat_keyboard_notify_modifiers(seat_, &binding->keyboard->modifiers);
+    auto *focused = XdgOwner(seat_->keyboard_state.focused_surface);
+    if (focused && focused->mapped && focused->visible && !focused->dialog_orphaned) {
+        // Modifier state must follow releases while window motion gates keys,
+        // otherwise the first admitted key can inherit a stale Shift/Ctrl mask.
+        wlr_seat_keyboard_notify_modifiers(seat_, &binding->keyboard->modifiers);
+    }
 }
 
 void WlrServer::HandleKeyboardKeymap(WlrKeyboardBinding *binding)
@@ -287,7 +301,19 @@ void WlrServer::HandleCursorButton(uint32_t time_msec, uint32_t button, uint32_t
     }
     SampleBoundaryPointer();
     UpdateGroupRecovery();
-    UpdateXdgPointerFocus(time_msec);
+    auto *hit = UpdateXdgPointerFocus(time_msec);
+    if (state == WLR_BUTTON_PRESSED && !dragged_xdg_view_ && !seat_->pointer_state.button_count &&
+        !wlr_seat_pointer_has_grab(seat_)) {
+        auto *modal = hit ? ActiveModalDialog(hit) : nullptr;
+        if (modal && modal->visible) {
+            // The parent's controls stay blocked, but its modal owns activation.
+            // Keep the entire chord system-owned so its Up cannot leak elsewhere.
+            FocusXdgView(modal);
+            recovery_buttons_.insert({device, button});
+            layout_controls_.CancelInput(contracts::LayoutInputKind::Pointer, 0);
+            return;
+        }
+    }
 
     WlrXdgView *pointed = nullptr;
     if (seat_->pointer_state.focused_surface) {
@@ -297,9 +323,10 @@ void WlrServer::HandleCursorButton(uint32_t time_msec, uint32_t button, uint32_t
         }
     }
     auto *keyboard = wlr_seat_get_keyboard(seat_);
-    if (button == 272 && state == WLR_BUTTON_PRESSED && pointed && !pointed->fullscreen &&
-        !FindXdgPopup(seat_->pointer_state.focused_surface) && !wlr_seat_pointer_has_grab(seat_) &&
-        keyboard && (wlr_keyboard_get_modifiers(keyboard) & WLR_MODIFIER_LOGO)) {
+    if (button == 272 && state == WLR_BUTTON_PRESSED && pointed && !pointed->dialog &&
+        !pointed->fullscreen && !FindXdgPopup(seat_->pointer_state.focused_surface) &&
+        !wlr_seat_pointer_has_grab(seat_) && keyboard &&
+        (wlr_keyboard_get_modifiers(keyboard) & WLR_MODIFIER_LOGO)) {
         FocusXdgView(pointed);
         layout_controls_.CancelInput(contracts::LayoutInputKind::Pointer, 0);
         dragged_xdg_view_ = pointed;
@@ -308,7 +335,7 @@ void WlrServer::HandleCursorButton(uint32_t time_msec, uint32_t button, uint32_t
     if (button == 272 && state == WLR_BUTTON_RELEASED && dragged_xdg_view_) {
         auto *source = dragged_xdg_view_;
         dragged_xdg_view_ = nullptr;
-        if (pointed && pointed != source && !pointed->fullscreen) {
+        if (pointed && pointed != source && !pointed->dialog && !pointed->fullscreen) {
             auto &tree = compositor_->GetTreeEngine();
             auto target = tree.FindViewForWindow(pointed->managed);
             auto source_node = tree.FindViewForWindow(source->managed);
@@ -460,7 +487,8 @@ void WlrServer::HandleCursorButton(uint32_t time_msec, uint32_t button, uint32_t
 void WlrServer::HandleCursorAxis(uint32_t time_msec, int axis, double value, int32_t discrete,
                                  int source, int relative_direction)
 {
-    if (!recovery_buttons_.empty()) {
+    if (!recovery_buttons_.empty() ||
+        !DialogInputAllowed(XdgOwner(seat_->pointer_state.focused_surface))) {
         return;
     }
     wlr_seat_pointer_notify_axis(
@@ -470,15 +498,15 @@ void WlrServer::HandleCursorAxis(uint32_t time_msec, int axis, double value, int
     wlr_seat_pointer_notify_frame(seat_);
 }
 
-void WlrServer::UpdateXdgPointerFocus(uint32_t time_msec)
+WlrXdgView *WlrServer::UpdateXdgPointerFocus(uint32_t time_msec)
 {
     if (arranging_group_transition_ || !windows_tree_ || !seat_ || !cursor_) {
-        return;
+        return nullptr;
     }
     UpdateBoundaryControl();
     if (!recovery_buttons_.empty()) {
         wlr_seat_pointer_notify_clear_focus(seat_);
-        return;
+        return nullptr;
     }
     double sx = 0.0;
     double sy = 0.0;
@@ -486,6 +514,11 @@ void WlrServer::UpdateXdgPointerFocus(uint32_t time_msec)
         // The default seat grab does not keep compositor hit testing on the
         // Down surface. Preserve this sequence across gaps and other windows.
         auto *focused = seat_->pointer_state.focused_surface;
+        auto *owner = XdgOwner(focused);
+        if (!DialogInputAllowed(owner)) {
+            wlr_seat_pointer_notify_clear_focus(seat_);
+            return owner;
+        }
         auto *group_motion = group_geometry_ ? group_geometry_->ForSurface(focused) : nullptr;
         const bool moving = surface_geometry_ && focused &&
                             wlr_surface_get_root_surface(focused) ==
@@ -498,7 +531,7 @@ void WlrServer::UpdateXdgPointerFocus(uint32_t time_msec)
             wlr_seat_pointer_notify_clear_focus(seat_);
         }
         wlr_seat_pointer_notify_frame(seat_);
-        return;
+        return owner;
     }
     struct wlr_surface *surface = nullptr;
     for (auto *tree : {chrome_tree_, windows_tree_, background_tree_}) {
@@ -538,6 +571,10 @@ void WlrServer::UpdateXdgPointerFocus(uint32_t time_msec)
             break;
         }
     }
+    auto *owner = XdgOwner(surface);
+    if (surface && !DialogInputAllowed(owner)) {
+        surface = nullptr;
+    }
     if (surface) {
         wlr_seat_pointer_notify_enter(seat_, surface, sx, sy);
         wlr_seat_pointer_notify_motion(seat_, time_msec, sx, sy);
@@ -545,6 +582,7 @@ void WlrServer::UpdateXdgPointerFocus(uint32_t time_msec)
         wlr_seat_pointer_notify_clear_focus(seat_);
     }
     wlr_seat_pointer_notify_frame(seat_);
+    return owner;
 }
 
 } // namespace prism::wm

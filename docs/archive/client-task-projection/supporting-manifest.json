@@ -1,0 +1,41 @@
+{
+  "scope": "Supporting task-layer helpers before final API removal, captured after shared dialog lease migration; source reference only, not a standalone build/result",
+  "files": [
+    {
+      "path": "prism/runtime/scene_task_paint.cpp",
+      "size": 3949,
+      "sha256": "75ee81dcb225dd6546127867eeba22655f81f83c46980fac01afb2a66ae549ea"
+    },
+    {
+      "path": "prism/include/prism/runtime/scene.hpp",
+      "size": 30966,
+      "sha256": "d48dd0e92b5daf3318a720eb2424e7129a4c90033d46845bbe8c9735f54074fc"
+    },
+    {
+      "path": "prism/runtime/display_list_builder.cpp",
+      "size": 19601,
+      "sha256": "534bbbcbb1d3f6db3754afd3eb7c667faf3738e98ed2b9cf134dedf703a81019"
+    },
+    {
+      "path": "prism/include/prism/runtime/display_list_builder.hpp",
+      "size": 2049,
+      "sha256": "b6d6caabbbf05db32490004492c9d4d7cb11ca13d3499bdbd95adc2e19bdd98c"
+    },
+    {
+      "path": "tests/scene_task_paint_test.cpp",
+      "size": 14354,
+      "sha256": "fa0365448528db527e779edb7b81fab0065ae6c5fa2f6ef0da96234ac74d7f5c"
+    },
+    {
+      "path": "tests/support/reference_display_list_builder.cpp",
+      "size": 16707,
+      "sha256": "3082fc3aef39f1e77dbc401fcfff76abcc70a01df0ea736ba51fd91d5678abf8"
+    },
+    {
+      "path": "tests/support/reference_display_list_builder.hpp",
+      "size": 2167,
+      "sha256": "461c721c3fa2f13a226b65bb878ece0cf2d11a18ba0ef80bdf29d69ae714fb11"
+    }
+  ],
+  "archive_sha256": "df2b6f7cba4bc5da5e086ec4e1a253c015326a17750babd7c4d2b68d178a188d"
+}

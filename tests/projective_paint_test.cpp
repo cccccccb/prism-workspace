@@ -1,7 +1,6 @@
 #include "prism/contracts/display_list_validation.hpp"
 #include "prism/render_skia/raster_renderer.hpp"
 #include "prism/runtime/subtree_paint.hpp"
-#include "prism/runtime/task_motion.hpp"
 
 #include <cassert>
 #include <cmath>
@@ -104,22 +103,15 @@ void CheckValidationAndEndpoints()
     bad.commands.assign(257, list.commands.front());
     Reject([&] { contracts::ValidateDisplayList(bad); });
 
-    runtime::TaskMotionSpec spec;
-    spec.geometry = contracts::TaskMotionGeometry{};
-    spec.geometry->panel_projection = contracts::TaskMotionGeometry::PanelProjection{16, 900};
-    const auto hidden = runtime::EvaluateTaskMotionPresentation(spec, 0);
-    const auto middle = runtime::EvaluateTaskMotionPresentation(spec, .25);
-    const auto open = runtime::EvaluateTaskMotionPresentation(spec, 1);
-    Near(hidden.panel.rotate_x_degrees, 16);
-    Near(middle.panel.rotate_x_degrees, 12);
+    runtime::VisualPresentation presentation;
+    presentation.rotate_x_degrees = 12;
     assert(std::holds_alternative<contracts::PushProjectiveTransform>(
-        runtime::PaintTransform(panel, middle.panel)));
+        runtime::PaintTransform(panel, presentation)));
+    presentation.rotate_x_degrees = 0;
     assert(std::holds_alternative<contracts::PushTransform>(
-        runtime::PaintTransform(panel, open.panel)));
-    assert(open.panel.rotate_x_degrees == 0 && open.panel.scale_x == 1 && open.panel.scale_y == 1 &&
-           open.panel.translate_x == 0 && open.panel.translate_y == 0 && open.panel.opacity == 1);
+        runtime::PaintTransform(panel, presentation)));
 
-    auto unsafe = middle.panel;
+    auto unsafe = presentation;
     unsafe.rotate_x_degrees = -45;
     unsafe.perspective_distance = 256;
     Reject([&] { runtime::PaintTransform({0, 0, 200, 2000}, unsafe); });

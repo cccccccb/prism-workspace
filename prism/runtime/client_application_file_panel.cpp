@@ -275,7 +275,7 @@ void ClientApplication::Impl::UpdateOwnerFilePanelText()
 
     try {
         scene->ResolveLayout();
-        const auto input = scene->CaptureInputSnapshot();
+        const auto input = scene->CaptureLayoutGeometrySnapshot();
         ValidateFilePanelGeometry(*input, *owner_file_view);
         const runtime::ShapeText shape = std::bind_front(&Impl::ShapeText, this);
         const auto title = VisibleLayout(*scene, runtime::kOwnerFileTitleRegions);

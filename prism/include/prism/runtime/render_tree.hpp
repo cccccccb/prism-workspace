@@ -5,37 +5,44 @@
 
 namespace prism::runtime {
 struct RectVisual {
+    bool operator==(const RectVisual &) const = default;
     contracts::Color color;
 };
 
 struct RoundedRectVisual {
+    bool operator==(const RoundedRectVisual &) const = default;
     double radius;
     contracts::Color color;
 };
 
 struct ImageVisual {
+    bool operator==(const ImageVisual &) const = default;
     contracts::ResourceId image;
     contracts::ImageFit fit;
 };
 
 struct TextVisual {
+    bool operator==(const TextVisual &) const = default;
     ShapedText shaped;
     double font_size;
     contracts::Color color;
 };
 
 struct TextSelectionVisual {
+    bool operator==(const TextSelectionVisual &) const = default;
     std::vector<contracts::LogicalRect> rectangles;
     contracts::Color color;
 };
 
 struct BorderVisual {
+    bool operator==(const BorderVisual &) const = default;
     double radius;
     double width;
     contracts::Color color;
 };
 
 struct ShadowVisual {
+    bool operator==(const ShadowVisual &) const = default;
     double radius;
     double blur;
     double offset_y;
@@ -44,18 +51,21 @@ struct ShadowVisual {
 };
 
 struct IconVisual {
+    bool operator==(const IconVisual &) const = default;
     contracts::VectorIcon icon;
     contracts::Color color;
     double padding;
 };
 
 struct ProgressVisual {
+    bool operator==(const ProgressVisual &) const = default;
     double value;
     double radius;
     contracts::Color color;
 };
 
 struct ToggleVisual {
+    bool operator==(const ToggleVisual &) const = default;
     bool checked;
     contracts::Color color;
     contracts::ThemeControls controls;
@@ -81,9 +91,14 @@ struct RenderNode {
     std::uint64_t render_generation{0};
 };
 
+class PaintBuilderState;
+std::shared_ptr<PaintBuilderState> MakePaintBuilderState();
+
 struct RenderTree {
     contracts::NodeId root{};
     std::vector<RenderNode> nodes;
+    // UI/preparation-owner-only memoization. Published drawing values contain no live tree.
+    std::shared_ptr<PaintBuilderState> paint_state{MakePaintBuilderState()};
     const RenderNode &Get(contracts::NodeId id) const;
 };
 

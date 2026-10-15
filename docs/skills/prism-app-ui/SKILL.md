@@ -33,7 +33,8 @@ v21 的界面未获用户认可，不作为视觉基线。图标主导不等于�
 
 控件、浮层、文件任务和反馈设计参考 [界面系统执行计划](../../INTERFACE_SYSTEM_PLAN.md)。
 该设计补充 Concept B；能力表明确区分已有接口与提案。`enabled` 已接入本轮源码的
-Boolean 属性/绑定，旧 v22 不支持；5c文件provider已接入本轮源码，透视翻转仍待实现。
+Boolean 属性/绑定，旧 v22 不支持；文件provider及首版WM窗口投影已接入本轮源码，
+目标验证进行中，不能据此推断正式桌面已部署或视觉已获认可。
 不要把截图尺寸当逻辑尺寸，不要把图中的文案或外观当成系统权限。
 Popup 与 Menu 已接入本轮输入；MenuItem/MenuBack 支持替换面板式子菜单。
 文件/确认任务先核对 [Owner任务与局部模态](../../OWNER_TASK_AND_MODAL_SCOPE.md)。
@@ -50,23 +51,22 @@ capability查询、typed request/cancel与on_task_completed。1—2个业务choi
 不能用action字符串假造文件服务。
 任务逻辑、输入作用域与主题运动分开；输入作用域不自动隐藏UI，标准provider负责
 面板收回。Preparing按真实输入快照采用推进Ready；模态期间拒绝全部Popup及嵌套任务。
-7a1任务呈现已在源码接入[生命周期契约](../../OWNER_TASK_PRESENTATION_CONTRACT.md)：
-Opening/Open/Closing/Closed独立于TaskPhase，零时长终值只按匹配帧实际采用推进。
-完成/取消先退休输入和provider，再交付结果；不等待Closing，不新增业务ABI。
-7a2源码进一步接入标准provider的独立只读绘制值候选与真实采用缓存；尚未采用的
-Refresh在同环境且仍受支持时保留最后已采用值，普通任务region不自动导出。资源降级
-及Glass祖先blur限制见
-[动效与坑点](references/motion-and-pitfalls.md)。不能缓存整窗冻结正文；正式v26不包含。
-7b1源码已定义Intermediate/Terminal采用协议与纯TaskMotionTimeline，独立motion包
-提供task.open/task.close；读取[开合运动契约](../../OWNER_TASK_MOTION_CONTRACT.md)。
-7b2当前源码将标准Confirmation/File provider接入同一个Scene时钟和SDK driver：
-Opening固定几何、整体opacity；Closing使用最新正文及最后真正已采用的原始任务
-片段/reveal，不冻结整窗。Ready与Opening独立，匹配Terminal实际采用后才解锁任务
-输入或清理关闭缓存；State/checked-identical None也可构成采用。普通region不自动
-加入运动或门禁。instant、合法旧包与初始不支持的Glass等走即时路径，task_motion
-可缺省但仍须终值采用。环境失效立即归位或退休，不重播；详细支持边界见动效引用。
-普通业务不管理任务运动、不等待动画交付结果，也不复制共享provider。已安装v26未
-替换；当前源码能力与资源时序不代表已部署动画或视觉获认可。
+任务业务仍遵守[生命周期契约](../../OWNER_TASK_PRESENTATION_CONTRACT.md)中的
+TaskSession、真实输入采用和终态退休规则：完成/取消先退休输入和provider，再交付
+结果；不等待退场动画，不新增业务ABI。SDK呈现查询只作诊断，不授予业务或输入权限。
+当前窗口呈现读取[WM surface契约](../../WM_SURFACE_PRESENTATION.md)：同一个Host、
+Scene和render worker将标准Confirmation/File面板导出为独立dialog surface，使用
+标准父子/modal关系，WM按typed主题参数处理父窗口退后与dialog翻起。首个子像素
+真实采用后才从root排除面板；不能将Popup/Menu当作dialog，也不另起业务进程。
+同一模态生命周期保持稳定native surface token；目录/状态刷新只推进输入epoch，
+拒绝旧输入并重新采用新快照，保留已显示内容，不重开窗口或重播开合。
+首轮保持源布局尺寸、scale=1，WM投影限单输出且output scale=1。不支持独立导出时
+保留root静态面板；WM能力或资源不支持时使用Native。详细门禁与限制见
+[动效与坑点](references/motion-and-pitfalls.md)。应用不自行补一层窗口开合投影。
+旧TaskMotionTimeline、TaskPaint、reveal及FramePacket.task_motion任务开合链已撤出
+生产构建/安装，旧[开合契约](../../OWNER_TASK_MOTION_CONTRACT.md)仅作封存记录。
+通用Scene属性过渡、子树绘制、局部opacity和应用内部投影仍可使用。普通业务不管理
+窗口动画、不按duration等待结果，也不复制共享provider；源码能力不代表部署或验收。
 子菜单声明置于 Scene 根末尾，必须有明确返回入口。Host 按能力选择 native 子层或
 原窗口呈现，侧向级联仍未接入；应用不自行选择 target 或创建前端进程。
 含浮层的窗口将普通内容 clip 与根末尾 Popup/Menu 分开，根保持 window 材质；
@@ -126,7 +126,8 @@ struct_size与capability检查后提交，ID非零只表示接受。期限从实
 
 实际IO完成才报Saved；保存快照后仍有新修改必须说明Unsaved。恢复操作仍执行业务
 校验，不能从error字符串推断文件尚未提交或重用覆盖许可。旧Host保留正文/状态摘要；
-反馈能力不提供Tooltip、会话权限或系统确认，图05任务运动仍待独立接入。
+反馈能力不提供Tooltip、会话权限或系统确认；任务窗口运动与独立dialog的边界见
+[WM surface契约](../../WM_SURFACE_PRESENTATION.md)，不由反馈API驱动。
 
 ## 控件说明（6b1源码）
 

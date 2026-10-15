@@ -6,6 +6,7 @@
 #include "prism/runtime/owner_task_panel.hpp"
 #include "prism/theme/compiler.hpp"
 #include "prism/theme/motion_compiler.hpp"
+#include "support/paint_commands.hpp"
 
 #include <algorithm>
 #include <array>
@@ -161,7 +162,7 @@ bool ContainsGlyphs(const contracts::DisplayList &list, runtime::TextShaper &sha
 {
     const auto expected = shaper.Shape(text, font);
     assert(!expected.glyphs.empty());
-    for (const auto &command : list.commands) {
+    for (const auto &command : prism::tests::ExpandedPaintCommands(list.commands)) {
         const auto *run = std::get_if<contracts::DrawGlyphRun>(&command);
         if (!run || run->font_size != font || run->glyphs.size() != expected.glyphs.size()) {
             continue;
@@ -266,7 +267,8 @@ struct Fixture {
         const auto frame = app.impl_->queued_frame;
         assert(frame && frame != old && frame->input_snapshot);
         assert(frame->display_list && frame->display_list != old->display_list);
-        assert(frame->display_list->commands != old->display_list->commands);
+        assert(!contracts::SamePaintCommands(frame->display_list->commands,
+                                             old->display_list->commands));
         assert(frame->input_snapshot->owner_modal_epoch == Scene().OwnerModalToken());
         assert(Action(*frame->input_snapshot, runtime::kOwnerTaskCancelAction).interactive);
         assert(!Scene().IsInputSnapshotAdopted(*frame->input_snapshot));
@@ -455,8 +457,9 @@ void CheckCancelHidesAndRejectsOldEpoch()
     const auto cancelled = f.Take(identity, runtime::TaskOutcome::Cancelled);
     assert(cancelled.cancel_reason == runtime::TaskCancelReason::User);
     const auto hidden = f.app.impl_->queued_frame;
-    assert(hidden && hidden != old &&
-           hidden->display_list->commands != old->display_list->commands);
+    assert(
+        hidden && hidden != old &&
+        !contracts::SamePaintCommands(hidden->display_list->commands, old->display_list->commands));
     assert(!ContainsGlyphs(*hidden->display_list, f.app.impl_->shaper, "Keep these changes?", 18));
     f.Submit(hidden, true);
     const auto owner = f.Click("owner", hidden->input_snapshot);
@@ -829,8 +832,26 @@ void CheckCallbackReentryPreservesNewerConfirmation()
 
 } // namespace
 
+void CheckInvalidPopupComparisonStaysPending()
+{
+    sdk::ClientApplication app(Config());
+    auto list = std::make_shared<contracts::DisplayList>();
+    list->window = window;
+    list->commands.emplace_back(contracts::PaintInstance{});
+    auto plan = std::make_shared<runtime::PopupSurfacePlan>();
+    plan->display_list = list;
+    auto popup = std::make_shared<runtime::PopupFramePacket>();
+    popup->plan = plan;
+    auto frame = std::make_shared<runtime::FramePacket>();
+    frame->popup_surface_frame = popup;
+    app.impl_->queued_frame = frame;
+    app.impl_->ui_popup_submitted_frame = popup;
+    assert(app.impl_->HasUnsubmittedPopupPixels());
+}
+
 int main()
 {
+    CheckInvalidPopupComparisonStaysPending();
     CheckPreviewConfigurationAndBudgetMasterInstall();
     CheckProjectionRenderAndAdoption();
     CheckCancelHidesAndRejectsOldEpoch();

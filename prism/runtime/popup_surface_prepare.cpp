@@ -82,22 +82,23 @@ PopupPlacement FinalPlacement(const SceneSnapshot &snapshot, const PopupSurfaceR
     return placement;
 }
 
-void ValidateSubtree(const SceneSnapshot &snapshot, contracts::NodeId id)
+void ValidateSubtree(const SceneSnapshot &snapshot, contracts::NodeId id, bool dialog)
 {
     const auto &node = snapshot.Get(id);
     if (!node.style.visible) {
         return;
     }
-    if (node.kind == Kind::TextField || node.kind == Kind::TextArea) {
+    if (!dialog && (node.kind == Kind::TextField || node.kind == Kind::TextArea)) {
         throw std::invalid_argument("Popup surface export does not yet prepare text editors");
     }
     const auto &p = node.presentation;
-    if (node.kind != Kind::Visual &&
-        (p.translate_x != 0 || p.translate_y != 0 || p.scale_x != 1 || p.scale_y != 1)) {
+    if ((dialog || node.kind != Kind::Visual) &&
+        (p.translate_x != 0 || p.translate_y != 0 || p.scale_x != 1 || p.scale_y != 1 ||
+         (dialog && p.rotate_x_degrees != 0))) {
         throw std::invalid_argument("Popup surface export cannot transform interactive geometry");
     }
     for (auto child : node.children) {
-        ValidateSubtree(snapshot, child);
+        ValidateSubtree(snapshot, child, dialog);
     }
 }
 
@@ -119,17 +120,23 @@ Rect PaintBounds(const SnapshotNode &popup)
             std::ceil(bottom) - std::floor(top)};
 }
 
-void ValidateAncestorPaint(const SceneSnapshot &snapshot, const SnapshotNode &popup, Rect paint)
+void ValidateAncestorPaint(const SceneSnapshot &snapshot, const SnapshotNode &popup, Rect paint,
+                           bool dialog)
 {
     auto parent = popup.parent;
     while (parent) {
         const auto &node = snapshot.Get(parent);
         const auto &p = node.presentation;
-        if (node.kind == Kind::Visual || p.translate_x != 0 || p.translate_y != 0 ||
-            p.scale_x != 1 || p.scale_y != 1 || p.opacity != 1) {
+        if ((!dialog && node.kind == Kind::Visual) || p.translate_x != 0 || p.translate_y != 0 ||
+            p.scale_x != 1 || p.scale_y != 1 || p.opacity != 1 || p.rotate_x_degrees != 0) {
             throw std::invalid_argument("Popup surface export cannot preserve ancestor transforms");
         }
-        if (node.style.clip || node.style.overflow == "clip" || node.kind == Kind::ScrollView) {
+        // A Dialog starts a native window boundary; the owner's root frame no
+        // longer clips its shadow. Content viewports retain their own clipping.
+        const bool owner_window =
+            dialog && node.id == snapshot.root && node.kind != Kind::ScrollView;
+        if (!owner_window &&
+            (node.style.clip || node.style.overflow == "clip" || node.kind == Kind::ScrollView)) {
             if (node.contour) {
                 throw std::invalid_argument(
                     "Popup surface export cannot preserve ancestor contours");
@@ -175,34 +182,49 @@ PopupSurfacePlan PreparePopupSurfaceValues(const PopupSurfaceRequest &request,
                                            const PopupSurfacePrepared *previous)
 {
     auto snapshot = *request.source->snapshot;
-    ValidateSubtree(snapshot, request.active_node);
+    const bool dialog = request.kind == ChildSurfaceKind::Dialog;
+    ValidateSubtree(snapshot, request.active_node, dialog);
     Rect window = configure.window_bounds;
-    window.x += request.parent_window_geometry.x;
-    window.y += request.parent_window_geometry.y;
-    const auto placement = FinalPlacement(snapshot, request, window);
-
-    const bool layout_reused =
-        ReusePopupLayout(snapshot, request, configure, placement.bounds, previous);
-    if (!layout_reused) {
-        LayoutEngine::ComputeSubtree(snapshot, request.active_node, placement.bounds, shaper);
+    PopupPlacement placement;
+    bool layout_reused = dialog;
+    if (dialog) {
+        if (window.width != request.desired_geometry.width ||
+            window.height != request.desired_geometry.height) {
+            throw std::invalid_argument("Dialog configure requires the resolved layout size");
+        }
+        window = request.anchor;
+        placement.bounds = window;
+    } else {
+        window.x += request.parent_window_geometry.x;
+        window.y += request.parent_window_geometry.y;
+        placement = FinalPlacement(snapshot, request, window);
+        layout_reused = ReusePopupLayout(snapshot, request, configure, placement.bounds, previous);
+        if (!layout_reused) {
+            LayoutEngine::ComputeSubtree(snapshot, request.active_node, placement.bounds, shaper);
+        }
     }
     auto &popup = snapshot.Get(request.active_node);
-    popup.popup_placement = placement;
-    ApplyPopupControlVisuals(snapshot, *request.source);
-    PrepareSceneContours(snapshot);
-    const auto functional = popup.contour ? contracts::ContourBounds(*popup.contour) : popup.bounds;
+    if (!dialog) {
+        popup.popup_placement = placement;
+        ApplyPopupControlVisuals(snapshot, *request.source);
+        PrepareSceneContours(snapshot);
+    }
+    const auto functional =
+        dialog ? DialogSurfaceBounds(snapshot, request.active_node)
+               : (popup.contour ? contracts::ContourBounds(*popup.contour) : popup.bounds);
     if (functional.x < window.x || functional.y < window.y ||
         functional.x + functional.width > window.x + window.width ||
         functional.y + functional.height > window.y + window.height) {
-        throw std::invalid_argument("Popup functional contour exceeds native window geometry");
+        throw std::invalid_argument("Child functional contour exceeds native window geometry");
     }
-    const Rect paint = PaintBounds(popup);
+    const Rect paint =
+        dialog ? DialogSurfacePaintBounds(snapshot, request.active_node) : PaintBounds(popup);
     if (!std::isfinite(paint.x) || !std::isfinite(paint.y) || !std::isfinite(paint.width) ||
         !std::isfinite(paint.height) || paint.width <= 0 || paint.height <= 0 ||
         paint.width > 4096 || paint.height > 4096) {
         throw std::invalid_argument("Popup surface paint buffer exceeds supported bounds");
     }
-    ValidateAncestorPaint(snapshot, popup, paint);
+    ValidateAncestorPaint(snapshot, popup, paint, dialog);
 
     PopupSurfacePlan plan;
     plan.request = request;

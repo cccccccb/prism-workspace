@@ -1,5 +1,6 @@
 #include "prism/runtime/dsl_frontend.hpp"
 #include "prism/runtime/scene.hpp"
+#include "support/paint_commands.hpp"
 #include <cassert>
 #include <stdexcept>
 #include <variant>
@@ -43,14 +44,16 @@ int main()
     assert(!BuildAndCommit(scene)); // idle pages do not submit
     assert(scene.ActionAt({20, 20}) == "app:launch");
     assert(!scene.ActionAt({180, 20}));
-    assert(std::holds_alternative<contracts::PushClipRect>(first->commands.front()));
-    assert(std::holds_alternative<contracts::PopClip>(first->commands.back()));
+    assert(std::holds_alternative<contracts::PushClipRect>(
+        prism::tests::ExpandedPaintCommands(first->commands).front()));
+    assert(std::holds_alternative<contracts::PopClip>(
+        prism::tests::ExpandedPaintCommands(first->commands).back()));
     assert(scene.SetSlot("title", "Prism"));
     assert(runtime::Has(scene.PendingDirty(), runtime::Dirty::Layout));
     auto second = BuildAndCommit(scene);
     assert(second && second->generation == 2);
     bool found = false;
-    for (const auto &command : second->commands) {
+    for (const auto &command : prism::tests::ExpandedPaintCommands(second->commands)) {
         if (auto *run = std::get_if<contracts::DrawGlyphRun>(&command)) {
             if (run->glyphs.size() == 5 && run->font.value == 7) {
                 found = true;

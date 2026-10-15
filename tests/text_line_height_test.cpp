@@ -1,5 +1,6 @@
 #include "prism/runtime/dsl_frontend.hpp"
 #include "prism/runtime/scene.hpp"
+#include "support/paint_commands.hpp"
 #include <cassert>
 #include <stdexcept>
 
@@ -44,7 +45,7 @@ int main()
     assert(scene.Bounds({1, 1}).height == 72);
     assert(scene.Bounds({3, 1}).height == 24);
     bool paragraph = false;
-    for (const auto &command : list->commands) {
+    for (const auto &command : prism::tests::ExpandedPaintCommands(list->commands)) {
         if (const auto *run = std::get_if<contracts::DrawGlyphRun>(&command);
             run && run->glyphs.size() == 3) {
             assert(run->glyphs[0].origin.y == 15);

@@ -1,6 +1,7 @@
 #include "prism/runtime/dsl_frontend.hpp"
 #include "prism/runtime/image_resources.hpp"
 #include "prism/runtime/scene.hpp"
+#include "support/paint_commands.hpp"
 #include <atomic>
 #include <cassert>
 #include <cerrno>
@@ -61,7 +62,7 @@ int main()
     assert(scene.SetViewport({100, 100}));
     auto first = BuildAndCommit(scene);
     assert(first);
-    for (const auto &command : first->commands) {
+    for (const auto &command : prism::tests::ExpandedPaintCommands(first->commands)) {
         assert(!std::holds_alternative<prism::contracts::DrawImage>(command));
     }
     assert(!BuildAndCommit(scene));
@@ -75,7 +76,7 @@ int main()
     auto second = BuildAndCommit(scene);
     assert(second);
     bool drew = false;
-    for (const auto &command : second->commands) {
+    for (const auto &command : prism::tests::ExpandedPaintCommands(second->commands)) {
         if (auto image = std::get_if<prism::contracts::DrawImage>(&command)) {
             drew = image->image == id && image->destination.width == 2 &&
                    image->destination.height == 2;
@@ -90,7 +91,8 @@ int main()
     assert(wallpaper.ImageReady(id, {2, 2}));
     auto wallpaper_list = BuildAndCommit(wallpaper);
     assert(wallpaper_list);
-    const auto *fill = std::get_if<prism::contracts::DrawImage>(&wallpaper_list->commands.front());
+    const auto wallpaper_commands = prism::tests::ExpandedPaintCommands(wallpaper_list->commands);
+    const auto *fill = std::get_if<prism::contracts::DrawImage>(&wallpaper_commands.front());
     assert(fill && fill->destination.width == 300 && fill->destination.height == 180);
     auto bad = resources.Request("bad");
     assert(resources.Generation(bad) > generation);

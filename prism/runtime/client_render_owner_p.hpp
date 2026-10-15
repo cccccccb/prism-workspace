@@ -1,4 +1,5 @@
 #pragma once
+#include "client_child_surface_p.hpp"
 
 #include "client_render_surface_p.hpp"
 #include "prism/platform/wayland_egl_context.hpp"
@@ -109,7 +110,7 @@ private:
     platform::WaylandWindow window_;
     platform::WaylandEglContext egl_context_;
     ClientRenderSurfaceState root_target_;
-    platform::WaylandPopup popup_;
+    ClientChildSurface popup_;
     ClientRenderSurfaceState popup_target_;
     runtime::UiLoadId popup_ui_{};
     std::shared_ptr<const runtime::PopupSurfaceRequest> popup_request_, blocked_popup_request_;

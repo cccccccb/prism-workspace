@@ -1,6 +1,7 @@
 #include "prism/animation/timeline.hpp"
 #include "prism/runtime/dsl_frontend.hpp"
 #include "prism/runtime/scene.hpp"
+#include "support/paint_commands.hpp"
 #include <cassert>
 #include <cmath>
 #include <cstddef>
@@ -47,7 +48,7 @@ contracts::DisplayList BuildAndCommit(runtime::Scene &scene)
 
 double ProgressWidth(const contracts::DisplayList &list, contracts::Color color)
 {
-    for (const auto &command : list.commands) {
+    for (const auto &command : prism::tests::ExpandedPaintCommands(list.commands)) {
         const auto *fill = std::get_if<contracts::FillRoundedRect>(&command);
         if (fill && fill->color == color) {
             return fill->bounds.width;
@@ -59,7 +60,7 @@ double ProgressWidth(const contracts::DisplayList &list, contracts::Color color)
 
 contracts::Color GlyphColor(const contracts::DisplayList &list)
 {
-    for (const auto &command : list.commands) {
+    for (const auto &command : prism::tests::ExpandedPaintCommands(list.commands)) {
         const auto *run = std::get_if<contracts::DrawGlyphRun>(&command);
         if (run && !run->glyphs.empty()) {
             return run->color;

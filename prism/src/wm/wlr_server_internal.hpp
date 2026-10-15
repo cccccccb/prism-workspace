@@ -11,9 +11,11 @@
 #include "prism/wm/wlr_server.hpp"
 #include "prism/wm/xdg_view.hpp"
 #include "wlr_group_geometry.hpp"
+#include "wlr_server_dialog_p.hpp"
 #include "wlr_server_popup_p.hpp"
 #include "wlr_surface_fade.hpp"
 #include "wlr_surface_geometry.hpp"
+#include "wlr_surface_projection.hpp"
 
 extern "C" {
 #include <drm_fourcc.h>

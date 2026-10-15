@@ -362,15 +362,20 @@ std::optional<contracts::DisplayList> Scene::Build(contracts::WindowId window)
     ApplyScrollVisuals(snapshot);
     ApplySliderVisuals(snapshot);
 
-    auto popup_snapshot = HasPopupSurfaceAdoption()
+    auto popup_snapshot = HasPopupSurfacePresentation()
                               ? std::make_shared<const SceneSnapshot>(snapshot)
                               : std::shared_ptr<const SceneSnapshot>{};
-    if (HasPopupSurfaceAdoption()) {
-        snapshot.Get(active_popup_).style.visible = false;
+    if (HasPopupSurfacePresentation()) {
+        snapshot.Get(NativeSurfaceRoot()).style.visible = false;
     }
     auto next = RenderTreeBuilder::Build(snapshot, render_tree_.get());
+    if (!paint_state_) {
+        paint_state_ = MakePaintBuilderState();
+    }
+    next.paint_state = paint_state_;
+
     auto list = DisplayListBuilder::Build(next, window, font_, generation_ + 1);
-    if (active_popup_ && !popup_snapshot) {
+    if (NativeSurfaceRoot() && !popup_snapshot) {
         popup_snapshot = std::make_shared<const SceneSnapshot>(std::move(snapshot));
     }
     render_tree_ = std::make_unique<RenderTree>(std::move(next));

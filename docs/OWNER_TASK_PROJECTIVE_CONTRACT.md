@@ -1,5 +1,12 @@
 # 任务面板投影呈现契约（Step 7c）
 
+2026-10-14封存说明：本文件保留原客户端任务投影接口、行为与验证记录。
+旧任务专用Timeline、TaskPaint、Scene/Builder入口及FramePacket任务运动已撤出生产
+构建/安装，源码和原测试见[封存目录](archive/client-task-projection/README.md)。当前
+[WM surface呈现](WM_SURFACE_PRESENTATION.md)由同一Host输出独立dialog，再由WM
+处理通用父子/模态关系与最新纹理。通用投影数学与应用内部绘制能力仍有效。
+下文“当前实现”均指原阶段，不能作为新WM路径的目标、性能或视觉验收。
+
 本规范接续[二维呈现边界](OWNER_TASK_GEOMETRY_CONTRACT.md)。二维配方继续有效；
 本步增加真正的平面透视，不把缩放冒充翻起。WM不解析客户端绘制或动效DSL。
 

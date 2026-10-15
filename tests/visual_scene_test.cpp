@@ -1,5 +1,6 @@
 #include "prism/runtime/dsl_frontend.hpp"
 #include "prism/runtime/scene.hpp"
+#include "support/paint_commands.hpp"
 #include <cassert>
 #include <cmath>
 #include <stdexcept>
@@ -12,7 +13,7 @@ namespace {
 // build. Scene::Build alone is not an acknowledgement from the surface.
 std::optional<contracts::DisplayList> BuildAndCommit(runtime::Scene &scene)
 {
-    auto list = scene.Build({1});
+    auto list = prism::tests::ExpandedPaintList(scene.Build({1}));
     scene.AcknowledgeComposite();
     return list;
 }
@@ -131,7 +132,7 @@ int main()
     assert(controls.FocusNext());
     assert(controls.FocusedAction() == "toggle");
     bool icon = false, rounded_clip = false;
-    for (const auto &command : list->commands) {
+    for (const auto &command : prism::tests::ExpandedPaintCommands(list->commands)) {
         icon |= std::holds_alternative<contracts::DrawIcon>(command);
         rounded_clip |= std::holds_alternative<contracts::PushClipRoundedRect>(command);
     }
@@ -294,7 +295,7 @@ int main()
     assert(live.SurfaceEffects().empty());
     assert(live.InputRegions().size() == 1 && live.InputRegions().front().bounds.width == 100);
     bool retained_image = false, recolored_label = false, retained_progress = false;
-    for (const auto &command : clear_list->commands) {
+    for (const auto &command : prism::tests::ExpandedPaintCommands(clear_list->commands)) {
         if (const auto *image = std::get_if<contracts::DrawImage>(&command)) {
             retained_image = image->image.value == 99 && image->destination.x == image_bounds.x;
         }
@@ -321,7 +322,7 @@ int main()
     assert(square_list);
     assert(live.InputRegions().front().corner_radius == 0);
     bool square_knob = false;
-    for (const auto &command : square_list->commands) {
+    for (const auto &command : prism::tests::ExpandedPaintCommands(square_list->commands)) {
         if (const auto *rect = std::get_if<contracts::FillRoundedRect>(&command)) {
             square_knob |= rect->color == square.controls.toggle_knob && rect->radius == 0;
         }
@@ -407,7 +408,7 @@ int main()
         assert(region.bounds.x + region.bounds.width <= 50);
     }
     const contracts::Color hidden_tint{123, 10, 99, 255};
-    for (const auto &command : concealed->commands) {
+    for (const auto &command : prism::tests::ExpandedPaintCommands(concealed->commands)) {
         assert(!std::holds_alternative<contracts::DrawGlyphRun>(command));
         assert(!std::holds_alternative<contracts::DrawImage>(command));
         if (const auto *fill = std::get_if<contracts::FillRect>(&command)) {
@@ -434,7 +435,7 @@ int main()
            visibility.IsVisible({4, 1}));
     assert(visibility.Bounds({6, 1}).x == 80 && visibility.SurfaceEffects().size() == 1);
     bool restored_image = false;
-    for (const auto &command : revealed->commands) {
+    for (const auto &command : prism::tests::ExpandedPaintCommands(revealed->commands)) {
         if (const auto *image = std::get_if<contracts::DrawImage>(&command)) {
             restored_image = image->image.value == 91;
         }
@@ -571,7 +572,7 @@ int main()
            !deferred.State(revealed_hit->node).pressed &&
            !deferred.State(revealed_hit->node).captured);
     bool latest_glyph = false, latest_bar = false, marker_restored = false, latest_hover = false;
-    for (const auto &command : latest_list->commands) {
+    for (const auto &command : prism::tests::ExpandedPaintCommands(latest_list->commands)) {
         if (const auto *glyph = std::get_if<contracts::DrawGlyphRun>(&command)) {
             latest_glyph |= glyph->color == latest_text && glyph->font_size == 18;
         }

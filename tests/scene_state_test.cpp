@@ -1,6 +1,7 @@
 #include "prism/animation/timeline.hpp"
 #include "prism/runtime/dsl_frontend.hpp"
 #include "prism/runtime/scene.hpp"
+#include "support/paint_commands.hpp"
 
 #include <array>
 #include <cassert>
@@ -97,7 +98,7 @@ Paint PaintFor(const contracts::DisplayList &list, contracts::Color color)
 {
     std::vector<std::array<double, 6>> transforms{{1, 0, 0, 0, 1, 0}};
     std::vector<double> opacities{1};
-    for (const auto &command : list.commands) {
+    for (const auto &command : prism::tests::ExpandedPaintCommands(list.commands)) {
         if (const auto *transform = std::get_if<contracts::PushTransform>(&command)) {
             transforms.push_back(transform->values);
         } else if (std::holds_alternative<contracts::PopTransform>(command)) {
@@ -316,7 +317,7 @@ void CheckActionlessTargetAndNearestScope()
 
 contracts::Color IconColor(const contracts::DisplayList &list)
 {
-    for (const auto &command : list.commands) {
+    for (const auto &command : prism::tests::ExpandedPaintCommands(list.commands)) {
         if (const auto *icon = std::get_if<contracts::DrawIcon>(&command)) {
             return icon->color;
         }

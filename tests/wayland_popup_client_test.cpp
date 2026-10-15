@@ -1,8 +1,10 @@
 // A protocol fixture: popup buffers and the compositor live only in this test.
 #include "presentation-time-client-protocol.h"
 #include "prism-surface-effects-server.h"
+#include "prism/platform/wayland_dialog.hpp"
 #include "prism/platform/wayland_popup.hpp"
 #include "prism/platform/wayland_window.hpp"
+#include "xdg-dialog-v1-server.h"
 #include "xdg-shell-protocol.h"
 
 #include <algorithm>
@@ -55,6 +57,7 @@ struct PopupState {
     unsigned popup_destroy_order{}, xdg_destroy_order{}, surface_destroy_order{};
     std::uint32_t last_ack{};
     int buffer_width{}, buffer_height{};
+    unsigned dialog_creates{}, modal_sets{}, dialog_destroy_order{}, parent_request_order{};
     unsigned geometry_requests{}, damage_requests{}, geometry_order{}, attachment_order{},
         damage_order{}, commit_order{};
     contracts::LogicalRect window_geometry, damage;
@@ -81,7 +84,8 @@ class Server {
 
     struct Surface {
         Server *server{};
-        wl_resource *native{}, *xdg{}, *toplevel{}, *popup{}, *pending_buffer{}, *effect{};
+        wl_resource *native{}, *xdg{}, *toplevel{}, *popup{}, *pending_buffer{}, *effect{},
+            *dialog{};
         Role role{Role::None};
         std::size_t popup_index{};
         bool configured{}, attached{};
@@ -126,7 +130,7 @@ class Server {
 public:
     explicit Server(const std::string &socket, bool presentation = false,
                     unsigned effects_version = 0, bool popup_backdrop = true, bool contour = true,
-                    bool backdrop = true)
+                    bool backdrop = true, bool dialogs = false)
         : effects_version_(effects_version), popup_backdrop_(popup_backdrop), contour_(contour),
           backdrop_(backdrop)
     {
@@ -142,6 +146,9 @@ public:
         if (effects_version) {
             assert(wl_global_create(display_, &prism_surface_effect_manager_v1_interface,
                                     effects_version, this, BindEffects));
+        }
+        if (dialogs) {
+            assert(wl_global_create(display_, &xdg_wm_dialog_v1_interface, 1, this, BindDialogs));
         }
         assert(wl_display_add_socket(display_, socket.c_str()) == 0);
         thread_ = std::thread(&Server::Run, this);
@@ -272,7 +279,8 @@ private:
     Surface &FindPopup(std::size_t index)
     {
         const auto found = std::find_if(surfaces_.begin(), surfaces_.end(), [index](Surface *item) {
-            return item->role == Role::Popup && item->popup_index == index && item->popup;
+            return item->role == Role::Popup && item->popup_index == index &&
+                   (item->popup || item->toplevel);
         });
         assert(found != surfaces_.end());
         return **found;
@@ -280,9 +288,15 @@ private:
 
     std::uint32_t SendConfigure(Surface &surface, contracts::LogicalRect bounds)
     {
-        xdg_popup_send_configure(surface.popup, static_cast<int>(bounds.x),
-                                 static_cast<int>(bounds.y), static_cast<int>(bounds.width),
-                                 static_cast<int>(bounds.height));
+        if (surface.popup) {
+            xdg_popup_send_configure(surface.popup, static_cast<int>(bounds.x),
+                                     static_cast<int>(bounds.y), static_cast<int>(bounds.width),
+                                     static_cast<int>(bounds.height));
+        } else {
+            wl_array states{};
+            xdg_toplevel_send_configure(surface.toplevel, static_cast<int>(bounds.width),
+                                        static_cast<int>(bounds.height), &states);
+        }
         const auto serial = wl_display_next_serial(display_);
         xdg_surface_send_configure(surface.xdg, serial);
         surface.configured = true;
@@ -307,9 +321,15 @@ private:
             xdg_surface_send_configure(parent_->xdg, wl_display_next_serial(display_));
             break;
         }
-        case OperationKind::Done:
-            xdg_popup_send_popup_done(FindPopup(operation.popup).popup);
+        case OperationKind::Done: {
+            auto &surface = FindPopup(operation.popup);
+            if (surface.popup) {
+                xdg_popup_send_popup_done(surface.popup);
+            } else {
+                xdg_toplevel_send_close(surface.toplevel);
+            }
             break;
+        }
         case OperationKind::DismissWithLateConfigure: {
             auto &surface = FindPopup(operation.popup);
             xdg_popup_send_popup_done(surface.popup);
@@ -358,10 +378,12 @@ private:
         case OperationKind::RemoveDevices:
             wl_seat_send_capabilities(seat_, 0);
             break;
-        case OperationKind::Fault:
-            wl_resource_post_error(FindPopup(operation.popup).popup, XDG_POPUP_ERROR_INVALID_GRAB,
-                                   "popup protocol fixture failure");
-            break;
+        case OperationKind::Fault: {
+            auto &surface = FindPopup(operation.popup);
+            wl_resource_post_error(surface.popup ? surface.popup : surface.toplevel,
+                                   XDG_POPUP_ERROR_INVALID_GRAB,
+                                   "child surface protocol fixture failure");
+        } break;
         }
     }
 
@@ -423,6 +445,9 @@ private:
         if (surface->effect) {
             wl_resource_set_user_data(surface->effect, nullptr);
         }
+        if (surface->dialog) {
+            wl_resource_set_user_data(surface->dialog, nullptr);
+        }
         if (server.parent_ == surface) {
             server.parent_ = nullptr;
         }
@@ -454,6 +479,10 @@ private:
     static void DestroyToplevel(wl_resource *resource)
     {
         if (auto *surface = static_cast<Surface *>(wl_resource_get_user_data(resource))) {
+            if (surface->role == Role::Popup) {
+                surface->server->state_.popups[surface->popup_index].popup_destroy_order =
+                    ++surface->server->state_.destroy_order;
+            }
             surface->toplevel = nullptr;
         }
     }
@@ -758,20 +787,74 @@ private:
     {
     }
 
+    static void SetParent(wl_client *client, wl_resource *resource, wl_resource *parent)
+    {
+        auto &surface = *static_cast<Surface *>(wl_resource_get_user_data(resource));
+        auto &server = *surface.server;
+        assert(surface.role == Role::Popup && server.parent_);
+        auto &state = server.state_.popups[surface.popup_index];
+        state.correct_parent =
+            parent == server.parent_->toplevel && wl_resource_get_client(parent) == client;
+        state.parent_request_order = ++server.state_.protocol_order;
+    }
+
+    static void DestroyDialog(wl_resource *resource)
+    {
+        if (auto *surface = static_cast<Surface *>(wl_resource_get_user_data(resource))) {
+            surface->server->state_.popups[surface->popup_index].dialog_destroy_order =
+                ++surface->server->state_.destroy_order;
+            surface->dialog = nullptr;
+        }
+    }
+
+    static void SetModal(wl_client *, wl_resource *resource)
+    {
+        auto &surface = *static_cast<Surface *>(wl_resource_get_user_data(resource));
+        ++surface.server->state_.popups[surface.popup_index].modal_sets;
+    }
+
+    static void GetDialog(wl_client *client, wl_resource *, std::uint32_t id, wl_resource *toplevel)
+    {
+        auto &surface = *static_cast<Surface *>(wl_resource_get_user_data(toplevel));
+        auto &state = surface.server->state_.popups[surface.popup_index];
+        assert(surface.role == Role::Popup && state.correct_parent && state.parent_request_order);
+        assert(!surface.dialog);
+        surface.dialog = wl_resource_create(client, &xdg_dialog_v1_interface, 1, id);
+        assert(surface.dialog);
+        static const struct xdg_dialog_v1_interface implementation{Destroy, SetModal, EmptyState};
+        wl_resource_set_implementation(surface.dialog, &implementation, &surface, DestroyDialog);
+        ++state.dialog_creates;
+    }
+
+    static void BindDialogs(wl_client *client, void *data, std::uint32_t, std::uint32_t id)
+    {
+        auto *resource = wl_resource_create(client, &xdg_wm_dialog_v1_interface, 1, id);
+        assert(resource);
+        static const struct xdg_wm_dialog_v1_interface implementation{Destroy, GetDialog};
+        wl_resource_set_implementation(resource, &implementation, data, nullptr);
+    }
+
     static void GetToplevel(wl_client *client, wl_resource *resource, std::uint32_t id)
     {
         auto &surface = *static_cast<Surface *>(wl_resource_get_user_data(resource));
         static const struct xdg_toplevel_interface implementation{.destroy = Destroy,
+                                                                  .set_parent = SetParent,
                                                                   .set_title = StringState,
                                                                   .set_app_id = StringState,
                                                                   .set_maximized = EmptyState,
                                                                   .unset_maximized = EmptyState};
         surface.toplevel = wl_resource_create(client, &xdg_toplevel_interface, 1, id);
-        assert(surface.toplevel && !surface.server->parent_);
+        assert(surface.toplevel);
         wl_resource_set_implementation(surface.toplevel, &implementation, &surface,
                                        DestroyToplevel);
-        surface.role = Role::Parent;
-        surface.server->parent_ = &surface;
+        if (surface.server->parent_) {
+            surface.role = Role::Popup;
+            surface.popup_index = surface.server->state_.popups.size();
+            surface.server->state_.popups.emplace_back();
+        } else {
+            surface.role = Role::Parent;
+            surface.server->parent_ = &surface;
+        }
         ++surface.server->state_.toplevels;
     }
 
@@ -2671,6 +2754,243 @@ void ChildSurfaceEffects(const std::string &socket, unsigned version, bool popup
            platform::WaylandSurfaceEffectCapabilities{});
 }
 
+struct DialogCommit {
+    platform::WaylandDialog *dialog{};
+    wl_buffer *buffer{};
+    int width{}, height{};
+    unsigned calls{};
+
+    bool Commit()
+    {
+        ++calls;
+        wl_surface_attach(dialog->Surface(), buffer, 0, 0);
+        wl_surface_damage_buffer(dialog->Surface(), 0, 0, width, height);
+        wl_surface_commit(dialog->Surface());
+        return true;
+    }
+};
+
+struct DialogCloseObserver {
+    WaylandWindow &parent;
+    platform::WaylandDialog &dialog;
+    wl_surface *native{};
+    unsigned releases{}, closures{};
+    platform::WaylandSurfaceCloseReason reason{};
+
+    void Release() noexcept
+    {
+        ++releases;
+        assert(parent.Display() && parent.Surface() && native &&
+               wl_proxy_get_id(reinterpret_cast<wl_proxy *>(native)));
+        assert(dialog.IsClosed() && !dialog.Surface());
+    }
+
+    void Event(const platform::WaylandDialogEvent &event)
+    {
+        if (const auto *closed = std::get_if<platform::WaylandDialogClosed>(&event)) {
+            assert(releases == 1 && !dialog.Surface() && dialog.IsClosed());
+            ++closures;
+            reason = closed->reason;
+        }
+    }
+};
+
+void DialogRequiresManager(Server &server, const std::string &socket)
+{
+    Parent parent(server, socket);
+    platform::WaylandDialog dialog;
+    assert(!dialog.Open(parent.window, "fixture.dialog", "Dialog", 160, 80));
+    assert(dialog.IsClosed() && !dialog.Target() && !dialog.Surface());
+    assert(server.Inspect() == parent.initial);
+}
+
+void IndependentDialogSurface(Server &server, const std::string &socket)
+{
+    Parent parent(server, socket);
+    Buffers buffers(parent.window);
+    platform::WaylandDialog dialog;
+    ChildObserver observer;
+    dialog.SetEventHandler(std::bind_front(&ChildObserver::Event, &observer));
+    dialog.SetInputHandler(std::bind_front(&ChildObserver::Input, &observer));
+    dialog.SetPresentationHandler(std::bind_front(&ChildObserver::Presentation, &observer));
+    const auto index = server.Inspect().popups.size();
+    assert(dialog.Open(parent.window, "fixture.dialog", "Dialog", 160, 80));
+    assert(!dialog.IsConfigured() && !dialog.Surface());
+    Roundtrip(parent.window);
+    const auto opened = server.Inspect();
+    const auto &wire = opened.popups[index];
+    assert(opened.clients == parent.initial.clients &&
+           opened.toplevels == parent.initial.toplevels + 1 &&
+           opened.positioners == parent.initial.positioners && wire.correct_parent &&
+           wire.dialog_creates == 1 && wire.modal_sets == 1 && wire.empty_commits == 1 &&
+           wire.buffer_commits == 0);
+    platform::WaylandDialog second;
+    assert(!second.Open(parent.window, "fixture.dialog", "Second", 120, 60));
+
+    server.Configure(index, {0, 0, 0, 0});
+    Until(parent.window, [&dialog] { return dialog.IsConfigured(); });
+    const auto target = dialog.Target();
+    assert(dialog.Configure()->bounds == contracts::LogicalRect(0, 0, 160, 80));
+    const platform::WaylandDialogBufferLayout padded{
+        {188, 108}, {12, 10, 160, 80}, target.configure_generation};
+    assert(dialog.SetBufferLayout(padded));
+    assert(!dialog.SetBufferLayout({{188, 108}, {12, 10, 159, 80}, target.configure_generation}));
+    const contracts::SurfaceInputRegion input[]{{{12, 10, 160, 80}, 6}};
+    assert(dialog.SetInputRegions(target, input));
+    const contracts::SurfaceEffectRegion effect[]{{{12, 10, 160, 80}, 6, 8}};
+    assert(dialog.SetSurfaceEffects(target, effect));
+    assert(dialog.SubmitState(target) == platform::SubmitResult::AwaitFrame);
+    server.Input(true, index);
+    Roundtrip(parent.window);
+    assert(observer.inputs.empty() && parent.events.events.empty());
+
+    DialogCommit commit{&dialog, buffers.Create(188, 108), 188, 108};
+    const auto submit = std::bind_front(&DialogCommit::Commit, &commit);
+    server.HoldFrames(true);
+    assert(dialog.SubmitPixels(target, submit) == platform::SubmitResult::Pixels);
+    const auto first = dialog.LastPixelSubmission();
+    assert(first && dialog.FrameCallbackPending() && dialog.PresentationPending(first));
+    assert(dialog.SubmitPixels(target, submit) == platform::SubmitResult::AwaitFrame);
+    assert(commit.calls == 1);
+    Roundtrip(parent.window);
+    const auto pixel_wire = server.Inspect().popups[index];
+    assert(pixel_wire.buffer_width == 188 && pixel_wire.buffer_height == 108 &&
+           pixel_wire.window_geometry == padded.window_geometry &&
+           pixel_wire.current_effects.size() == 1);
+
+    server.Input(true, index);
+    Roundtrip(parent.window);
+    assert(parent.events.events.empty() && observer.Count<contracts::PointerButtonEvent>() == 2 &&
+           observer.Count<contracts::KeyEvent>() == 2);
+    for (const auto &input_event : observer.inputs) {
+        assert(input_event.target == target && input_event.submission == first);
+    }
+    const auto child_events = observer.inputs.size();
+    server.Input(false);
+    Roundtrip(parent.window);
+    assert(!parent.events.events.empty() && observer.inputs.size() == child_events);
+
+    const auto root_submission = parent.window.LastPixelSubmission();
+    parent.window.RequestRedraw();
+    Until(parent.window, [&parent, root_submission] {
+        return parent.window.LastPixelSubmission().value > root_submission.value;
+    });
+    assert(dialog.FrameCallbackPending() && dialog.LastPixelSubmission() == first);
+    const contracts::SurfaceInputRegion smaller[]{{{18, 14, 148, 72}, 6}};
+    assert(dialog.SetInputRegions(target, smaller));
+    assert(dialog.SubmitState(target) == platform::SubmitResult::State);
+    assert(dialog.SubmitState(target) == platform::SubmitResult::None);
+    Roundtrip(parent.window);
+    const auto state_wire = server.Inspect().popups[index];
+    assert(state_wire.frame_requests == pixel_wire.frame_requests &&
+           state_wire.feedback_requests == pixel_wire.feedback_requests &&
+           state_wire.buffer_commits == pixel_wire.buffer_commits);
+    server.ReleaseFrames(index);
+    Until(parent.window, [&dialog] { return !dialog.FrameCallbackPending(); });
+    assert(observer.frames.size() == 1 && observer.frames[0].target == target &&
+           observer.frames[0].submission == first);
+    assert(dialog.SubmitPixels(target, submit) == platform::SubmitResult::Pixels);
+    const auto next = dialog.LastPixelSubmission();
+    Roundtrip(parent.window);
+    assert(next.value == first.value + 1);
+    server.ReleaseFeedback(index, 0);
+    Until(parent.window, [&observer] { return observer.presentations.size() == 1; });
+    assert(observer.presentations[0].presentation.submission == first &&
+           observer.presentations[0].presentation.outcome ==
+               platform::PresentationOutcome::Presented);
+
+    const auto stable_frames = observer.frames.size();
+    const auto stable_feedback = observer.presentations.size();
+    const auto before_state = server.Inspect().popups[index];
+    server.Configure(index, {0, 0, 160, 80});
+    Until(parent.window, [&dialog] { return dialog.SurfaceStatePending(); });
+    assert(dialog.Target() == target && dialog.FrameCallbackPending() &&
+           dialog.PresentationPending(next));
+    assert(observer.frames.size() == stable_frames &&
+           observer.presentations.size() == stable_feedback);
+    assert(dialog.SubmitState(target) == platform::SubmitResult::State);
+    assert(!dialog.SurfaceStatePending());
+    Roundtrip(parent.window);
+    const auto after_state = server.Inspect().popups[index];
+    assert(after_state.acks == before_state.acks + 1 &&
+           after_state.buffer_commits == before_state.buffer_commits &&
+           after_state.frame_requests == before_state.frame_requests &&
+           after_state.feedback_requests == before_state.feedback_requests);
+
+    server.Configure(index, {0, 0, 120, 60});
+    Until(parent.window, [&dialog, target] { return dialog.Target() != target; });
+    const auto resized = dialog.Target();
+    assert(resized.surface_lifetime_id == target.surface_lifetime_id &&
+           resized.configure_generation > target.configure_generation);
+    assert(dialog.SubmitPixels(target, submit) == platform::SubmitResult::None);
+    assert(!dialog.FrameCallbackPending() && !dialog.PresentationPending(next));
+    assert(observer.presentations.back().presentation.submission == next &&
+           observer.presentations.back().presentation.outcome ==
+               platform::PresentationOutcome::Discarded);
+    assert(!dialog.SetBufferLayout(padded));
+    assert(dialog.AttachBuffer(buffers.Create(120, 60), 120, 60));
+    Roundtrip(parent.window);
+    assert(server.Inspect().popups[index].buffer_commits == 3);
+
+    server.FocusChild(index);
+    Roundtrip(parent.window);
+    const auto cancellations = observer.Count<contracts::PointerCancelEvent>();
+    server.RemoveDevices();
+    Roundtrip(parent.window);
+    assert(observer.Count<contracts::PointerCancelEvent>() == cancellations + 1);
+    dialog.Close();
+    Roundtrip(parent.window);
+    const auto destroyed = server.Inspect().popups[index];
+    CheckDestroyed(destroyed);
+    assert(destroyed.dialog_destroy_order < destroyed.popup_destroy_order &&
+           parent.window.IsMapped());
+    server.HoldFrames(false);
+}
+
+void DialogClosePaths(Server &server, const std::string &socket)
+{
+    using Reason = platform::WaylandDialogCloseReason;
+    for (const auto reason : {Reason::Requested, Reason::CompositorDismissed, Reason::ParentClosed,
+                              Reason::ProtocolFailure}) {
+        Parent parent(server, socket);
+        Buffers buffers(parent.window);
+        platform::WaylandDialog dialog;
+        DialogCloseObserver observer{parent.window, dialog};
+        dialog.SetBeforeCloseHandler(std::bind_front(&DialogCloseObserver::Release, &observer));
+        dialog.SetEventHandler(std::bind_front(&DialogCloseObserver::Event, &observer));
+        const auto index = server.Inspect().popups.size();
+        assert(dialog.Open(parent.window, "fixture.dialog", "Dialog", 160, 80));
+        Roundtrip(parent.window);
+        server.Configure(index, {0, 0, 160, 80});
+        Until(parent.window, [&dialog] { return dialog.IsConfigured(); });
+        observer.native = dialog.Surface();
+        assert(dialog.AttachBuffer(buffers.Create(160, 80), 160, 80));
+        Roundtrip(parent.window);
+        if (reason == Reason::Requested) {
+            dialog.Close();
+            Roundtrip(parent.window);
+        } else if (reason == Reason::CompositorDismissed) {
+            server.Done(index);
+            Until(parent.window, [&dialog] { return dialog.IsClosed(); });
+            Roundtrip(parent.window);
+        } else if (reason == Reason::ParentClosed) {
+            buffers.Close();
+            parent.window.Close();
+        } else {
+            buffers.Close();
+            server.Fault(index);
+            const auto deadline = std::chrono::steady_clock::now() + 3s;
+            while (parent.window.Display()) {
+                assert(std::chrono::steady_clock::now() < deadline);
+                parent.window.Pump(5);
+            }
+        }
+        assert(observer.releases == 1 && observer.closures == 1 && observer.reason == reason);
+        dialog.Close();
+        assert(observer.releases == 1 && observer.closures == 1);
+    }
+}
+
 } // namespace
 
 int main()
@@ -2681,6 +3001,7 @@ int main()
     const std::string socket = "wayland-popup-client-" + std::to_string(getpid());
     {
         Server server(socket);
+        DialogRequiresManager(server, socket);
         PositionerAndBufferGuards(server, socket);
         BufferLayouts(server, socket);
         ChildInputAndDismissal(server, socket);
@@ -2697,6 +3018,12 @@ int main()
         IndependentChildScheduling(server, scheduled_socket);
         CancellationRetiresBeforeNotification(server, scheduled_socket);
         ChildDeviceRemoval(server, scheduled_socket);
+    }
+    {
+        const auto dialog_socket = socket + "-dialog";
+        Server server(dialog_socket, true, 2, false, true, true, true);
+        IndependentDialogSurface(server, dialog_socket);
+        DialogClosePaths(server, dialog_socket);
     }
     ChildSurfaceEffects(socket + "-effects-absent", 0, true, true, true);
     ChildSurfaceEffects(socket + "-effects-v1", 1, true, true, true);

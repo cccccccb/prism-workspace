@@ -59,6 +59,7 @@ std::optional<std::uint64_t> Scene::BeginOwnerModal(contracts::NodeId id, std::u
     next->root = id;
     next->return_region = root->parent ? root->parent->id : RootId();
     next->token = owner_modal_epoch_ + 1;
+    next->surface_token = next->token;
     next->seat = seat;
     next->focus = input_state_->focus;
     if (const auto *popup = Find(active_popup_)) {

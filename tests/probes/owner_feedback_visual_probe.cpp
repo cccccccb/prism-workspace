@@ -1,4 +1,5 @@
 #include "../fixtures/shared_panel.hpp"
+#include "../support/paint_commands.hpp"
 #include "prism/contracts/display_list_validation.hpp"
 #include "prism/render_skia/raster_renderer.hpp"
 #include "prism/runtime/owner_feedback_panel.hpp"
@@ -205,7 +206,7 @@ void RenderCase(const std::filesystem::path &root, const std::filesystem::path &
     contracts::ValidateDisplayList(*list);
     CheckGeometry(scene, request, shape);
     std::size_t glyph_runs = 0;
-    for (const auto &command : list->commands) {
+    for (const auto &command : prism::tests::ExpandedPaintCommands(list->commands)) {
         if (const auto *run = std::get_if<contracts::DrawGlyphRun>(&command)) {
             assert(!run->glyphs.empty() && run->font == shaper.FontId());
             ++glyph_runs;

@@ -40,6 +40,9 @@ GlesRenderer::GlesRenderer(std::string font_path, GlesRendererOptions options)
     }
     if (impl_->context) {
         impl_->context->setResourceCacheLimit(options.resource_cache_bytes);
+        if (options.paint_cache.policy != PaintCachePolicy::Disabled) {
+            impl_->paint_cache = std::make_unique<detail::PaintLayerCache>(options.paint_cache);
+        }
     }
 }
 
@@ -93,6 +96,9 @@ void GlesRenderer::Close()
         Abandon();
         return;
     }
+    if (impl_->paint_cache) {
+        impl_->paint_cache->Clear();
+    }
     impl_->images.clear();
     impl_->targets.clear();
     impl_->legacy_target.surface.reset();
@@ -104,6 +110,9 @@ void GlesRenderer::Abandon()
 {
     if (impl_->context) {
         impl_->context->abandonContext();
+    }
+    if (impl_->paint_cache) {
+        impl_->paint_cache->Clear();
     }
     impl_->images.clear();
     impl_->targets.clear();
@@ -119,7 +128,11 @@ bool GlesRenderer::Render(const contracts::DisplayList &list, int width, int hei
 
 GlesRenderStats GlesRenderer::GetRenderStats() const
 {
-    return impl_->stats;
+    auto stats = impl_->stats;
+    if (impl_->paint_cache) {
+        stats.paint_cache = impl_->paint_cache->Stats();
+    }
+    return stats;
 }
 
 bool GlesRenderer::Render(const contracts::DisplayList &list, int width, int height,
@@ -150,6 +163,10 @@ bool GlesRenderer::ReleaseTarget(contracts::GpuTargetIdentity target)
         return false;
     }
 
+    if (impl_->paint_cache) {
+        impl_->paint_cache->ReleaseTarget(target);
+        impl_->paint_cache->Finish(*impl_->context);
+    }
     impl_->targets.erase(found);
     if (impl_->active_target_valid && impl_->active_target == target) {
         impl_->active_target_valid = false;
@@ -297,8 +314,16 @@ bool GlesRenderer::RenderInternal(const contracts::DisplayList &list,
     if (!empty && !EnsureImages(list)) {
         return false;
     }
+    auto *layers = impl_->paint_cache.get();
+    if (layers && !empty) {
+        layers->Prepare(list, impl_->resources, *impl_->context, selected->identity, width, height,
+                        selected->samples, *normalized);
+    }
     if (!RasterRenderer::Replay(list, selected->surface->getCanvas(), width, height, *normalized,
-                                impl_->resources, impl_.get())) {
+                                impl_->resources, impl_.get(), empty ? nullptr : layers)) {
+        if (layers) {
+            layers->Finish(*impl_->context);
+        }
         return false;
     }
     if (!normalized->full && normalized->rects.empty()) {
@@ -306,7 +331,14 @@ bool GlesRenderer::RenderInternal(const contracts::DisplayList &list,
         return true;
     }
     impl_->context->flushAndSubmit(selected->surface.get());
+    if (layers) {
+        layers->Finish(*impl_->context);
+    }
     if (glGetError() != GL_NO_ERROR) {
+        if (layers) {
+            layers->ReleaseTarget(selected->identity);
+            layers->Finish(*impl_->context);
+        }
         return false;
     }
     if (normalized->full) {

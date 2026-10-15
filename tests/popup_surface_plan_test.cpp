@@ -3,6 +3,7 @@
 #include "prism/contracts/rounded_region.hpp"
 #include "prism/runtime/popup_surface.hpp"
 #include "prism/runtime/scene.hpp"
+#include "support/paint_commands.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -224,7 +225,8 @@ void GeometryAndPurity()
         assert(slider && slider->slider_track.width == 164);
 
         bool fill = false;
-        for (const auto &command : plan->display_list->commands) {
+        for (const auto &command :
+             prism::tests::ExpandedPaintCommands(plan->display_list->commands)) {
             if (const auto *rect = std::get_if<contracts::FillRect>(&command);
                 rect && rect->bounds.width == slider->slider_track.width * .625 &&
                 rect->bounds.height == 4) {
@@ -405,7 +407,8 @@ void ThemeMetadataWithoutPainting()
     assert(current.theme_generation == 2 && current.pixels_revision == before.pixels_revision);
     assert(current.source != before.source && current.popup_token == before.popup_token);
     const auto prepared = f.scene.PreparePopupSurface(current, Configure(current));
-    assert(prepared && prepared->display_list->commands == initial->display_list->commands);
+    assert(prepared && contracts::SamePaintCommands(prepared->display_list->commands,
+                                                    initial->display_list->commands));
     assert(!f.scene.PreparePopupSurface(before, Configure(before)));
 }
 

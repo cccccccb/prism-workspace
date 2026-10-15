@@ -13,6 +13,8 @@ namespace prism::runtime {
 struct PopupSurfaceSource;
 struct PopupSurfacePrepared;
 
+enum class ChildSurfaceKind { Popup, Dialog };
+
 // Assigned by the Host after a successful, target-scoped pixel commit.
 // A local input descriptor alone never authorizes Scene input adoption.
 struct PopupSurfaceIdentity {
@@ -28,6 +30,7 @@ struct PopupSurfacePreparationStats {
 // One active logical replacement panel, with the mapped root as native parent.
 // The immutable source retains prepared values, never a live Scene or DSL text.
 struct PopupSurfaceRequest {
+    ChildSurfaceKind kind{ChildSurfaceKind::Popup};
     std::uint64_t scene{}, popup_token{};
     contracts::NodeId active_node{}, trigger{};
     std::uint64_t parent_configure_generation{};

@@ -1,6 +1,7 @@
 #include "prism/contracts/display_list.hpp"
 #include "prism/runtime/popup_surface.hpp"
 #include "prism/runtime/scene.hpp"
+#include "support/paint_commands.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -127,7 +128,7 @@ contracts::LogicalPoint Center(contracts::LogicalRect bounds)
 
 bool HasPanelColor(const contracts::DisplayList &list)
 {
-    for (const auto &command : list.commands) {
+    for (const auto &command : prism::tests::ExpandedPaintCommands(list.commands)) {
         const auto *contour = std::get_if<contracts::FillContour>(&command);
         if (contour && contour->color == panel_color) {
             return true;

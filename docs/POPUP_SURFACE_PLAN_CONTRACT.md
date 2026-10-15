@@ -46,6 +46,10 @@ effect descriptor、父正文采样与首次交接的完整规则见
 - child 自身图片版本清单及资源释放屏障；root 移除面板后，不能继续借 root 的
   image-use 清单证明 child 资源仍有效。
 
+当前标准任务 Dialog 的导出边界另见[WM surface 契约](WM_SURFACE_PRESENTATION.md#独立对话框的绘制边界)：
+独立顶层对话框保留完整外阴影，不继承源根窗口装饰的裁剪；中间内容容器的裁剪、
+根 ScrollView 的 viewport、所有祖先变换/透明度限制仍有效。此规则不放宽 Popup/Menu。
+
 ## 2. 权限与数据所有权
 
 逻辑 Popup 是现有 Scene 的一个子树。其 NodeId、绑定、资源和状态来自同一应用 UI。

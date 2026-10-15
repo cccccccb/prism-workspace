@@ -12,6 +12,7 @@ class SkImage;
 namespace prism::render_skia {
 namespace detail {
 class ImageProvider;
+class PaintLayerProvider;
 class ResourceTable;
 } // namespace detail
 class GlesRenderer;
@@ -56,7 +57,8 @@ private:
     static bool Replay(const contracts::DisplayList &list, SkCanvas *canvas, int width, int height,
                        const contracts::DamageRegion &repair,
                        const detail::ResourceTable &resources,
-                       const detail::ImageProvider *images = nullptr);
+                       const detail::ImageProvider *images = nullptr,
+                       detail::PaintLayerProvider *layers = nullptr);
     struct Impl;
     std::unique_ptr<Impl> impl_;
     contracts::ResourceId default_font_{1};

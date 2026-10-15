@@ -52,9 +52,9 @@ struct Fixture {
         owner.window_.configure_count_ = 4;
         owner.window_.configured_ = true;
         owner.window_.metrics_ = {{320, 200}, {320, 200}, 1};
-        owner.popup_.closed_ = false;
-        owner.popup_.surface_lifetime_id_ = 19;
-        owner.popup_.configure_ = platform::WaylandPopupConfigure{{40, 50, 160, 80}, 17, 2};
+        owner.popup_.popup_.closed_ = false;
+        owner.popup_.popup_.surface_lifetime_id_ = 19;
+        owner.popup_.popup_.configure_ = platform::WaylandPopupConfigure{{40, 50, 160, 80}, 17, 2};
 
         auto request = std::make_shared<runtime::PopupSurfaceRequest>();
         request->scene = 11;
@@ -124,10 +124,10 @@ struct Fixture {
 
     ~Fixture()
     {
-        assert(!owner.window_.frame_callback_ && !owner.popup_.frame_callback_);
+        assert(!owner.window_.frame_callback_ && !owner.popup_.popup_.frame_callback_);
         // This was only a configured-state fixture, never a real native child.
-        owner.popup_.closed_ = true;
-        owner.popup_.configure_.reset();
+        owner.popup_.popup_.closed_ = true;
+        owner.popup_.popup_.configure_.reset();
     }
 
     platform::SubmitResult Prepare(bool allow_pixels = true)
@@ -201,7 +201,7 @@ void CallbackAndApprovalBarriers()
     }
     {
         Fixture f;
-        PendingCallbackScope pending(f.owner.popup_.frame_callback_);
+        PendingCallbackScope pending(f.owner.popup_.popup_.frame_callback_);
         assert(f.Prepare() == platform::SubmitResult::None);
         f.ExpectNoOpportunity();
         assert(f.owner.AdvancePopup());
@@ -226,7 +226,7 @@ void InvalidCandidateWaitsForChildCallback()
     Fixture f;
     f.owner.root_target_.render_frame.reset();
     {
-        PendingCallbackScope pending(f.owner.popup_.frame_callback_);
+        PendingCallbackScope pending(f.owner.popup_.popup_.frame_callback_);
         assert(f.Prepare() == platform::SubmitResult::AwaitFrame);
         f.ExpectNoOpportunity();
     }

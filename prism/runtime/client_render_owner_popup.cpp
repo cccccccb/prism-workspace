@@ -1,3 +1,4 @@
+#include "child_surface_intent_p.hpp"
 #include "client_render_owner_p.hpp"
 #include "popup_backdrop_barrier_p.hpp"
 
@@ -7,19 +8,6 @@
 #include <utility>
 
 namespace prism::sdk {
-namespace {
-bool SamePopup(const runtime::PopupSurfaceRequest &a, const runtime::PopupSurfaceRequest &b)
-{
-    return a.scene == b.scene && a.popup_token == b.popup_token && a.active_node == b.active_node &&
-           a.trigger == b.trigger &&
-           a.parent_configure_generation == b.parent_configure_generation &&
-           a.parent_window_geometry == b.parent_window_geometry && a.anchor == b.anchor &&
-           a.desired_geometry == b.desired_geometry && a.gap == b.gap &&
-           a.horizontal_alignment == b.horizontal_alignment &&
-           a.vertical_preference == b.vertical_preference;
-}
-} // namespace
-
 runtime::PopupSurfaceIdentity
 ClientRenderOwner::PopupIdentity(platform::WaylandPopupTarget target) const noexcept
 {
@@ -34,8 +22,8 @@ void ClientRenderOwner::ReconcilePopup()
         // Invalidating a candidate is not a logical close. Keep the successful
         // child/input baseline while the UI prepares the replacement packet.
         if (!popup_.IsClosed() && popup_request_ &&
-            popup_request_->parent_configure_generation !=
-                std::uint64_t(window_.ConfigureCount())) {
+            !ChildParentConfigureMatches(*popup_request_, std::uint64_t(window_.ConfigureCount()),
+                                         window_.Metrics().logical_size)) {
             ClosePopup();
         }
         return;
@@ -43,20 +31,22 @@ void ClientRenderOwner::ReconcilePopup()
     const auto request = frame ? frame->popup_surface_request : nullptr;
     if (!frame || !request || frame->ui != installed_ui_ || frame->scale != 1 ||
         (request->requires_backdrop && (!window_.SurfaceEffectCapabilities().backdrop ||
-                                        !window_.SurfaceEffectCapabilities().popup_backdrop)) ||
-        request->parent_configure_generation != std::uint64_t(window_.ConfigureCount())) {
+                                        (request->kind == runtime::ChildSurfaceKind::Popup &&
+                                         !window_.SurfaceEffectCapabilities().popup_backdrop))) ||
+        !ChildParentConfigureMatches(*request, std::uint64_t(window_.ConfigureCount()),
+                                     window_.Metrics().logical_size)) {
         if (!popup_.IsClosed()) {
             ClosePopup();
         }
         return;
     }
-    if (blocked_popup_request_ && SamePopup(*blocked_popup_request_, *request) &&
+    if (blocked_popup_request_ && SameChildSurfaceIntent(*blocked_popup_request_, *request) &&
         blocked_popup_request_->theme_generation == request->theme_generation) {
         return;
     }
     blocked_popup_request_.reset();
-    if (!popup_.IsClosed() &&
-        (popup_ui_ != frame->ui || !popup_request_ || !SamePopup(*popup_request_, *request))) {
+    if (!popup_.IsClosed() && (popup_ui_ != frame->ui || !popup_request_ ||
+                               !SameChildSurfaceIntent(*popup_request_, *request))) {
         ClosePopup();
     }
     if (popup_.IsClosed()) {
@@ -65,6 +55,7 @@ void ClientRenderOwner::ReconcilePopup()
         if (!window_.IsMapped() || !root_target_.committed_frame) {
             return;
         }
+        popup_.Select(request->kind);
         popup_ui_ = frame->ui;
         popup_request_ = request;
         popup_.SetEventHandler(std::bind_front(&ClientRenderOwner::QueuePopupEvent, this));
@@ -72,8 +63,7 @@ void ClientRenderOwner::ReconcilePopup()
         popup_.SetPresentationHandler(
             std::bind_front(&ClientRenderOwner::QueuePopupPresentation, this));
         popup_.SetBeforeCloseHandler(std::bind_front(&ClientRenderOwner::ReleasePopupGpu, this));
-        if (!popup_.Open(window_, {request->anchor, request->desired_geometry, request->gap,
-                                   request->horizontal_alignment, request->vertical_preference})) {
+        if (!popup_.Open(window_, *request, config_.app_id, config_.title)) {
             blocked_popup_request_ = request;
             popup_request_.reset();
             return;

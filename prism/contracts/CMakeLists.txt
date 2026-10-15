@@ -65,8 +65,15 @@ target_link_libraries(prism_surface_effect_contract PUBLIC prism_contour_contrac
 add_library(prism_popup_positioner_contract STATIC popup_positioner.cpp)
 target_link_libraries(prism_popup_positioner_contract PUBLIC prism_contracts)
 
-add_library(prism_display_list_contract STATIC display_list_validation.cpp)
+add_library(prism_display_list_contract STATIC display_list_validation.cpp paint_content.cpp
+    paint_command_view.cpp)
 target_link_libraries(prism_display_list_contract PUBLIC prism_contracts prism_contour_contract)
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR AND BUILD_TESTING)
+    add_executable(paint_content_test "${CMAKE_CURRENT_LIST_DIR}/../../tests/paint_content_test.cpp")
+    target_link_libraries(paint_content_test PRIVATE prism_display_list_contract)
+    target_compile_options(paint_content_test PRIVATE -UNDEBUG)
+    add_test(NAME paint_content_test COMMAND paint_content_test)
+endif()
 
 add_library(prism_layout_contract STATIC layout_snapshot.cpp layout_snapshot_validation.cpp
     layout_display_name.cpp layout_control.cpp)

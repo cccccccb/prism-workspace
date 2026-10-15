@@ -1,6 +1,7 @@
 #include "prism/contracts/rounded_region.hpp"
 #include "prism/runtime/popup_surface.hpp"
 #include "prism/runtime/scene.hpp"
+#include "support/paint_commands.hpp"
 
 #include <cassert>
 #include <cmath>
@@ -171,7 +172,8 @@ void EffectOnlyChangesReuseConfiguredLayout()
     const auto next = f.scene.PreparePopupSurface(current, Configure(current));
     assert(next && next->effect_regions.front().blur_radius == 24);
     assert(next->effect_regions.front().contour == initial->effect_regions.front().contour);
-    assert(next->display_list->commands == initial->display_list->commands);
+    assert(contracts::SamePaintCommands(next->display_list->commands,
+                                        initial->display_list->commands));
     assert(f.scene.PixelsRevision() == pixels);
     assert(f.scene.GetPopupSurfacePreparationStats().layouts == stats.layouts);
     assert(f.scene.GetPopupSurfacePreparationStats().layout_reuses == stats.layout_reuses + 1);
@@ -182,7 +184,8 @@ void EffectOnlyChangesReuseConfiguredLayout()
     const auto clear_request = f.Request();
     const auto clear = f.scene.PreparePopupSurface(clear_request, Configure(clear_request));
     assert(clear && clear->effect_regions.empty() && !clear_request.requires_backdrop);
-    assert(clear->display_list->commands == initial->display_list->commands);
+    assert(contracts::SamePaintCommands(clear->display_list->commands,
+                                        initial->display_list->commands));
 }
 
 void ProvenanceAndRootEffectHandoff()

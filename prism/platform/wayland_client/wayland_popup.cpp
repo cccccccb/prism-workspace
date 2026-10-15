@@ -1,9 +1,9 @@
 #include "prism/platform/wayland_popup.hpp"
+#include "child_surface_p.hpp"
 #include "prism/platform/wayland_window.hpp"
 #include "xdg-shell-client-protocol.h"
 
 #include <algorithm>
-#include <atomic>
 #include <cmath>
 #include <limits>
 #include <utility>
@@ -11,18 +11,6 @@
 
 namespace prism::platform {
 namespace {
-std::uint64_t AllocatePopupLifetime()
-{
-    static std::atomic<std::uint64_t> next{1};
-    auto value = next.load(std::memory_order_relaxed);
-    while (value && value != std::numeric_limits<std::uint64_t>::max()) {
-        if (next.compare_exchange_weak(value, value + 1, std::memory_order_relaxed)) {
-            return value;
-        }
-    }
-    return 0;
-}
-
 WaylandPopupBufferLayout DefaultBufferLayout(const WaylandPopupConfigure &configure)
 {
     const auto &bounds = configure.bounds;
@@ -119,7 +107,7 @@ bool WaylandPopup::Open(WaylandWindow &parent, const contracts::PopupPositionerR
         return false;
     }
 
-    const auto native_lifetime = AllocatePopupLifetime();
+    const auto native_lifetime = AllocateWaylandSurfaceLifetime();
     if (!native_lifetime) {
         return false;
     }

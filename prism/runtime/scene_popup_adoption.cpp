@@ -42,14 +42,22 @@ void RemoveInputSubtree(InputSnapshot &snapshot, contracts::NodeId id)
 }
 } // namespace
 
+bool Scene::HasPopupSurfacePresentation() const noexcept
+{
+    return popup_surface_adoption_ &&
+           popup_surface_adoption_->plan.request.kind ==
+               (OwnerModalToken() ? ChildSurfaceKind::Dialog : ChildSurfaceKind::Popup) &&
+           popup_surface_adoption_->plan.request.popup_token == NativeSurfaceToken() &&
+           popup_surface_adoption_->plan.request.active_node == NativeSurfaceRoot() &&
+           (popup_surface_adoption_->plan.request.kind == ChildSurfaceKind::Dialog ||
+            popup_surface_adoption_->plan.request.parent_configure_generation ==
+                popup_parent_configure_generation_);
+}
+
 bool Scene::HasPopupSurfaceAdoption() const noexcept
 {
-    return !OwnerModalToken() && popup_surface_adoption_ &&
-           popup_surface_adoption_->plan.input_snapshot->owner_modal_epoch == owner_modal_epoch_ &&
-           popup_surface_adoption_->plan.request.popup_token == PopupToken() &&
-           popup_surface_adoption_->plan.request.active_node == active_popup_ &&
-           popup_surface_adoption_->plan.request.parent_configure_generation ==
-               popup_parent_configure_generation_;
+    return HasPopupSurfacePresentation() &&
+           popup_surface_adoption_->plan.input_snapshot->owner_modal_epoch == owner_modal_epoch_;
 }
 
 bool Scene::IsPopupInputSnapshot(const InputSnapshot *snapshot) const noexcept
@@ -66,21 +74,22 @@ std::optional<PopupSurfaceIdentity> Scene::PopupSurfaceAdoptionIdentity() const 
 
 bool Scene::AdoptPopupSurface(const PopupSurfacePlan &plan, const PopupSurfaceIdentity &identity)
 {
-    const auto *popup = Find(active_popup_);
-    if (OwnerModalToken() || !ValidIdentity(identity) || !plan.prepared ||
+    const auto *popup = Find(NativeSurfaceRoot());
+    const auto kind = OwnerModalToken() ? ChildSurfaceKind::Dialog : ChildSurfaceKind::Popup;
+    if (plan.request.kind != kind || !ValidIdentity(identity) || !plan.prepared ||
         !SamePreparedPlan(plan, plan.prepared->values) || !plan.prepared->layout ||
         !plan.request.source || !plan.request.source->input ||
         !CurrentOwnerModalSnapshot(plan.request.source->input.get()) || !plan.input_snapshot ||
         plan.input_snapshot->scene != 0 ||
         plan.input_snapshot->owner_modal_epoch != owner_modal_epoch_ || !popup ||
         !IsVisible(*popup) || !IsEnabled(*popup) || plan.request.scene != input_scene_id_ ||
-        plan.request.popup_token != PopupToken() || plan.request.active_node != popup->id ||
-        plan.request.trigger != popup->popup_anchor ||
+        plan.request.popup_token != NativeSurfaceToken() || plan.request.active_node != popup->id ||
+        (kind == ChildSurfaceKind::Popup && plan.request.trigger != popup->popup_anchor) ||
         plan.request.parent_configure_generation != popup_parent_configure_generation_ ||
         plan.configure_generation != identity.configure_generation) {
         return false;
     }
-    if (HasPopupSurfaceAdoption()) {
+    if (HasPopupSurfacePresentation()) {
         const auto &old = popup_surface_adoption_->identity;
         if (identity.worker != old.worker || identity.target != old.target ||
             identity.lifetime != old.lifetime ||
@@ -97,7 +106,8 @@ bool Scene::AdoptPopupSurface(const PopupSurfacePlan &plan, const PopupSurfaceId
     trusted.scene = input_scene_id_;
     adopted->trusted_input = std::make_shared<const InputSnapshot>(std::move(trusted));
     for (const auto &node : plan.prepared->layout->nodes) {
-        if (node.id && node.kind == Kind::ScrollView && DescendantOf(Find(node.id), *popup)) {
+        if (kind == ChildSurfaceKind::Popup && node.id && node.kind == Kind::ScrollView &&
+            DescendantOf(Find(node.id), *popup)) {
             double offset = node.scroll_offset;
             if (popup_surface_adoption_ &&
                 popup_surface_adoption_->plan.request.popup_token == plan.request.popup_token &&
@@ -198,7 +208,7 @@ void Scene::UpdateRootSurfaceInputSnapshot(bool force)
     if (!input_snapshot_) {
         return;
     }
-    const bool detached = HasPopupSurfaceAdoption();
+    const bool detached = HasPopupSurfacePresentation();
     if (!force && !detached && !root_surface_input_snapshot_) {
         root_surface_input_source_ = input_snapshot_;
         return;
@@ -214,9 +224,12 @@ void Scene::UpdateRootSurfaceInputSnapshot(bool force)
     auto snapshot = *input_snapshot_;
     snapshot.version = ++input_snapshot_version_;
     if (detached) {
-        auto &children = snapshot.nodes[snapshot.root.index].children;
-        std::erase(children, active_popup_);
-        RemoveInputSubtree(snapshot, active_popup_);
+        const auto child_root = NativeSurfaceRoot();
+        const auto *child = snapshot.Find(child_root);
+        if (child && child->parent) {
+            std::erase(snapshot.nodes[child->parent.index].children, child_root);
+        }
+        RemoveInputSubtree(snapshot, child_root);
         root_surface_input_snapshot_ = std::make_shared<const InputSnapshot>(std::move(snapshot));
     } else {
         input_snapshot_ = std::make_shared<const InputSnapshot>(std::move(snapshot));

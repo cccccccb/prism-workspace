@@ -1,6 +1,7 @@
 #include "gles_renderer_p.hpp"
 #include "include/gpu/GrBackendSurface.h"
 #include "include/gpu/ganesh/SkImageGanesh.h"
+#include "prism/contracts/paint_content.hpp"
 
 namespace prism::render_skia {
 namespace {
@@ -129,12 +130,17 @@ void GlesRenderer::ReleaseImage(contracts::ResourceId id)
 bool GlesRenderer::EnsureImages(const contracts::DisplayList &list)
 {
     impl_->PruneImages();
-    for (const auto &command : list.commands) {
-        const auto *image = std::get_if<contracts::DrawImage>(&command);
-        if (image && !ImageUploaded(image->image) && !UploadImage(image->image)) {
-            return false;
+    try {
+        const contracts::PaintCommandView commands(list);
+        for (const auto *entry : commands.Commands()) {
+            const auto *image = std::get_if<contracts::DrawImage>(entry);
+            if (image && !ImageUploaded(image->image) && !UploadImage(image->image)) {
+                return false;
+            }
         }
+        return true;
+    } catch (...) {
+        return false;
     }
-    return true;
 }
 } // namespace prism::render_skia

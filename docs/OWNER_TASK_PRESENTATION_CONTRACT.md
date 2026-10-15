@@ -1,5 +1,11 @@
 # Owner 任务呈现生命周期契约
 
+> **当前边界（2026-10-14）：** TaskSession、TaskPresentationSession、真实采用与终态
+> 退休规则继续有效。本文的7a2片段缓存、7b客户端同buffer运动、ComposeTaskPaint等
+> 实现记录已[封存](archive/client-task-projection/README.md)，不再是生产接入入口。
+> 当前同一Host导出独立dialog，WM承担窗口开合；应用诊断的Terminal采用不等于WM运动
+> 完成或输出已呈现。当前窗口输入/退出与能力限制以[WM surface契约](WM_SURFACE_PRESENTATION.md)为准。
+
 阶段：Interface System **7a1 / 7a2 / 7b1 / 7b2**。对应设计图 05「翻起的是任务面板，退后的是工作
 上下文」。7a1建立零时长生命周期与真实采用关联；7a2接入独立只读绘制值的捕获和保留。
 

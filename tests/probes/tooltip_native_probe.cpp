@@ -1,3 +1,4 @@
+#include "../support/paint_commands.hpp"
 #include "app_host_p.hpp"
 #include "client_application_p.hpp"
 #include "owner_task_native_p.hpp"
@@ -189,7 +190,7 @@ template <typename Node> bool FrameHasTooltipGlyphs(Owner &owner, const Node &to
         glyph.origin.x += text.bounds.x;
         glyph.origin.y += text.bounds.y;
     }
-    for (const auto &command : frame->display_list->commands) {
+    for (const auto &command : prism::tests::ExpandedPaintCommands(frame->display_list->commands)) {
         const auto *run = std::get_if<prism::contracts::DrawGlyphRun>(&command);
         if (run && run->glyphs == glyphs && run->font_size == text.style.font_size &&
             run->color == text.style.foreground) {

@@ -38,6 +38,9 @@ const RenderNode &RenderTree::Get(contracts::NodeId id) const
 RenderTree RenderTreeBuilder::Build(const SceneSnapshot &snapshot, const RenderTree *previous)
 {
     RenderTree tree;
+    if (previous) {
+        tree.paint_state = previous->paint_state;
+    }
     tree.root = snapshot.root;
     tree.nodes.reserve(snapshot.nodes.size());
     std::vector<bool> visible(snapshot.nodes.size(), false);

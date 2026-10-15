@@ -460,6 +460,16 @@ struct RenderingPolicyMessage {
 };
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(RenderingPolicyMessage, scanout_policy, direct_scanout_enabled)
 
+// Diagnostic values describe native presentation; they confer no authority.
+struct WindowPresentationMessage {
+    std::string app_id, kind;
+    std::uint64_t instance{};
+    bool modal{}, mapped{}, visible{}, input_ready{}, projected{}, animating{};
+    RectMessage bounds;
+};
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(WindowPresentationMessage, app_id, kind, instance, modal, mapped,
+                                   visible, input_ready, projected, animating, bounds)
+
 struct StatusReply {
     std::string status{"ok"}, version{"Project PrismWM 0.1.0 (wlroots 0.18 Native)"};
     double fps{};
@@ -469,11 +479,12 @@ struct StatusReply {
     ThemeStateMessage theme;
     PerformanceMessage performance;
     RenderingPolicyMessage rendering;
+    std::vector<WindowPresentationMessage> window_presentations;
     std::string wayland_socket, ipc_socket;
 };
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(StatusReply, status, version, fps, frame_count, outputs_count,
                                    windows_count, mission_control, debug_hud, theme, performance,
-                                   wayland_socket, ipc_socket, rendering)
+                                   wayland_socket, ipc_socket, rendering, window_presentations)
 
 struct BenchReply {
     std::string status{"ok"}, channel;

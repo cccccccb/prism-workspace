@@ -1,4 +1,5 @@
 #include "client_application_p.hpp"
+#include "prism/contracts/paint_content.hpp"
 #include "prism/runtime/popup_surface.hpp"
 #include <limits>
 #include <set>
@@ -10,7 +11,9 @@ ClientApplication::Impl::CollectImageUses(const contracts::DisplayList &list) co
 {
     std::set<std::uint64_t> seen;
     std::vector<runtime::ImageVersion> uses;
-    for (const auto &command : list.commands) {
+    const contracts::PaintCommandView commands(list);
+    for (const auto *entry : commands.Commands()) {
+        const auto &command = *entry;
         const auto *image = std::get_if<contracts::DrawImage>(&command);
         if (!image || !seen.insert(image->image.value).second) {
             continue;
@@ -53,7 +56,8 @@ ClientApplication::Impl::CaptureFramePacket(bool pixels, contracts::BufferSize s
                 next = scene->Build(contracts::WindowId{1});
             }
             if (next) {
-                if (!last_list || last_list->commands != next->commands) {
+                if (!last_list ||
+                    !contracts::SamePaintCommands(last_list->commands, next->commands)) {
                     last_list = std::make_shared<const contracts::DisplayList>(std::move(*next));
                 }
                 last_image_uses = CollectImageUses(*last_list);
@@ -77,7 +81,7 @@ ClientApplication::Impl::CaptureFramePacket(bool pixels, contracts::BufferSize s
     if (runtime::Has(scene->PendingDirty(), runtime::Dirty::Layout) ||
         runtime::Has(scene->PendingDirty(), runtime::Dirty::Paint)) {
         if (auto next = scene->Build(contracts::WindowId{1})) {
-            if (!last_list || last_list->commands != next->commands) {
+            if (!last_list || !contracts::SamePaintCommands(last_list->commands, next->commands)) {
                 last_list = std::make_shared<const contracts::DisplayList>(std::move(*next));
             }
             last_image_uses = CollectImageUses(*last_list);
@@ -95,16 +99,7 @@ ClientApplication::Impl::CaptureFramePacket(bool pixels, contracts::BufferSize s
     packet.scene_revision = scene->TransactionRevision();
     packet.pixels_revision = scene->PixelsRevision();
     packet.animation_sample = scene->AnimationSample();
-    auto task_paint = CaptureOwnerTaskPaint(packet);
-    PrepareOwnerTaskMotion(packet, task_paint.has_value());
-    ApplyOwnerTaskMotionPaint(packet);
     CaptureOwnerTaskPresentation(packet);
-    if (task_paint && packet.task_presentation) {
-        task_paint->source.identity = packet.task_presentation->identity;
-        task_paint->source.projection = packet.task_presentation->projection;
-        packet.task_paint_candidate =
-            std::make_shared<const runtime::TaskPaintFragment>(std::move(*task_paint));
-    }
     return std::make_shared<const runtime::FramePacket>(std::move(packet));
 }
 

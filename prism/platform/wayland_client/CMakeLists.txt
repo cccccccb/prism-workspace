@@ -1,10 +1,8 @@
 set(XDG_SHELL_XML "${WAYLAND_PROTOCOLS_DIR}/stable/xdg-shell/xdg-shell.xml")
 set(XDG_CLIENT_HEADER "${CMAKE_CURRENT_BINARY_DIR}/xdg-shell-client-protocol.h")
-set(XDG_CLIENT_CODE "${CMAKE_CURRENT_BINARY_DIR}/xdg-shell-protocol.c")
 add_custom_command(
-    OUTPUT "${XDG_CLIENT_HEADER}" "${XDG_CLIENT_CODE}"
+    OUTPUT "${XDG_CLIENT_HEADER}"
     COMMAND "${WAYLAND_SCANNER}" client-header "${XDG_SHELL_XML}" "${XDG_CLIENT_HEADER}"
-    COMMAND "${WAYLAND_SCANNER}" private-code "${XDG_SHELL_XML}" "${XDG_CLIENT_CODE}"
     DEPENDS "${XDG_SHELL_XML}"
     VERBATIM
 )
@@ -18,6 +16,7 @@ add_custom_command(OUTPUT "${PRESENTATION_HEADER}" "${PRESENTATION_CODE}"
     DEPENDS "${PRESENTATION_XML}" VERBATIM)
 
 add_library(prism_wayland_client STATIC
+    child_surface.cpp
     wayland_window.cpp
     wayland_window_open.cpp
     wayland_window_events.cpp
@@ -27,11 +26,14 @@ add_library(prism_wayland_client STATIC
     wayland_popup_submit.cpp
     wayland_popup_input.cpp
     wayland_popup_effects.cpp
+    wayland_dialog.cpp
+    wayland_dialog_submit.cpp
+    wayland_dialog_input.cpp
+    wayland_dialog_effects.cpp
     wayland_window_input_target.cpp
     "${PRESENTATION_HEADER}"
     "${PRESENTATION_CODE}"
     "${XDG_CLIENT_HEADER}"
-    "${XDG_CLIENT_CODE}"
 )
 target_include_directories(prism_wayland_client PUBLIC
     "${CMAKE_SOURCE_DIR}/prism/include"

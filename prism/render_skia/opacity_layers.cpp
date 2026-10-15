@@ -1,4 +1,5 @@
 #include "opacity_layers_p.hpp"
+#include "prism/contracts/paint_content.hpp"
 #include "render_geometry_p.hpp"
 #include "resource_table_p.hpp"
 #include <algorithm>
@@ -117,7 +118,8 @@ std::optional<SkRect> GuardedHint(const Layer &layer)
 
 class HintTraversal {
 public:
-    explicit HintTraversal(const ResourceTable &resources) : resources_(resources)
+    HintTraversal(const ResourceTable &resources, const SkMatrix &prefix)
+        : resources_(resources), matrix_(prefix)
     {
     }
 
@@ -222,12 +224,22 @@ private:
 std::vector<std::optional<SkRect>> OpacityLayerHints(const contracts::DisplayList &list,
                                                      const ResourceTable &resources)
 {
-    if (std::none_of(list.commands.begin(), list.commands.end(), NeedsLayer)) {
+    const contracts::PaintCommandView commands(list);
+    return OpacityLayerHints(commands.Commands(), resources, SkMatrix::I());
+}
+
+std::vector<std::optional<SkRect>>
+OpacityLayerHints(std::span<const contracts::DrawCommand *const> commands,
+                  const ResourceTable &resources, const SkMatrix &prefix)
+{
+    if (std::none_of(commands.begin(), commands.end(),
+                     [](const auto *command) { return NeedsLayer(*command); })) {
         return {};
     }
 
-    HintTraversal traversal(resources);
-    for (const auto &command : list.commands) {
+    HintTraversal traversal(resources, prefix);
+    for (const auto *entry : commands) {
+        const auto &command = *entry;
         if (const auto *transform = std::get_if<contracts::PushTransform>(&command)) {
             traversal.PushTransform(TransformMatrix(*transform));
         } else if (const auto *transform =

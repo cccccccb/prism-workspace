@@ -3,6 +3,7 @@
 #include "prism/contracts/rounded_region.hpp"
 #include "prism/runtime/contour_recipe.hpp"
 #include "prism/runtime/scene.hpp"
+#include "support/paint_commands.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -437,7 +438,7 @@ void CheckPaintReuseAndFrozenInput()
     assert(scene.InputGeometry() == original);
     assert(scene.InputGeometry()->Find(panel_id)->contour == contour);
     int fills = 0;
-    for (const auto &command : paint.commands) {
+    for (const auto &command : prism::tests::ExpandedPaintCommands(paint.commands)) {
         if (const auto *fill = std::get_if<contracts::FillContour>(&command)) {
             ++fills;
             assert(fill->contour == *contour && fill->color == contracts::Color(20, 80, 140, 255));

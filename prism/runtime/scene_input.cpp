@@ -89,7 +89,8 @@ bool Scene::SetEnabled(contracts::NodeId id, bool enabled)
 std::optional<HitResult> Scene::Hit(const Node &node, contracts::LogicalPoint point) const
 {
     if (!CanTraverseOwnerModal(node) || !IsVisible(node) || !node.enabled ||
-        node.kind == Kind::Visual || (HasPopupSurfaceAdoption() && node.id == active_popup_)) {
+        node.kind == Kind::Visual ||
+        (HasPopupSurfacePresentation() && node.id == NativeSurfaceRoot())) {
         return std::nullopt;
     }
     const bool clip = IsPopupKind(node.kind) || node.kind == Kind::ScrollView || node.style.clip ||

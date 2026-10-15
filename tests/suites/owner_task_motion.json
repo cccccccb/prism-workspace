@@ -1,6 +1,5 @@
 [
   "scene_owner_modal_motion_test",
-  "task_opacity_composition_test",
   "client_owner_task_motion_test",
   "client_owner_task_paint_test",
   "client_owner_task_presentation_test",
@@ -12,10 +11,7 @@
   "scene_owner_modal_test",
   "scene_input_snapshot_test",
   "scene_transition_test",
-  "scene_task_paint_test",
   "task_presentation_test",
-  "task_motion_test",
-  "task_paint_composition_test",
   "render_tree_test",
   "render_command_test",
   "render_worker_lifecycle_test",

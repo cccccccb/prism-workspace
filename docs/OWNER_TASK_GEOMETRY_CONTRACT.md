@@ -1,5 +1,11 @@
 # Owner 任务的二维几何呈现
 
+> **封存提示（2026-10-14）：** 本文保留7b4客户端同根buffer任务二维组变换与历史
+> 验证记录；对应任务专用Scene/Builder入口已撤出生产构建/安装。当前任务窗口由同一
+> Host导出独立dialog，再由WM处理父窗口与dialog的整体运动，见
+> [WM surface呈现](WM_SURFACE_PRESENTATION.md)。typed Motion配方、通用子树绘制、
+> 局部opacity和投影数学仍可复用；下文旧客户端采用/输入与性能记录不作为新路径证据。
+
 阶段：7b4。承接任务生命周期、独立退场绘制值和统一时钟；真实透视仍属于 7c。
 
 后续7c新增投影字段与翻起，见[任务投影呈现](OWNER_TASK_PROJECTIVE_CONTRACT.md)；

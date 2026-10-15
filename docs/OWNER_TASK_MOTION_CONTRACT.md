@@ -1,5 +1,12 @@
 # Owner任务开合运动与输入策略
 
+> **封存提示（2026-10-14）：** 本文保留7b客户端同buffer任务开合协议、接口及历史
+> 验证记录。TaskMotionTimeline、TaskPaint、reveal和FramePacket.task_motion任务运行链
+> 已撤出生产构建/安装，不作为当前接入指南。当前标准任务由同一Host输出独立dialog，
+> WM负责窗口开合，见[WM surface呈现](WM_SURFACE_PRESENTATION.md)。TaskSession、
+> 真实输入采用与终态退休规则继续有效；通用Scene动画及共享投影数学不因封存而失效。
+> 下文“当前源码”和验证结论均指原阶段，不证明新WM路径的目标、性能或视觉验收。
+
 阶段：Interface System **7b**。承接
 [呈现生命周期与只读绘制值](OWNER_TASK_PRESENTATION_CONTRACT.md)，对应设计图05。
 本阶段分三步实施：7b1协议与时序核心；7b2单调采样、输入门禁与受支持面板的像素组合；

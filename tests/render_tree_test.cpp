@@ -2,6 +2,7 @@
 #include "prism/runtime/display_list_builder.hpp"
 #include "prism/runtime/layout_engine.hpp"
 #include "prism/runtime/render_tree.hpp"
+#include "support/paint_commands.hpp"
 #include <cassert>
 #include <memory>
 #include <variant>
@@ -44,7 +45,8 @@ void CheckContourReplay()
     const auto tree = runtime::RenderTreeBuilder::Build(snapshot);
     assert(tree.Get(root.id).contour == snapshot.Get(root.id).contour);
     assert(tree.Get(root.id).clip_radius == 0);
-    const auto list = runtime::DisplayListBuilder::Build(tree, {1}, {}, 1);
+    const auto list =
+        prism::tests::ExpandedPaintList(runtime::DisplayListBuilder::Build(tree, {1}, {}, 1));
     contracts::ValidateDisplayList(list);
     assert(list.commands.size() == 9);
     const auto &outer = std::get<contracts::ContourShadow>(list.commands[0]);
@@ -70,7 +72,8 @@ void CheckContourReplay()
     snapshot.Get(root.id).contour = std::make_shared<const contracts::Contour>(changed);
     const auto next = runtime::RenderTreeBuilder::Build(snapshot, &same);
     assert(next.Get(root.id).render_generation == same.Get(root.id).render_generation + 1);
-    const auto changed_list = runtime::DisplayListBuilder::Build(next, {1}, {}, 2);
+    const auto changed_list =
+        prism::tests::ExpandedPaintList(runtime::DisplayListBuilder::Build(next, {1}, {}, 2));
     contracts::ValidateDisplayList(changed_list);
     assert(std::get<contracts::FillContour>(changed_list.commands[2]).contour == changed);
     assert(std::get<contracts::FillContour>(list.commands[2]).contour == contour);
@@ -78,7 +81,8 @@ void CheckContourReplay()
     snapshot.Get(root.id).style.clip = false;
     ++snapshot.Get(root.id).revision;
     const auto unclipped = runtime::RenderTreeBuilder::Build(snapshot, &next);
-    const auto unclipped_list = runtime::DisplayListBuilder::Build(unclipped, {1}, {}, 3);
+    const auto unclipped_list =
+        prism::tests::ExpandedPaintList(runtime::DisplayListBuilder::Build(unclipped, {1}, {}, 3));
     assert(!unclipped.Get(root.id).clip && unclipped_list.commands.size() == 7);
     assert(std::holds_alternative<contracts::ContourShadow>(unclipped_list.commands[0]));
 
@@ -86,7 +90,8 @@ void CheckContourReplay()
     const auto rounded = runtime::RenderTreeBuilder::Build(snapshot, &unclipped);
     assert(rounded.Get(root.id).render_generation == unclipped.Get(root.id).render_generation + 1);
     assert(rounded.Get(root.id).clip_radius == 30);
-    const auto rounded_list = runtime::DisplayListBuilder::Build(rounded, {1}, {}, 4);
+    const auto rounded_list =
+        prism::tests::ExpandedPaintList(runtime::DisplayListBuilder::Build(rounded, {1}, {}, 4));
     assert(std::get<contracts::RoundedRectShadow>(rounded_list.commands[0]).radius == 30);
 }
 } // namespace
@@ -118,8 +123,8 @@ int main()
     });
     assert(snapshot.Get({1, 1}).bounds.width == 100);
     auto first = runtime::RenderTreeBuilder::Build(snapshot);
-    auto list = runtime::DisplayListBuilder::Build(first, contracts::WindowId{1},
-                                                   contracts::ResourceId{7}, 1);
+    auto list = prism::tests::ExpandedPaintList(runtime::DisplayListBuilder::Build(
+        first, contracts::WindowId{1}, contracts::ResourceId{7}, 1));
     assert(list.commands.size() == 4);
     assert(std::holds_alternative<contracts::PushClipRect>(list.commands[0]));
     assert(std::holds_alternative<contracts::FillRect>(list.commands[1]));
@@ -148,7 +153,8 @@ int main()
     snapshot.Get(snapshot.root).children = {decoration.id};
     ++snapshot.Get(snapshot.root).revision;
     const auto transformed = runtime::RenderTreeBuilder::Build(snapshot, &changed);
-    const auto decorated = runtime::DisplayListBuilder::Build(transformed, {1}, {7}, 2);
+    const auto decorated = prism::tests::ExpandedPaintList(
+        runtime::DisplayListBuilder::Build(transformed, {1}, {7}, 2));
     assert(decorated.commands.size() == 9);
     const auto &matrix = std::get<contracts::PushTransform>(decorated.commands[2]).values;
     assert(matrix[0] == 1.5 && matrix[2] == -17 && matrix[4] == 1 && matrix[5] == 0);
@@ -159,7 +165,8 @@ int main()
 
     snapshot.Get(decoration.id).presentation = {};
     const auto identity = runtime::RenderTreeBuilder::Build(snapshot, &transformed);
-    const auto identity_list = runtime::DisplayListBuilder::Build(identity, {1}, {7}, 3);
+    const auto identity_list =
+        prism::tests::ExpandedPaintList(runtime::DisplayListBuilder::Build(identity, {1}, {7}, 3));
     assert(identity_list.commands.size() == decorated.commands.size());
     assert(std::get<contracts::PushOpacity>(identity_list.commands[3]).opacity == 1);
     assert(identity.Get(decoration.id).render_generation ==
@@ -168,7 +175,8 @@ int main()
     snapshot.Get(decoration.id).style.background.a = 0;
     ++snapshot.Get(decoration.id).revision;
     const auto clear_tree = runtime::RenderTreeBuilder::Build(snapshot, &identity);
-    const auto clear_list = runtime::DisplayListBuilder::Build(clear_tree, {1}, {7}, 4);
+    const auto clear_list = prism::tests::ExpandedPaintList(
+        runtime::DisplayListBuilder::Build(clear_tree, {1}, {7}, 4));
     assert(clear_list.commands.size() == identity_list.commands.size());
     assert(std::get<contracts::FillRect>(clear_list.commands[4]).color.a == 0);
 

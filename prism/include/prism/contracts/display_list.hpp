@@ -5,6 +5,7 @@
 #include "prism/contracts/types.hpp"
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <variant>
 #include <vector>
 
@@ -196,13 +197,33 @@ struct PushClipContour {
     bool operator==(const PushClipContour &) const noexcept = default;
 };
 
+struct PaintContentId {
+    std::uint64_t producer{};
+    std::uint64_t value{};
+    bool operator==(const PaintContentId &) const noexcept = default;
+};
+
+struct PaintContent;
+
+// Ordered scopes surround one occurrence of immutable drawing content. They
+// cannot pop or otherwise consume the caller's drawing context.
+using PaintScope = std::variant<PushClipRect, PushClipRoundedRect, PushClipContour, PushTransform,
+                                PushProjectiveTransform, PushOpacity>;
+
+struct PaintInstance {
+    std::shared_ptr<const PaintContent> content;
+    std::vector<PaintScope> scopes;
+    bool operator==(const PaintInstance &) const noexcept;
+};
+
 using DrawCommand =
     std::variant<FillRect, FillRoundedRect, StrokeRoundedRect, RoundedRectShadow, DrawIcon,
                  DrawImage, DrawGlyphRun, PushClipRect, PushClipRoundedRect, PopClip, PushTransform,
                  PopTransform, PushOpacity, PopOpacity, FillContour, StrokeContour, ContourShadow,
-                 PushClipContour, PushProjectiveTransform>;
+                 PushClipContour, PushProjectiveTransform, PaintInstance>;
 
-// In-process, ordered renderer input. Logical coordinates map to the target canvas;
+// The single in-process paint frame input, with ordered primitives and content
+// instances. Logical coordinates map to the target canvas;
 // caller owns any output scale. Clips/transforms/opacity use matched, nested pairs.
 // Font/image ResourceIds must be registered with the renderer before replay and stay
 // registered through replay. Never serialize this C++ object across IPC.

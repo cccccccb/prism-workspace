@@ -1,4 +1,5 @@
 #include "client_render_owner_p.hpp"
+#include "prism/contracts/paint_content.hpp"
 
 #include <cstdio>
 #include <functional>
@@ -44,7 +45,8 @@ bool ClientRenderOwner::AdvancePopup()
     }
     const auto frame = popup_frame_;
     const bool effects_ready = popup_clean_parent_;
-    if (popup_effects_ready_ == effects_ready && !popup_force_pixels_ && popup_committed_frame_ &&
+    if (popup_effects_ready_ == effects_ready && !popup_force_pixels_ &&
+        !popup_.SurfaceStatePending() && popup_committed_frame_ &&
         frame->sequence <= popup_committed_frame_->sequence) {
         if (frame == popup_committed_frame_) {
             ConsumeApprovedPopup(frame);
@@ -70,7 +72,8 @@ bool ClientRenderOwner::AdvancePopup()
             plan.buffer_size.width != popup_committed_frame_->plan->buffer_size.width ||
             plan.buffer_size.height != popup_committed_frame_->plan->buffer_size.height ||
             plan.window_geometry != popup_committed_frame_->plan->window_geometry ||
-            plan.display_list->commands != popup_committed_frame_->plan->display_list->commands ||
+            !contracts::SamePaintCommands(plan.display_list->commands,
+                                          popup_committed_frame_->plan->display_list->commands) ||
             frame->resource_epoch != popup_committed_frame_->resource_epoch;
         if (pixels && popup_.FrameCallbackPending()) {
             return true;
@@ -97,7 +100,9 @@ bool ClientRenderOwner::AdvancePopup()
 
         const auto capability = popup_.SurfaceEffectCapabilities();
         for (const auto &effect : plan.effect_regions) {
-            if (!capability.backdrop || !capability.popup_backdrop ||
+            if (!capability.backdrop ||
+                (plan.request.kind == runtime::ChildSurfaceKind::Popup &&
+                 !capability.popup_backdrop) ||
                 (effect.contour && !capability.contour)) {
                 throw std::runtime_error("Popup backdrop capability unavailable");
             }

@@ -158,6 +158,7 @@ void WlrXdgPopup::Dismiss(void *data)
 void WlrServer::ConfigureXdgPopup(WlrXdgPopup *popup)
 {
     if (!popup || popup->dismiss_idle || !ParentReady(*popup) ||
+        !DialogInputAllowed(popup->owner) ||
         (popup->native->seat && popup->native->seat != seat_) ||
         (surface_geometry_ && surface_geometry_->View() == popup->owner) ||
         (group_geometry_ && group_geometry_->ForView(popup->owner))) {
@@ -219,6 +220,7 @@ void WlrXdgPopup::Map(wl_listener *listener, void *)
 {
     auto *popup = WlContainerOf<WlrXdgPopup>(listener, offsetof(WlrXdgPopup, map));
     if (popup->dismiss_idle || !popup->tree || !ParentReady(*popup) ||
+        !popup->server->DialogInputAllowed(popup->owner) ||
         (popup->native->seat && popup->native->seat != popup->server->seat_)) {
         popup->server->DismissXdgPopup(popup);
         return;

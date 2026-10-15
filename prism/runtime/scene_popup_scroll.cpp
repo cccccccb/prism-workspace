@@ -8,7 +8,8 @@
 namespace prism::runtime {
 void Scene::ApplyPopupScrollOffsets(SceneSnapshot &snapshot) const
 {
-    if (!HasPopupSurfaceAdoption()) {
+    if (!HasPopupSurfaceAdoption() ||
+        popup_surface_adoption_->plan.request.kind == ChildSurfaceKind::Dialog) {
         return;
     }
     for (const auto &[index, offset] : popup_surface_adoption_->scroll_offsets) {
@@ -22,7 +23,8 @@ void Scene::ApplyPopupScrollOffsets(SceneSnapshot &snapshot) const
 
 std::optional<ScrollMetrics> Scene::PopupScrollInfo(contracts::NodeId id) const
 {
-    if (!HasPopupSurfaceAdoption()) {
+    if (!HasPopupSurfaceAdoption() ||
+        popup_surface_adoption_->plan.request.kind == ChildSurfaceKind::Dialog) {
         return std::nullopt;
     }
     const auto *node = Find(id);
@@ -73,7 +75,8 @@ bool Scene::ScrollPopupTo(contracts::NodeId id, double offset)
 
 bool Scene::RevealPopupScrollTarget(contracts::NodeId id)
 {
-    if (!HasPopupSurfaceAdoption()) {
+    if (!HasPopupSurfaceAdoption() ||
+        popup_surface_adoption_->plan.request.kind == ChildSurfaceKind::Dialog) {
         return false;
     }
     auto *target = Find(id);

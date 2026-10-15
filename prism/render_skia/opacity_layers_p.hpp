@@ -1,7 +1,9 @@
 #pragma once
+#include "include/core/SkMatrix.h"
 #include "include/core/SkRect.h"
 #include "prism/contracts/display_list.hpp"
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace prism::render_skia::detail {
@@ -16,4 +18,7 @@ class ResourceTable;
 // vector means every group is opaque/transparent and no layer is needed.
 std::vector<std::optional<SkRect>> OpacityLayerHints(const contracts::DisplayList &list,
                                                      const ResourceTable &resources);
+std::vector<std::optional<SkRect>>
+OpacityLayerHints(std::span<const contracts::DrawCommand *const> commands,
+                  const ResourceTable &resources, const SkMatrix &prefix);
 } // namespace prism::render_skia::detail

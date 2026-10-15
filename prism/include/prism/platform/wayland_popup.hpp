@@ -3,7 +3,7 @@
 #include "prism/contracts/events.hpp"
 #include "prism/contracts/popup_positioner.hpp"
 #include "prism/contracts/surface_effect.hpp"
-#include "prism/platform/presentation.hpp"
+#include "prism/platform/child_surface.hpp"
 #include "prism/platform/surface_effect_capabilities.hpp"
 #include <array>
 #include <cstdint>
@@ -27,72 +27,15 @@ namespace prism::platform {
 class WaylandWindow;
 enum class SubmitResult;
 
-struct WaylandPopupTarget {
-    std::uint64_t surface_lifetime_id{};
-    std::uint64_t configure_generation{};
-
-    explicit operator bool() const noexcept
-    {
-        return surface_lifetime_id && configure_generation;
-    }
-
-    bool operator==(const WaylandPopupTarget &) const = default;
-};
-
-struct WaylandPopupInput {
-    WaylandPopupTarget target;
-    PixelSubmissionId submission;
-    contracts::WindowEvent event;
-};
-
-struct WaylandPopupPresentation {
-    WaylandPopupTarget target;
-    PixelPresentation presentation;
-};
-
-struct WaylandPopupFrameReady {
-    WaylandPopupTarget target;
-    PixelSubmissionId submission;
-};
-
-enum class WaylandPopupCloseReason {
-    Requested,
-    ParentClosed,
-    CompositorDismissed,
-    ProtocolFailure
-};
-
-struct WaylandPopupConfigure {
-    // Functional window geometry includes the body and connecting neck, while
-    // excluding shadows. Position is relative to the parent's window geometry;
-    // it does not include this geometry's offset in the buffer.
-    contracts::LogicalRect bounds;
-    std::uint32_t serial{};
-    std::uint64_t generation{};
-};
-
-struct WaylandPopupBufferLayout {
-    // Buffer pixels and surface logical coordinates coincide at scale 1.
-    contracts::BufferSize buffer_size;
-    contracts::LogicalRect window_geometry;
-    std::uint64_t configure_generation{};
-
-    bool operator==(const WaylandPopupBufferLayout &other) const noexcept
-    {
-        return buffer_size.width == other.buffer_size.width &&
-               buffer_size.height == other.buffer_size.height &&
-               window_geometry == other.window_geometry &&
-               configure_generation == other.configure_generation;
-    }
-};
-
-struct WaylandPopupClosed {
-    WaylandPopupCloseReason reason{WaylandPopupCloseReason::Requested};
-    WaylandPopupTarget target;
-};
-
-using WaylandPopupEvent =
-    std::variant<WaylandPopupConfigure, WaylandPopupClosed, WaylandPopupFrameReady>;
+using WaylandPopupTarget = WaylandSurfaceTarget;
+using WaylandPopupInput = WaylandSurfaceInput;
+using WaylandPopupPresentation = WaylandSurfacePresentation;
+using WaylandPopupFrameReady = WaylandSurfaceFrameReady;
+using WaylandPopupCloseReason = WaylandSurfaceCloseReason;
+using WaylandPopupConfigure = WaylandSurfaceConfigure;
+using WaylandPopupBufferLayout = WaylandSurfaceBufferLayout;
+using WaylandPopupClosed = WaylandSurfaceClosed;
+using WaylandPopupEvent = WaylandSurfaceEvent;
 
 // A non-grabbing xdg_popup on its parent's connection. All methods and callbacks
 // run on the parent's Wayland owner thread; only WaylandWindow::Pump dispatches.
@@ -116,6 +59,7 @@ public:
     WaylandPopupTarget Target() const noexcept;
     PixelSubmissionId LastPixelSubmission() const noexcept;
     bool FrameCallbackPending() const noexcept;
+    bool SurfaceStatePending() const noexcept;
     bool PresentationPending(PixelSubmissionId submission) const noexcept;
     // All state must belong to the expected native lifetime/configure. Pixels
     // are committed only after requesting this child's frame and feedback.

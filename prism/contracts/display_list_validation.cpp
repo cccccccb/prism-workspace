@@ -1,4 +1,5 @@
 #include "prism/contracts/display_list_validation.hpp"
+#include "prism/contracts/paint_content.hpp"
 #include <cmath>
 #include <cstdint>
 #include <stdexcept>
@@ -29,14 +30,18 @@ void ValidateDisplayList(const DisplayList &list)
     if (!list.window) {
         throw std::invalid_argument("DisplayList window must be nonzero");
     }
-    if (list.commands.size() > 100000) {
-        throw std::invalid_argument("DisplayList command limit is 100000");
-    }
+    ValidatePaintCommands(list.commands);
+}
+
+void ValidatePaintCommands(std::span<const DrawCommand> commands)
+{
+    const PaintCommandView view(commands);
+    const auto expanded = view.Commands();
 
     enum class Scope { Clip, Transform, Opacity };
     std::vector<Scope> stack;
-    for (std::size_t index = 0; index < list.commands.size(); ++index) {
-        const auto &command = list.commands[index];
+    for (std::size_t index = 0; index < expanded.size(); ++index) {
+        const auto &command = *expanded[index];
         if (const auto *rect = std::get_if<FillRect>(&command)) {
             Check(ValidRect(rect->bounds), index, "invalid rectangle bounds");
         } else if (const auto *rect = std::get_if<FillRoundedRect>(&command)) {

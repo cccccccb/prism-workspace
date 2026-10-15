@@ -1,5 +1,132 @@
 # WSL2 ARM64 development and recovery
 
+## 产物维护
+
+每个新开发步骤开始前，按[WSL 产物清理规则](WSL_ARTIFACT_CLEANUP.md)回收旧展开构建、
+打包和验证副本，保留当前完整构建、SDK、最新验收及历史原始证据。先验证可恢复归档，
+再删重复或已归档的展开产物；维护不触及 Pi 和 Windows 备份。
+
+## 2026-10-14：Glass材质细分与损伤传播方案
+
+当前5f3b88455131完整265 ELF与上轮逐一一致；仅仓库外诊断构建。再次复现模糊前
+CaptureSubmit29.600wall/29.595CPUms及30.458ms鼠标排队，整屏SceneCommit另有25.35ms
+独立同步路径。依赖/纹理导入仅占首轮Effects CPU3.1%，不先加持久texture缓存。
+
+完整决策记录中运动106miss分为53native与53下层generated-generation关联：后组实际为
+Topbar采样的Notepad材质变化；fixed material变化0。首版方案是通用generated-material
+有界damage history与保守采样范围传播，不相交才跳过重建。53项159.095ms为候选上界，
+不保证全可省；未改生产策略。见[WM第11节](WM_SURFACE_PRESENTATION.md#11-glass材质细分与损伤传播方案2026-10-14)。
+
+15段3600输入完整，记录零丢失，载荷/依赖/DSO/字体及恢复通过；多数flags5→5、末轮
+原版5→0，沿既有RAM例外，非健康供电/FPS/USB-photon验收。正式服务与原项目保留。
+报告与方案：`/home/ss/build/prism/validation/wm-effects-preblur-20261014/REPORT.md`。
+目标后只补Markdown结果，另核非Markdown/index/构建记录不变，非新的目标测试。
+
+## 2026-10-14：W4帧处理与鼠标尾延迟细分
+
+未改生产性能策略；当前31d8fe86cf85完整265 ELF与W4最终逐一相同。仓库外诊断镜像
+在Pi私有RAM完成DRM开合、单Square鼠标及完整Glass Dark三应用鼠标对照。
+模态warm10父投影124次目标分配1442.67ms CPU，占WM Frame CPU56.2%；客户端
+DisplayList18.8%、Snapshot13.9%，Layout主计算仅5.2%。不同过程/进程的嵌套时间不相加。
+
+Glass原版鼠标age最大41ms，诊断精确send→handler最大34.681ms；同线程frame外
+EffectsUpdate运行35.716ms且CPU35.708ms。重region约30.481ms集中在首个Blur之前，
+两Blur1.452ms、无新分配；先继续细分依赖检查/capture提交，不能把它全归成shader慢。
+虚拟输入未包含USB/libinput和光子，单Square未复现，未承诺健康60FPS。
+
+首次trace满丢记录保留，外部logger扩容后完整重测；各轮payload/依赖/DSO/字体与回收
+检查通过，正式服务/原项目/备份未改。端点电源5→5，沿既有有限RAM例外。
+详见[WM第10节](WM_SURFACE_PRESENTATION.md#10-w4帧处理与鼠标尾延迟细分2026-10-14)和
+`/home/ss/build/prism/validation/wm-surface-breakdown-20261014/REPORT.md`。
+结果为目标后Markdown补记，另核其他源码/index/构建输入不变，非新的目标测试。
+
+## 2026-10-14：W4实体视觉与独立成本
+
+实体三窗Notepad无翻起定位为622px根clip拒绝含阴影的独立dialog导出，通用根窗口
+边界修复后用户确认正常。WSL265 ELF最终81782f19e974，相关Pi7/7；材质11/11和
+额外capability全0的真实Native降级1/1通过。生产保持一个当前契约，不改wlroots。
+
+独立DRM/V3D/1080p60/compose/Square Light单Notepad的cold、warmup3、warm10、
+idle/live8通过。warm10客户端CPU5529ms、Host4696ms、WM2750ms；111Build/90Layout，
+32root+20child像素、98输出。WM滚动frame wall P50/P95为33.79/53.93ms，非动画FPS/
+纯GPU/warm专属分布。电源flags5→5，沿用户再次确认的有限RAM例外，非健康基线。
+下一步按Host与WM分项测量/分析/用户确认推进，未接额外缓存或改生产性能策略。
+
+全量/单项依赖、图形DSO与字体一致；物理VT/PAM/seat/原会话恢复，正式VNC/原项目/
+备份未改。初始实体失败和测试夹具/取样错误保留。详见[WM第9节](WM_SURFACE_PRESENTATION.md#9-w4实体视觉降级与成本2026-10-14)与
+`/home/ss/build/prism/validation/wm-surface-w4-20261014/dialog-boundary-fix/REPORT.md`。
+目标后仅补Markdown结果，另核其他输入不变，非补记后的新构建/新目标测试。
+
+## 2026-10-14：窗口投影迁至WM
+
+W1–W3完成：同Host/Scene/render worker与Wayland连接导出独立标准dialog，WM对最新
+客户端buffer进行整体运动；旧客户端任务投影生产链已移除并封存，RasterPolicy暂缓。
+最终WSL GCC14 ARM64完整265 ELF，冻结指纹5047651c496b；Pi专项42/42、带真实
+Square Light控制通道主题的Notepad4/4与Provider14/14通过。记录实际WM投影/输入门禁、
+独立子像素/root屏障、真实业务IO与关闭恢复，不用duration睡眠冒充完成。
+
+父同尺寸activation配置、root-only输入误用、多owner模态焦点与系统拖动按钮序列均
+已修正/回归；旧重复CloseFocused测试迁移为关闭实际dialog并保留草稿。此前失败日志保留。
+units56项170,523,618字节、native28项32,201,967字节前后/单项依赖及指定DSO/字体
+一致，native进程、WM和短目录回收。供电端点仍见5→0，沿既有有限私有RAM授权，
+不称连续健康或独立性能基线。正式桌面未替换；实体视觉、全主题与新链路帧成本待W4，
+不冒称历史全套或旧损伤根因闭合。风格621生产/264测试、最大694行与diff通过。
+
+见[WM方案与结果](WM_SURFACE_PRESENTATION.md#8-冻结构建与目标结果2026-10-14)、
+[D8第24节](DSL_D8_VALIDATION.md)及
+`/home/ss/build/prism/validation/wm-surface-summary-20261014/REPORT.md`。
+目标后仅补Markdown结果，另核非Markdown/index/构建资源不变；非补记后的新目标测试。
+
+
+## 2026-10-13：D8b17 B3 严格原生隔离保留
+
+最终WSL GCC14 ARM64完整263 ELF，冻结指纹bfa7068bf166；Pi严格像素exact、相关
+36/36，真实Notepad默认关闭与测试显式ExactIsolation各4/4。生产默认Disabled，缓存
+只在Renderer内持有nativeGPU纹理；预算/在途/失败/资源与目标失效已实现。
+独立重绘的大坐标RRect误差经外部9case/27RGBA定位后，改为原生保留，不放宽阈值。
+实际Notepad247Render/338候选全部策略回退，0hit，不能称其翻起已有收益。
+
+独立可缓存1080p合成负载的settled三配对：CPU P50 1.857→0.888ms、含glFinish完成
+wall9.381→3.917ms；非pureGPU/KMS/FPS。真实透视RasterPolicy仍待确认。payload前后/
+单项依赖/四DSO/字体一致，native WM/进程/短运行目录回收，正式服务/原项目/缓存/
+sessions/Windows备份未改。电源端点多5→0，既有有限RAM授权，不称连续健康；settled
+成本run前0。风格/行数/goto/diff通过，不冒称历史全套或旧SIGILL已闭合。
+见[设计与结果](RETAINED_PAINT_DESIGN.md#115-本轮结果与下一项)、[D8第23节](DSL_D8_VALIDATION.md)
+及`/home/ss/build/prism/validation/paint-b3-summary-20261013/REPORT.md`。
+目标后仅补指定Markdown结果，另核非文档输入/index/构建资源不变，非补记后新测试。
+
+
+## 2026-10-13：D8b16 B1/B2 实施
+
+按用户确认实施通用不可变 PaintContent/PaintInstance；沿用 DisplayList 单一帧入口，
+Scene/任务/popup 与 CPU/GLES、资源、损伤消费者同步迁移，独立参考仅在 tests。
+B1/B2已完成：WSL GCC14完整构建261 ELF，Pi专项35/35、真实Notepad headless
+Wayland/V3D四场景4/4；CPU/GLES各自与独立参考像素exact。首次测试夹具SIGSEGV与
+归档stderr污染保留并已修复；仅新测试ELF改变，原生应用没有重跑。两轮payload/依赖、
+四DSO/字体核对一致，进程/运行目录与WM回收。端点current_flags均0，正式环境未改。
+无GPU像素缓存/opaque/新FPS或实体屏视觉批准，不是历史全套。验证指纹0bb42722f6ff；
+目标后只补Markdown，另存非Markdown/index/构建资源不变证明。详见 [实现边界](RETAINED_PAINT_DESIGN.md#10-b1b2-实现边界2026-10-13)
+和 [D8第22节](DSL_D8_VALIDATION.md)。
+
+## 2026-10-13：D8b15 内容复用与 WM 合成补证
+
+提交29fd202在WSL GCC14 ARM64完整构建258 ELF，生产源码未改；两份仓库外观察器
+重新编译，Pi只运行有界私有RAM采样。v1原始功能1/2（冷打开失败）保留；v2原始
+动画功能2/2、warm12/12，但内容日志到64MiB上限，新增诊断仍1/2，不能称整轮通过。
+
+完整前缀三个warm段24packet、20任务builder帧，内容/内部呈现逐值重建一致；owner
+21相邻变化13未变/8改变，大量revision或输入变化非像素变化。稳定工具栏/文档区
+分别仅10/0glyph、文档为空，不声明重文字缓存收益。v2的14严格GPU/fence帧证明WM
+整屏repair、底色无blend+客户端纹理blend、opaque为空；capture/blur/material增量0。
+WM完成跨度约6.3ms、CPU约0.66ms；额外场景采样CPU约12.63ms，非无扰动性能基线。
+
+两轮30项payload前后、单项依赖/五DSO/capture一致，trace/进程/VT1/seat/getty/原sessions
+恢复，正式服务/原项目/旧缓存/备份未改。端点电源混合5/0，沿既有RAM授权执行。
+B未实现：先确认通用内容/呈现契约和直绘等价，再做质量/预算有界缓存；opaque独立
+验证。见[提案](RETAINED_PAINT_DESIGN.md)、[D8第21节](DSL_D8_VALIDATION.md)与
+`/home/ss/build/prism/validation/retained-paint-detail-analysis-20261013/REPORT.md`。
+目标后只有文档补记，另核非Markdown输入，不称补记后新构建或历史全套通过。
+
 ## 2026-10-13：D8b14 局部 opacity 边界与同 ELF 实测
 
 A已实现通用入组局部ink、安全投影与保守回退，未接入GPU缓存B。WSL GCC14完整

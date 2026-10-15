@@ -94,8 +94,8 @@ void Scene::ReconcileSliderGeometry(const InputSnapshot &snapshot) noexcept
 {
     for (std::size_t i = 0; i < input_state_->sliders.size(); ++i) {
         const auto &stream = input_state_->sliders[i];
-        if (HasPopupSurfaceAdoption() && !IsPopupInputSnapshot(&snapshot) &&
-            DescendantOf(Find(stream.node), *Find(active_popup_))) {
+        if (HasPopupSurfacePresentation() && !IsPopupInputSnapshot(&snapshot) &&
+            DescendantOf(Find(stream.node), *Find(NativeSurfaceRoot()))) {
             continue;
         }
         const auto *item = snapshot.Find(stream.node);

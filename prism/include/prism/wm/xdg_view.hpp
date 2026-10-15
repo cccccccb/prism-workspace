@@ -26,15 +26,17 @@ struct WlrXdgView {
     wlr_xdg_toplevel *toplevel{};
     wlr_scene_tree *scene_tree{};
     wl_listener map{}, commit{}, unmap{}, destroy{}, request_maximize{}, request_fullscreen{};
-    wl_listener set_title{}, set_app_id{};
+    wl_listener set_title{}, set_app_id{}, set_parent{};
     std::shared_ptr<Window> managed;
     int x{}, y{}, width{640}, height{400};
     bool mapped{}, visible{}, fullscreen{}, maximized{};
+    WlrXdgView *dialog_parent{};
+    bool dialog_hint{}, modal_hint{}, dialog{}, modal{}, dialog_orphaned{};
     std::optional<NativePresentation> presentation;
     std::uint32_t size_configure{};
     int configured_width{}, configured_height{};
     std::uint32_t tiled_edges{~std::uint32_t{0}};
-    std::uint64_t instance{};
+    std::uint64_t instance{}, authorized_instance{};
     pid_t pid{};
     int shell_role{}; // 0 ordinary, 1 desktop, 2 topbar, 3 dock, 4 layout controls
     WlrXdgView();

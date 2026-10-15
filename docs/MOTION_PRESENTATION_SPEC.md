@@ -1,9 +1,11 @@
 # Motion 文件与呈现适配规范
 
-2026-10-08补充：Owner任务的`task.open/task.close`独立时序、中间/终值采用协议见
-[任务开合运动契约](OWNER_TASK_MOTION_CONTRACT.md)。7b2当前源码已接统一SDK driver、
-标准provider输入门禁与受支持子树的固定几何opacity；资源降级及部署边界见第11节。
-已安装VNC仍为v26，源码接入不能当作已部署、性能结果或视觉验收。
+2026-10-14适用范围：Motion配置/编译、typed主题分发、通用Scene命名Transition及
+WM窗口/组几何章节继续有效。第11节及旧任务开合/二维契约记录的客户端同buffer
+任务时间轴、绘制片段/reveal与FramePacket.task_motion运行链已封存，不是当前接入API。
+当前标准任务由同一Host输出独立dialog，WM消费typed时序/姿态执行窗口运动，见
+[WM surface呈现](WM_SURFACE_PRESENTATION.md)。通用内部动画与共享投影数学保留；
+新路径验证另按实际构建记录，不能复用旧任务结果或宣称尚未执行的目标项目已通过。
 
 2026-10-04。本阶段实现独立 Motion 配置、主题分发、客户端引用、可重定向几何轨迹和
 控制面板透明度开合，以及单输出单窗全屏/恢复和组沉浸的 native buffer/装饰/鼠标适配；
@@ -11,8 +13,10 @@
 
 ## 1. 文件与职责
 
-当前作者契约不填写 `MotionSet.version` 或 `Theme.schemaVersion`。任务二维与投影
-配方见[二维呈现](OWNER_TASK_GEOMETRY_CONTRACT.md)和[投影呈现](OWNER_TASK_PROJECTIVE_CONTRACT.md)，
+当前作者契约不填写 `MotionSet.version` 或 `Theme.schemaVersion`。TaskPresentation的
+已有typed配方由[WM窗口适配](WM_SURFACE_PRESENTATION.md)消费；
+[旧客户端二维](OWNER_TASK_GEOMETRY_CONTRACT.md)和
+[旧客户端投影](OWNER_TASK_PROJECTIVE_CONTRACT.md)保留历史设计与验证记录。
 主题输出仍使用现有 schema 5，必要 wire 检查保留。
 
 `share/prism/motions/<id>/motion.prism` 定义独立运动参数，Theme 根的 `motion: "prism"`
@@ -349,7 +353,9 @@ buffer 在原轨迹中替换旧 buffer，不逐帧发送 configure；只有目�
 显示验收、动画帧耗时优化或触控支持。整组失败提交的基线语义由核心测试覆盖，未注入
 真实 GPU/DRM 输出故障。
 
-## 11. Owner任务开合适配（7b2当前源码，2026-10-08）
+## 11. Owner任务客户端开合适配（7b2封存记录，2026-10-08）
+
+本节只记录原客户端路径；当前接入与限制见[WM surface呈现](WM_SURFACE_PRESENTATION.md)。
 
 本适配复用ClientApplication的不可变FramePacket、frame opportunity/answer、采样活动性
 与完成期限。TaskMotionTimeline借用Scene已有AnimationClock；UI线程按当前绝对单调

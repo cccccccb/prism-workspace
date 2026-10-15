@@ -141,7 +141,7 @@ void WaylandWindow::ReleaseKeyboard()
 
     if (notify) {
         const contracts::FocusEvent event{contracts::WindowId{1}, false, source};
-        if (FindPopup(focus)) {
+        if (FindPopup(focus) || FindDialog(focus)) {
             EmitSurfaceInput(focus, event);
         } else {
             Emit(event);

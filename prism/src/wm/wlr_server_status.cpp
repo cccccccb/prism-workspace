@@ -89,6 +89,25 @@ std::string WlrServer::IpcStatus(const std::string &, const std::vector<std::str
     reply.wayland_socket = socket_name_;
     reply.ipc_socket = ipc_server_->GetSocketPath();
 
+    for (const auto &view : xdg_views_) {
+        ipc::WindowPresentationMessage message;
+        message.app_id = view->toplevel->app_id ? view->toplevel->app_id : "";
+        message.kind = view->dialog ? "dialog" : "toplevel";
+        message.instance = view->instance;
+        message.modal = view->modal;
+        message.mapped = view->mapped;
+        message.visible = view->visible;
+        message.input_ready = DialogInputAllowed(view.get());
+        const auto projection = window_projections_.find(view.get());
+        message.projected = projection != window_projections_.end();
+        message.animating = message.projected && !projection->second->Finished();
+        wlr_box geometry{};
+        wlr_xdg_surface_get_geometry(view->toplevel->base, &geometry);
+        message.bounds = ipc::RectMessage(
+            {float(view->x), float(view->y), float(geometry.width), float(geometry.height)});
+        reply.window_presentations.push_back(std::move(message));
+    }
+
     auto &performance = reply.performance;
     performance.frame_cpu = ToTiming(frame_cpu_);
     performance.effects_cpu = ToTiming(effects_cpu_);

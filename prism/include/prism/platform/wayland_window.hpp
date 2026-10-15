@@ -32,6 +32,7 @@ struct wp_presentation_feedback;
 struct xdg_wm_base;
 struct xdg_surface;
 struct xdg_toplevel;
+struct xdg_wm_dialog_v1;
 struct prism_surface_effect_manager_v1;
 struct prism_surface_effect_v1;
 struct xkb_context;
@@ -39,6 +40,7 @@ struct xkb_state;
 
 namespace prism::platform {
 class WaylandPopup;
+class WaylandDialog;
 
 enum class SubmitResult { None, State, Pixels, Failed, Deferred, AwaitFrame };
 
@@ -238,8 +240,11 @@ public:
 
 private:
     friend class WaylandPopup;
+    friend class WaylandDialog;
     void ClosePopups(bool notify = true) noexcept;
+    void CloseDialogs(bool notify = true) noexcept;
     WaylandPopup *FindPopup(wl_surface *) const noexcept;
+    WaylandDialog *FindDialog(wl_surface *) const noexcept;
     void EmitSurfaceInput(wl_surface *, contracts::WindowEvent);
     void FlushKeyboardFocus();
     void RunBeforeClose() noexcept;
@@ -366,6 +371,7 @@ private:
     xkb_context *keyboard_context_{};
     xkb_state *keyboard_state_{};
     xdg_wm_base *shell_{nullptr};
+    xdg_wm_dialog_v1 *dialog_manager_{};
     wl_surface *surface_{nullptr};
     prism_surface_effect_manager_v1 *effect_manager_{};
     prism_surface_effect_v1 *surface_effect_{};
@@ -378,6 +384,7 @@ private:
     xdg_surface *xdg_surface_{nullptr};
     xdg_toplevel *toplevel_{nullptr};
     std::vector<WaylandPopup *> popups_;
+    std::vector<WaylandDialog *> dialogs_;
     bool closing_{};
     bool destructing_{};
     wl_callback *frame_callback_{nullptr};

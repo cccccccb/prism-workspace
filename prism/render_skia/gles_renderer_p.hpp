@@ -4,6 +4,7 @@
 #include "include/core/SkImage.h"
 #include "include/core/SkSurface.h"
 #include "include/gpu/GrDirectContext.h"
+#include "paint_layer_cache_p.hpp"
 #include "prism/render_skia/gles_renderer.hpp"
 #include "prism/render_skia/raster_renderer.hpp"
 #include "resource_table_p.hpp"
@@ -38,6 +39,7 @@ struct GlesRenderer::Impl final : detail::ImageProvider {
     Target legacy_target;
     std::unordered_map<std::uint64_t, Target> targets;
     std::unordered_map<std::uint64_t, Image> images;
+    std::unique_ptr<detail::PaintLayerCache> paint_cache;
     EGLDisplay egl_display = EGL_NO_DISPLAY;
     EGLContext egl_context = EGL_NO_CONTEXT;
     EGLSurface creation_draw_surface{EGL_NO_SURFACE};

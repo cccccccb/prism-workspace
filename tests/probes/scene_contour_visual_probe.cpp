@@ -1,3 +1,4 @@
+#include "../support/paint_commands.hpp"
 #include "prism/contracts/contour.hpp"
 #include "prism/contracts/display_list_validation.hpp"
 #include "prism/contracts/rounded_region.hpp"
@@ -93,7 +94,7 @@ void CheckCommands(const contracts::DisplayList &list, const contracts::Contour 
     int clips = 0;
     int glyph_runs = 0;
     int volume_icons = 0;
-    for (const auto &command : list.commands) {
+    for (const auto &command : prism::tests::ExpandedPaintCommands(list.commands)) {
         if (const auto *fill = std::get_if<contracts::FillContour>(&command)) {
             ++fills;
             assert(fill->contour == contour);

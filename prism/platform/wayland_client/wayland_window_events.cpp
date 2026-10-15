@@ -1,6 +1,7 @@
 #include "presentation-time-client-protocol.h"
 #include "prism-surface-effects-client.h"
 #include "wayland_window_p.hpp"
+#include "xdg-dialog-v1-client.h"
 #include "xdg-shell-client-protocol.h"
 
 #include <algorithm>
@@ -46,7 +47,7 @@ void WaylandWindow::ReleasePointer()
     pointer_position_ = {};
 
     const contracts::PointerCancelEvent event{contracts::WindowId{1}, InputTimeNs(), source};
-    if (FindPopup(focus)) {
+    if (FindPopup(focus) || FindDialog(focus)) {
         EmitSurfaceInput(focus, event);
     } else {
         Emit(event);
@@ -80,6 +81,9 @@ void WaylandWindow::RegistryGlobal(void *data, wl_registry *registry, std::uint3
             static_cast<xdg_wm_base *>(wl_registry_bind(registry, name, &xdg_wm_base_interface, 1));
         static const xdg_wm_base_listener listener{.ping = ShellPing};
         xdg_wm_base_add_listener(self.shell_, &listener, &self);
+    } else if (std::strcmp(interface, xdg_wm_dialog_v1_interface.name) == 0) {
+        self.dialog_manager_ = static_cast<xdg_wm_dialog_v1 *>(
+            wl_registry_bind(registry, name, &xdg_wm_dialog_v1_interface, 1));
     } else if (std::strcmp(interface, wl_seat_interface.name) == 0) {
         if (self.seat_) {
             return; // One seat for the first client iteration.

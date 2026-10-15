@@ -91,14 +91,32 @@ def run(build, evidence, resource_root=None):
                 env["WLR_RENDER_DRM_DEVICE"] = "/dev/dri/" + node.name
 
         with (evidence / "wm.log").open("w") as output:
-            wm = subprocess.Popen([str(build / "bin/prism-wm")], cwd=runtime, env=env,
-                                  stdout=output, stderr=subprocess.STDOUT)
+            theme_receipt = evidence / "wm-theme-ready.json"
+            env["PRISM_TEST_WM_THEME_RECEIPT"] = str(theme_receipt)
+            wm = subprocess.Popen([str(build / "tests/wm_theme_control_helper"),
+                                   str(build / "bin/prism-wm"), str(source), str(theme_receipt)],
+                                  cwd=runtime, env=env, stdout=output, stderr=subprocess.STDOUT)
             try:
                 deadline = time.monotonic() + 15
-                while not (root / env["WAYLAND_DISPLAY"]).exists():
+                while (not (root / env["WAYLAND_DISPLAY"]).exists() or
+                       not theme_receipt.exists()):
                     if wm.poll() is not None or time.monotonic() >= deadline:
                         raise RuntimeError("Isolated GLES WM failed to become ready; see wm.log")
                     time.sleep(0.02)
+                receipt = json.loads(theme_receipt.read_text(encoding="utf-8"))
+                expected_motion = {"id": "prism", "task_open_ms": 180,
+                                   "task_close_ms": 140, "task_geometry": True}
+                if (receipt.get("protocol") != "wm-theme-control" or
+                        receipt.get("theme_id") != "square" or
+                        receipt.get("color_scheme") != "light" or
+                        receipt.get("generation") != 1 or receipt.get("applied") is not True or
+                        receipt.get("wm_pid", 0) <= 0 or receipt.get("session", 0) <= 0 or
+                        receipt.get("motion") != expected_motion):
+                    raise RuntimeError("Controlled WM lacks matching Square Light task motion receipt")
+                digest = receipt.get("theme_payload_sha256", "")
+                if len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
+                    raise RuntimeError("Controlled WM theme receipt lacks a compiled payload digest")
+                report["wm_theme"] = receipt
                 native_report = evidence / "probe-results.json"
                 command = [str(build / "tests/owner_task_provider_probe"),
                            env["WAYLAND_DISPLAY"], str(package_root), str(source),
@@ -114,6 +132,8 @@ def run(build, evidence, resource_root=None):
                 if result.returncode:
                     raise RuntimeError("Native owner-task gate failed; see owner-task-provider.log")
                 native = report["native"]
+                if native.get("wm_theme") != receipt:
+                    raise RuntimeError("Native probe did not verify the installed WM theme payload")
                 if not native.get("passed") or len(native.get("scenarios", [])) != 14:
                     raise RuntimeError("Native owner-task report lacks fourteen passing scenarios")
                 expected = set(CASES[:6]) | {"two-owners"} | set(FILE_CASES)
@@ -130,6 +150,26 @@ def run(build, evidence, resource_root=None):
                                                             "input_version", "frame_sequence",
                                                             "pixel_commits")):
                             raise RuntimeError("Native task Ready lacks an actual adoption receipt")
+                        motion = case.get("wm_motion", {})
+                        if any(motion.get(field, 0) <= 0 for field in
+                               ("modal_samples", "projected_samples", "animating_samples",
+                                "blocked_samples", "settled_samples")):
+                            raise RuntimeError("Native task lacks projected WM opening/input endpoint evidence")
+                        samples = motion.get("samples", [])
+                        if (not any(s.get("modal") and s.get("projected") and s.get("animating") and
+                                    not s.get("input_ready") for s in samples) or
+                                not any(s.get("modal") and s.get("projected") and not s.get("animating") and
+                                        s.get("input_ready") for s in samples)):
+                            raise RuntimeError("Native task lacks observed WM motion and successful settled endpoint")
+                        dialog = case.get("dialog", {})
+                        if not dialog.get("independent_surface_verified"):
+                            raise RuntimeError("Native task lacks an independent dialog pixel adoption")
+                        opened = [sample for sample in dialog.get("adopted", [])
+                                  if sample.get("endpoint") == "Open"]
+                        if not opened or any(not sample.get(field) for sample in opened
+                                             for field in ("target", "lifetime", "configure_generation",
+                                                           "submission_sequence", "independent_surface")):
+                            raise RuntimeError("Native dialog evidence lacks target-scoped pixel receipts")
                     if case["name"] in FILE_CASES:
                         if not all(case.get(field) for field in
                                    ("real_pointer", "file_fd_drained", "filesystem_no_write",
@@ -165,7 +205,8 @@ def run(build, evidence, resource_root=None):
                     except subprocess.TimeoutExpired:
                         wm.kill()
                         wm.wait(timeout=5)
-                report["wm_reclaimed"] = wm.poll() is not None
+                report["wm_helper_returncode"] = wm.returncode
+                report["wm_reclaimed"] = wm.returncode == 0
                 (evidence / "native-gates.json").write_text(json.dumps(report, indent=2) + "\n",
                                                             encoding="utf-8")
     return report

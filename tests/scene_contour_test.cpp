@@ -4,6 +4,7 @@
 #include "prism/render_skia/raster_renderer.hpp"
 #include "prism/runtime/dsl_frontend.hpp"
 #include "prism/runtime/scene.hpp"
+#include "support/paint_commands.hpp"
 
 #include <cassert>
 #include <cstdint>
@@ -51,8 +52,9 @@ contracts::NodeId FindAction(const InputSnapshot &snapshot, std::string_view act
 const contracts::FillContour &FindFill(const contracts::DisplayList &list,
                                        contracts::Color color = white)
 {
-    for (const auto &command : list.commands) {
-        if (const auto *fill = std::get_if<contracts::FillContour>(&command);
+    const contracts::PaintCommandView view(list);
+    for (const auto *command : view.Commands()) {
+        if (const auto *fill = std::get_if<contracts::FillContour>(command);
             fill && fill->color == color) {
             return *fill;
         }
@@ -143,7 +145,7 @@ Card(spacing:0) {
            scene.Bounds(id).x + scene.Bounds(id).width);
 
     int clips = 0;
-    for (const auto &command : list.commands) {
+    for (const auto &command : prism::tests::ExpandedPaintCommands(list.commands)) {
         if (const auto *clip = std::get_if<contracts::PushClipContour>(&command)) {
             ++clips;
             assert(clip->contour == expected);
@@ -499,7 +501,7 @@ ScrollView(scrollSpeed:1) {
     const auto list = Build(scene);
     assert(scene.GetRenderStats().layouts == layouts &&
            !scene.InputGeometry()->Find(target)->contour);
-    for (const auto &command : list.commands) {
+    for (const auto &command : prism::tests::ExpandedPaintCommands(list.commands)) {
         assert(!std::holds_alternative<contracts::FillContour>(command));
     }
 }
@@ -625,7 +627,7 @@ void CheckRegionProvenance()
     assert(*snapshot->Find(mounted)->contour == Translate(triangle, 0, 30));
     assert(scene.ActionAt({5, 35}) == "mounted" && !scene.ActionAt({40, 55}));
     bool painted = false;
-    for (const auto &command : list.commands) {
+    for (const auto &command : prism::tests::ExpandedPaintCommands(list.commands)) {
         if (const auto *fill = std::get_if<contracts::FillContour>(&command)) {
             painted = painted || fill->contour == *snapshot->Find(mounted)->contour;
         }

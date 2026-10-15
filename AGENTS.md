@@ -33,3 +33,13 @@ Read [docs/WSL_ARM64.md](docs/WSL_ARM64.md) before building, deploying or testin
 Compile in WSL with the GCC 14 ARM64 toolchain; use Pi only for bounded native testing/debugging.
 The prior 31/32 result, SIGILL and unfinished GPU/native regression remain open.
 Do not run target tests until recurring power warnings have been addressed.
+
+## WSL artifact housekeeping
+
+Before each new development step, inventory WSL artifacts and clean obsolete expanded build,
+packaging and validation copies using [docs/WSL_ARTIFACT_CLEANUP.md](docs/WSL_ARTIFACT_CLEANUP.md).
+This routine cleanup is authorized; do not request confirmation again for the documented scope.
+Protect the current build and its complete manifest, toolchains/SDKs, source/tests, latest validation
+evidence and original logs/traces. Verify a retained archive before deleting a duplicate payload;
+archive and verify unique historical debug artifacts before removing their expanded copies.
+Never apply this cleanup to Pi, Windows backups, repository history or source test files.

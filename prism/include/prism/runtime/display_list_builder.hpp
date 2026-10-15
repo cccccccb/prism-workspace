@@ -15,12 +15,6 @@ public:
                  contracts::ResourceId font, std::uint64_t generation);
     static std::optional<SubtreePaint> CaptureSubtree(const RenderTree &, contracts::NodeId root,
                                                       contracts::ResourceId font);
-    // A trusted direct task slot separates ordinary owner children from later
-    // floating children. Window visuals/clip remain outside both moving groups.
-    static std::optional<contracts::DisplayList>
-    BuildOwnerTaskFrame(const RenderTree &, contracts::NodeId task, const VisualPresentation &panel,
-                        const VisualPresentation &owner, contracts::WindowId, contracts::ResourceId,
-                        std::uint64_t generation, const SubtreePaint *retained = nullptr);
     // Replays the full resolved tree in its original order, with one group
     // opacity at the selected subtree. Zero omits it; one preserves Build's
     // exact commands. The same resource eligibility as BuildSubtree applies.

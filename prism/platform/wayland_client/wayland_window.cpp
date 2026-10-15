@@ -2,6 +2,7 @@
 #include "prism-surface-effects-client.h"
 #include "prism/contracts/rounded_region.hpp"
 #include "wayland_window_p.hpp"
+#include "xdg-dialog-v1-client.h"
 #include "xdg-shell-client-protocol.h"
 
 #include <algorithm>
@@ -593,6 +594,7 @@ void WaylandWindow::Close()
             closing_ = true;
             RunBeforeClose();
             ClosePopups(!destructing_);
+            CloseDialogs(!destructing_);
             closing_ = false;
         }
         return;
@@ -601,6 +603,7 @@ void WaylandWindow::Close()
     deferred_close_ = false;
     RunBeforeClose();
     ClosePopups(!destructing_);
+    CloseDialogs(!destructing_);
 
     ReleasePointer();
     ReleaseKeyboard();
@@ -652,6 +655,9 @@ void WaylandWindow::Close()
     if (shell_) {
         xdg_wm_base_destroy(shell_);
     }
+    if (dialog_manager_) {
+        xdg_wm_dialog_v1_destroy(dialog_manager_);
+    }
     if (shm_) {
         wl_shm_destroy(shm_);
     }
@@ -673,6 +679,7 @@ void WaylandWindow::Close()
     pointer_ = nullptr;
     keyboard_ = nullptr;
     shell_ = nullptr;
+    dialog_manager_ = nullptr;
     surface_ = nullptr;
     xdg_surface_ = nullptr;
     toplevel_ = nullptr;

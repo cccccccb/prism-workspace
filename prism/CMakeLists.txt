@@ -24,9 +24,16 @@ add_library(prism_core
     src/wm/wlr_server_events.cpp
     src/wm/wlr_server_control.cpp
     src/wm/wlr_server_frames.cpp
+    src/wm/wlr_server_projection.cpp
+    src/wm/wlr_surface_projection.cpp
+    src/wm/wlr_surface_projection_capture.cpp
+    src/wm/wlr_surface_projection_gpu.cpp
+    src/wm/wlr_surface_projection_events.cpp
     src/wm/wlr_server_input.cpp
     src/wm/wlr_server_touch.cpp
     src/wm/wlr_server_views.cpp
+    src/wm/wlr_server_dialog.cpp
+    src/wm/wlr_server_dialog_protocol.cpp
     src/wm/wlr_server_popup.cpp
     src/wm/wlr_server_popup_effects.cpp
     src/wm/wlr_server_ipc.cpp

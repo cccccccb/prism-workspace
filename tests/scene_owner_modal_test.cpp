@@ -684,21 +684,54 @@ void CheckNativePopupEpoch()
     assert(!f.scene.PreparePopupSurface(*request, configure));
     const PopupSurfaceIdentity later_identity{3, 51, 51, 9, 2};
     assert(!f.scene.AdoptPopupSurface(*plan, later_identity));
-    assert(!f.scene.CapturePopupSurfaceRequest(4));
+    const auto dialog_request = f.scene.CapturePopupSurfaceRequest(4);
+    assert(dialog_request && dialog_request->kind == ChildSurfaceKind::Dialog);
+    assert(dialog_request->active_node == f.scope && !dialog_request->trigger &&
+           dialog_request->popup_token == f.scene.NativeSurfaceToken());
+    const auto inside = f.Find("inside-drag");
+    const PopupSurfaceConfigure dialog_configure{
+        4,
+        9,
+        {0, 0, dialog_request->desired_geometry.width, dialog_request->desired_geometry.height}};
+    const auto dialog_plan = f.scene.PreparePopupSurface(*dialog_request, dialog_configure);
+    assert(dialog_plan && !dialog_plan->input_snapshot->scene &&
+           !dialog_plan->input_snapshot->popup_token &&
+           dialog_plan->input_snapshot->owner_modal_epoch == f.scene.OwnerModalEpoch());
+    assert(!f.scene.ApplyInputSnapshot(dialog_plan->input_snapshot));
+    const PopupSurfaceIdentity dialog_identity{3, 52, 52, 9, 1};
+    assert(f.scene.AdoptPopupSurface(*dialog_plan, dialog_identity));
+    f.Present();
+    assert(f.scene.HasPopupSurfaceAdoption() && !f.shown->Find(f.scope));
+    assert(!f.scene.HandlePopupSurfaceInput(up, identity, plan->input_snapshot).activation);
+    const auto inside_bounds = dialog_plan->input_snapshot->Find(inside)->bounds;
+    auto inside_down = down;
+    inside_down.position = {inside_bounds.x + inside_bounds.width / 2,
+                            inside_bounds.y + inside_bounds.height / 2};
+    assert(
+        !f.scene.HandlePopupSurfaceInput(inside_down, dialog_identity, dialog_plan->input_snapshot)
+             .activation);
+    assert(f.scene.State(inside).captured);
 
     assert(f.scene.EndOwnerModal(token));
     ExpectClosure(f.scene, token, OwnerModalCloseReason::Ended);
+    assert(!f.scene.State(inside).captured && !f.scene.HasPopupSurfacePresentation());
+    inside_down.state = contracts::ButtonState::Released;
+    assert(
+        !f.scene.HandlePopupSurfaceInput(inside_down, dialog_identity, dialog_plan->input_snapshot)
+             .activation);
     f.Present();
     const auto epoch = f.scene.OwnerModalEpoch();
     assert(epoch > plan->input_snapshot->owner_modal_epoch);
     assert(!f.scene.AdoptPopupSurface(*plan, later_identity));
+    assert(!f.scene.PreparePopupSurface(*dialog_request, dialog_configure));
+    assert(!f.scene.AdoptPopupSurface(*dialog_plan, {3, 52, 52, 9, 2}));
     assert(f.scene.OpenPopup(trigger));
     f.Present();
     const auto next_request = f.scene.CapturePopupSurfaceRequest(4);
     assert(next_request);
     const auto next_plan = f.scene.PreparePopupSurface(*next_request, configure);
     assert(next_plan && next_plan->input_snapshot->owner_modal_epoch == epoch);
-    const PopupSurfaceIdentity next_identity{3, 52, 52, 9, 1};
+    const PopupSurfaceIdentity next_identity{3, 53, 53, 9, 1};
     assert(f.scene.AdoptPopupSurface(*next_plan, next_identity));
     assert(f.scene.HasPopupSurfaceAdoption());
     assert(!f.scene.HandlePopupSurfaceInput(down, identity, plan->input_snapshot).activation);

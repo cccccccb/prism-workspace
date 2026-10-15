@@ -8,3 +8,22 @@ add_custom_command(OUTPUT ${PRISM_EFFECT_HEADERS} "${PRISM_EFFECT_CODE}"
     DEPENDS "${PRISM_EFFECT_XML}" VERBATIM)
 add_library(prism_surface_protocol STATIC ${PRISM_EFFECT_HEADERS} "${PRISM_EFFECT_CODE}")
 target_include_directories(prism_surface_protocol PUBLIC "${CMAKE_CURRENT_BINARY_DIR}")
+
+set(PRISM_DIALOG_XML "${WAYLAND_PROTOCOLS_DIR}/staging/xdg-dialog/xdg-dialog-v1.xml")
+set(PRISM_DIALOG_HEADERS "${CMAKE_CURRENT_BINARY_DIR}/xdg-dialog-v1-client.h" "${CMAKE_CURRENT_BINARY_DIR}/xdg-dialog-v1-server.h")
+set(PRISM_DIALOG_CODE "${CMAKE_CURRENT_BINARY_DIR}/xdg-dialog-v1.c")
+add_custom_command(OUTPUT ${PRISM_DIALOG_HEADERS} "${PRISM_DIALOG_CODE}"
+    COMMAND "${WAYLAND_SCANNER}" client-header "${PRISM_DIALOG_XML}" "${CMAKE_CURRENT_BINARY_DIR}/xdg-dialog-v1-client.h"
+    COMMAND "${WAYLAND_SCANNER}" server-header "${PRISM_DIALOG_XML}" "${CMAKE_CURRENT_BINARY_DIR}/xdg-dialog-v1-server.h"
+    COMMAND "${WAYLAND_SCANNER}" private-code "${PRISM_DIALOG_XML}" "${PRISM_DIALOG_CODE}"
+    DEPENDS "${PRISM_DIALOG_XML}" VERBATIM)
+target_sources(prism_surface_protocol PRIVATE ${PRISM_DIALOG_HEADERS} "${PRISM_DIALOG_CODE}")
+
+# The dialog protocol refers to xdg_toplevel. wlroots keeps its own protocol
+# metadata private, so server and client targets share this generated copy.
+set(PRISM_XDG_SHELL_XML "${WAYLAND_PROTOCOLS_DIR}/stable/xdg-shell/xdg-shell.xml")
+set(PRISM_XDG_SHELL_CODE "${CMAKE_CURRENT_BINARY_DIR}/xdg-shell-v1.c")
+add_custom_command(OUTPUT "${PRISM_XDG_SHELL_CODE}"
+    COMMAND "${WAYLAND_SCANNER}" private-code "${PRISM_XDG_SHELL_XML}" "${PRISM_XDG_SHELL_CODE}"
+    DEPENDS "${PRISM_XDG_SHELL_XML}" VERBATIM)
+target_sources(prism_surface_protocol PRIVATE "${PRISM_XDG_SHELL_CODE}")

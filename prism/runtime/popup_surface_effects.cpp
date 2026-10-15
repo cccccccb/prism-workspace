@@ -71,8 +71,8 @@ std::vector<contracts::SurfaceEffectRegion> PreparePopupEffects(const SceneSnaps
                                                                 contracts::LogicalSize viewport)
 {
     if (!std::isfinite(viewport.width) || !std::isfinite(viewport.height) || viewport.width <= 0 ||
-        viewport.height <= 0 || !IsPopupKind(snapshot.Get(root).kind)) {
-        throw std::invalid_argument("Popup local effects require a finite viewport and Popup root");
+        viewport.height <= 0 || !root) {
+        throw std::invalid_argument("Child local effects require a finite viewport and root");
     }
 
     std::vector<contracts::SurfaceEffectRegion> result;

@@ -73,7 +73,8 @@ void Scene::CollectSurfaceEffects(const Node &node, std::vector<Shape> &clips,
                                   const SceneRegionPlacement *placement) const
 {
     if (node.kind == Kind::Visual || !IsVisible(node) || node.bounds.width <= 0 ||
-        node.bounds.height <= 0 || (HasPopupSurfaceAdoption() && node.id == active_popup_) ||
+        node.bounds.height <= 0 ||
+        (HasPopupSurfacePresentation() && node.id == NativeSurfaceRoot()) ||
         (placement && placement->close_popup && IsPopupKind(node.kind))) {
         return;
     }
@@ -170,7 +171,7 @@ void Scene::CollectInputRegions(const Node &node, std::vector<Shape> &clips,
 {
     if (node.kind == Kind::Visual || node.kind == Kind::Tooltip || !IsVisible(node) ||
         node.bounds.width <= 0 || node.bounds.height <= 0 ||
-        (HasPopupSurfaceAdoption() && node.id == active_popup_) ||
+        (HasPopupSurfacePresentation() && node.id == NativeSurfaceRoot()) ||
         (placement && placement->close_popup && IsPopupKind(node.kind))) {
         return;
     }

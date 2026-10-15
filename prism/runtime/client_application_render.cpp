@@ -1,3 +1,4 @@
+#include "child_surface_intent_p.hpp"
 #include "client_application_p.hpp"
 
 namespace prism::sdk {
@@ -14,6 +15,27 @@ std::uint64_t OrderedInputSequence(const runtime::RenderEvent &event)
         return popup->sequence;
     }
     return std::get<runtime::SequencedWindowEvent>(event).sequence;
+}
+
+bool KeepDialogForParentConfigure(const runtime::Scene &scene,
+                                  const std::optional<runtime::PopupConfigureEvent> &child,
+                                  runtime::UiLoadId ui, const contracts::WindowMetrics &previous,
+                                  const contracts::ConfigureEvent &next)
+{
+    if (!child || child->ui != ui || !child->request ||
+        child->request->kind != runtime::ChildSurfaceKind::Dialog ||
+        previous.logical_size != next.metrics.logical_size ||
+        previous.buffer_size.width != next.metrics.buffer_size.width ||
+        previous.buffer_size.height != next.metrics.buffer_size.height ||
+        previous.scale != next.metrics.scale || next.metrics.scale != 1.0) {
+        return false;
+    }
+
+    const auto &request = *child->request;
+    return request.popup_token == scene.NativeSurfaceToken() &&
+           request.active_node == scene.NativeSurfaceRoot() &&
+           ChildParentConfigureMatches(request, std::uint64_t(next.configure_count),
+                                       next.metrics.logical_size);
 }
 } // namespace
 
@@ -156,10 +178,16 @@ void ClientApplication::Impl::HandleWindowEvent(
             throw std::runtime_error("Out-of-order Wayland configure event");
         }
 
-        ResetPopupSurface();
+        if (!KeepDialogForParentConfigure(*scene, popup_configuration, installed_ui, ui_metrics,
+                                          *configure)) {
+            ResetPopupSurface();
+        }
         ui_metrics = configure->metrics;
         ui_configure_count = configure->configure_count;
         InvalidateOwnerTaskPresentation(runtime::TaskPresentationInterruptReason::GeometryChanged);
+        if (owner_task_scope && owner_task_scope->ui == installed_ui) {
+            scene->SetOwnerModalInputReady(owner_task_scope->token, false);
+        }
         scene->SetViewport(configure->metrics.logical_size);
         ReconcileOwnerTask();
         UpdateOwnerConfirmationText();

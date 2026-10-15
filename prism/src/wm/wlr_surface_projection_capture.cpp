@@ -1,0 +1,268 @@
+#include "wlr_surface_projection_p.hpp"
+
+namespace prism::wm::projection_detail {
+
+bool Capture::Visit(wlr_scene_node *node, int x, int y, bool root)
+{
+    if (++nodes > 512) {
+        return false;
+    }
+    if (!root && !node->enabled) {
+        return true;
+    }
+    x += node->x;
+    y += node->y;
+    if (node->type != WLR_SCENE_NODE_TREE) {
+        return Add(node, x, y);
+    }
+
+    wlr_scene_node *child;
+    wl_list_for_each(child, &wlr_scene_tree_from_node(node)->children, link)
+    {
+        if (!Visit(child, x, y)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool Capture::Add(wlr_scene_node *node, int x, int y)
+{
+    if (leaves.size() >= 256) {
+        return false;
+    }
+    auto leaf = std::make_unique<Leaf>();
+    leaf->node = node;
+    if (node->type == WLR_SCENE_NODE_RECT) {
+        const auto *rectangle = wlr_scene_rect_from_node(node);
+        leaf->rectangle = true;
+        leaf->box = {x, y, rectangle->width, rectangle->height};
+        std::copy_n(rectangle->color, 4, leaf->color.begin());
+    } else if (node->type == WLR_SCENE_NODE_BUFFER) {
+        auto *buffer = wlr_scene_buffer_from_node(node);
+        auto *surface = wlr_scene_surface_try_from_buffer(buffer);
+        auto *source = buffer->buffer;
+        if (!source && surface && surface->surface->buffer) {
+            source = &surface->surface->buffer->base;
+        }
+        if (!source && !buffer->texture) {
+            return buffer->texture == nullptr;
+        }
+
+        leaf->buffer = source ? wlr_buffer_lock(source) : nullptr;
+        leaf->texture = buffer->texture;
+        if (!leaf->texture && source) {
+            if (auto *client = wlr_client_buffer_get(source)) {
+                leaf->texture = client->texture;
+            }
+        }
+        if (!leaf->texture && source) {
+            leaf->texture = wlr_texture_from_buffer(renderer, source);
+            leaf->owned_texture = true;
+        }
+        if (!leaf->texture || !wlr_texture_is_gles2(leaf->texture)) {
+            return false;
+        }
+
+        int width = leaf->texture->width;
+        int height = leaf->texture->height;
+        wlr_output_transform_coords(buffer->transform, &width, &height);
+        leaf->box = {x, y, buffer->dst_width ? buffer->dst_width : width,
+                     buffer->dst_height ? buffer->dst_height : height};
+        leaf->source = buffer->src_box;
+        leaf->transform = wlr_output_transform_invert(buffer->transform);
+        leaf->filter = buffer->filter_mode;
+        leaf->opacity = buffer->opacity;
+        leaf->surface = surface ? surface->surface : nullptr;
+    } else {
+        return false;
+    }
+    const auto &box = leaf->box;
+    if (!Bounded({double(box.x), double(box.y), double(box.width), double(box.height)})) {
+        return false;
+    }
+
+    if (leaves.empty()) {
+        bounds = {double(box.x), double(box.y), double(box.width), double(box.height)};
+    } else {
+        const auto right = std::max(bounds.x + bounds.width, double(box.x) + box.width);
+        const auto bottom = std::max(bounds.y + bounds.height, double(box.y) + box.height);
+        bounds.x = std::min(bounds.x, double(box.x));
+        bounds.y = std::min(bounds.y, double(box.y));
+        bounds.width = right - bounds.x;
+        bounds.height = bottom - bounds.y;
+    }
+    leaves.push_back(std::move(leaf));
+    return Bounded(bounds);
+}
+
+} // namespace prism::wm::projection_detail
+
+namespace prism::wm {
+
+bool SurfaceProjection::Impl::Capture(SurfaceEffects *effects)
+{
+    if (!view || !view->scene_tree || !view->toplevel->base->surface->buffer) {
+        return false;
+    }
+
+    hidden.clear();
+    std::vector<wlr_scene_node *> roots;
+    if (effects) {
+        roots = effects->PresentationNodes(view->toplevel->base->surface);
+    }
+    roots.push_back(&view->scene_tree->node);
+    projection_detail::Capture capture;
+    capture.renderer = renderer;
+    for (auto *root : roots) {
+        if (!root->enabled) {
+            continue;
+        }
+        int x{}, y{};
+        if (root->parent) {
+            projection_detail::GlobalPosition(&root->parent->node, x, y);
+        }
+        const auto first_leaf = capture.leaves.size();
+        if (!capture.Visit(root, x, y, true)) {
+            return false;
+        }
+        const bool client_tree = root == &view->scene_tree->node;
+        hidden.push_back(std::make_unique<Node>(
+            this, root, client_tree ? Node::Kind::Watch : Node::Kind::Hidden));
+        if (client_tree) {
+            for (auto i = first_leaf; i < capture.leaves.size(); ++i) {
+                auto *node = capture.leaves[i]->node;
+                const auto kind = node->type == WLR_SCENE_NODE_BUFFER ? Node::Kind::Transparent
+                                                                      : Node::Kind::Hidden;
+                hidden.push_back(std::make_unique<Node>(this, node, kind));
+            }
+        }
+    }
+    if (capture.leaves.empty() || !projection_detail::Bounded(capture.bounds) || !Group(capture)) {
+        return false;
+    }
+
+    Observe(capture);
+    source_bounds = capture.bounds;
+    wlr_box geometry{};
+    wlr_xdg_surface_get_geometry(view->toplevel->base, &geometry);
+    source_geometry = {double(geometry.x), double(geometry.y), double(geometry.width),
+                       double(geometry.height)};
+    return true;
+}
+
+bool SurfaceProjection::Impl::Group(projection_detail::Capture &capture)
+{
+    auto group = Allocate(int(capture.bounds.width), int(capture.bounds.height));
+    if (!group) {
+        return false;
+    }
+
+    projection_detail::ContextScope context(renderer);
+    if (!context.current) {
+        return false;
+    }
+    ++counters.group_pass_attempts;
+    auto *pass = wlr_renderer_begin_buffer_pass(renderer, group->buffer, nullptr);
+    if (!pass) {
+        return false;
+    }
+    wlr_render_rect_options clear{};
+    clear.box = {0, 0, int(capture.bounds.width), int(capture.bounds.height)};
+    clear.blend_mode = WLR_RENDER_BLEND_MODE_NONE;
+    wlr_render_pass_add_rect(pass, &clear);
+    for (const auto &leaf : capture.leaves) {
+        auto box = leaf->box;
+        box.x -= int(capture.bounds.x);
+        box.y -= int(capture.bounds.y);
+        if (leaf->rectangle) {
+            wlr_render_rect_options options{};
+            options.box = box;
+            options.color = {leaf->color[0], leaf->color[1], leaf->color[2], leaf->color[3]};
+            wlr_render_pass_add_rect(pass, &options);
+        } else {
+            // wlroots normalizes both 2D and external GLES textures into this group.
+            wlr_render_texture_options options{};
+            options.texture = leaf->texture;
+            options.src_box = leaf->source;
+            options.dst_box = box;
+            options.transform = leaf->transform;
+            options.filter_mode = leaf->filter;
+            options.alpha = &leaf->opacity;
+            wlr_render_pass_add_texture(pass, &options);
+        }
+    }
+    if (!wlr_render_pass_submit(pass)) {
+        return false;
+    }
+    ++counters.group_passes;
+    counters.group_pixels += std::uint64_t(capture.bounds.width * capture.bounds.height);
+    counters.source_leaves += capture.leaves.size();
+    group->texture = wlr_texture_from_buffer(renderer, group->buffer);
+    if (!group->texture) {
+        return false;
+    }
+
+    source = std::move(group);
+    return true;
+}
+
+void SurfaceProjection::Impl::Observe(const projection_detail::Capture &capture)
+{
+    std::erase_if(surfaces, [&capture](const auto &entry) {
+        return !entry->surface ||
+               std::none_of(capture.leaves.begin(), capture.leaves.end(),
+                            [&entry](const auto &leaf) { return leaf->surface == entry->surface; });
+    });
+    for (const auto &leaf : capture.leaves) {
+        if (leaf->surface &&
+            std::none_of(surfaces.begin(), surfaces.end(),
+                         [&leaf](const auto &entry) { return entry->surface == leaf->surface; })) {
+            surfaces.push_back(std::make_unique<Surface>(this, leaf->surface));
+        }
+    }
+}
+
+void SurfaceProjection::Impl::Restore()
+{
+    if (native_restored) {
+        return;
+    }
+
+    if (proxy) {
+        wlr_scene_node_set_enabled(&proxy->node, false);
+    }
+    for (const auto &entry : hidden) {
+        if (entry->node) {
+            if (entry->kind == Node::Kind::Transparent) {
+                wlr_scene_buffer_set_opacity(wlr_scene_buffer_from_node(entry->node),
+                                             entry->opacity);
+            } else if (entry->kind == Node::Kind::Hidden) {
+                wlr_scene_node_set_enabled(entry->node, entry->enabled);
+            }
+        }
+    }
+    native_restored = true;
+}
+
+void SurfaceProjection::Impl::Hide()
+{
+    if (view && view->scene_tree->node.parent == proxy->node.parent) {
+        wlr_scene_node_place_above(&proxy->node, &view->scene_tree->node);
+    }
+    for (const auto &entry : hidden) {
+        if (entry->node) {
+            if (entry->kind == Node::Kind::Transparent) {
+                // Keep client leaves enabled so native output membership survives.
+                // wlroots still submits their alpha-zero draws in the output pass.
+                wlr_scene_buffer_set_opacity(wlr_scene_buffer_from_node(entry->node), 0);
+            } else if (entry->kind == Node::Kind::Hidden) {
+                wlr_scene_node_set_enabled(entry->node, false);
+            }
+        }
+    }
+    wlr_scene_node_set_enabled(&proxy->node, true);
+    native_restored = false;
+}
+
+} // namespace prism::wm

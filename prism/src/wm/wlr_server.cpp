@@ -76,7 +76,8 @@ bool WlrServer::Initialize(const std::string &socket_name)
     signals_.new_surface.notify = handle_server_new_surface;
     wl_signal_add(&wlr_compositor_->events.new_surface, &signals_.new_surface);
     subcompositor_ = wlr_subcompositor_create(wl_display_);
-    if (!wlr_presentation_create(wl_display_, backend_)) {
+    auto *presentation = wlr_presentation_create(wl_display_, backend_);
+    if (!presentation) {
         PRISM_LOG_ERROR("WLR-SERVER", "Failed to create presentation feedback global");
         return false;
     }
@@ -122,6 +123,11 @@ bool WlrServer::Initialize(const std::string &socket_name)
         wl_signal_add(&xdg_shell_->events.new_popup, &signals_.new_xdg_popup);
         PRISM_LOG_INFO("WLR-SERVER",
                        "Wayland XDG-Shell v3 active: Native application windows supported");
+    }
+    dialog_manager_ = std::make_unique<XdgDialogManager>(this);
+    if (!dialog_manager_->Ready()) {
+        PRISM_LOG_ERROR("WLR-SERVER", "Failed to create XDG dialog manager");
+        return false;
     }
 
     // 8. Seat & Cursor management
@@ -279,6 +285,7 @@ void WlrServer::Stop()
         wl_event_source_remove(effects_idle_);
         effects_idle_ = nullptr;
     }
+    ClearDialogPresentations(true);
     group_geometry_.reset();
     surface_geometry_.reset();
     if (control_fade_) {
@@ -288,6 +295,7 @@ void WlrServer::Stop()
     if (wl_display_) {
         wl_display_destroy_clients(wl_display_);
     }
+    dialog_manager_.reset();
     wl_list_remove(&signals_.new_virtual_keyboard.link);
     wl_list_init(&signals_.new_virtual_keyboard.link);
     wl_list_remove(&signals_.new_virtual_pointer.link);

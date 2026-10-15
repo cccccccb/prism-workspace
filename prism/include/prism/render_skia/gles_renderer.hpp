@@ -2,6 +2,7 @@
 #include "prism/contracts/damage.hpp"
 #include "prism/contracts/display_list.hpp"
 #include "prism/contracts/gpu_target.hpp"
+#include "prism/render_skia/paint_cache.hpp"
 #include "prism/runtime/image_resources.hpp"
 #include <cstddef>
 #include <memory>
@@ -11,9 +12,11 @@ namespace prism::render_skia {
 struct GlesRendererOptions {
     // Soft budget for Ganesh resources; EGL/driver and live allocations may exceed it.
     std::size_t resource_cache_bytes{32u * 1024u * 1024u};
+    PaintCacheOptions paint_cache;
 };
 
 struct GlesRenderStats {
+    PaintCacheStats paint_cache;
     std::uint64_t full_renders{}, partial_renders{}, empty_renders{}, repair_pixels{};
     std::uint64_t image_upload_attempts{}, image_upload_successes{}, image_uploaded_bytes{};
     std::uint64_t target_wraps{}, target_cache_hits{}, target_switches{}, target_releases{};

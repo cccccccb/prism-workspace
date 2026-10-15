@@ -1,3 +1,4 @@
+#include "child_surface_intent_p.hpp"
 #include "client_application_p.hpp"
 
 #include <cstdio>
@@ -11,24 +12,17 @@ bool SameNativeTarget(const runtime::PopupSurfaceIdentity &a,
     return a.worker == b.worker && a.target == b.target && a.lifetime == b.lifetime;
 }
 
-bool SameIntent(const runtime::PopupSurfaceRequest &a, const runtime::PopupSurfaceRequest &b)
-{
-    return a.scene == b.scene && a.popup_token == b.popup_token && a.active_node == b.active_node &&
-           a.trigger == b.trigger &&
-           a.parent_configure_generation == b.parent_configure_generation &&
-           a.parent_window_geometry == b.parent_window_geometry && a.anchor == b.anchor &&
-           a.desired_geometry == b.desired_geometry && a.gap == b.gap &&
-           a.horizontal_alignment == b.horizontal_alignment &&
-           a.vertical_preference == b.vertical_preference;
-}
-
 bool CurrentRequest(const runtime::Scene &scene, const runtime::PopupSurfaceRequest &request,
-                    int configure_count)
+                    int configure_count, contracts::LogicalSize parent_size)
 {
     const auto input = scene.InputGeometry();
-    return input && input->scene == request.scene && scene.PopupToken() == request.popup_token &&
-           request.popup_token &&
-           request.parent_configure_generation == static_cast<std::uint64_t>(configure_count);
+    return input && input->scene == request.scene &&
+           scene.NativeSurfaceToken() == request.popup_token && request.popup_token &&
+           scene.NativeSurfaceRoot() == request.active_node &&
+           request.kind == (scene.OwnerModalToken() ? runtime::ChildSurfaceKind::Dialog
+                                                    : runtime::ChildSurfaceKind::Popup) &&
+           ChildParentConfigureMatches(request, static_cast<std::uint64_t>(configure_count),
+                                       parent_size);
 }
 
 bool ValidNativeIdentity(const runtime::PopupSurfaceIdentity &identity,
@@ -79,7 +73,7 @@ void ClientApplication::Impl::HandlePopupConfigure(const runtime::PopupConfigure
         !ValidNativeIdentity(event.identity, *worker_generation) ||
         event.identity.configure_generation != event.configure.configure_generation ||
         event.configure.parent_configure_generation != event.request->parent_configure_generation ||
-        !CurrentRequest(*scene, *event.request, ui_configure_count)) {
+        !CurrentRequest(*scene, *event.request, ui_configure_count, ui_metrics.logical_size)) {
         return;
     }
     if (popup_configuration && SameNativeTarget(event.identity, popup_configuration->identity) &&
@@ -125,8 +119,17 @@ void ClientApplication::Impl::HandlePopupClosed(const runtime::PopupClosedEvent 
         popup_configuration.reset();
     }
     if (event.reason == platform::WaylandPopupCloseReason::CompositorDismissed && event.request &&
-        CurrentRequest(*scene, *event.request, ui_configure_count)) {
-        scene->ClosePopup(runtime::PopupCloseReason::Unavailable);
+        CurrentRequest(*scene, *event.request, ui_configure_count, ui_metrics.logical_size)) {
+        if (event.request->kind == runtime::ChildSurfaceKind::Dialog) {
+            if (owner_task_scope && owner_task_scope->root == event.request->active_node &&
+                owner_task_scope->token == scene->OwnerModalToken()) {
+                CancelCurrentOwnerTask(runtime::TaskCancelReason::User);
+            } else {
+                scene->EndOwnerModal(scene->OwnerModalToken());
+            }
+        } else {
+            scene->ClosePopup(runtime::PopupCloseReason::Unavailable);
+        }
     }
     InvalidateQueuedFrame();
     force_frame_capture = true;
@@ -158,14 +161,15 @@ void ClientApplication::Impl::HandlePopupSubmitted(const runtime::PopupSubmitted
         !SameNativeTarget(event.identity, popup_configuration->identity) ||
         event.identity.configure_generation != popup_configuration->identity.configure_generation ||
         event.frame->plan->configure_generation != event.identity.configure_generation ||
-        !CurrentRequest(*scene, event.frame->plan->request, ui_configure_count)) {
+        !CurrentRequest(*scene, event.frame->plan->request, ui_configure_count,
+                        ui_metrics.logical_size)) {
         return;
     }
     if (event.pixels && !event.pixel_submission) {
         return;
     }
 
-    const bool first = !scene->HasPopupSurfaceAdoption();
+    const bool first = !scene->HasPopupSurfacePresentation();
     if (first && (!event.pixels || !event.pixel_submission)) {
         return;
     }
@@ -203,19 +207,19 @@ void ClientApplication::Impl::CapturePopupFrame(runtime::FramePacket &packet)
     packet.popup_surface_excluded = {};
     auto request = scene->CapturePopupSurfaceRequest(packet.configure_count);
     if (!request || packet.scale != 1.0) {
-        if (scene->HasPopupSurfaceAdoption()) {
+        if (scene->HasPopupSurfacePresentation()) {
             scene->RevokePopupSurface(ui_popup_submitted_identity);
             ui_popup_submitted_frame.reset();
             ui_popup_submitted_identity = {};
         }
         return;
     }
-    if (rejected_popup_request && SameIntent(*request, *rejected_popup_request) &&
+    if (rejected_popup_request && SameChildSurfaceIntent(*request, *rejected_popup_request) &&
         request->theme_generation == rejected_popup_request->theme_generation) {
         return;
     }
     rejected_popup_request.reset();
-    if (scene->HasPopupSurfaceAdoption()) {
+    if (scene->HasPopupSurfacePresentation()) {
         packet.popup_surface_excluded = ui_popup_submitted_identity;
     }
     packet.popup_surface_request =
@@ -223,7 +227,7 @@ void ClientApplication::Impl::CapturePopupFrame(runtime::FramePacket &packet)
     if (!popup_configuration || !worker_generation ||
         !ValidNativeIdentity(popup_configuration->identity, *worker_generation) ||
         !popup_configuration->request ||
-        !SameIntent(*packet.popup_surface_request, *popup_configuration->request)) {
+        !SameChildSurfaceIntent(*packet.popup_surface_request, *popup_configuration->request)) {
         return;
     }
 
