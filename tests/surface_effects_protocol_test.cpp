@@ -962,8 +962,21 @@ void LocalRepaintPixels(int width, double radius, bool layered)
             continue;
         }
         ForceFull(f, source, targets);
-        Require(f.ReadEffect().values == local.values,
-                "Local material differs from full reference");
+        const auto reference = f.ReadEffect();
+        unsigned differences{};
+        for (std::size_t j = 0; j < local.values.size(); ++j) {
+            if (local.values[j] != reference.values[j]) {
+                if (differences++ < 8) {
+                    const auto &a = local.values[j];
+                    const auto &b = reference.values[j];
+                    std::fprintf(stderr,
+                                 "ROI mismatch i=%u index=%zu local=%u,%u,%u,%u full=%u,%u,%u,%u\n",
+                                 i, j, a[0], a[1], a[2], a[3], b[0], b[1], b[2], b[3]);
+                }
+            }
+        }
+        std::fprintf(stderr, "ROI i=%u differences=%u\n", i, differences);
+        Require(reference.values == local.values, "Local material differs from full reference");
         if (layered) {
             Require(f.ReadEffect(0, upper.surface).values == top.values,
                     "Generated upper ROI differs from full reference");
