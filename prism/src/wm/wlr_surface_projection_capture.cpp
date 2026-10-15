@@ -203,6 +203,7 @@ bool SurfaceProjection::Impl::Group(projection_detail::Capture &capture)
         return false;
     }
 
+    group_pool.Submitted(group->buffer);
     source = std::move(group);
     return true;
 }

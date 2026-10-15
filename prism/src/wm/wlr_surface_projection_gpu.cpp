@@ -27,7 +27,11 @@ Buffer::~Buffer()
         wlr_texture_destroy(texture);
     }
     if (buffer) {
-        wlr_buffer_drop(buffer);
+        if (leased) {
+            wlr_buffer_unlock(buffer);
+        } else {
+            wlr_buffer_drop(buffer);
+        }
     }
 }
 
@@ -161,21 +165,14 @@ bool SurfaceProjection::Impl::Initialize()
     return program != 0;
 }
 
-std::unique_ptr<projection_detail::Buffer> SurfaceProjection::Impl::Allocate(int width, int height)
+std::unique_ptr<projection_detail::Buffer> SurfaceProjection::Impl::Allocate(int width, int height,
+                                                                             bool project)
 {
-    const auto *formats = wlr_renderer_get_texture_formats(renderer, allocator->buffer_caps);
-    const auto *format = formats ? wlr_drm_format_set_get(formats, DRM_FORMAT_ARGB8888) : nullptr;
-    if (!format) {
-        return {};
-    }
-
-    auto allocated = std::make_unique<projection_detail::Buffer>();
-    allocated->buffer = wlr_allocator_create_buffer(allocator, width, height, format);
-    if (!allocated->buffer) {
-        return {};
-    }
-    ++counters.allocations;
-    return allocated;
+    bool allocated{};
+    auto &pool = project ? project_pool : group_pool;
+    auto lease = pool.Acquire(renderer, allocator, width, height, project, allocated);
+    counters.allocations += allocated;
+    return lease;
 }
 
 bool SurfaceProjection::Impl::Project(const contracts::ProjectiveTransform &transform,
@@ -190,7 +187,7 @@ bool SurfaceProjection::Impl::Project(const contracts::ProjectiveTransform &tran
         return false;
     }
 
-    auto output = Allocate(int(bounds.width), int(bounds.height));
+    auto output = Allocate(int(bounds.width), int(bounds.height), true);
     if (!output) {
         return false;
     }
@@ -208,6 +205,9 @@ bool SurfaceProjection::Impl::Project(const contracts::ProjectiveTransform &tran
     glDisable(GL_SCISSOR_TEST);
     glClearColor(0, 0, 0, 0);
     glClear(GL_COLOR_BUFFER_BIT);
+    // Rasterize at the original density into the valid lower-left GL rectangle.
+    // Scene texture coordinates use the same buffer origin; crop padding below.
+    glViewport(0, 0, int(bounds.width), int(bounds.height));
     glUseProgram(program);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glActiveTexture(GL_TEXTURE0);
@@ -245,7 +245,11 @@ bool SurfaceProjection::Impl::Project(const contracts::ProjectiveTransform &tran
     projection_detail::GlobalPosition(&proxy->node.parent->node, parent_x, parent_y);
     wlr_scene_node_set_position(&proxy->node, int(bounds.x) - parent_x, int(bounds.y) - parent_y);
     // Full replacement damages both old and new bounds through the scene API.
+    const wlr_fbox crop{0, 0, bounds.width, bounds.height};
+    wlr_scene_buffer_set_source_box(proxy, &crop);
+    wlr_scene_buffer_set_dest_size(proxy, int(bounds.width), int(bounds.height));
     wlr_scene_buffer_set_buffer(proxy, output->buffer);
+    project_pool.Submitted(output->buffer);
     result = std::move(output);
     ++counters.projection_passes;
     counters.projection_pixels += std::uint64_t(bounds.width * bounds.height);

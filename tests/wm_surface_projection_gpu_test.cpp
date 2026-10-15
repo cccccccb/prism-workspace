@@ -286,8 +286,8 @@ public:
         }
         Require(texture, "Cannot import projection buffer for test readback");
         Pixels pixels;
-        pixels.width = int(texture->width);
-        pixels.height = int(texture->height);
+        pixels.width = proxy->dst_width ? proxy->dst_width : int(texture->width);
+        pixels.height = proxy->dst_height ? proxy->dst_height : int(texture->height);
         pixels.values.resize(std::size_t(pixels.width) * pixels.height);
         const wlr_texture_read_pixels_options options{
             .data = pixels.values.data(),
@@ -527,6 +527,15 @@ void CheckProjection()
     wlr_scene_node_destroy(&overlay->node);
     Require(f.projection->Retarget(open, instant) && f.Render(),
             "Cannot restore opaque window endpoint");
+    const auto allocations = f.projection->Counters().allocations;
+    const auto stable_pixels = f.Read();
+    for (int i = 0; i < 12; ++i) {
+        f.RequestFrame();
+        Require(f.Render(), "Stable pooled projection failed");
+        Require(f.Read().values == stable_pixels.values, "Pooled target retained stale pixels");
+    }
+    Require(f.projection->Counters().allocations - allocations <= 8,
+            "Stable projection still allocates targets per frame");
     double sx{}, sy{};
     Require(f.projection->Hit(80, 70, sx, sy) == f.source && sx == 32 && sy == 30,
             "Settled projection input does not use the successful pose");

@@ -27,6 +27,7 @@ add_library(prism_core
     src/wm/wlr_server_projection.cpp
     src/wm/wlr_surface_projection.cpp
     src/wm/wlr_surface_projection_capture.cpp
+    src/wm/wlr_surface_projection_pool.cpp
     src/wm/wlr_surface_projection_gpu.cpp
     src/wm/wlr_surface_projection_events.cpp
     src/wm/wlr_server_input.cpp

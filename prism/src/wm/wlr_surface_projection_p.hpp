@@ -12,6 +12,7 @@ extern "C" {
 #include <wlr/render/egl.h>
 #include <wlr/render/gles2.h>
 #include <wlr/render/pass.h>
+#include <wlr/render/swapchain.h>
 #include <wlr/render/wlr_texture.h>
 #include <wlr/types/wlr_buffer.h>
 #include <wlr/types/wlr_compositor.h>
@@ -47,7 +48,21 @@ struct ContextScope {
 struct Buffer {
     wlr_buffer *buffer{};
     wlr_texture *texture{};
+    bool leased{};
     ~Buffer();
+};
+
+class TargetPool {
+public:
+    TargetPool();
+    ~TargetPool();
+    std::unique_ptr<Buffer> Acquire(wlr_renderer *, wlr_allocator *, int width, int height,
+                                    bool capacity, bool &allocated);
+    void Submitted(wlr_buffer *);
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
 };
 
 struct Leaf {
@@ -128,6 +143,7 @@ struct SurfaceProjection::Impl {
     std::vector<std::unique_ptr<Node>> hidden;
     std::vector<std::unique_ptr<Surface>> surfaces;
     std::vector<wlr_scene_output *> outputs;
+    projection_detail::TargetPool group_pool, project_pool;
     std::unique_ptr<projection_detail::Buffer> source, result;
     animation::SystemAnimationClock clock;
     animation::ScalarTimeline timeline{clock};
@@ -143,7 +159,8 @@ struct SurfaceProjection::Impl {
     Impl(wlr_renderer *, wlr_allocator *);
     ~Impl();
     bool Initialize();
-    std::unique_ptr<projection_detail::Buffer> Allocate(int width, int height);
+    std::unique_ptr<projection_detail::Buffer> Allocate(int width, int height,
+                                                        bool project = false);
     bool Capture(SurfaceEffects *);
     bool Group(projection_detail::Capture &);
     bool Project(const contracts::ProjectiveTransform &, contracts::LogicalRect bounds);
