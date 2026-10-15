@@ -501,3 +501,41 @@ CPU和队列成分，不能直接称纯shader时间。本轮未加GPU query，�
 `/home/ss/build/prism/validation/wm-scheduling-20261015/BASELINE.json`、`REPORT.txt`、
 `FINAL_CHECK.json`、`scheduling-summary.json`、`damage/damage-summary.json`及两套captured。
 本段仅补文档，另核非Markdown文件、原构建manifest及生产ELF未改变。
+
+## 15. 硬件光标帧复用已完成（2026-10-15）
+
+基线 `wm-output-reuse-baseline-20261015` 保留于1436129；生产基线为前轮93b0a9a。
+实现先提交0d5043e，再统一构建验证。新增测试初轮在退出时暴露模拟output所有权错误，
+654d88d修正测试并补像素保持/场景更新断言，生产实现未变；失败证据完整保留。
+
+`OutputFrameReuse` 仅在DRM、显式Compose策略下保留一个已成功合成的buffer引用。
+只有硬件光标移动触发且无新surface提交、无damage/动画/效果更新的帧才尝试复用；
+软件光标、未知请求、配置/会话/renderer变化均保守回退。复用仍走原生buffer提交、
+page-flip和frame_done，不手工清damage；失败释放缓存并回退一次正常scene提交。
+Host和应用保持同一冻结版本。新增状态计数区分候选、成功复用和失败。
+
+| 三段共720次输入 | 基线前 | 优化WM | 基线后 |
+| --- | ---: | ---: | ---: |
+| WM进程CPU（ms） | 580 | 450 | 600 |
+| 正常scene提交 | 708 | 112 | 715 |
+| 输出提交/呈现 | 708 | 719 | 715 |
+| 复用成功/候选 | — | 607/607 | — |
+| 复用失败 | — | 0 | — |
+
+WM CPU较两侧基线降低22.4%–25.0%，正常合成次数减少约84.3%。三轮2160个输入
+全部精确匹配、输出discard为0。鼠标事件age最坏值分别为17/1/1、13/3/1、11/2/9ms，
+未稳定优于两侧基线；它只到WM处理入口，不含物理USB、客户端响应或屏幕发光延迟。
+端点呈现吞吐不能当鼠标/动画FPS。Square warm10 CPU为490/510/490ms，呈现
+131/138/130帧，没有证明动画CPU收益；不据此扩大局部Blur范围。
+
+GCC14 ARM64完整266 ELF、相关原生测试16/16、六轮物理DRM对照通过；像素断言、
+真实V3D projection/effects/ROI、Wayland dialog/popup与策略门槛通过。载荷256文件、
+DSO/字体校验及进程/VT/seat/getty恢复通过。供电仍记录current_flags=0/5，沿用户
+既有有限RAM授权执行，不作为健康供电性能、端到端延迟、纯GPU耗时或整体FPS验收。
+正式桌面、Pi原项目及Windows备份保留。
+
+此版可保留为WM基线。下一步拆分剩余输入/focus、KMS驱动提交及真实scene帧的CPU，
+结合异步GPU计时定位等待；动画需匹配帧数的重复采样。局部Blur继续沿第13节可信damage
+和保守fallback范围，不因光标复用收益放宽。详细实现、限制和后续方案见
+`/home/ss/build/prism/validation/wm-output-reuse-20261015/REPORT.txt`；完整身份、轮次结果和
+哈希见同目录`FINAL_CHECK.json`，逐段数据见`final/summary.json`。
