@@ -252,6 +252,17 @@ PopupSurfacePlan PreparePopupSurfaceValues(const PopupSurfaceRequest &request,
     plan.input_regions = PreparePopupInputRegions(snapshot, request.active_node, viewport);
     plan.effect_regions = PreparePopupEffects(snapshot, request.active_node, viewport);
     auto tree = RenderTreeBuilder::Build(snapshot);
+    // Reuse only the drawing memo, whose entries compare complete primitive
+    // values. Local layout/control projection does not advance Scene revisions,
+    // so those revisions alone must never authorize RenderNode reuse here.
+    if (previous && previous->paint_state && previous->values.request.scene == request.scene &&
+        previous->values.request.popup_token == request.popup_token &&
+        previous->values.request.active_node == request.active_node &&
+        previous->values.request.kind == request.kind &&
+        previous->configure.configure_generation == configure.configure_generation &&
+        previous->configure.parent_configure_generation == configure.parent_configure_generation) {
+        tree.paint_state = previous->paint_state;
+    }
     auto list = DisplayListBuilder::Build(tree, request.source->window, font,
                                           configure.configure_generation);
     contracts::ValidateDisplayList(list);
@@ -261,6 +272,7 @@ PopupSurfacePlan PreparePopupSurfaceValues(const PopupSurfaceRequest &request,
     prepared->configure = configure;
     prepared->layout = std::move(resolved_layout);
     prepared->layout_reused = layout_reused;
+    prepared->paint_state = std::move(tree.paint_state);
     plan.prepared = std::move(prepared);
     return plan;
 }

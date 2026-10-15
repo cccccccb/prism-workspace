@@ -36,6 +36,11 @@ void ValidateDisplayList(const DisplayList &list)
 void ValidatePaintCommands(std::span<const DrawCommand> commands)
 {
     const PaintCommandView view(commands);
+    ValidatePaintCommands(view);
+}
+
+void ValidatePaintCommands(const PaintCommandView &view)
+{
     const auto expanded = view.Commands();
 
     enum class Scope { Clip, Transform, Opacity };

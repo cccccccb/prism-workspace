@@ -171,6 +171,8 @@ void EffectOnlyChangesReuseConfiguredLayout()
     const auto current = f.Request();
     const auto next = f.scene.PreparePopupSurface(current, Configure(current));
     assert(next && next->effect_regions.front().blur_radius == 24);
+    // An effects-only change keeps immutable drawing identities as well as pixels.
+    assert(next->display_list->commands == initial->display_list->commands);
     assert(next->effect_regions.front().contour == initial->effect_regions.front().contour);
     assert(contracts::SamePaintCommands(next->display_list->commands,
                                         initial->display_list->commands));

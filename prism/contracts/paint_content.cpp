@@ -36,9 +36,8 @@ void Canonicalize(std::vector<ResourceId> &resources)
     resources.erase(std::unique(resources.begin(), resources.end()), resources.end());
 }
 
-void CollectResources(PaintContent &content)
+void CollectResources(PaintContent &content, const PaintCommandView &view)
 {
-    const PaintCommandView view(content.commands);
     for (const auto *command : view.Commands()) {
         if (const auto *image = std::get_if<DrawImage>(command)) {
             content.images.push_back(image->image);
@@ -110,7 +109,8 @@ std::shared_ptr<const PaintContent> PaintContentPool::Publish(PaintContentId id,
     if (local_ink && !paint_detail::ValidInk(*local_ink)) {
         throw std::invalid_argument("Paint content has invalid local ink");
     }
-    ValidatePaintCommands(commands);
+    const PaintCommandView view(commands);
+    ValidatePaintCommands(view);
 
     if (old && old->revision == std::numeric_limits<std::uint64_t>::max()) {
         throw std::overflow_error("Paint content revision exhausted");
@@ -121,7 +121,7 @@ std::shared_ptr<const PaintContent> PaintContentPool::Publish(PaintContentId id,
     next->revision = old ? old->revision + 1 : 1;
     next->local_ink = local_ink;
     next->commands = std::move(commands);
-    CollectResources(*next);
+    CollectResources(*next, view);
 
     entry->second = next;
     return next;

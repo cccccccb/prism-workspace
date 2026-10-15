@@ -6,6 +6,8 @@
 #include <string>
 
 namespace prism::runtime {
+class PaintBuilderState;
+
 struct PopupVisualPart {
     contracts::NodeId id;
     std::string role;
@@ -30,6 +32,7 @@ struct PopupSurfacePrepared {
     PopupSurfacePlan values; // The prepared field is empty, avoiding a reference cycle.
     PopupSurfaceConfigure configure;
     std::shared_ptr<const SceneSnapshot> layout; // Resolved parent-space geometry.
+    std::shared_ptr<PaintBuilderState> paint_state;
     bool layout_reused{};
 };
 
