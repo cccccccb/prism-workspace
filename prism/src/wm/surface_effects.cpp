@@ -15,6 +15,9 @@ SurfaceEffects::Impl::Impl(wl_display *display, wlr_renderer *r, wlr_allocator *
             blur = Program(blur_shader);
             material = Program(material_shader, "#define PRISM_BACKDROP\n");
             decoration_material = Program(material_shader);
+            blur_uniforms.Load(blur);
+            material_uniforms.Load(material);
+            decoration_uniforms.Load(decoration_material);
         }
         supported = context.current && blur && material && decoration_material;
     }

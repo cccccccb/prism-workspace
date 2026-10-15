@@ -455,6 +455,27 @@ struct SurfaceEffects::Impl {
     std::map<wlr_surface *, SurfaceContent> contents;
     std::uint64_t next_surface_identity{};
     GLuint blur{}, material{}, decoration_material{};
+
+    struct Uniforms {
+        GLint image{-1};
+        GLint contour_mask{-1};
+        GLint contour_enabled{-1};
+        GLint size{-1};
+        GLint image_uv_scale{-1};
+        GLint box{-1};
+        GLint radius{-1};
+        GLint shadow{-1};
+        GLint blur_enabled{-1};
+        GLint border_width{-1};
+        GLint border_color{-1};
+        GLint shadow_color{-1};
+        GLint shadow_offset{-1};
+        GLint step_size{-1};
+        void Load(GLuint program);
+    };
+
+    Uniforms blur_uniforms, material_uniforms, decoration_uniforms;
+
     bool supported{}, needs_update{true};
     std::uint64_t generated{};
     WorkCounters counters;

@@ -168,6 +168,12 @@ struct SurfaceProjection::Impl {
     contracts::LogicalRect source_bounds, window_bounds;
     contracts::LogicalRect source_geometry, submitted_window, submitted_geometry;
     GLuint program{};
+    GLint image_location{-1};
+    GLint opacity_location{-1};
+    GLint source_box_location{-1};
+    GLint output_box_location{-1};
+    GLint projection_location{-1};
+
     bool dirty{true}, retry{}, prepared{}, sampled{}, frozen{}, native_restored{true};
     WorkCounters counters;
 

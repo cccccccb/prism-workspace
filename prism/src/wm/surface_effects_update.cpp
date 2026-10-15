@@ -175,15 +175,17 @@ SurfaceEffects::UpdateResult SurfaceEffects::Impl::Update(wlr_scene *scene,
                                 ? view->presentation->bounds
                                 : contracts::LogicalRect{double(view->x), double(view->y),
                                                          double(view->width), double(view->height)};
-        std::vector<Region> regions;
+        std::vector<Region> prepared_regions;
+        std::span<const Region> regions;
         if (auto it = states.find(surface); it != states.end()) {
             regions = it->second->current;
         }
         if (view && view->presentation) {
+            prepared_regions.assign(regions.begin(), regions.end());
             const auto &source = view->presentation->source;
             const double scale_x = bounds.width / source.width,
                          scale_y = bounds.height / source.height;
-            for (auto &region : regions) {
+            for (auto &region : prepared_regions) {
                 if (region.contour) {
                     // The transported polygon remains canonical in State. This
                     // copy is mapped once into presentation space without a
@@ -200,6 +202,7 @@ SurfaceEffects::UpdateResult SurfaceEffects::Impl::Update(wlr_scene *scene,
                 }
                 region.corner_radius *= std::min(scale_x, scale_y);
             }
+            regions = prepared_regions;
         }
         auto is_frame = [&](const Region &r) {
             return !r.contour && style.enabled && std::abs(r.bounds.x) < .01 &&
@@ -207,7 +210,12 @@ SurfaceEffects::UpdateResult SurfaceEffects::Impl::Update(wlr_scene *scene,
                    std::abs(r.bounds.height - bounds.height) < .01;
         };
         if (style.enabled && std::none_of(regions.begin(), regions.end(), is_frame)) {
-            regions.insert(regions.begin(), {{0, 0, bounds.width, bounds.height}, style.radius, 0});
+            if (prepared_regions.empty()) {
+                prepared_regions.assign(regions.begin(), regions.end());
+            }
+            prepared_regions.insert(prepared_regions.begin(),
+                                    {{0, 0, bounds.width, bounds.height}, style.radius, 0});
+            regions = prepared_regions;
         }
         auto &list = paints[surface];
         while (list.size() > regions.size()) {
@@ -249,13 +257,22 @@ SurfaceEffects::UpdateResult SurfaceEffects::Impl::Update(wlr_scene *scene,
             successor = node;
         }
 
+        std::set<wlr_scene_node *> own;
+        for (const auto &paint : list) {
+            if (paint->tree) {
+                own.insert(&paint->tree->node);
+            }
+        }
+
         for (std::size_t i = 0; i < regions.size(); ++i) {
             ++counters.regions_checked;
-            auto r = regions[i];
-            const bool decoration = is_frame(r);
+            const bool decoration = is_frame(regions[i]);
+            Region frame;
             if (decoration) {
-                r.corner_radius = style.radius;
+                frame = regions[i];
+                frame.corner_radius = style.radius;
             }
+            const auto &r = decoration ? frame : regions[i];
             auto &p = *list[i];
             const double decoration_extent =
                 decoration
@@ -290,12 +307,6 @@ SurfaceEffects::UpdateResult SurfaceEffects::Impl::Update(wlr_scene *scene,
                 result.scene_changed = true;
             }
 
-            std::set<wlr_scene_node *> own;
-            for (const auto &paint : list) {
-                if (paint->tree) {
-                    own.insert(&paint->tree->node);
-                }
-            }
             Walk walk{&target->tree->node, &p.tree->node, renderer};
             walk.excluded = &own;
             walk.paint_contents = &paint_contents;

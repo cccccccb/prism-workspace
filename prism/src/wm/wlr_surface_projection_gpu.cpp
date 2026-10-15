@@ -162,6 +162,13 @@ bool SurfaceProjection::Impl::Initialize()
         return false;
     }
     program = projection_detail::CreateProgram();
+    if (program) {
+        image_location = glGetUniformLocation(program, "image");
+        opacity_location = glGetUniformLocation(program, "opacity");
+        source_box_location = glGetUniformLocation(program, "source_box");
+        output_box_location = glGetUniformLocation(program, "output_box");
+        projection_location = glGetUniformLocation(program, "projection");
+    }
     return program != 0;
 }
 
@@ -216,19 +223,18 @@ bool SurfaceProjection::Impl::Project(const contracts::ProjectiveTransform &tran
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glUniform1i(glGetUniformLocation(program, "image"), 0);
-    glUniform1f(glGetUniformLocation(program, "opacity"), candidate.plane.opacity);
-    glUniform4f(glGetUniformLocation(program, "source_box"), source_bounds.x, source_bounds.y,
-                source_bounds.width, source_bounds.height);
-    glUniform4f(glGetUniformLocation(program, "output_box"), bounds.x, bounds.y, bounds.width,
-                bounds.height);
+    glUniform1i(image_location, 0);
+    glUniform1f(opacity_location, candidate.plane.opacity);
+    glUniform4f(source_box_location, source_bounds.x, source_bounds.y, source_bounds.width,
+                source_bounds.height);
+    glUniform4f(output_box_location, bounds.x, bounds.y, bounds.width, bounds.height);
     std::array<GLfloat, 9> matrix{};
     for (std::size_t row = 0; row < 3; ++row) {
         for (std::size_t column = 0; column < 3; ++column) {
             matrix[column * 3 + row] = transform.values[row * 3 + column];
         }
     }
-    glUniformMatrix3fv(glGetUniformLocation(program, "projection"), 1, GL_FALSE, matrix.data());
+    glUniformMatrix3fv(projection_location, 1, GL_FALSE, matrix.data());
     static constexpr GLfloat quad[]{0, 0, 1, 0, 0, 1, 1, 1};
     glEnableVertexAttribArray(0);
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, quad);
