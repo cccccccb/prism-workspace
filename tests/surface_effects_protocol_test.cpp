@@ -934,7 +934,8 @@ void LocalRepaintPixels(int width, double radius, bool layered)
     Fixture::Layer upper;
     if (layered) {
         upper = f.CreateLayer(&f.scene->tree, 32, 48, 320, 256, 0);
-        const contracts::Contour contour{{{0, 0}, {300, 0}, {300, 230}, {0, 230}}};
+        const contracts::Contour contour{
+            {{0, 40}, {80, 40}, {80, 0}, {140, 0}, {140, 40}, {300, 40}, {300, 230}, {0, 230}}};
         f.AddLayerContour(upper, contour, radius);
         targets.push_back({upper.surface, upper.tree});
     }
@@ -991,6 +992,19 @@ void LocalRepaintPixels(int width, double radius, bool layered)
         Require(f.ReadEffect().values == recovered.values,
                 "Failed ROI recovery retained stale pixels");
     }
+    const auto before_scale = f.effects->Counters().partial_regions;
+    wl_surface_set_buffer_scale(source.client, 2);
+    wl_surface_commit(source.client);
+    Require(f.Sync() && f.Update(nullptr, targets).scene_changed, "Source scale change failed");
+    Require(f.effects->Counters().partial_regions == before_scale,
+            "Source scale change failed to use full rendering");
+    f.Repaint(source, 202, 242, 2, 2, 0xffff00ffu);
+    Require(f.Update(nullptr, targets).scene_changed, "Scaled source ROI failed");
+    Require(f.effects->Counters().partial_regions > before_scale,
+            "Scaled source did not return to local rendering");
+    const auto scaled = f.ReadEffect();
+    ForceFull(f, source, targets);
+    Require(f.ReadEffect().values == scaled.values, "Scaled ROI differs from full reference");
     std::printf("ROI pixels width=%d radius=%.0f layered=%d repairs=%u passed\n", width, radius,
                 layered, partial_count);
 }

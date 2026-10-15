@@ -103,10 +103,13 @@ std::optional<RepaintPlan> PlanRepaint(const Rect &damage, const Rect &output, d
     plan.vertical = PixelBounds(m.x / 2.0 - 2, m.y / 2.0 - 2, (m.x + m.width) / 2.0 + 2,
                                 (m.y + m.height) / 2.0 + 2, half_width, half_height);
     // Blur is passed radius/2. Farthest tap is 3.230769 / 6.46 of that,
-    // i.e. radius/4 half-resolution texels. Keep two extra filtering texels.
-    const int halo = int(std::ceil(radius / 4)) + 2;
-    plan.horizontal = Expand(plan.vertical, 0, halo, half_width, half_height);
-    plan.capture = Expand(plan.horizontal, halo, 0, half_width, half_height);
+    // i.e. radius/4 half-resolution texels. At the maximum 4096-texel
+    // target, mediump interpolation/tap rounding can cross several texels on
+    // either axis, including the axis with zero step. Keep eight on both axes.
+    constexpr int filtering_guard = 8;
+    const int halo = int(std::ceil(radius / 4)) + filtering_guard;
+    plan.horizontal = Expand(plan.vertical, filtering_guard, halo, half_width, half_height);
+    plan.capture = Expand(plan.horizontal, halo, filtering_guard, half_width, half_height);
     const auto work =
         m.Area() + plan.vertical.Area() + plan.horizontal.Area() + plan.capture.Area();
     const auto full_work = full_material + 3 * std::uint64_t(half_width) * half_height;
