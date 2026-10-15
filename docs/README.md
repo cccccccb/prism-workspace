@@ -62,6 +62,7 @@ Skill 与参考资料只有一份正文，统一在仓库维护。人和 AI 使�
 | Wayland 生命周期 | [WAYLAND_LIFECYCLE](WAYLAND_LIFECYCLE.md) |
 | launcher 与待命池 | [LAUNCHER_WORKER_POOL](LAUNCHER_WORKER_POOL.md)、[SESSION_LAUNCH_RUNTIME](SESSION_LAUNCH_RUNTIME.md) |
 | Preferences 与性能测量 | [PREFERENCES_AND_PERFORMANCE](PREFERENCES_AND_PERFORMANCE.md) |
+| WM定稿后的Host性能分析 | [HOST_PERFORMANCE_BASELINE](HOST_PERFORMANCE_BASELINE.md)（线程边界、当前生产测量、候选热点与计时方案） |
 
 修改某项通用能力时，同时更新对应契约、Skill 中受影响的指南和相关示例，避免应用
 作者依赖过期属性或测试结论。
