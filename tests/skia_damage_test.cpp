@@ -281,7 +281,7 @@ std::vector<Frame> Frames(TextShaper &shaper)
 
 class EglDisplay {
 public:
-    EglDisplay()
+    explicit EglDisplay(EGLint stencil = 8) : expected_stencil(stencil)
     {
         const auto platform_display = reinterpret_cast<PFNEGLGETPLATFORMDISPLAYEXTPROC>(
             eglGetProcAddress("eglGetPlatformDisplayEXT"));
@@ -305,7 +305,9 @@ public:
                                      EGL_DEPTH_SIZE,
                                      0,
                                      EGL_STENCIL_SIZE,
-                                     8,
+                                     stencil,
+                                     EGL_SAMPLES,
+                                     0,
                                      EGL_NONE};
         EGLint count = 0;
         Require(eglChooseConfig(display, attributes, &config, 1, &count) && count == 1,
@@ -321,6 +323,7 @@ public:
 
     EGLDisplay display{EGL_NO_DISPLAY};
     EGLConfig config{};
+    EGLint expected_stencil{};
 };
 
 class GpuTarget {
@@ -367,6 +370,11 @@ public:
         surface_ = eglCreatePbufferSurface(owner_.display, owner_.config, attributes);
         Require(surface_ != EGL_NO_SURFACE, "pbuffer creation failed");
         Current();
+        GLint stencil{}, samples{};
+        glGetIntegerv(GL_STENCIL_BITS, &stencil);
+        glGetIntegerv(GL_SAMPLES, &samples);
+        Require(stencil == owner_.expected_stencil && samples == 0,
+                "pbuffer actual stencil/samples differ from requested test capability");
         renderer_ = std::make_unique<GlesRenderer>(default_font_path);
         Require(renderer_->Ready(), "Ganesh initialization failed");
         Require(renderer_->RegisterFont(serif_font, serif_font_path),
@@ -1091,14 +1099,16 @@ int main(int argc, char **argv)
         return 0;
     }
     Require(argc == 1, "usage: skia_damage_test [--wayland <socket>]");
-    EglDisplay display;
-    {
-        GpuTarget target(display, initial_size);
-        target.Current();
-        CheckExplicitImageUpload(target.Renderer(), commands, initial_size);
-    }
-    CheckLargeRepairDoesNotExpand(display, commands);
-    for (unsigned buffer_count : {1u, 2u, 3u}) {
-        RunRotation(display, commands, frames, buffer_count);
+    for (EGLint stencil : {0, 8}) {
+        EglDisplay display(stencil);
+        {
+            GpuTarget target(display, initial_size);
+            target.Current();
+            CheckExplicitImageUpload(target.Renderer(), commands, initial_size);
+        }
+        CheckLargeRepairDoesNotExpand(display, commands);
+        for (unsigned buffer_count : {1u, 2u, 3u}) {
+            RunRotation(display, commands, frames, buffer_count);
+        }
     }
 }

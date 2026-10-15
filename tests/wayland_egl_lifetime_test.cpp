@@ -96,6 +96,11 @@ struct NativeCounts {
     std::size_t framebuffer_binds{};
 };
 
+struct NativeConfig {
+    EGLint stencil{8}, samples{}, depth{}, color{32}, id{1};
+    bool readable{true};
+};
+
 class NativeApi;
 NativeApi *native_api{};
 
@@ -134,7 +139,7 @@ public:
 
     EGLConfig Config()
     {
-        return reinterpret_cast<EGLConfig>(&config_token);
+        return selected_config;
     }
 
     NativeSurface &Surface(EGLSurface handle)
@@ -205,6 +210,8 @@ public:
     EGLSurface current_draw{EGL_NO_SURFACE};
     EGLSurface current_read{EGL_NO_SURFACE};
     GLuint framebuffer{};
+    std::vector<NativeConfig> configs{NativeConfig{}};
+    EGLConfig selected_config{};
     NativeCounts counts;
     std::vector<NativeEvent> events;
     std::vector<std::unique_ptr<wl_egl_window>> windows;
@@ -213,7 +220,6 @@ public:
 private:
     int display_token{};
     int context_token{};
-    int config_token{};
 };
 
 NativeApi &Api()
@@ -297,13 +303,50 @@ EGLAPI EGLBoolean EGLAPIENTRY eglChooseConfig(EGLDisplay display, const EGLint *
                                               EGLint *num_config)
 {
     CheckDisplay(display);
-    assert(configs && config_size >= 1 && num_config);
+    assert(num_config);
     if (Api().Fails(Failure::ChooseConfig)) {
         *num_config = 0;
         return EGL_FALSE;
     }
-    *configs = Api().Config();
-    *num_config = 1;
+    auto &available = Api().configs;
+    *num_config = configs ? std::min(config_size, static_cast<EGLint>(available.size()))
+                          : static_cast<EGLint>(available.size());
+    if (configs) {
+        for (EGLint i = 0; i < *num_config; ++i) {
+            configs[i] = reinterpret_cast<EGLConfig>(&available[static_cast<std::size_t>(i)]);
+        }
+    }
+    return EGL_TRUE;
+}
+
+EGLAPI EGLBoolean EGLAPIENTRY eglGetConfigAttrib(EGLDisplay display, EGLConfig config,
+                                                 EGLint attribute, EGLint *value)
+{
+    CheckDisplay(display);
+    const auto &item = *reinterpret_cast<NativeConfig *>(config);
+    if (!item.readable) {
+        return EGL_FALSE;
+    }
+    switch (attribute) {
+    case EGL_STENCIL_SIZE:
+        *value = item.stencil;
+        break;
+    case EGL_SAMPLES:
+        *value = item.samples;
+        break;
+    case EGL_DEPTH_SIZE:
+        *value = item.depth;
+        break;
+    case EGL_BUFFER_SIZE:
+        *value = item.color;
+        break;
+    case EGL_CONFIG_ID:
+        *value = item.id;
+        break;
+    default:
+        assert(false);
+        return EGL_FALSE;
+    }
     return EGL_TRUE;
 }
 
@@ -312,7 +355,8 @@ EGLAPI EGLContext EGLAPIENTRY eglCreateContext(EGLDisplay display, EGLConfig con
 {
     CheckDisplay(display);
     auto &api = Api();
-    assert(config == api.Config() && share_context == EGL_NO_CONTEXT && !api.context_alive);
+    api.selected_config = config;
+    assert(config && share_context == EGL_NO_CONTEXT && !api.context_alive);
     if (api.Fails(Failure::CreateContext)) {
         return EGL_NO_CONTEXT;
     }
@@ -841,6 +885,37 @@ void CheckOpenValidationAndChildFailures()
     CheckIdentity(child.TargetIdentity());
 }
 
+void CheckConfigSelection()
+{
+    NativeApi api;
+    WaylandEglContext context;
+    api.configs = {
+        {0, 0, 0, 32, 1}, {8, 4, 24, 32, 2}, {8, 0, 24, 32, 3}, {8, 0, 0, 32, 4}, {8, 0, 0, 32, 5}};
+    for (unsigned order = 0; order < 2; ++order) {
+        assert(context.Open(&api.connection));
+        assert(reinterpret_cast<NativeConfig *>(api.Config())->id == 4);
+        context.Close();
+        std::reverse(api.configs.begin(), api.configs.end());
+    }
+    api.configs = {{0, 0, 0, 32, 1}, {0, 4, 24, 32, 2}};
+    assert(context.Open(&api.connection));
+    assert(reinterpret_cast<NativeConfig *>(api.Config())->id == 1);
+    WaylandEglSurface surface;
+    assert(surface.Open(context, &api.parent, 100, 80) && surface.MakeCurrent());
+    context.Close();
+
+    api.configs = {{8, 0, 0, 32, 1, false}, {0, 0, 0, 32, 2}};
+    assert(context.Open(&api.connection));
+    assert(reinterpret_cast<NativeConfig *>(api.Config())->id == 2);
+    context.Close();
+    api.configs.resize(1);
+    assert(!context.Open(&api.connection) && !context.Ready());
+    api.CheckReleased();
+    api.configs.clear();
+    assert(!context.Open(&api.connection) && !context.Ready());
+    api.CheckReleased();
+}
+
 void CheckContextInitializationFailures()
 {
     constexpr std::array failures{Failure::GetDisplay, Failure::Initialize, Failure::BindApi,
@@ -1029,6 +1104,7 @@ void CheckFailedParentRebindDuringChildClose()
 
 int main()
 {
+    CheckConfigSelection();
     CheckSharedContextAndSwitching();
     CheckPlatformOwnsDefaultFramebuffer();
     CheckOwnerClosesExternalSurfaces();
