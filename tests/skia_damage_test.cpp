@@ -224,12 +224,8 @@ std::vector<Frame> Frames(TextShaper &shaper)
     auto &resource = add("same-id image resource replacement", ExpectedDamage::Full);
     resource.image_variant = 1;
     add("resource epoch stable", ExpectedDamage::Empty);
-    std::get<PushClipRect>(
-        add("rect clip change full fallback", ExpectedDamage::Full).list.commands[9])
-        .bounds.x -= 12;
-    std::get<PushClipRoundedRect>(
-        add("rounded clip change full fallback", ExpectedDamage::Full).list.commands[13])
-        .radius = 4.25;
+    std::get<PushClipRect>(add("rect clip change").list.commands[9]).bounds.x -= 12;
+    std::get<PushClipRoundedRect>(add("rounded clip change").list.commands[13]).radius = 4.25;
     std::get<PushTransform>(
         add("affine transform full fallback", ExpectedDamage::Full).list.commands[16])
         .values = {0.95, 0.12, -12.5, -0.1, 1.05, 5};
@@ -256,9 +252,9 @@ std::vector<Frame> Frames(TextShaper &shaper)
     std::get<PushOpacity>(add("group opacity restores moved subtree").list.commands[group + 1])
         .opacity = 1;
     add("group motion idle", ExpectedDamage::Empty);
-    add("command structure full fallback", ExpectedDamage::Full)
+    add("command insertion")
         .list.commands.emplace_back(FillRect{{333, 235, 27, 12}, {34, 245, 108, 79}});
-    add("command removal full fallback", ExpectedDamage::Full).list.commands.pop_back();
+    add("command removal").list.commands.pop_back();
     auto &age_zero = add("age zero repairs unchanged content", ExpectedDamage::Empty);
     age_zero.age_override = 0;
     age_zero.full_repair = true;

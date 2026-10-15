@@ -160,6 +160,52 @@ void SharedInstances(render_skia::RasterRenderer &cpu, render_skia::GlesRenderer
     assert(pixels[(70 * width + 110) * 4 + 3] == 255);
 }
 
+void StructuralRepair(render_skia::RasterRenderer &cpu, render_skia::GlesRenderer &gpu,
+                      const DisplayList &before, const DisplayList &after)
+{
+    const auto damage = cpu.CompareDamage(&before, after, width, height, cpu.ResourceEpoch());
+    assert(!damage.full && !damage.rects.empty());
+    auto pixels = ReadCpu(cpu, before);
+    assert(cpu.Render(after, pixels.data(), width, height, width * 4, damage));
+    assert(pixels == ReadCpu(cpu, after));
+    assert(gpu.Render(before, width, height));
+    assert(gpu.Render(after, width, height, damage));
+    const auto partial = ReadGpu();
+    assert(gpu.Render(after, width, height));
+    assert(ReadGpu() == partial);
+}
+
+void StructuralDamage(render_skia::RasterRenderer &cpu, render_skia::GlesRenderer &gpu)
+{
+    PaintContentPool pool;
+    const auto a = pool.Publish(pool.Reserve(), {FillRect{{12, 12, 35, 35}, {255, 0, 0, 255}}});
+    const auto b = pool.Publish(pool.Reserve(), {FillRect{{25, 25, 35, 35}, {0, 255, 0, 255}}});
+    const auto c = pool.Publish(pool.Reserve(), {FillRect{{50, 30, 20, 20}, {0, 0, 255, 255}}});
+    const DisplayList base{window, 1, {PaintInstance{a, {}}, PaintInstance{b, {}}}};
+    const DisplayList inserted{
+        window, 2, {PaintInstance{a, {}}, PaintInstance{c, {}}, PaintInstance{b, {}}}};
+    StructuralRepair(cpu, gpu, base, inserted);
+    StructuralRepair(cpu, gpu, inserted, base);
+    const DisplayList reordered{window, 3, {PaintInstance{b, {}}, PaintInstance{a, {}}}};
+    StructuralRepair(cpu, gpu, base, reordered);
+    const DisplayList repeated{
+        window, 4, {PaintInstance{a, {}}, PaintInstance{b, {}}, PaintInstance{a, {}}}};
+    StructuralRepair(cpu, gpu, base, repeated);
+    const DisplayList separate{
+        window, 5, {PaintInstance{a, {PushOpacity{.5}}}, PaintInstance{b, {PushOpacity{.5}}}}};
+    const DisplayList merged{
+        window, 6, {PushOpacity{.5}, PaintInstance{a, {}}, PaintInstance{b, {}}, PopOpacity{}}};
+    StructuralRepair(cpu, gpu, separate, merged);
+    StructuralRepair(cpu, gpu, merged, separate);
+    const DisplayList moved{
+        window,
+        7,
+        {PaintInstance{a, {PushClipRect{{20, 20, 18, 18}}, PushTransform{{1, 0, 5, 0, 1, 3}}}},
+         PaintInstance{b, {}}}};
+    StructuralRepair(cpu, gpu, base, moved);
+    StructuralRepair(cpu, gpu, moved, base);
+}
+
 void DamageAndResources(render_skia::RasterRenderer &cpu, render_skia::GlesRenderer &gpu)
 {
     PaintContentPool pool;
@@ -210,6 +256,7 @@ int main()
     assert(gpu.RegisterImage({2}, image));
     SceneCases(cpu, gpu);
     SharedInstances(cpu, gpu);
+    StructuralDamage(cpu, gpu);
     DamageAndResources(cpu, gpu);
     gpu.Close();
     std::cout << "Graph/independent reference pixels exact per backend; retained composition, "
