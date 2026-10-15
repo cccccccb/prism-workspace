@@ -429,12 +429,24 @@ SurfaceEffects::UpdateResult SurfaceEffects::Impl::Update(wlr_scene *scene,
                 continue;
             }
 
-            wlr_scene_buffer_set_buffer(p.node, p.result->buffer);
             const LogicalRect output_bounds{double(x), double(y), double(w), double(h)};
             const bool full = !p.valid || walk.full_damage ||
                               p.structure_key != walk.structure_hash || p.bounds != output_bounds ||
                               effects::IsEmpty(walk.damage);
             const auto damage = effects::MaterialDamage(walk.damage, output_bounds, r.blur_radius);
+            if (full) {
+                wlr_scene_buffer_set_buffer(p.node, p.result->buffer);
+            } else {
+                // Scene damage is in result-buffer pixels, not world coordinates.
+                const int left = std::clamp(int(std::floor(damage.x - x)), 0, w);
+                const int top = std::clamp(int(std::floor(damage.y - y)), 0, h);
+                const int right = std::clamp(int(std::ceil(damage.x + damage.width - x)), left, w);
+                const int bottom = std::clamp(int(std::ceil(damage.y + damage.height - y)), top, h);
+                pixman_region32_t local;
+                pixman_region32_init_rect(&local, left, top, right - left, bottom - top);
+                wlr_scene_buffer_set_buffer_with_damage(p.node, p.result->buffer, &local);
+                pixman_region32_fini(&local);
+            }
             const std::array damages{damage};
             p.history.Record(damages, 0, full);
             p.bounds = output_bounds;

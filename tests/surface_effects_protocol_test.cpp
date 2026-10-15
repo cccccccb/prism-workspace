@@ -14,6 +14,7 @@ extern "C" {
 #include <wlr/render/wlr_texture.h>
 #include <wlr/types/wlr_buffer.h>
 #include <wlr/types/wlr_compositor.h>
+#include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_shm.h>
 #include <wlr/types/wlr_xdg_shell.h>
@@ -880,6 +881,64 @@ void MaskBudgetFailureAndRecovery()
             "Recovered mask did not present the requested neck geometry");
 }
 
+void PublishedPartialDamage()
+{
+    Fixture f(true);
+    wlr_scene_node_set_enabled(&f.lower_top->node, false);
+    wlr_scene_node_set_enabled(&f.lower_bottom->node, false);
+    wlr_scene_node *child;
+    wl_list_for_each(child, &f.view.scene_tree->children, link)
+    {
+        wlr_scene_node_set_enabled(child, false);
+    }
+    auto source = f.CreateLayer(&f.scene->tree, 0, 0, 256, 256, 0xff0000ffu);
+    wlr_scene_node_lower_to_bottom(&source.tree->node);
+    f.AddRectangle(0.25, 0.75, 127, 127, 4);
+    f.Commit();
+    auto *output = wlr_headless_add_output(f.backend, 256, 256);
+    Require(output && wlr_output_init_render(output, f.allocator, f.renderer),
+            "Cannot initialize damage output");
+    wlr_output_state state{};
+    wlr_output_state_init(&state);
+    wlr_output_state_set_enabled(&state, true);
+    const bool committed = wlr_output_commit_state(output, &state);
+    wlr_output_state_finish(&state);
+    Require(committed, "Cannot enable damage output");
+    auto *scene_output = wlr_scene_output_create(f.scene, output);
+    Require(scene_output && f.Update().scene_changed, "Cannot publish initial damage material");
+    const auto before = f.ReadEffect();
+    f.Repaint(source, 64, 64, 2, 2, 0xffff0000u);
+    pixman_region32_clear(&scene_output->damage_ring.current);
+    Require(f.Update().scene_changed, "Partial source damage did not rebuild material");
+    const auto *extent = pixman_region32_extents(&scene_output->damage_ring.current);
+    Require(extent->x1 <= 64 && extent->y1 <= 64 && extent->x2 >= 66 && extent->y2 >= 66 &&
+                extent->x2 - extent->x1 < 80 && extent->y2 - extent->y1 < 80,
+            "Material publication expanded local damage to the full buffer");
+    const auto after = f.ReadEffect();
+    unsigned changed{};
+    for (int y = 0; y < before.height; ++y) {
+        for (int x = 0; x < before.width; ++x) {
+            const auto i = std::size_t(y) * before.width + x;
+            if (before.values[i] != after.values[i]) {
+                ++changed;
+                Require(pixman_region32_contains_point(&scene_output->damage_ring.current,
+                                                       before.x + x, before.y + y, nullptr),
+                        "Changed material pixel lies outside published scene damage");
+            }
+        }
+    }
+    Require(changed > 0, "Partial material test did not change any pixels");
+    wl_surface_set_buffer_transform(source.client, WL_OUTPUT_TRANSFORM_180);
+    wl_surface_commit(source.client);
+    Require(f.Sync(), "Damage fallback transform failed");
+    pixman_region32_clear(&scene_output->damage_ring.current);
+    Require(f.Update().scene_changed, "Mapping change did not rebuild material");
+    extent = pixman_region32_extents(&scene_output->damage_ring.current);
+    Require(extent->x2 - extent->x1 >= 128 && extent->y2 - extent->y1 >= 128,
+            "Mapping change failed to publish full damage");
+    wlr_scene_output_destroy(scene_output);
+}
+
 void NativeTargetPixelsAndDependencies()
 {
     Fixture fixture(true, 3);
@@ -1066,6 +1125,7 @@ int main(int argc, char **argv)
             PresentationAndDecoration();
             MaskBudgetFailureAndRecovery();
             NativeTargetPixelsAndDependencies();
+            PublishedPartialDamage();
         } else {
             UnsupportedContour();
             VersionThreeCapabilities(false);
