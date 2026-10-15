@@ -101,7 +101,7 @@ void ClientRenderOwner::ClosePopup(bool block) noexcept
     popup_input_identity_ = {};
     popup_clean_parent_ = false;
     popup_effects_ready_ = false;
-    if (animation_sampling_active_) {
+    if (animation_sampling_active_ && !frame_preparation_pending_) {
         ResetFrameOpportunity();
     }
 }

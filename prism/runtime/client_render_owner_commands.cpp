@@ -200,7 +200,11 @@ void ClientRenderOwner::SetAnimationSampling(runtime::SetAnimationSamplingComman
     }
 
     animation_sampling_active_ = command.active;
-    ResetFrameOpportunity();
+    // A one-shot preparation belongs to the current scene change, even when
+    // that same sample starts or ends a continuous animation.
+    if (!frame_preparation_pending_) {
+        ResetFrameOpportunity();
+    }
     if (command.active) {
         // The packet already consumed by the worker is only a candidate. The
         // successful submission remains the damage and presentation baseline.

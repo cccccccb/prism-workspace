@@ -29,14 +29,14 @@ struct InvalidateFrameCommand {
     UiLoadId ui{};
 };
 
-// The UI owns animation sampling. While enabled, a callback cannot resubmit
-// the last candidate until the UI has answered the worker's frame opportunity.
 // Request one preparation opportunity without constructing a candidate packet.
 // Ordered before the input acknowledgement, it fences both render targets.
 struct PrepareFrameCommand {
     UiLoadId ui{};
 };
 
+// The UI owns animation sampling. While enabled, a callback cannot resubmit
+// the last candidate until the UI has answered the worker's frame opportunity.
 struct SetAnimationSamplingCommand {
     UiLoadId ui{};
     bool active{};

@@ -149,23 +149,21 @@ bool ClientApplication::Impl::ProcessRenderEvents(bool deliver)
         return processed;
     }
 
+    if (processed_window_sequence) {
+        // Fence changed pixels before acknowledging ordered input. Preparation
+        // remains pending until an opportunity is answered; the acknowledgement
+        // itself no longer waits for layout and drawing construction.
+        PublishFramePacket();
+        runtime::RenderCommand acknowledgment(
+            runtime::UiEventsProcessedCommand{processed_window_sequence});
+        if (bridge->render_commands.TryPush(std::move(acknowledgment)) !=
+            runtime::QueuePushResult::Accepted) {
+            bridge->terminal.Fail(runtime::TerminalReason::CommandQueueFailure);
+            throw std::runtime_error("Render input acknowledgment unavailable");
+        }
+    }
     if (opportunity) {
         HandleFrameOpportunity(*opportunity);
-    }
-    if (!processed_window_sequence) {
-        return processed;
-    }
-
-    // A window event is not consumed by the render owner merely because its
-    // reverse queue became empty. Publish the resulting frame before acking
-    // the highest sequence so old pixels cannot race UI input processing.
-    PublishFramePacket();
-    runtime::RenderCommand acknowledgment(
-        runtime::UiEventsProcessedCommand{processed_window_sequence});
-    if (bridge->render_commands.TryPush(std::move(acknowledgment)) !=
-        runtime::QueuePushResult::Accepted) {
-        bridge->terminal.Fail(runtime::TerminalReason::CommandQueueFailure);
-        throw std::runtime_error("Render input acknowledgment unavailable");
     }
     return processed;
 }

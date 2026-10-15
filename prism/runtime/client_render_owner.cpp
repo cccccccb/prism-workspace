@@ -202,6 +202,7 @@ void ClientRenderOwner::Run(runtime::RenderWorkerGeneration generation) noexcept
 void ClientRenderOwner::CloseGpu() noexcept
 {
     animation_sampling_active_ = false;
+    frame_preparation_pending_ = false;
     ResetFrameOpportunity();
     ReleasePopupGpu();
     root_target_.ResetSubmission();

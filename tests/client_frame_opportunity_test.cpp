@@ -257,6 +257,25 @@ void ReadyChildClockRequestsOneSample()
     assert(f.owner.frame_opportunity_->id == first.id);
 }
 
+void AnimationChangesKeepOrdinaryPreparation()
+{
+    for (bool active : {false, true}) {
+        Fixture f;
+        f.owner.animation_sampling_active_ = !active;
+        assert(f.commands.TryPush(runtime::PrepareFrameCommand{f.frame->ui}) ==
+               runtime::QueuePushResult::Accepted);
+        assert(f.owner.DrainCommands());
+        assert(f.Prepare() == platform::SubmitResult::AwaitFrame);
+        const auto opportunity = f.TakeOpportunity();
+        f.owner.SetAnimationSampling({f.frame->ui, active});
+        assert(f.owner.frame_opportunity_ && f.owner.frame_opportunity_->id == opportunity.id);
+        f.owner.AnswerFrameOpportunity({opportunity.ui, opportunity.worker,
+                                        opportunity.configure_count, opportunity.id, f.frame});
+        assert(!f.owner.frame_preparation_pending_ && !f.owner.frame_opportunity_);
+        assert(f.owner.root_target_.render_frame == f.frame);
+    }
+}
+
 void OrdinaryChangesWaitForOpportunity()
 {
     Fixture f;
@@ -300,6 +319,7 @@ void OrdinaryChangesWaitForOpportunity()
 
 int main()
 {
+    AnimationChangesKeepOrdinaryPreparation();
     OrdinaryChangesWaitForOpportunity();
     MetadataCompletionRequestsNextSample();
     CallbackAndApprovalBarriers();
