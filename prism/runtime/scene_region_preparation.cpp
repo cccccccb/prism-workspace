@@ -91,7 +91,7 @@ bool PreparedRegionTransaction::Advance(std::size_t max_nodes,
             pending_.pop_back();
             std::unique_ptr<Scene::Node> node;
             std::vector<Blueprint> children;
-            const RegionUpdate *replacement = nullptr;
+            RegionUpdate *replacement = nullptr;
             if (work.source) {
                 node = source_->CopyRegionNode(*work.source, *candidate_, work.depth);
                 const auto found =
@@ -114,7 +114,9 @@ bool PreparedRegionTransaction::Advance(std::size_t max_nodes,
                 candidate_->root_ = std::move(node);
             }
             if (replacement) {
-                pending_.push_back({nullptr, replacement->content, raw, work.depth + 1});
+                // PrepareRegions already froze this owned subtree. Submission
+                // only needs the region name, so transfer it into construction.
+                pending_.push_back({nullptr, std::move(replacement->content), raw, work.depth + 1});
             } else if (work.source) {
                 raw->children.reserve(work.source->children.size());
                 for (auto child = work.source->children.rbegin();
