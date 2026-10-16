@@ -90,7 +90,8 @@ struct PaintPublicationWork::Impl {
     std::set<std::uint64_t> images, fonts;
     Phase phase{Phase::Compare};
     std::size_t cursor{}, completed{};
-    bool failed{};
+    bool failed{}, expanded_resources{};
+    std::size_t dependency_cursor{};
 
     Impl(PaintContentPool &owner) : pool(owner)
     {
@@ -198,18 +199,43 @@ bool PaintPublicationWork::Advance(std::size_t budget,
                 work.phase = Phase::Resources;
                 continue;
             }
-            case Phase::Resources:
-                if (work.cursor < work.view->Commands().size()) {
-                    const auto *command = work.view->Commands()[work.cursor++];
-                    if (const auto *image = std::get_if<DrawImage>(command)) {
-                        work.images.insert(image->image.value);
-                    } else if (const auto *run = std::get_if<DrawGlyphRun>(command)) {
-                        work.fonts.insert(run->font.value);
-                    }
-                } else {
+            case Phase::Resources: {
+                const auto size = work.expanded_resources ? work.view->Commands().size()
+                                                          : work.next->commands.size();
+                if (work.cursor == size) {
                     work.phase = Phase::Images;
+                    break;
                 }
+                const auto *command = work.expanded_resources ? work.view->Commands()[work.cursor]
+                                                              : &work.next->commands[work.cursor];
+                if (const auto *instance = std::get_if<PaintInstance>(command)) {
+                    const auto &content = *instance->content;
+                    if (!content.PreparedView()) {
+                        // External content has no trusted dependency summary.
+                        work.expanded_resources = true;
+                        work.cursor = 0;
+                        work.dependency_cursor = 0;
+                        break;
+                    }
+                    if (work.dependency_cursor < content.images.size()) {
+                        work.images.insert(content.images[work.dependency_cursor++].value);
+                        break;
+                    }
+                    const auto font = work.dependency_cursor - content.images.size();
+                    if (font < content.fonts.size()) {
+                        work.fonts.insert(content.fonts[font].value);
+                        ++work.dependency_cursor;
+                        break;
+                    }
+                } else if (const auto *image = std::get_if<DrawImage>(command)) {
+                    work.images.insert(image->image.value);
+                } else if (const auto *run = std::get_if<DrawGlyphRun>(command)) {
+                    work.fonts.insert(run->font.value);
+                }
+                ++work.cursor;
+                work.dependency_cursor = 0;
                 break;
+            }
             case Phase::Images:
                 if (!work.images.empty()) {
                     work.next->images.push_back({*work.images.begin()});
