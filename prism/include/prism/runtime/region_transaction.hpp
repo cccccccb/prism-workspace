@@ -25,7 +25,7 @@ public:
     // Construction count can stay constant while validation is advancing.
     std::size_t ConstructedNodes() const noexcept;
     void BeginValidation(Scene &owner, const BindingValues &);
-    bool AdvanceValidation(const Scene &owner, std::size_t max_work,
+    bool AdvanceValidation(Scene &owner, std::size_t max_work,
                            std::chrono::steady_clock::time_point deadline);
     bool ValidationStarted(const BindingValues &) const noexcept;
     bool ValidationReady(const Scene &owner, const BindingValues &) const;
@@ -52,6 +52,8 @@ private:
     struct LayoutPreparation;
     struct PublicationValidation;
     void RequireMutable() const;
+    void PreparePublicationNode(Scene &owner);
+    void PreparePublicationSlots(Scene &owner);
     class ShapingScope;
     const Scene &PreparedScene() const;
     void RequireOwner(const Scene &) const;

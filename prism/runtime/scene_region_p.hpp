@@ -3,6 +3,7 @@
 #include "prism/contracts/paint_content.hpp"
 #include "prism/runtime/layout_engine.hpp"
 #include "prism/runtime/region_transaction.hpp"
+#include "scene_node_layout_p.hpp"
 
 namespace prism::runtime {
 struct PreparedRegionTransaction::LayoutPreparation {
@@ -14,7 +15,18 @@ struct PreparedRegionTransaction::LayoutPreparation {
 };
 
 struct PreparedRegionTransaction::PublicationValidation {
-    enum class Phase { Build, Expand, Commands, Metrics, Effects, Input, Done };
+    enum class Phase {
+        Build,
+        Expand,
+        Commands,
+        Metrics,
+        Effects,
+        Input,
+        Retained,
+        Replacements,
+        Slots,
+        Done
+    };
 
     struct LiveState {
         contracts::NodeId id, popup_anchor;
@@ -29,6 +41,13 @@ struct PreparedRegionTransaction::PublicationValidation {
     Phase phase{Phase::Build};
     BindingValues values;
     std::vector<LiveState> live;
+    std::vector<NodeLayoutState> live_layout;
+    std::vector<bool> retained_slots;
+    std::vector<contracts::NodeId> changed, replacements, added, removed;
+    // Scratch addresses are populated only in the synchronous commit call.
+    Scene::RegionPairs pairs;
+    std::vector<std::pair<Scene::Node *, Scene::Node *>> changed_pairs, replacement_pairs;
+    std::vector<const Scene::Node *> added_nodes, removed_nodes;
     std::size_t cursor{}, effects{};
     bool viewport_valid{};
     std::uint64_t candidate_revision{};

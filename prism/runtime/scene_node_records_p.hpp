@@ -67,6 +67,12 @@ public:
         (void)MutableSlot(id);
     }
 
+    bool IsReserved(contracts::NodeId id) const noexcept
+    {
+        const auto page = id.index / PageSize;
+        return id && page < overlay_.size() && overlay_[page] && overlay_[page].unique();
+    }
+
     void SwapPrepared(contracts::NodeId id, NodeRecordTable &other,
                       contracts::NodeId other_id) noexcept
     {

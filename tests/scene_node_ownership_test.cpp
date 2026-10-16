@@ -143,8 +143,11 @@ void CheckReadOnlyPublicationPlan()
     Scene::RegionPairs pairs;
     scene.CollectMountPairs(*scene.root_, candidate, *candidate.root_, {"slot"}, pairs);
     assert(pairs.size() == 99 && WritableNodes(candidate) == 3);
-    const auto changes = scene.PrepareRegionPublication(candidate, pairs);
-    assert(changes.size() == 1 && changes.front().first->id == scene.RegionId("slot"));
+    prepared->BeginValidation(scene, {});
+    while (!prepared->AdvanceValidation(scene, 1, std::chrono::steady_clock::time_point::max())) {
+    }
+    const auto &changes = prepared->publication_validation_->changed;
+    assert(changes.size() == 1 && changes.front() == scene.RegionId("slot"));
     assert(WritableNodes(candidate) == 3 && !candidate.node_owners_[retained.index]);
 
     assert(prism::tests::CommitRegionsForTest(scene, *prepared, {}));
@@ -180,11 +183,14 @@ void CheckPublicationRefreshesPromotedViews()
     candidate.EditNode(shaping)->layout.SetShape(Shape("prepared", 12));
     assert(old_geometry->layout.bounds.width == 0);
     assert(changed_text != old_text && changed_geometry != old_geometry);
-    const auto changes = scene.PrepareRegionPublication(candidate, pairs);
+    prepared->BeginValidation(scene, {});
+    while (!prepared->AdvanceValidation(scene, 1, std::chrono::steady_clock::time_point::max())) {
+    }
+    const auto &changes = prepared->publication_validation_->changed;
     assert(changes.size() == 4 && WritableNodes(candidate) == 6);
     assert(!candidate.node_owners_[untouched.index]);
-    for (const auto &[source, projected] : pairs) {
-        assert(projected == candidate.Find(source->id));
+    for (const auto &[source, projected] : prepared->publication_validation_->pairs) {
+        assert(!source && !projected);
     }
 
     assert(prism::tests::CommitRegionsForTest(scene, *prepared, {}));
@@ -347,7 +353,25 @@ void CheckExplicitPublicationValidation()
         assert(scene.TransactionRevision() == revision && !scene.RegionId("payload"));
         assert(++turns < 2000);
     }
-    assert(phases.size() == 6 && prepared->ValidationReady(scene, {}));
+    assert(phases.size() == 9 && prepared->ValidationReady(scene, {}));
+    const auto &plan = *prepared->publication_validation_;
+    assert(!plan.added.empty() && !plan.removed.empty() && plan.replacements.size() == 1);
+    for (const auto &[live, projected] : plan.pairs) {
+        assert(!live && !projected); // No live addresses survive between owner turns.
+    }
+    // A new frozen reader shares reserved pages. Publishing into them would
+    // mutate another transaction's snapshot, so the guard must reject it.
+    auto reader = scene.node_records_->Fork();
+    assert(!prepared->ValidationReady(scene, {}) && !scene.CommitRegions(*prepared, {}));
+    assert(scene.TransactionRevision() == revision && !scene.RegionId("payload"));
+    reader.reset();
+    assert(prepared->ValidationReady(scene, {}));
+    const auto root = scene.RootId();
+    const auto old_bounds = scene.Find(root)->layout.bounds;
+    scene.EditNode(root)->layout.bounds.width += 1;
+    assert(!prepared->ValidationReady(scene, {}) && !scene.CommitRegions(*prepared, {}));
+    scene.EditNode(root)->layout.bounds = old_bounds;
+    assert(prepared->ValidationReady(scene, {}));
     assert(!prepared->ValidationReady(scene, {{"different", true}}));
     assert(!scene.CommitRegions(*prepared, {{"different", true}}));
     // Image readiness can change independently of transaction revision. Even a

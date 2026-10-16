@@ -120,39 +120,6 @@ void Scene::CollectMountPairs(Node &live, const Scene &target, const Node &candi
     }
 }
 
-std::vector<std::pair<Scene::Node *, Scene::Node *>>
-Scene::PrepareRegionPublication(Scene &candidate, RegionPairs &pairs)
-{
-    std::vector<std::pair<Node *, Node *>> changed;
-    for (auto &[live, projected] : pairs) {
-        // Binding/layout validation can promote a read projection. Resolve the
-        // current candidate by identity rather than retaining its old address.
-        projected = candidate.Find(projected->id);
-        if (!projected || live->id != projected->id ||
-            node_owners_.at(live->id.index).get() != live) {
-            throw std::logic_error("Retained region identity changed");
-        }
-        const auto *owned = candidate.node_owners_.at(projected->id.index).get();
-        const auto *stored = owned                   ? owned
-                             : candidate.node_views_ ? candidate.node_views_->Find(projected->id)
-                                                     : nullptr;
-        if (stored != projected) {
-            throw std::logic_error("Retained region storage changed");
-        }
-        if (&live->Content() == &projected->Content() && live->layout.SameAs(projected->layout) &&
-            live->topology.SharesRecordWith(projected->topology) &&
-            live->runtime.popup_token == projected->runtime.popup_token &&
-            live->runtime.popup_anchor == projected->runtime.popup_anchor) {
-            continue;
-        }
-        auto *editable = candidate.EditNode(projected->id);
-        changed.emplace_back(live, editable);
-        projected = editable;
-    }
-    PrepareContentPublication(changed);
-    return changed;
-}
-
 void Scene::CollectNodes(const Node &node, std::vector<const Node *> &nodes) const
 {
     nodes.push_back(&node);
@@ -353,37 +320,34 @@ bool Scene::CommitRegions(PreparedRegionTransaction &prepared, const BindingValu
             throw std::invalid_argument("Region publication requires current completed validation");
         }
         auto &candidate = *prepared.candidate_;
-        const auto &updates = prepared.updates_;
-        std::set<std::string> names;
-        for (const auto &update : updates) {
-            names.insert(update.region);
+        auto &plan = *prepared.publication_validation_;
+        auto &pairs = plan.pairs;
+        auto &changed = plan.changed_pairs;
+        auto &replacements = plan.replacement_pairs;
+        auto &added = plan.added_nodes;
+        auto &removed = plan.removed_nodes;
+        for (std::size_t i = 0; i < plan.live.size(); ++i) {
+            const auto id = plan.live[i].id;
+            pairs[i] = {node_owners_[id.index].get(), candidate.Find(id)};
         }
-        RegionPairs pairs;
-        CollectMountPairs(*root_, candidate, *candidate.root_, names, pairs);
-        std::vector<const Node *> added;
-        std::vector<std::pair<Node *, Node *>> replacements;
-        std::vector<const Node *> removed;
+        for (std::size_t i = 0; i < plan.changed.size(); ++i) {
+            const auto id = plan.changed[i];
+            changed[i] = {node_owners_[id.index].get(), candidate.node_owners_[id.index].get()};
+        }
         bool replaces_owner_modal = false;
-        for (const auto &name : names) {
-            auto *live = EditNode(regions_.at(name));
+        for (std::size_t i = 0; i < plan.replacements.size(); ++i) {
+            const auto id = plan.replacements[i];
+            auto *live = node_owners_[id.index].get();
+            replacements[i] = {live, candidate.node_owners_[id.index].get()};
             if (owner_modal_ && DescendantOf(Find(owner_modal_->root), *live)) {
                 replaces_owner_modal = true;
             }
-            auto *prepared = candidate.EditNode(candidate.regions_.at(name));
-            replacements.emplace_back(live, prepared);
-            for (auto *child : Children(*live)) {
-                CollectNodes(*child, removed);
-            }
-            for (auto *child : candidate.Children(*prepared)) {
-                candidate.CollectNodes(*child, added);
-            }
         }
-        const auto changed = PrepareRegionPublication(candidate, pairs);
-        for (const auto *node : added) {
-            node_records_->Reserve(node->id);
+        for (std::size_t i = 0; i < plan.added.size(); ++i) {
+            added[i] = candidate.Find(plan.added[i]);
         }
-        for (const auto *node : removed) {
-            node_records_->Reserve(node->id);
+        for (std::size_t i = 0; i < plan.removed.size(); ++i) {
+            removed[i] = Find(plan.removed[i]);
         }
 
         // Retired node descriptors must be read before their record slots can
@@ -400,7 +364,7 @@ bool Scene::CommitRegions(PreparedRegionTransaction &prepared, const BindingValu
         ReconcileCommittedAnimations(changed);
         for (const auto *node : added) {
             node_records_->PublishPrepared(node->id, *candidate.node_records_, node->id);
-            candidate.EditNode(node->id)->RebindRecords(*node_records_);
+            candidate.node_owners_[node->id.index]->RebindRecords(*node_records_);
         }
         for (const auto *node : removed) {
             node_records_->RemovePrepared(node->id);

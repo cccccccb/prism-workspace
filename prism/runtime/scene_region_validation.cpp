@@ -1,5 +1,6 @@
 #include "scene_p.hpp"
 #include "scene_region_p.hpp"
+#include <algorithm>
 #include <stdexcept>
 
 namespace prism::runtime {
@@ -26,9 +27,13 @@ void PreparedRegionTransaction::BeginValidation(Scene &owner, const BindingValue
     for (const auto &update : updates_) {
         names.insert(update.region);
     }
+    validation->retained_slots.resize(owner.nodes_.size());
     Scene::RegionPairs pairs;
     owner.CollectMountPairs(*owner.root_, *candidate_, *candidate_->root_, names, pairs);
     for (const auto &[live, projected] : pairs) {
+        validation->retained_slots[live->id.index] = true;
+        validation->live_layout.push_back(live->layout);
+        validation->pairs.emplace_back(nullptr, nullptr);
         validation->live.push_back({live->id, live->runtime.popup_anchor, live->runtime.popup_token,
                                     live->layout.scroll_offset, live->Content().image,
                                     live->Content().intrinsic_size, live->Content().image_ready});
@@ -70,6 +75,7 @@ bool PreparedRegionTransaction::ValidationReady(const Scene &owner,
         publication_validation_->candidate_revision != candidate_->transaction_revision_) {
         return false;
     }
+    std::size_t index = 0;
     for (const auto &before : publication_validation_->live) {
         const auto *live = owner.Find(before.id);
         if (!live) {
@@ -82,14 +88,32 @@ bool PreparedRegionTransaction::ValidationReady(const Scene &owner,
                                                    live->Content().image,
                                                    live->Content().intrinsic_size,
                                                    live->Content().image_ready};
-        if (before != now) {
+        if (before != now || !live->layout.SameAs(publication_validation_->live_layout[index++])) {
             return false;
+        }
+    }
+    const auto &plan = *publication_validation_;
+    for (const auto id : plan.changed) {
+        const auto *live = owner.Find(id);
+        const auto *projected = candidate_->Find(id);
+        if (!live || !projected ||
+            (&live->Content() != &projected->Content() &&
+             (!owner.node_records_->IsReserved(id) ||
+              !candidate_->node_records_->IsReserved(id)))) {
+            return false;
+        }
+    }
+    for (const auto &ids : {&plan.added, &plan.removed}) {
+        for (const auto id : *ids) {
+            if (!owner.node_records_->IsReserved(id)) {
+                return false;
+            }
         }
     }
     return true;
 }
 
-bool PreparedRegionTransaction::AdvanceValidation(const Scene &owner, std::size_t max_work,
+bool PreparedRegionTransaction::AdvanceValidation(Scene &owner, std::size_t max_work,
                                                   std::chrono::steady_clock::time_point deadline)
 {
     const ShapingScope scope(*this, owner);
@@ -153,8 +177,39 @@ bool PreparedRegionTransaction::AdvanceValidation(const Scene &owner, std::size_
                 if (validation.viewport_valid) {
                     (void)candidate_->InputRegions();
                 }
-                validation.candidate_revision = candidate_->transaction_revision_;
-                validation.phase = Phase::Done;
+                validation.cursor = 0;
+                validation.phase = Phase::Retained;
+                break;
+            case Phase::Retained:
+                if (validation.cursor < validation.live.size()) {
+                    PreparePublicationNode(owner);
+                } else {
+                    validation.cursor = 0;
+                    validation.phase = Phase::Replacements;
+                }
+                break;
+            case Phase::Replacements:
+                if (validation.cursor < updates_.size()) {
+                    const auto &name = updates_[validation.cursor++].region;
+                    const auto id = owner.regions_.at(name);
+                    if (candidate_->regions_.at(name) != id) {
+                        throw std::logic_error("Region boundary identity changed");
+                    }
+                    candidate_->EditNode(id);
+                    validation.replacements.push_back(id);
+                    validation.replacement_pairs.emplace_back(nullptr, nullptr);
+                } else {
+                    validation.cursor = 0;
+                    validation.phase = Phase::Slots;
+                }
+                break;
+            case Phase::Slots:
+                if (validation.cursor < std::max(owner.nodes_.size(), candidate_->nodes_.size())) {
+                    PreparePublicationSlots(owner);
+                } else {
+                    validation.candidate_revision = candidate_->transaction_revision_;
+                    validation.phase = Phase::Done;
+                }
                 break;
             case Phase::Done:
                 break;
