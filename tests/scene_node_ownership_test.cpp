@@ -8,6 +8,7 @@
 #include "support/region_transactions.hpp"
 #include <cassert>
 #include <chrono>
+#include <iostream>
 #include <set>
 #include <type_traits>
 #include <utility>
@@ -1238,30 +1239,56 @@ void CheckFailedPartialPreparation()
 
 int main()
 {
+    std::cerr << "CheckBudgetedSceneBuild\n";
     CheckBudgetedSceneBuild();
+    std::cerr << "CheckBudgetedRetirement\n";
     CheckBudgetedRetirement();
+    std::cerr << "CheckTopologySnapshots\n";
     CheckTopologySnapshots();
+    std::cerr << "CheckReadOnlySliderValidation\n";
     CheckReadOnlySliderValidation();
+    std::cerr << "CheckViewResolution\n";
     CheckViewResolution();
+    std::cerr << "CheckContentIsolation\n";
     CheckContentIsolation();
+    std::cerr << "CheckContentLifetime\n";
     CheckContentLifetime();
+    std::cerr << "CheckRecordTableIsolation\n";
     CheckRecordTableIsolation();
+    std::cerr << "CheckDemandDrivenNodes\n";
     CheckDemandDrivenNodes();
+    std::cerr << "CheckResumableRegionValidation\n";
     CheckResumableRegionValidation();
+    std::cerr << "CheckGlobalValidationBudgets\n";
     CheckGlobalValidationBudgets();
+    std::cerr << "CheckGlobalValidationFailures\n";
     CheckGlobalValidationFailures();
+    std::cerr << "CheckValidationFailureAndCancellation\n";
     CheckValidationFailureAndCancellation();
+    std::cerr << "CheckLayoutWritebackIsolation\n";
     CheckLayoutWritebackIsolation();
+    std::cerr << "CheckResolvedCandidateKeepsUnchangedNodes\n";
     CheckResolvedCandidateKeepsUnchangedNodes();
+    std::cerr << "CheckBudgetedCandidateLayout\n";
     CheckBudgetedCandidateLayout();
+    std::cerr << "CheckExplicitPublicationValidation\n";
     CheckExplicitPublicationValidation();
+    std::cerr << "CheckTextGeometryWriteback\n";
     CheckTextGeometryWriteback();
+    std::cerr << "CheckClippedTextGeometry\n";
     CheckClippedTextGeometry();
+    std::cerr << "CheckTextPreparationCache\n";
     CheckTextPreparationCache();
+    std::cerr << "CheckReadOnlyPublicationPlan\n";
     CheckReadOnlyPublicationPlan();
+    std::cerr << "CheckPublicationRefreshesPromotedViews\n";
     CheckPublicationRefreshesPromotedViews();
+    std::cerr << "CheckBindingPromotionDuringCommit\n";
     CheckBindingPromotionDuringCommit();
+    std::cerr << "CheckIndependentLifetime\n";
     CheckIndependentLifetime();
+    std::cerr << "CheckPublicationAndCancellation\n";
     CheckPublicationAndCancellation();
+    std::cerr << "CheckFailedPartialPreparation\n";
     CheckFailedPartialPreparation();
 }

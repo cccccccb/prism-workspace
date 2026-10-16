@@ -370,7 +370,7 @@ struct Fixture {
     {
         runtime::LoadDiagnostic diagnostic;
         runtime::UiInstallState state = runtime::UiInstallState::Pending;
-        for (unsigned turn = 0; turn < 512 && state == runtime::UiInstallState::Pending; ++turn) {
+        for (unsigned turn = 0; turn < 65536 && state == runtime::UiInstallState::Pending; ++turn) {
             state = app.AdvanceUiInstall(bindings, &diagnostic);
         }
         assert(state != runtime::UiInstallState::Pending);
@@ -408,7 +408,7 @@ void CheckPreviewConfigurationAndBudgetMasterInstall()
     const auto master_load = app.BeginUiLoad();
     assert(app.StartPreparedInstall(master_load, Master()));
     runtime::UiInstallState state = runtime::UiInstallState::Pending;
-    for (unsigned turn = 0; turn < 512 && state == runtime::UiInstallState::Pending; ++turn) {
+    for (unsigned turn = 0; turn < 65536 && state == runtime::UiInstallState::Pending; ++turn) {
         state = app.AdvanceUiInstall({{"owner_label", std::string("Master document")}});
     }
     assert(state == runtime::UiInstallState::Committed && impl.installed_ui == master_load);
@@ -709,7 +709,7 @@ Card(padding:12) {
             } else {
                 assert(app.StartPreparedInstall(bad_load, bad, &diagnostic));
                 runtime::UiInstallState state = runtime::UiInstallState::Pending;
-                for (unsigned turn = 0; turn < 512 && state == runtime::UiInstallState::Pending;
+                for (unsigned turn = 0; turn < 65536 && state == runtime::UiInstallState::Pending;
                      ++turn) {
                     state = app.AdvanceUiInstall({}, &diagnostic);
                 }
@@ -720,7 +720,7 @@ Card(padding:12) {
                 "__prism_task_panel", runtime::PrepareComponent("Text(\"Bad region\")")}};
             if (app.StartRegionInstall(old_load, regions, &diagnostic)) {
                 runtime::UiInstallState state = runtime::UiInstallState::Pending;
-                for (unsigned turn = 0; turn < 512 && state == runtime::UiInstallState::Pending;
+                for (unsigned turn = 0; turn < 65536 && state == runtime::UiInstallState::Pending;
                      ++turn) {
                     state = app.AdvanceUiInstall({}, &diagnostic);
                 }

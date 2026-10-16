@@ -608,7 +608,8 @@ void CheckRegionProvenance()
             blueprint.children[1].children.front().contour = rectangle;
         }
         Scene candidate(std::move(blueprint), Shape);
-        auto prepared = candidate.PrepareRegions(std::span(&update, 1), {}, true);
+        auto prepared =
+            prism::tests::PrepareReadyForTest(candidate, std::span(&update, 1), {}, true);
         assert(!prism::tests::CommitRegionsForTest(scene, *prepared, {}, &diagnostic));
         assert(!diagnostic.empty() && candidate.RootId());
         original.Check(scene, retained);
@@ -618,7 +619,7 @@ void CheckRegionProvenance()
         assert(scene.ActionAt({10, 10}) == "retained" && !scene.ActionAt({40, 25}));
     }
 
-    auto candidate = scene.PrepareRegions(std::span(&update, 1), {});
+    auto candidate = prism::tests::PrepareReadyForTest(scene, std::span(&update, 1), {});
     assert(prism::tests::CommitRegionsForTest(scene, *candidate, {}));
     assert(candidate->Consumed() && scene.RegionMounted("first"));
     assert(scene.RootId() == root_id && scene.RegionId("first") == region_id);

@@ -7,6 +7,7 @@
 #include "prism/theme/motion_compiler.hpp"
 #include "scene_p.hpp"
 #include "support/region_transactions.hpp"
+#include <iostream>
 
 #include <array>
 #include <cassert>
@@ -264,6 +265,10 @@ void CheckProjectionBudgetAndCancellation()
         assert(++turns < 65536);
     }
     phases.insert(pending.projection_phase);
+    for (const auto phase : phases) {
+        std::cerr << "projection phase " << static_cast<int>(phase) << '\n';
+    }
+    std::cerr << "layout ready " << pending.preparation->LayoutReady() << '\n';
     assert(phases.size() == 10 && pending.preparation->LayoutReady());
     assert(pending.projection_input);
     assert(app.DismissOwnerFeedback(20));
