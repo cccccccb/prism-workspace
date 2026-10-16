@@ -1,0 +1,199 @@
+# Host 事务架构：规模验证与重构决策
+
+## 决策
+
+2026-10-16，本轮采用“先验证确定方向”，生产架构尚未改写。保存
+`host-transaction-scaling-baseline-20261016`（1846121，生产874e9d9），提交
+`9c50237`增加独立参数化原生probe。完整构建268 ELF，原267 ELF全部字节不变。
+
+**局部区域更新仍执行整树候选复制、交互准备、校验和销毁；现有Advance的deadline不能
+覆盖最终整树处理，取消本身也会同步释放大量对象。** 这已经是可复现的软件架构问题，
+无需再以几个字段的复制优化作为主线，也不能只把ShowFeedback包装为异步队列。
+
+确定的重构方向：稳定NodeId的不可变Scene generation，加事务增量视图和依赖驱动准备；
+请求接收与提交结果分开；owner线程按预算推进完整工作链，提交只发布已准备状态；
+取消和旧状态释放进入有上限的分步回收。首版不直接共享当前TextShaper给工作线程。
+统一迁移当前契约和调用方，不保留旧同步接口作为兼容层，不增加内部版本号。
+
+## 为什么补这轮验证
+
+前两轮的真实Host诊断已经看到同步反馈约36ms，但单个固定负载不足以判断：
+
+- 代价是随更新规模，还是随整个应用规模增长；
+- 缩小Advance的节点batch是否能限制最长一次调用；
+- 取消是否只是轻量标志变化，还是另一次同步长任务。
+
+本轮probe调用真实Scene/PreparedRegionTransaction实现，不改内部算法。所有节点为
+32×32 Box、重叠摆放于1024×768视口；没有文本glyph、图片、GPU或窗口呈现。
+低密度节点3个属性，高密度节点7个属性及1个颜色binding。重叠并不代表典型应用布局，
+选择它是为了固定局部更新、排除复杂文本/GPU/布局连锁的干扰，观察整树事务基准成本。
+
+矩阵：保留节点64/256/1024/4096，替换内容1/32个叶节点，属性低/高密度，提交/取消，
+每组合3次；最大规模另测batch8和128。每次Advance给1ms墙钟预算，通常batch32。
+两次独立原生进程各102行，共204行；下表同组合6个样本取中位数。
+每个样本重建source、先Build并AcknowledgeComposite，再测事务；重建source和最终
+live Scene销毁不在事务阶段计时内，不能据此当作进程冷启动或总CPU基准。
+
+计时使用线程CPU及单调墙钟，额外记录阶段内C++ new/delete次数与请求字节数。
+计数不覆盖全部malloc或驱动内存，累计请求字节不是峰值RSS。100次空计时合计约
+0.096ms CPU；分配计数本身也有观察开销，因此不把绝对时间当生产帧延迟。
+本轮目的是规模关系、预算遗漏和生命周期归因，不是优化前后A/B提速验收。
+
+## 实测：一个叶节点的替换随保留树规模增长
+
+高密度、替换1叶、batch32，CPU中位数ms：
+
+| 保留节点 | Advance累计 | 最后一步 | PrepareLayout | CommitRegions | 取消释放（独立取消样本） |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 64 | 0.324 | 0.057 | 0.097 | 1.578 | 0.096 |
+| 256 | 1.302 | 0.249 | 0.390 | 8.199 | 0.437 |
+| 1024 | 5.814 | 1.227 | 2.475 | 37.138 | 3.156 |
+| 4096 | 25.135 | 5.675 | 11.963 | 157.226 | 14.334 |
+
+冻结请求约0.02ms，没有随保留树显著增长。4096节点时，替换叶从1增到32：
+Advance25.14→25.30ms，Commit157.23→158.60ms；相比之下保留树规模影响极大。
+低密度4096节点替换1叶也需Advance18.03ms、Commit137.49ms，问题不只来自binding。
+
+高密度4096节点、1叶替换：Advance **69709次new / 21.46MiB累计请求**；Commit
+**291259次new / 46.89MiB累计请求 / 365024次delete**。取消候选则有69670次delete。
+这些是阶段内分配/释放计数，不能等同于内存复制次数或认为每个delete释放同样大小。
+Commit覆盖整个校验、索引、发布和同步回收，不能把157ms全部称为原子交换或纯校验。
+
+### 调小batch无法修复最终整树步骤
+
+4096保留节点、高密度、替换1叶：
+
+| batch | Advance累计CPU ms | 最后一步CPU中位数 ms | 单步最大墙钟 ms | Commit CPU中位数 ms |
+| --- | ---: | ---: | ---: | ---: |
+| 8 | 26.022 | 5.728 | 5.750 | 157.143 |
+| 32 | 25.135 | 5.675 | 5.795 | 157.226 |
+| 128 | 24.937 | 6.124 | 6.173 | 156.925 |
+
+1ms只是传给Advance的预算，不是实现已保证的上限。源码中复制循环结束后，一次性调用
+PrepareInteractionTree；它不受节点batch切分。线程CPU与墙钟接近，不能把超时归咎于
+单纯调度等待。PrepareLayout、Commit及取消析构也没有相应的工作切片。
+
+## 源码确认的架构约束
+
+### 1. 结果语义必须迁移到ModuleSession，不能只改SDK
+
+ModuleSession::ShowFeedback在调用state.submit前把state.pending替换为新请求，提交失败
+再恢复previous。同步时这个窗口不跨事件循环。若submit改为“入队即成功”，旧UI仍可见，
+但业务层pending已经指向新请求，旧UI产生的合法action可能被拒绝。
+
+因此需要分开 **visible request、pending request、终态结果**，不能沿用一个pending槽位
+代表三件事。Host必须先交付提交结果，再交付同一请求的用户action；接收期间不重入业务
+回调。Committed只表示新状态发布，不等于native呈现或输入接管，原adoption屏障和TTL
+启动时机仍须保留。失败候选保留旧可见请求及其action路由。
+
+### 2. 借用live树与共享可变memo不能直接交给worker
+
+PreparedRegionTransaction的Pending保存const Node*、source_和弱生命周期标志，Advance
+仍读取live节点。弱引用防止已销毁source继续使用，不会冻结跨步期间的全部可变输入。
+TextShaper::Shape调用FT_Set_Char_Size，并复用Impl持有的FT_Face；当前绑定回调直接引用
+ClientApplication::Impl。没有独立worker上下文，不能直接并发调用它。
+
+RenderTree.paint_state是shared_ptr<PaintBuilderState>，用于owner侧可变memo。把RenderTree
+换成shared_ptr<const RenderTree>并不能自动使其中的paint_state不可变。未来跨线程必须
+分清已发布PaintContent与可变builder缓存；首版预算推进保持owner线程所有权。
+
+### 3. 拓扑与快照身份要稳定
+
+当前候选重新分配顺序NodeId，提交时又为新增节点分配live槽位；随后清空候选和live
+render tree，并把整个Scene标记Layout/Paint/Composite。上一轮共享描述只减少部分深复制，
+并未改变这条整树路径。缓存不能只按candidate index或单个revision复用。
+
+## 选定设计
+
+### A. 不可变generation与事务overlay
+
+- SceneGeneration持有稳定NodeId对应的不可变节点记录、拓扑、绑定/区域索引及依赖身份。
+  运行时交互会话、输入捕获和动画时间线按NodeId独立持有，不复制成第二套live会话。
+- TransactionView引用基础generation，只持有新增/替换节点及真正改变的祖先记录。
+  使用分块或持久化索引，让创建视图不复制整个槽位vector/map。只共享NodeDescriptor
+  还不够；可变properties/layout在发布后也必须成为有身份的不可变值。
+- 新NodeId在事务准备中保留身份，失败不回退generation计数，提交时不再重编号候选全树。
+  旧输入快照持有旧身份；槽位复用仍依赖generation，不能弱化失效检查。
+- Source、theme、viewport、资源epoch、绑定依赖等变更都有明确版本。输入hover不应简单
+  地使整个长事务反复失效；保留节点交互状态在发布前投影或按实际视觉依赖更新。
+
+### B. 请求与结果
+
+当前开发契约直接改为：接收返回请求身份与Accepted/Rejected/Busy；结果包含同一请求身份、
+所属UI generation及Committed/Failed/Cancelled/Superseded。Rejected不入队，Accepted
+不承诺已显示，Committed仍要遵守native adoption。终态不得重复、错序或指向新owner。
+
+每owner限制活动准备、待处理请求及结果积压。新请求是否替代旧pending必须由请求语义
+明确规定，旧visible在新候选成功前保持。预留结果容量后才接收；不能用无限结果队列保存
+大量superseded事件，也不能静默丢弃终态。上限属于通用框架配置，不按设备/应用写死。
+
+迁移ClientApplication、AppHost、ModuleSession、C ABI字段/生产模块/fixtures/文档；
+删除旧同步ShowOwnerFeedback语义，不提供一个内部调用Complete的兼容包装。
+保留当前版本值以及必要的外部结构/参数合法性检查。
+
+### C. 有预算的完整准备链与依赖传播
+
+工作阶段为：冻结输入 → 局部结构校验 → 交互/索引增量 → 布局依赖传播 → 绘制内容准备与
+校验 → 发布计划 → 最终guard → 发布 → 回收。
+
+各阶段维护显式游标/工作队列，按节点/工作量及软时间预算让出owner线程。把一次整树
+Layout或Validate包在一个任务里不满足要求；删除隐式Complete，未Ready的投影访问明确
+拒绝。同步帮助函数不能绕过调度器偷偷完成剩余工作。
+
+局部更新仅在依赖闭合时限于局部：尺寸变化可能向祖先及兄弟传播，主题或viewport变化
+也可能合法影响整树。此时允许总工作量O(N)，但仍须分步执行；不能承诺所有更新都O(1)。
+无关节点复用已发布的不可变结果，按真实依赖身份失效；保留原命令数、深度、资源和数值
+校验，使用可组合的已验证摘要，而不是关闭验证。
+
+首版在owner线程执行，复用现有整形服务但每次工作单元必须可控。若文本单元自身超过
+预算，再引入持有独立font上下文的任务服务；它只接受不可变输入，回传带完整身份的结果，
+不得从worker调用Scene、live input、可变paint memo或ClientApplication绑定回调。
+
+### D. 发布和回收
+
+发布前准备好索引差量、输入身份迁移和事件槽位，最终guard验证请求/UI及依赖身份；
+发布阶段不做全树Build、整形、命令验证或批量分配。节点状态、输入身份和原生child意图
+一起发布，之后才能交付业务结果。root clean与child接管屏障不可移除。
+
+旧generation和取消候选交给受节点/字节上限控制的回收队列。仅移动shared_ptr后在同次
+调用末尾递归析构不算异步回收；还需要避免最后一个引用释放触发整树级联销毁。
+分块存储及显式拆解限定每个释放单元，队列过载时限制接收，关闭时排空且不调用已关闭owner。
+首版按owner线程预算处理；只有证明对象纯CPU且没有线程归属后才移交后台回收。
+预算是软时间目标和有限工作单元，不声称普通Linux提供硬实时上限。
+
+## 实施提交边界与统一验收
+
+建议下一轮集中完成以下提交，再统一验证，不为每个提交单独做一轮性能验收：
+
+1. 请求/结果契约及visible/pending分离，同步迁移所有生产消费者与测试。
+2. generation/overlay、稳定NodeId及增量索引，删除借用live节点的候选表示。
+3. 可推进的依赖准备/校验和发布计划，移除Complete及提交中的整树重建。
+4. 有上限的取消/回收与关闭路径，最后补齐交错、过载和资源失效用例。
+
+验收同时覆盖：旧请求可见时新请求失败、旧action与新pending并存、新请求替代、取消、
+关闭、resize/theme/image完成交错、源UI换代、NodeId复用、hover/动画期间推进、回调不可
+重入、终态唯一、队列高水位和回收排空。资源/像素测试继续保持原判定。
+
+复跑本轮规模矩阵，重点看局部独立更新的分配/CPU是否还随无关保留节点数增长，准备的
+最后一步及取消是否仍出现整树尖峰；加入有真实布局依赖传播的场景，不能靠本轮独立Box
+负载作弊。之后统一做真实Host A/B、多事务输入、native像素/child恢复和GPU提交关联。
+所有线程CPU与内存积压都要统计，不能只把耗时移到worker就宣称整体优化完成。
+
+## 本轮验证与证据
+
+- 完整GCC14 ARM64构建268 ELF，原267 ELF哈希全部与874e9d9生产基线相同。
+- Pi四项相关原生回归通过：scene_region_transaction、scene_state、scene_gesture、
+  client_feedback；两次scaling probe通过，共6个bounded原生执行，204行数据。
+- 每个目标执行限60秒，私有RAM载荷及系统库前后核验、进程组回收通过；四个供电边界
+  读数均0。没有启动物理compositor、重做GPU像素回归或测量鼠标端到端延迟。
+- 代码风格、diff检查通过；本轮构建和目标执行无失败。没有替换正式桌面或系统库。
+
+probe源码：`tests/probes/scene_transaction_scaling.cpp`，只在tests构建，不安装，也不把
+平台相关时间阈值作为CTest硬性通过门槛。它使用Linux/POSIX计时与分配统计，只是Pi验证
+工具，不向生产引入平台特例。
+
+证据：`/home/ss/build/prism/validation/host-transaction-scaling-20261016`，包括完整清单、
+BUILD_CHECK/FINAL_CHECK、analysis、两次原始JSON、载荷/捕获归档、run.py及全部日志。
+manifest SHA256：`d975b172c54edf15ef6fc7a69225f6e4be280ae7b05766c51e9521771d7a4012`。
+WSL可用约896GiB，当前dev及受保护证据保留，未删历史副本；Pi此次使用小型私有载荷，
+没有清理更多目录。生产架构重构尚未实施，本文明确记录验证结论与选定迁移路线。
