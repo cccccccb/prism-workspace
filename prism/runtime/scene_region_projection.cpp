@@ -140,12 +140,6 @@ bool PreparedRegionTransaction::SetBinding(const Scene &owner, std::string_view 
     return candidate_->SetBinding(name, value);
 }
 
-void PreparedRegionTransaction::ResolveLayout(const Scene &owner)
-{
-    const ShapingScope scope(*this, owner);
-    candidate_->ResolveLayout();
-}
-
 std::optional<TextLayoutInfo>
 PreparedRegionTransaction::TextLayoutInRegion(std::string_view region) const
 {

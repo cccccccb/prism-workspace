@@ -137,48 +137,35 @@ void ValidateControl(const runtime::InputSnapshot &input, std::string_view actio
     }
 }
 
-struct FeedbackProjection {
-    runtime::PreparedRegionTransaction &prepared;
-    const runtime::Scene &owner;
-
-    void ResolveLayout()
-    {
-        prepared.ResolveLayout(owner);
-    }
-
-    bool SetBinding(std::string_view name, const runtime::PropertyValue &value)
-    {
-        return prepared.SetBinding(owner, name, value);
-    }
-
-    std::optional<runtime::TextLayoutInfo> TextLayoutInRegion(std::string_view region) const
-    {
-        return prepared.TextLayoutInRegion(region);
-    }
-
-    std::shared_ptr<const runtime::InputSnapshot> CaptureInputSnapshot()
-    {
-        return prepared.CaptureInputSnapshot(owner);
-    }
-};
-
 template <typename Scene>
-void ProjectFeedback(Scene &scene, const contracts::OwnerFeedbackRequest &request,
+void ProjectFeedbackText(const Scene &scene, const contracts::OwnerFeedbackRequest &request,
+                         runtime::BindingValues &values, const runtime::ShapeText &shape,
+                         std::size_t item)
+{
+    if (item < 2) {
+        const auto region =
+            item == 0 ? runtime::kOwnerFeedbackTitleRegion : runtime::kOwnerFeedbackMessageRegion;
+        const auto key = item == 0 ? "__prism_feedback_title" : "__prism_feedback_message";
+        values.insert_or_assign(key, WrapText(item == 0 ? request.title : request.message,
+                                              TextLayout(scene, region), shape));
+        return;
+    }
+    const auto index = item - 2;
+    const auto label = TextLayout(scene, runtime::kOwnerFeedbackLabelRegions[index]);
+    const auto metrics = shape(request.actions[index].label, label.font_size);
+    if (!std::isfinite(metrics.width) || !std::isfinite(metrics.height) || metrics.width <= 0 ||
+        metrics.height <= 0 || metrics.width > label.width || metrics.height > label.height) {
+        throw std::invalid_argument("Feedback action label exceeds its readable layout");
+    }
+}
+
+void ProjectFeedback(runtime::Scene &scene, const contracts::OwnerFeedbackRequest &request,
                      runtime::BindingValues &values, const runtime::ShapeText &shape,
                      std::uint64_t generation)
 {
     scene.ResolveLayout();
-    const auto title = TextLayout(scene, runtime::kOwnerFeedbackTitleRegion);
-    const auto body = TextLayout(scene, runtime::kOwnerFeedbackMessageRegion);
-    values.insert_or_assign("__prism_feedback_title", WrapText(request.title, title, shape));
-    values.insert_or_assign("__prism_feedback_message", WrapText(request.message, body, shape));
-    for (std::size_t i = 0; i < request.actions.size(); ++i) {
-        const auto label = TextLayout(scene, runtime::kOwnerFeedbackLabelRegions[i]);
-        const auto metrics = shape(request.actions[i].label, label.font_size);
-        if (!std::isfinite(metrics.width) || !std::isfinite(metrics.height) || metrics.width <= 0 ||
-            metrics.height <= 0 || metrics.width > label.width || metrics.height > label.height) {
-            throw std::invalid_argument("Feedback action label exceeds its readable layout");
-        }
+    for (std::size_t item = 0; item < request.actions.size() + 2; ++item) {
+        ProjectFeedbackText(scene, request, values, shape, item);
     }
     for (const auto &[key, value] : values) {
         scene.SetBinding(key, value);
@@ -281,20 +268,7 @@ void ClientApplication::Impl::AdvanceOwnerFeedback()
             if (!ready || std::chrono::steady_clock::now() >= owner_turn_deadline) {
                 return;
             }
-            if (owner_turn_nodes >= config.install_limits.nodes_per_turn) {
-                return;
-            }
-            if (!pending_feedback->layout_started) {
-                preparation.BeginLayout(*scene, pending_feedback->values);
-                pending_feedback->layout_started = true;
-                ++owner_turn_nodes;
-            }
-            const auto layout_before = preparation.CompletedWork();
-            const bool layout_ready = preparation.AdvanceLayout(
-                *scene, config.install_limits.nodes_per_turn - owner_turn_nodes,
-                owner_turn_deadline);
-            owner_turn_nodes += preparation.CompletedWork() - layout_before;
-            if (!layout_ready || std::chrono::steady_clock::now() >= owner_turn_deadline) {
+            if (!AdvanceFeedbackProjection(*pending_feedback)) {
                 return;
             }
             if (CommitOwnerFeedback(*pending_feedback)) {
@@ -339,6 +313,77 @@ void ClientApplication::Impl::PrepareOwnerFeedback(PendingFeedback &pending)
     pending.preparation = scene->PrepareRegions(updates, pending.values, true);
 }
 
+bool ClientApplication::Impl::AdvanceFeedbackProjection(PendingFeedback &pending)
+{
+    using Phase = PendingFeedback::ProjectionPhase;
+    auto &candidate = *pending.preparation;
+    while (owner_turn_nodes < config.install_limits.nodes_per_turn &&
+           std::chrono::steady_clock::now() < owner_turn_deadline) {
+        switch (pending.projection_phase) {
+        case Phase::InitialStart:
+            candidate.BeginLayout(*scene, pending.values);
+            pending.projection_phase = Phase::InitialLayout;
+            break;
+        case Phase::InitialLayout:
+        case Phase::FinalLayout: {
+            const auto before = candidate.CompletedWork();
+            const bool ready = candidate.AdvanceLayout(
+                *scene, config.install_limits.nodes_per_turn - owner_turn_nodes,
+                owner_turn_deadline);
+            owner_turn_nodes += candidate.CompletedWork() - before;
+            if (!ready) {
+                return false;
+            }
+            pending.projection_phase =
+                pending.projection_phase == Phase::InitialLayout ? Phase::Text : Phase::Input;
+            continue;
+        }
+        case Phase::Text:
+            if (pending.projection_cursor < pending.request.actions.size() + 2) {
+                ProjectFeedbackText(candidate, pending.request, pending.feedback,
+                                    std::bind_front(&Impl::ShapeText, this),
+                                    pending.projection_cursor++);
+            } else {
+                pending.projection_cursor = 0;
+                pending.projection_phase = Phase::FinalStart;
+            }
+            break;
+        case Phase::FinalStart:
+            for (const auto &[key, value] : pending.feedback) {
+                pending.values.insert_or_assign(key, value);
+            }
+            candidate.BeginLayout(*scene, pending.values);
+            pending.projection_phase = Phase::FinalLayout;
+            break;
+        case Phase::Input:
+            pending.projection_input = candidate.CaptureInputSnapshot(*scene);
+            if (pending.projection_input->viewport.width < 240 ||
+                pending.projection_input->viewport.height < 180) {
+                throw std::invalid_argument("Feedback requires at least a 240 by 180 viewport");
+            }
+            pending.projection_phase = Phase::Controls;
+            break;
+        case Phase::Controls:
+            if (pending.projection_cursor <= pending.request.actions.size()) {
+                const auto action = pending.projection_cursor == 0
+                                        ? 0
+                                        : pending.request.actions[pending.projection_cursor - 1].id;
+                ValidateControl(*pending.projection_input,
+                                runtime::OwnerFeedbackActionName(
+                                    pending.generation, pending.request.request_id, action));
+                ++pending.projection_cursor;
+            } else {
+                pending.projection_phase = Phase::Ready;
+            }
+            break;
+        case Phase::Ready:
+            return true;
+        }
+        ++owner_turn_nodes;
+    }
+    return false;
+}
+
 bool ClientApplication::Impl::CommitOwnerFeedback(PendingFeedback &pending)
 {
     auto &app = *this;
@@ -350,12 +395,10 @@ bool ClientApplication::Impl::CommitOwnerFeedback(PendingFeedback &pending)
     bool committed = false;
     try {
         std::string failure;
-        if (!candidate.LayoutReady()) {
+        if (!candidate.LayoutReady() ||
+            pending.projection_phase != PendingFeedback::ProjectionPhase::Ready) {
             return false;
         }
-        FeedbackProjection projection{candidate, *app.scene};
-        ProjectFeedback(projection, request, feedback, std::bind_front(&Impl::ShapeText, &app),
-                        generation);
         const bool hidden = app.owner_task_scope.has_value();
         feedback.insert_or_assign("__prism_feedback_visible", !hidden);
         for (const auto &[key, value] : feedback) {

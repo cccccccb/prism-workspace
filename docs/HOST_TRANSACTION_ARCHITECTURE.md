@@ -561,6 +561,33 @@ CompletedWork 统计构造、校验和布局实际执行单元；反馈及区域
 差异检查，尚未运行新增用例或 Pi 测试。证据位于
 `/home/ss/build/prism/validation/host-layout-integration-20261016`；冻结构建未变化。
 
+### 反馈文字适配后的二次布局推进
+
+基线 `host-feedback-projection-baseline-20261016` 保留 508822a。反馈 pending 状态删除单一
+layout_started 标记，改为初始布局启动/推进、文字适配、最终布局启动/推进、输入快照、
+控件校验、Ready 阶段。标题、正文和每个动作标签各占一个工作单元；适配后的 binding
+合并后重新启动候选布局，并继续使用当前 owner turn 剩余额度和 deadline 推进。控件按
+动作分别检查，完成前不进入 CommitOwnerFeedback；旧请求仍可见，取消仅丢弃 pending。
+
+移除 FeedbackProjection 包装和 PreparedRegionTransaction::ResolveLayout 同步入口，
+防止候选文字适配再次绕过分批布局。正常可见反馈 resize/theme 更新仍使用 live Scene
+同步路径，其文字测量/校验与候选流程共用 ProjectFeedbackText；该路径尚未改成事务，
+不将其描述为已经预算化。现有隐藏反馈策略仍在最终提交时计算，未将任务作用域或应用
+状态写死进布局算法，也没有删除可读性、裁剪或最小视口门槛。
+
+新增实际 SDK fixture 用例按一个工作单元遍历投影阶段，检查过期 deadline/耗尽额度不
+推进、阶段间旧反馈及 binding 不变、候选输入完成后取消仍保留旧反馈。测试仅编译检查，
+没有运行；既有反馈成功、超宽文字/控件、resize/theme、接管和生命周期回归留待统一验收。
+
+剩余同步边界明确保留：整段 WrapText、BeginLayout 内部、输入快照生成、单个控件遍历
+整个输入列表、提交中的 live 状态同步与绘制命令/效果/输入校验，以及回收。这次只完成
+二次布局的调度接入，不能宣称提交前绘制校验已经分步。下一阶段直接拆输入/绘制校验和
+发布计划，避免为跳过校验而接受未验证候选。阶段状态与保留输入快照增加的驻留内存也
+必须计入统一性能回归。
+
+证据：`/home/ss/build/prism/validation/host-feedback-projection-20261016`。本阶段进行
+GCC14 ARM64 语法、风格及差异检查；冻结构建不变，无目标运行、Pi 部署或运行性能结论。
+
 ## 为什么补这轮验证
 
 前两轮的真实Host诊断已经看到同步反馈约36ms，但单个固定负载不足以判断：

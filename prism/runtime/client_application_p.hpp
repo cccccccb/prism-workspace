@@ -173,6 +173,7 @@ struct ClientApplication::Impl {
     struct PendingFeedback;
     void PrepareOwnerFeedback(PendingFeedback &);
     bool CommitOwnerFeedback(PendingFeedback &);
+    bool AdvanceFeedbackProjection(PendingFeedback &);
     void AdvanceOwnerFeedback();
     void ClearOwnerFeedback(bool clear_pending = false);
     void RetireOwnerFeedback();
@@ -256,7 +257,19 @@ struct ClientApplication::Impl {
         runtime::UiLoadId ui;
         std::uint64_t generation{};
         runtime::BindingValues values, feedback;
-        bool layout_started{};
+        enum class ProjectionPhase {
+            InitialStart,
+            InitialLayout,
+            Text,
+            FinalStart,
+            FinalLayout,
+            Input,
+            Controls,
+            Ready
+        };
+        ProjectionPhase projection_phase{ProjectionPhase::InitialStart};
+        std::size_t projection_cursor{};
+        std::shared_ptr<const runtime::InputSnapshot> projection_input;
         std::unique_ptr<runtime::PreparedRegionTransaction> preparation;
     };
 

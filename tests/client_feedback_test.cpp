@@ -15,6 +15,7 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <set>
 #include <string>
 
 using namespace prism;
@@ -191,6 +192,51 @@ bool SubmitAndComplete(sdk::ClientApplication &app, const contracts::OwnerFeedba
     const auto result = app.TakeOwnerFeedbackResult();
     return result && result->request_id == request.request_id &&
            result->status == contracts::FeedbackResultStatus::Committed;
+}
+
+void CheckProjectionBudgetAndCancellation()
+{
+    Fixture fixture;
+    auto &app = fixture.app;
+    auto &impl = *app.impl_;
+    assert(SubmitAndComplete(app, Request(19)));
+    fixture.Submit(impl.queued_frame);
+    const auto visible = impl.owner_feedback_bindings;
+    assert(app.SubmitOwnerFeedback(Request(20)) == contracts::FeedbackAdmission::Accepted);
+    auto &pending = *impl.pending_feedback;
+    impl.PrepareOwnerFeedback(pending);
+    tests::FinishRegionPreparation(*impl.scene, *pending.preparation);
+    using Phase = sdk::ClientApplication::Impl::PendingFeedback::ProjectionPhase;
+    std::set<Phase> phases;
+    impl.config.install_limits.nodes_per_turn = 1;
+    std::size_t turns{};
+    bool ready = false;
+    while (!ready) {
+        const auto phase = pending.projection_phase;
+        const auto cursor = pending.projection_cursor;
+        phases.insert(phase);
+        impl.owner_turn_nodes = 0;
+        impl.owner_turn_deadline = std::chrono::steady_clock::now();
+        assert(!impl.AdvanceFeedbackProjection(pending));
+        assert(pending.projection_phase == phase && pending.projection_cursor == cursor);
+        assert(impl.owner_turn_nodes == 0);
+        impl.owner_turn_deadline = std::chrono::steady_clock::time_point::max();
+        impl.owner_turn_nodes = 1;
+        assert(!impl.AdvanceFeedbackProjection(pending));
+        assert(pending.projection_phase == phase && pending.projection_cursor == cursor);
+        impl.owner_turn_nodes = 0;
+        ready = impl.AdvanceFeedbackProjection(pending);
+        assert(impl.owner_turn_nodes <= 1);
+        assert(impl.owner_feedback->request_id == 19 && impl.owner_feedback_bindings == visible);
+        assert(!impl.owner_feedback_result);
+        assert(++turns < 65536);
+    }
+    assert(phases.size() == 8 && pending.preparation->LayoutReady());
+    assert(pending.projection_input);
+    assert(app.DismissOwnerFeedback(20));
+    assert(!impl.pending_feedback && impl.owner_feedback->request_id == 19);
+    const auto result = app.TakeOwnerFeedbackResult();
+    assert(result && result->status == contracts::FeedbackResultStatus::Cancelled);
 }
 
 void CheckAdmissionAndResults()
@@ -553,6 +599,7 @@ void CheckReservedAndPostCommitFailure()
 int main()
 {
     CheckAdmissionAndResults();
+    CheckProjectionBudgetAndCancellation();
     CheckPendingPreparationInterleaving();
     CheckActionBeforeSuccessorResult();
     CheckRestorationBarrier();

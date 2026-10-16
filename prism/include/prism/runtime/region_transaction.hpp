@@ -31,7 +31,6 @@ public:
     bool LayoutReady() const noexcept;
     std::size_t CompletedWork() const noexcept;
     bool SetBinding(const Scene &owner, std::string_view, const PropertyValue &);
-    void ResolveLayout(const Scene &owner);
     std::optional<TextLayoutInfo> TextLayoutInRegion(std::string_view) const;
     contracts::NodeId RegionId(std::string_view) const;
     bool RegionMounted(std::string_view) const;
