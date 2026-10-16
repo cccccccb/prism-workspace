@@ -1,6 +1,7 @@
 #include "prism/animation/timeline.hpp"
 #include "prism/runtime/dsl_frontend.hpp"
 #include "prism/runtime/scene.hpp"
+#include "support/region_transactions.hpp"
 
 #include <cassert>
 #include <limits>
@@ -336,7 +337,7 @@ void CheckSceneAndNodeLifetime()
     Down(scene, old, {20, 20});
     const RegionUpdate update{"body",
                               ParseBlueprint("IconButton(\"play\",\"new\",width:80,height:40)")};
-    assert(scene.MountRegions(std::span(&update, 1), {}));
+    assert(prism::tests::MountRegionsForTest(scene, std::span(&update, 1), {}));
     const auto next = Build(scene);
     const auto mounted = scene.HitTest({20, 20}, *next)->node;
     assert(mounted != removed && !scene.State(removed).enabled);

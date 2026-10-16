@@ -33,14 +33,50 @@
 - 记事本及 fixture/probe 消费者已迁移；补 pending/visible 并存、Busy、取消、重复终态、
   旧动作先于后继发布等用例。新增及迁移用例尚未运行，不能标记通过。
 
-剩余阶段仍是：不可变 generation/局部 overlay 和稳定 NodeId；完整可推进准备/校验与
-发布计划；有界取消/回收/关闭。当前 Scene 的借用 live 指针、隐式 Complete、整树复制、
-整树校验及同步析构仍在，不能把本阶段当作整个架构重构完成。
+### 第二阶段：Scene 事务接口迁移
 
-实施证据目录：`/home/ss/build/prism/validation/host-transaction-refactor-20261016`。
-该目录目前只有开发盘点、GCC14 ARM64 `-fsyntax-only` 接口检查及风格检查，**没有新完整
-构建 manifest、Pi 回归或性能结果**。已有 dev 的完整基线产物未被本轮语法检查改写。
-遵循先实现后统一验收的要求，本阶段未部署到 Pi，正式桌面及系统依赖不变。
+基线标签 `host-transaction-interface-baseline-20261016` 保留 3d52763。本阶段完成接口与
+身份迁移，**尚未实现完整不可变 SceneGeneration/局部 overlay**，不能将接口完成描述为
+局部事务算法已经完成。具体变化：
+
+- 推进入口改为 `Scene::AdvanceRegions(transaction, max_nodes, deadline)`，用
+  `Scene::IsCurrent` 检查 scene/revision。事务队列保存 source/parent 的 NodeId，不保存
+  live Scene 指针、live Node 指针或弱生命周期标记；live 节点只在 owner 单次调用中解析。
+- `RegionTransactionIdentity` 包含 scene、revision 和预留 node_generation；状态显式为
+  Preparing/Ready/Failed/Consumed。Ready 表示节点构造和交互准备完成，**不表示**布局、
+  绘制校验和发布计划均已完成。第三阶段需要继续细分这些处理阶段。
+- 删除 `Complete()` 及生产同步 `MountRegions/ReplaceRegions`。未 Ready 的布局/提交
+  明确失败，不再隐式构造整树。同步测试驱动移到 `tests/support/region_transactions.hpp`，
+  不安装进生产包；预算 probe 仍直接按 deadline 调用 owner 推进。
+- 删除公开的 `const Scene& Preview()`，改为有限的只读 RegionId/RegionMounted/文本
+  布局/dirty 查询。布局、binding、图片和输入快照投影必须显式提供匹配 owner。候选仅在
+  checked synchronous shaping scope 内借用 owner 整形回调，调用结束立即释放。
+- 保留节点的 candidate/live NodeId 相同；新增节点准备时就预留最终槽位及代次。提交
+  不再重编号。每 Scene 为每次准备消耗一个单调递增 uint32 代次；取消、失败都不退回。
+  同槽位并行候选拥有不同代次，只有当前 revision 的候选可发布；UINT32_MAX 可分配，
+  后续耗尽明确拒绝，不回绕。不改变 NodeId 布局或产品/ABI 版本。
+- 移除逐槽位 `node_generations_`；以 active node_count 与 Scene 代次分配器区分实际
+  节点数和槽位跨度。原节点/深度/资源/绘制校验保留。候选 input snapshot 仍属于候选的
+  scene 身份，即使 NodeId 已稳定也不能授权 live 输入采用。
+- Host 反馈持有准备事务，沿现有 owner 节点/时间预算跨 Pump 构造；与 UI 安装共用预算，
+  未就绪时保持旧反馈。取消生成终态，源 UI/场景失效不会发布过时候选。旧动作等待交付
+  时仍暂停后继发布。布局、文字投影和 Commit 内部尚未分步，不能据此承诺单轮耗时上限。
+
+新增/迁移测试覆盖：未 Ready 不隐式推进、并行/取消代次不复用、候选与发布身份一致、
+owner 销毁后候选不保留整形服务、外来/过时 owner 拒绝、候选快照无输入权限、部分准备
+取消、viewport 失效和代次耗尽。按统一验证要求，这些用例尚未执行，不能标记通过。
+
+仍未闭合的成本明确保留：PrepareRegions 的槽位扫描和移除节点收集、保留节点整树复制、
+Advance 末尾整树交互准备、布局/命令校验、binding/region 索引重建及同步回收。移除 live
+指针借用不等同于得到不可变基础代次；当前跨轮读源仍依靠 owner/revision 检查。后续需
+实现分块不可变记录与局部 overlay，再把依赖传播、校验、发布计划和回收接入预算推进。
+不能将搬移工作到准备入口或 Pump 当作整体 CPU 改善。
+
+第一阶段证据：`/home/ss/build/prism/validation/host-transaction-refactor-20261016`。
+第二阶段证据：`/home/ss/build/prism/validation/host-transaction-interface-20261016`。
+第二阶段只做 GCC14 ARM64 `-fsyntax-only` 接口检查、代码风格和 diff 检查；没有新完整
+构建 manifest、Pi 功能/像素回归或性能结果。dev 完整基线 manifest/CMakeCache 保持不变，
+没有部署到 Pi，也没有清理 Pi 目录、替换正式桌面或系统依赖。
 
 ## 为什么补这轮验证
 
@@ -100,7 +136,7 @@ Commit覆盖整个校验、索引、发布和同步回收，不能把157ms全部
 PrepareInteractionTree；它不受节点batch切分。线程CPU与墙钟接近，不能把超时归咎于
 单纯调度等待。PrepareLayout、Commit及取消析构也没有相应的工作切片。
 
-## 源码确认的架构约束
+## 基线源码确认的架构约束
 
 ### 1. 结果语义必须迁移到ModuleSession，不能只改SDK
 

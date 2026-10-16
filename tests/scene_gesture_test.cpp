@@ -1,5 +1,6 @@
 #include "prism/runtime/dsl_frontend.hpp"
 #include "prism/runtime/scene.hpp"
+#include "support/region_transactions.hpp"
 
 #include <cassert>
 #include <limits>
@@ -255,7 +256,7 @@ void CheckUnmount()
     Move(scene, {17, 10});
     const auto begin = Only(scene, GesturePhase::Begin);
     const RegionUpdate update{"body", ParseBlueprint("Card {}")};
-    assert(scene.MountRegions(std::span(&update, 1), {}));
+    assert(prism::tests::MountRegionsForTest(scene, std::span(&update, 1), {}));
     assert(Only(scene, GesturePhase::Cancel).id == begin.id);
     assert(!Button(scene, false).activation);
     assert(scene.TakeGestureEvents().empty());

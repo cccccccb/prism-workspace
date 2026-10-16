@@ -3,23 +3,36 @@
 #include <chrono>
 
 namespace prism::runtime {
-// Framework-owned preparation. Callers can project bindings and inspect layout,
-// but cannot forge retained topology, descriptors, theme or resource ownership.
+enum class RegionPreparationState { Preparing, Ready, Failed, Consumed };
+
+struct RegionTransactionIdentity {
+    std::uint64_t scene{}, revision{};
+    std::uint32_t node_generation{};
+    bool operator==(const RegionTransactionIdentity &) const = default;
+};
+
+// Owner-thread transaction. Queued work holds IDs, never live Scene/Node pointers.
+// Only Scene::AdvanceRegions constructs nodes. Projection and submission require
+// Ready and a matching owner; neither operation implicitly finishes preparation.
 class PreparedRegionTransaction {
 public:
     ~PreparedRegionTransaction();
     PreparedRegionTransaction(const PreparedRegionTransaction &) = delete;
     PreparedRegionTransaction &operator=(const PreparedRegionTransaction &) = delete;
-    bool Advance(std::size_t max_nodes, std::chrono::steady_clock::time_point deadline);
+    RegionTransactionIdentity Identity() const noexcept;
+    RegionPreparationState State() const noexcept;
     bool Ready() const noexcept;
     std::size_t ConstructedNodes() const noexcept;
-    bool PrepareLayout(const BindingValues &, std::string *diagnostic = nullptr);
-    const Scene &Preview() const;
-    bool SetBinding(std::string_view, const PropertyValue &);
-    void ResolveLayout();
+    bool PrepareLayout(const Scene &owner, const BindingValues &,
+                       std::string *diagnostic = nullptr);
+    bool SetBinding(const Scene &owner, std::string_view, const PropertyValue &);
+    void ResolveLayout(const Scene &owner);
     std::optional<TextLayoutInfo> TextLayoutInRegion(std::string_view) const;
-    std::shared_ptr<const InputSnapshot> CaptureInputSnapshot();
-    void ImageReady(contracts::ResourceId, contracts::LogicalSize);
+    contracts::NodeId RegionId(std::string_view) const;
+    bool RegionMounted(std::string_view) const;
+    Dirty PendingDirty() const;
+    std::shared_ptr<const InputSnapshot> CaptureInputSnapshot(const Scene &owner);
+    void ImageReady(const Scene &owner, contracts::ResourceId, contracts::LogicalSize);
     bool Consumed() const noexcept;
     std::set<std::uint64_t> ReferencedImages() const;
 
@@ -27,13 +40,17 @@ private:
     friend class Scene;
     PreparedRegionTransaction();
     struct Pending;
-    void Complete();
+    class ShapingScope;
+    const Scene &PreparedScene() const;
+    void RequireOwner(const Scene &) const;
+    contracts::NodeId AllocateNodeId();
     std::vector<Pending> pending_;
-    Scene *source_{};
-    std::weak_ptr<const unsigned char> lifetime_;
-    bool ready_{}, failed_{};
+    std::vector<std::uint32_t> available_slots_;
+    std::size_t next_available_{};
+    std::uint32_t next_slot_{};
+    RegionPreparationState state_{RegionPreparationState::Preparing};
     std::unique_ptr<Scene> candidate_;
     std::vector<RegionUpdate> updates_;
-    std::uint64_t owner_{}, revision_{};
+    RegionTransactionIdentity identity_;
 };
 } // namespace prism::runtime

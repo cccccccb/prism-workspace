@@ -1,5 +1,6 @@
 #include "prism/runtime/dsl_frontend.hpp"
 #include "prism/runtime/scene.hpp"
+#include "support/region_transactions.hpp"
 
 #include <cassert>
 #include <cstdint>
@@ -401,7 +402,7 @@ void CheckRegionReplacementRetiresOldInput()
     assert(f.scene.State(old_anchor).captured);
 
     RegionUpdate update{"body", Body()};
-    assert(f.scene.ReplaceRegions(std::span(&update, 1), BindingValues{}));
+    assert(prism::tests::ReplaceRegionsForTest(f.scene, std::span(&update, 1), BindingValues{}));
     f.ExpectHidden();
     assert(!f.scene.ReconcileTooltip(600'000'001));
     f.ExpectHidden();

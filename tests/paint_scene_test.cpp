@@ -3,6 +3,7 @@
 #include "prism/runtime/display_list_builder.hpp"
 #include "support/paint_scene_fixture.hpp"
 #include "support/reference_display_list_builder.hpp"
+#include "support/region_transactions.hpp"
 #include "support/subtree_paint_fixture.hpp"
 #include <algorithm>
 #include <cassert>
@@ -184,7 +185,7 @@ void RegionMountPreservesContent()
                           {DslProperty::Height, 20.0},
                           {DslProperty::Background, contracts::Color{40, 80, 120, 255}}};
     const RegionUpdate update{"content", content};
-    assert(scene.MountRegions(std::span(&update, 1), {}));
+    assert(prism::tests::MountRegionsForTest(scene, std::span(&update, 1), {}));
     const auto mounted = scene.Build(window);
     assert(mounted && GlyphContent(mounted->commands) == glyphs);
 }

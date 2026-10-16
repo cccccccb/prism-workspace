@@ -88,8 +88,8 @@ bool ClientApplication::Impl::CommitInstall(const runtime::BindingValues &bindin
 
     if (stage.regions &&
         (owner_task_panel_template || owner_file_panel_template || owner_feedback_panel_template) &&
-        (runtime::HasOwnerTaskPanel(stage.region_preparation->Preview()) ||
-         runtime::HasOwnerFeedbackPanel(stage.region_preparation->Preview()))) {
+        (stage.region_preparation->RegionMounted(runtime::kOwnerTaskPanelRegion) ||
+         stage.region_preparation->RegionMounted(runtime::kOwnerFeedbackPanelRegion))) {
         for (const auto &[key, value] : OwnerPanelDefaults()) {
             current.insert_or_assign(key, value);
         }

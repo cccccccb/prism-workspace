@@ -1,6 +1,7 @@
 #include "prism/runtime/region_transaction.hpp"
 #include "prism/runtime/scene_construction.hpp"
 #include "support/paint_commands.hpp"
+#include "support/region_transactions.hpp"
 #include <cassert>
 #include <chrono>
 #include <limits>
@@ -169,7 +170,7 @@ void CheckStableMount()
     auto content = Action("new-first");
     content.bindings.push_back({"new_width", DslProperty::Width});
     const RegionUpdate update{"first", content};
-    auto candidate = scene->PrepareRegions(std::span(&update, 1), {});
+    auto candidate = prism::tests::PrepareReadyForTest(*scene, std::span(&update, 1), {});
     assert(scene->TransactionRevision() == revision); // focus/pointer do not stale a candidate
     const contracts::Color green{10, 180, 30, 255};
     assert(scene->CommitRegions(
@@ -195,7 +196,7 @@ void CheckStableMount()
 
     // A second mount has a distinct identity and keeps the first region intact.
     const RegionUpdate other{"second", Action("new-second")};
-    assert(scene->MountRegions(std::span(&other, 1), {}));
+    assert(prism::tests::MountRegionsForTest(*scene, std::span(&other, 1), {}));
     Build(*scene);
     const auto second_action = ActionId(*scene, "new-second");
     assert(second_action != first_action && second_action != (contracts::NodeId{5, 1}));
@@ -224,21 +225,21 @@ void CheckRollback()
     const auto bounds = scene.Bounds({3, 1});
     std::string diagnostic;
     const RegionUpdate good{"first", Action("new")};
-    auto candidate = scene.PrepareRegions(std::span(&good, 1), {});
+    auto candidate = prism::tests::PrepareReadyForTest(scene, std::span(&good, 1), {});
     assert(!scene.CommitRegions(*candidate, {{"retained_color", std::string("bad")}}, &diagnostic));
     assert(!diagnostic.empty());
     assert(scene.GetRenderStats() == stats && scene.TransactionRevision() == revision);
     assert(scene.PixelsRevision() == pixels && scene.Bounds({3, 1}) == bounds);
     assert(scene.FocusedAction() == "old-first" && !scene.RegionMounted("first"));
     const RegionUpdate unknown{"missing", Action("new")};
-    assert(!scene.MountRegions(std::span(&unknown, 1), {}, &diagnostic));
+    assert(!prism::tests::MountRegionsForTest(scene, std::span(&unknown, 1), {}, &diagnostic));
     const RegionUpdate duplicate[] = {good, good};
-    assert(!scene.MountRegions(duplicate, {}, &diagnostic));
+    assert(!prism::tests::MountRegionsForTest(scene, duplicate, {}, &diagnostic));
     assert(scene.GetRenderStats() == stats && scene.TransactionRevision() == revision);
     assert(scene.CommitRegions(*candidate, {}));
     assert(!scene.FocusedAction()); // only removed placeholder focus is cleared
     Build(scene);
-    assert(!scene.MountRegions(std::span(&good, 1), {}, &diagnostic));
+    assert(!prism::tests::MountRegionsForTest(scene, std::span(&good, 1), {}, &diagnostic));
     assert(scene.RegionMounted("first"));
     (void)original;
 }
@@ -252,14 +253,14 @@ void CheckLatestStateAndTheme()
     auto colored = Action("colored");
     colored.theme_refs.push_back({"surface", DslProperty::Background});
     const RegionUpdate update{"first", colored};
-    auto candidate = scene.PrepareRegions(std::span(&update, 1), {});
+    auto candidate = prism::tests::PrepareReadyForTest(scene, std::span(&update, 1), {});
     const auto revision = scene.TransactionRevision();
     assert(scene.SetProperty({1, 1}, DslProperty::Width, 75.0));
     assert(!scene.CommitRegions(*candidate, {}));
     theme.generation = 2;
     theme.colors.front().value = {150, 20, 100, 255};
     assert(scene.ApplyTheme(theme));
-    candidate = scene.PrepareRegions(std::span(&update, 1), {});
+    candidate = prism::tests::PrepareReadyForTest(scene, std::span(&update, 1), {});
     assert(scene.CommitRegions(*candidate, {}));
     auto list = Build(scene);
     assert(HasColor(list, theme.colors.front().value));
@@ -287,8 +288,8 @@ void CheckBatchOrderAndDetached()
     second.properties.push_back({DslProperty::Background, blue});
     // Completion order is intentionally the reverse of authored slot order.
     const RegionUpdate updates[] = {{"second", second}, {"first", first}};
-    auto candidate = scene.PrepareRegions(updates, {});
-    assert(candidate->PrepareLayout({}));
+    auto candidate = prism::tests::PrepareReadyForTest(scene, updates, {});
+    assert(candidate->PrepareLayout(scene, {}));
     assert(scene.CommitRegions(*candidate, {}));
     const auto list = Build(scene);
     std::vector<contracts::Color> colors;
@@ -309,7 +310,7 @@ void CheckBatchOrderAndDetached()
     auto invalid = second;
     invalid.theme_refs.push_back({"missing", DslProperty::Background});
     const RegionUpdate bad[] = {{"first", first}, {"second", invalid}};
-    assert(!rollback.MountRegions(bad, {}));
+    assert(!prism::tests::MountRegionsForTest(rollback, bad, {}));
     assert(!rollback.RegionMounted("first") && !rollback.RegionMounted("second"));
     assert(rollback.TransactionRevision() == revision);
 }
@@ -326,7 +327,7 @@ void CheckShapingFailure()
     text.properties.push_back({DslProperty::Text, std::string("reject")});
     const RegionUpdate update{"first", std::move(text)};
     std::string diagnostic;
-    assert(!scene.MountRegions(std::span(&update, 1), {}, &diagnostic));
+    assert(!prism::tests::MountRegionsForTest(scene, std::span(&update, 1), {}, &diagnostic));
     assert(diagnostic == "Rejected candidate shaping");
     assert(scene.TransactionRevision() == revision && scene.GetRenderStats() == stats);
     assert(!scene.RegionMounted("first") && scene.ActionAt({10, 40}) == "old-first");
@@ -351,15 +352,15 @@ void CheckCandidateProvenance()
     std::string diagnostic;
 
     Scene foreign(layout, Shape, {}, theme);
-    auto candidate = foreign.PrepareRegions(std::span(&update, 1), {});
+    auto candidate = prism::tests::PrepareReadyForTest(foreign, std::span(&update, 1), {});
     assert(!scene.CommitRegions(*candidate, {}, &diagnostic));
     assert(!diagnostic.empty() && !candidate->Consumed());
     assert(scene.GetRenderStats() == stats && scene.PixelsRevision() == pixels);
     assert(scene.TransactionRevision() == revision && !scene.RegionMounted("first"));
     // Only binding projection is public; callers cannot replace retained descriptors.
-    candidate = scene.PrepareRegions(std::span(&update, 1), {});
+    candidate = prism::tests::PrepareReadyForTest(scene, std::span(&update, 1), {});
     const contracts::Color projected{50, 180, 70, 255};
-    assert(candidate->PrepareLayout({{"retained_color", projected}}));
+    assert(candidate->PrepareLayout(scene, {{"retained_color", projected}}));
     assert(scene.CommitRegions(*candidate, {{"retained_color", projected}}));
     assert(scene.Bounds({1, 1}).width == 75 && scene.FocusedAction() == "retained");
     assert(HasColor(Build(scene), projected));
@@ -381,7 +382,7 @@ void CheckStructuralRollback()
         content.properties.push_back({DslProperty::Text, text});
         const RegionUpdate update{"first", std::move(content)};
         std::string diagnostic;
-        assert(!scene.MountRegions(std::span(&update, 1), {}, &diagnostic));
+        assert(!prism::tests::MountRegionsForTest(scene, std::span(&update, 1), {}, &diagnostic));
         assert(!diagnostic.empty());
         assert(scene.TransactionRevision() == revision && scene.GetRenderStats() == stats);
         assert(scene.PixelsRevision() == pixels && !scene.RegionMounted("first"));
@@ -392,7 +393,7 @@ void CheckStructuralRollback()
     boundary.kind = Kind::Text;
     boundary.properties.push_back({DslProperty::Text, std::string(100000, 'i')});
     const RegionUpdate valid{"first", std::move(boundary)};
-    assert(scene.MountRegions(std::span(&valid, 1), {}));
+    assert(prism::tests::MountRegionsForTest(scene, std::span(&valid, 1), {}));
     assert(scene.RegionMounted("first"));
 }
 
@@ -406,10 +407,10 @@ void CheckLayoutPreparationDoesNotAuthorizeCommit()
     text.kind = Kind::Text;
     text.properties.push_back({DslProperty::Text, std::string("invalid-glyph")});
     const RegionUpdate update{"first", text};
-    auto candidate = scene.PrepareRegions(std::span(&update, 1), {});
+    auto candidate = prism::tests::PrepareReadyForTest(scene, std::span(&update, 1), {});
 
-    assert(candidate->PrepareLayout({}));
-    assert(Has(candidate->Preview().PendingDirty(), Dirty::Paint));
+    assert(candidate->PrepareLayout(scene, {}));
+    assert(Has(candidate->PendingDirty(), Dirty::Paint));
     assert(!scene.CommitRegions(*candidate, {}));
     assert(scene.TransactionRevision() == revision && !scene.RegionMounted("first"));
     assert(scene.ActionAt({10, 40}) == "old-first");
@@ -435,16 +436,16 @@ void CheckPreparedLayoutReuse()
     assert(scene.SetViewport({300, 200}));
     Build(scene);
     const RegionUpdate update{"first", Action("new")};
-    auto candidate = scene.PrepareRegions(std::span(&update, 1), {});
-    assert(candidate->PrepareLayout({}));
+    auto candidate = prism::tests::PrepareReadyForTest(scene, std::span(&update, 1), {});
+    assert(candidate->PrepareLayout(scene, {}));
     const auto prepared_calls = shape_calls;
     assert(scene.CommitRegions(*candidate, {}));
     // Command validation must not shape an unchanged, already measured tree.
     assert(shape_calls == prepared_calls);
     Build(scene);
 
-    candidate = scene.PrepareRegions(std::span(&update, 1), {}, true);
-    assert(candidate->PrepareLayout({}));
+    candidate = prism::tests::PrepareReadyForTest(scene, std::span(&update, 1), {}, true);
+    assert(candidate->PrepareLayout(scene, {}));
     const auto before_changed_binding = shape_calls;
     assert(scene.CommitRegions(*candidate, {{"text", std::string("changed")}}));
     assert(shape_calls > before_changed_binding);
@@ -462,8 +463,8 @@ void CheckPreparedImageRefresh()
     assert(scene.ImageReady({9}, {20, 30}));
     Build(scene);
     const RegionUpdate update{"first", Action("new")};
-    auto candidate = scene.PrepareRegions(std::span(&update, 1), {});
-    assert(candidate->PrepareLayout({}));
+    auto candidate = prism::tests::PrepareReadyForTest(scene, std::span(&update, 1), {});
+    assert(candidate->PrepareLayout(scene, {}));
     const auto revision = scene.TransactionRevision();
     assert(scene.ImageReady({9}, {40, 50}));
     assert(scene.TransactionRevision() == revision);
@@ -483,7 +484,8 @@ void CheckFrozenRegionBindings()
     auto prepared = scene.PrepareRegions(std::span(&update, 1), {});
     update.content.bindings.front().name = "caller-changed";
     update.content.properties.clear();
-    assert(prepared->PrepareLayout({{"width", 41.0}}));
+    prism::tests::FinishRegionPreparation(scene, *prepared);
+    assert(prepared->PrepareLayout(scene, {{"width", 41.0}}));
     // Candidate projection remains private until commit, even with shared metadata.
     assert(scene.ActionAt({10, 40}) == "old-first");
     assert(scene.CommitRegions(*prepared, {{"width", 41.0}}));
@@ -502,12 +504,13 @@ void CheckPreparationBudgetAndLifetime()
     owner->SetViewport({300, 200});
     auto prepared = owner->PrepareRegions(std::span(&update, 1), {});
     assert(!prepared->Ready() && prepared->ConstructedNodes() == 0);
-    assert(!prepared->Advance(1, std::chrono::steady_clock::time_point::max()));
+    assert(!owner->AdvanceRegions(*prepared, 1, std::chrono::steady_clock::time_point::max()));
     assert(prepared->ConstructedNodes() == 1 && !owner->RegionMounted("first"));
     owner.reset();
+    Scene foreign(Layout(), Shape);
     bool rejected = false;
     try {
-        prepared->Advance(1, std::chrono::steady_clock::time_point::max());
+        foreign.AdvanceRegions(*prepared, 1, std::chrono::steady_clock::time_point::max());
     } catch (const std::logic_error &) {
         rejected = true;
     }
@@ -517,14 +520,91 @@ void CheckPreparationBudgetAndLifetime()
     scene.SetViewport({300, 200});
     prepared = scene.PrepareRegions(std::span(&update, 1), {});
     const auto deadline = std::chrono::steady_clock::now();
-    assert(!prepared->Advance(1, deadline) && prepared->ConstructedNodes() == 0);
+    assert(!scene.AdvanceRegions(*prepared, 1, deadline) && prepared->ConstructedNodes() == 0);
     while (!prepared->Ready()) {
         const auto before = prepared->ConstructedNodes();
-        prepared->Advance(1, std::chrono::steady_clock::time_point::max());
+        scene.AdvanceRegions(*prepared, 1, std::chrono::steady_clock::time_point::max());
         assert(prepared->ConstructedNodes() == before + 1);
     }
     assert(scene.CommitRegions(*prepared, {}));
     assert(prepared->Consumed() && !scene.CommitRegions(*prepared, {}));
+}
+
+void CheckExplicitPreparationAndIdentities()
+{
+    Scene scene(Layout(), Shape);
+    scene.SetViewport({300, 200});
+    Build(scene);
+    auto content = Box(40, 30);
+    content.region = "new-region";
+    content.children.push_back(Action("new"));
+    const RegionUpdate update{"first", content};
+    auto prepared = scene.PrepareRegions(std::span(&update, 1), {});
+    assert(prepared->State() == RegionPreparationState::Preparing);
+    assert(scene.IsCurrent(*prepared));
+    assert(!prepared->PrepareLayout(scene, {}));
+    assert(!scene.CommitRegions(*prepared, {}));
+    assert(prepared->ConstructedNodes() == 0);
+    bool unreadable = false;
+    try {
+        (void)prepared->RegionId("first");
+    } catch (const std::logic_error &) {
+        unreadable = true;
+    }
+    assert(unreadable && prepared->ConstructedNodes() == 0);
+
+    prism::tests::FinishRegionPreparation(scene, *prepared);
+    const auto abandoned = prepared->RegionId("new-region");
+    const auto first_identity = prepared->Identity();
+    assert(prepared->RegionId("first") == scene.RegionId("first"));
+    assert(prepared->RegionId("second") == scene.RegionId("second"));
+    prepared.reset();
+    auto winner = prism::tests::PrepareReadyForTest(scene, std::span(&update, 1), {});
+    auto loser = prism::tests::PrepareReadyForTest(scene, std::span(&update, 1), {});
+    const auto published = winner->RegionId("new-region");
+    assert(published.index == abandoned.index && published.generation != abandoned.generation);
+    assert(winner->Identity().node_generation > first_identity.node_generation);
+    assert(loser->RegionId("new-region") != published);
+    assert(winner->PrepareLayout(scene, {}));
+    const auto candidate_input = winner->CaptureInputSnapshot(scene);
+    assert(scene.CommitRegions(*winner, {}));
+    assert(scene.RegionId("new-region") == published);
+    assert(winner->State() == RegionPreparationState::Consumed);
+    assert(!scene.IsCurrent(*loser) && !scene.CommitRegions(*loser, {}));
+    assert(!loser->PrepareLayout(scene, {}));
+    // Stable node IDs alone do not grant authority to a candidate input snapshot.
+    assert(!scene.ApplyInputSnapshot(candidate_input));
+    assert(!scene.IsInputSnapshotAdopted(*candidate_input));
+}
+
+struct OwnedShape {
+    std::shared_ptr<int> lifetime;
+
+    ShapedText operator()(std::string_view text, double size) const
+    {
+        assert(lifetime);
+        return Shape(text, size);
+    }
+};
+
+void CheckProjectionDoesNotRetainOwnerCallback()
+{
+    auto lifetime = std::make_shared<int>(1);
+    const std::weak_ptr<int> observed = lifetime;
+    auto owner = std::make_unique<Scene>(Layout(), OwnedShape{lifetime});
+    lifetime.reset();
+    owner->SetViewport({300, 200});
+    const RegionUpdate update{"first", Action("new")};
+    auto prepared = prism::tests::PrepareReadyForTest(*owner, std::span(&update, 1), {});
+    assert(prepared->PrepareLayout(*owner, {}));
+    assert(prepared->CaptureInputSnapshot(*owner));
+    const auto retained = prepared->RegionId("second");
+    owner.reset();
+    assert(observed.expired());
+    assert(prepared->RegionId("second") == retained);
+    Scene other(Layout(), Shape);
+    assert(!prepared->PrepareLayout(other, {}));
+    assert(!other.CommitRegions(*prepared, {}));
 }
 
 void CheckCombinedLimits()
@@ -536,7 +616,7 @@ void CheckCombinedLimits()
     auto large = Box(50, 30);
     large.children.resize(8192, Box(1, 1));
     const RegionUpdate too_many{"first", std::move(large)};
-    assert(!scene.MountRegions(std::span(&too_many, 1), {}));
+    assert(!prism::tests::MountRegionsForTest(scene, std::span(&too_many, 1), {}));
     auto deep = Box(1, 1);
     for (int i = 0; i < 64; ++i) {
         auto parent = Box(1, 1);
@@ -544,7 +624,7 @@ void CheckCombinedLimits()
         deep = std::move(parent);
     }
     const RegionUpdate too_deep{"first", std::move(deep)};
-    assert(!scene.MountRegions(std::span(&too_deep, 1), {}));
+    assert(!prism::tests::MountRegionsForTest(scene, std::span(&too_deep, 1), {}));
     auto effects = Box(50, 30);
     for (int i = 0; i < 9; ++i) {
         auto effect = Box(10, 10);
@@ -552,12 +632,12 @@ void CheckCombinedLimits()
         effects.children.push_back(std::move(effect));
     }
     const RegionUpdate too_effective{"first", std::move(effects)};
-    assert(!scene.MountRegions(std::span(&too_effective, 1), {}));
+    assert(!prism::tests::MountRegionsForTest(scene, std::span(&too_effective, 1), {}));
     assert(scene.TransactionRevision() == revision && !scene.RegionMounted("first"));
     auto invalid = Action("invalid");
     invalid.properties.push_back({DslProperty::Width, -1.0});
     const RegionUpdate bad_property{"first", std::move(invalid)};
-    assert(!scene.MountRegions(std::span(&bad_property, 1), {}));
+    assert(!prism::tests::MountRegionsForTest(scene, std::span(&bad_property, 1), {}));
     assert(scene.IsVisible({3, 1}));
 }
 } // namespace
@@ -577,5 +657,7 @@ int main()
     CheckPreparedImageRefresh();
     CheckFrozenRegionBindings();
     CheckPreparationBudgetAndLifetime();
+    CheckExplicitPreparationAndIdentities();
+    CheckProjectionDoesNotRetainOwnerCallback();
     CheckCombinedLimits();
 }

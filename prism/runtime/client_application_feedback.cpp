@@ -137,6 +137,31 @@ void ValidateControl(const runtime::InputSnapshot &input, std::string_view actio
     }
 }
 
+struct FeedbackProjection {
+    runtime::PreparedRegionTransaction &prepared;
+    const runtime::Scene &owner;
+
+    void ResolveLayout()
+    {
+        prepared.ResolveLayout(owner);
+    }
+
+    bool SetBinding(std::string_view name, const runtime::PropertyValue &value)
+    {
+        return prepared.SetBinding(owner, name, value);
+    }
+
+    std::optional<runtime::TextLayoutInfo> TextLayoutInRegion(std::string_view region) const
+    {
+        return prepared.TextLayoutInRegion(region);
+    }
+
+    std::shared_ptr<const runtime::InputSnapshot> CaptureInputSnapshot()
+    {
+        return prepared.CaptureInputSnapshot(owner);
+    }
+};
+
 template <typename Scene>
 void ProjectFeedback(Scene &scene, const contracts::OwnerFeedbackRequest &request,
                      runtime::BindingValues &values, const runtime::ShapeText &shape,
@@ -232,16 +257,42 @@ void ClientApplication::Impl::AdvanceOwnerFeedback()
     if (!pending_feedback || owner_feedback_result || owner_feedback_action || closed || failed) {
         return;
     }
-    auto pending = std::move(*pending_feedback);
-    pending_feedback.reset();
+    const auto request_id = pending_feedback->request.request_id;
+    const auto ui = pending_feedback->ui;
     auto status = contracts::FeedbackResultStatus::Failed;
-    if (pending.ui != installed_ui || owner_feedback_retired) {
-        status = contracts::FeedbackResultStatus::Cancelled;
-    } else if (CommitOwnerFeedback(pending.request)) {
-        status = contracts::FeedbackResultStatus::Committed;
+    try {
+        if (ui != installed_ui || owner_feedback_retired || !scene) {
+            status = contracts::FeedbackResultStatus::Cancelled;
+        } else {
+            EnsureUiWorkBudget();
+            if (std::chrono::steady_clock::now() >= owner_turn_deadline ||
+                owner_turn_nodes >= config.install_limits.nodes_per_turn) {
+                return;
+            }
+            if (!pending_feedback->preparation) {
+                PrepareOwnerFeedback(*pending_feedback);
+            }
+            auto &preparation = *pending_feedback->preparation;
+            const auto before = preparation.ConstructedNodes();
+            const bool ready = scene->AdvanceRegions(
+                preparation, config.install_limits.nodes_per_turn - owner_turn_nodes,
+                owner_turn_deadline);
+            owner_turn_nodes += preparation.ConstructedNodes() - before;
+            if (!ready || std::chrono::steady_clock::now() >= owner_turn_deadline) {
+                return;
+            }
+            if (CommitOwnerFeedback(*pending_feedback)) {
+                status = contracts::FeedbackResultStatus::Committed;
+            }
+        }
+    } catch (...) {
+        // Preparation never changes the visible request. Publication failure
+        // handling belongs to CommitOwnerFeedback after its commit boundary.
     }
-    owner_feedback_result = {pending.request.request_id, pending.ui.owner, pending.ui.generation,
-                             status};
+    if (!owner_feedback_result) {
+        owner_feedback_result = {request_id, ui.owner, ui.generation, status};
+    }
+    pending_feedback.reset();
 }
 
 std::optional<contracts::OwnerFeedbackResult> ClientApplication::TakeOwnerFeedbackResult()
@@ -251,38 +302,43 @@ std::optional<contracts::OwnerFeedbackResult> ClientApplication::TakeOwnerFeedba
     return result;
 }
 
-bool ClientApplication::Impl::CommitOwnerFeedback(const contracts::OwnerFeedbackRequest &request)
+void ClientApplication::Impl::PrepareOwnerFeedback(PendingFeedback &pending)
+{
+    pending.generation = owner_feedback_generation + 1;
+    const auto shared = runtime::LinkComponent(*owner_feedback_panel_template);
+    const std::array updates{runtime::RegionUpdate{
+        std::string(runtime::kOwnerFeedbackPanelRegion),
+        runtime::InstantiateOwnerFeedbackPanel(shared, pending.request, pending.generation)}};
+    pending.values = binding_values;
+    for (const auto &[key, value] : OwnerPanelDefaults()) {
+        pending.values.insert_or_assign(key, value);
+    }
+    for (const auto &[key, value] : owner_task_bindings) {
+        pending.values.insert_or_assign(key, value);
+    }
+    pending.feedback = runtime::OwnerFeedbackPanelBindings(pending.request);
+    for (const auto &[key, value] : pending.feedback) {
+        pending.values.insert_or_assign(key, value);
+    }
+    pending.preparation = scene->PrepareRegions(updates, pending.values, true);
+}
+
+bool ClientApplication::Impl::CommitOwnerFeedback(PendingFeedback &pending)
 {
     auto &app = *this;
-    if (!scene || !contracts::ValidateOwnerFeedbackRequest(request) || app.owner_feedback_action ||
-        app.owner_feedback_generation == UINT64_MAX) {
-        return false;
-    }
-    const auto generation = app.owner_feedback_generation + 1;
+    const auto &request = pending.request;
+    const auto generation = pending.generation;
+    auto &values = pending.values;
+    auto &feedback = pending.feedback;
+    auto &candidate = *pending.preparation;
     bool committed = false;
     try {
-        const auto shared = runtime::LinkComponent(*app.owner_feedback_panel_template);
-        const std::array updates{runtime::RegionUpdate{
-            std::string(runtime::kOwnerFeedbackPanelRegion),
-            runtime::InstantiateOwnerFeedbackPanel(shared, request, generation)}};
-        auto values = app.binding_values;
-        for (const auto &[key, value] : app.OwnerPanelDefaults()) {
-            values.insert_or_assign(key, value);
-        }
-        for (const auto &[key, value] : app.owner_task_bindings) {
-            values.insert_or_assign(key, value);
-        }
-        auto feedback = runtime::OwnerFeedbackPanelBindings(request);
-        for (const auto &[key, value] : feedback) {
-            values.insert_or_assign(key, value);
-        }
-        auto prepared = app.scene->PrepareRegions(updates, values, true);
-        auto &candidate = *prepared;
         std::string failure;
-        if (!candidate.PrepareLayout(values, &failure)) {
+        if (!candidate.PrepareLayout(*app.scene, values, &failure)) {
             return false;
         }
-        ProjectFeedback(candidate, request, feedback, std::bind_front(&Impl::ShapeText, &app),
+        FeedbackProjection projection{candidate, *app.scene};
+        ProjectFeedback(projection, request, feedback, std::bind_front(&Impl::ShapeText, &app),
                         generation);
         const bool hidden = app.owner_task_scope.has_value();
         feedback.insert_or_assign("__prism_feedback_visible", !hidden);

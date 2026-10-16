@@ -241,7 +241,7 @@ Row Run(std::size_t retained, std::size_t replacement, std::size_t batch, bool r
             throw std::runtime_error("Preparation failed to progress");
         }
         Measurement measurement;
-        prepared->Advance(batch, Clock::now() + budget);
+        scene.AdvanceRegions(*prepared, batch, Clock::now() + budget);
         const auto step = measurement.Finish();
         Add(row.advance, step);
         if (step.wall_ns > row.peak_step.wall_ns) {
@@ -265,7 +265,7 @@ Row Run(std::size_t retained, std::size_t replacement, std::size_t batch, bool r
     }
     {
         Measurement measurement;
-        if (!prepared->PrepareLayout({})) {
+        if (!prepared->PrepareLayout(scene, {})) {
             throw std::runtime_error("Candidate layout failed");
         }
         row.layout = measurement.Finish();

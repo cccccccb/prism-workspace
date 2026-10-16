@@ -5,6 +5,7 @@
 #include "prism/runtime/owner_task_panel.hpp"
 #include "prism/runtime/text_buffer.hpp"
 #include "prism/theme/compiler.hpp"
+#include "support/region_transactions.hpp"
 
 #include <algorithm>
 #include <array>
@@ -232,7 +233,7 @@ void LayoutAndModalMatrix()
                     const RegionUpdate update{
                         "later",
                         ParseBlueprint(R"(Button("Later", action:"later-action", height:32))")};
-                    assert(scene.MountRegions(std::span(&update, 1), {}));
+                    assert(prism::tests::MountRegionsForTest(scene, std::span(&update, 1), {}));
                     assert(scene.RegionId(kOwnerTaskPanelRegion) == panel_id);
                     assert(scene.OwnerModalToken() == *token);
                     Present(scene);

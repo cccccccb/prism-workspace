@@ -5,6 +5,7 @@
 #include "prism/runtime/region_transaction.hpp"
 #include "prism/runtime/scene.hpp"
 #include "support/paint_commands.hpp"
+#include "support/region_transactions.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -560,7 +561,7 @@ void CheckProjectionAndProvenance()
     assert(!diagnostic.empty() && candidate.RootId());
     assert(scene.TransactionRevision() == revision && scene.PixelsRevision() == pixels);
     assert(scene.InputGeometry() == snapshot && !scene.RegionMounted("future"));
-    assert(scene.MountRegions(std::span(&update, 1), {}));
+    assert(prism::tests::MountRegionsForTest(scene, std::span(&update, 1), {}));
     Build(scene);
     assert(scene.RegionMounted("future"));
     assert(scene.InputGeometry()->Find(panel_id)->contour == snapshot->Find(panel_id)->contour);
@@ -589,7 +590,7 @@ void CheckShapeProvenance()
     assert(scene.InputGeometry() == snapshot && scene.PopupToken() == token);
     assert(!scene.RegionMounted("future"));
 
-    assert(scene.MountRegions(std::span(&update, 1), {}));
+    assert(prism::tests::MountRegionsForTest(scene, std::span(&update, 1), {}));
     Build(scene);
     assert(scene.RegionMounted("future") && scene.PopupToken() == token);
     assert(Panel(*scene.InputGeometry()).contour == Panel(*snapshot).contour);

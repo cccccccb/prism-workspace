@@ -3,6 +3,7 @@
 #include "prism/runtime/render_tree.hpp"
 #include "prism/runtime/scene_construction.hpp"
 #include "scene_p.hpp"
+#include "scene_region_p.hpp"
 #include <stdexcept>
 #include <utility>
 
@@ -323,38 +324,14 @@ bool Scene::Preflight(const BindingValues &values, std::string *diagnostic)
     }
 }
 
-bool Scene::MountRegions(std::span<const RegionUpdate> updates, const BindingValues &values,
-                         std::string *diagnostic)
-{
-    try {
-        auto prepared = PrepareRegions(updates, values);
-        return CommitRegions(*prepared, values, diagnostic);
-    } catch (const std::exception &error) {
-        return Failure(diagnostic, error);
-    }
-}
-
-bool Scene::ReplaceRegions(std::span<const RegionUpdate> updates, const BindingValues &values,
-                           std::string *diagnostic)
-{
-    try {
-        auto prepared = PrepareRegions(updates, values, true);
-        return CommitRegions(*prepared, values, diagnostic);
-    } catch (const std::exception &error) {
-        return Failure(diagnostic, error);
-    }
-}
-
 bool Scene::CommitRegions(PreparedRegionTransaction &prepared, const BindingValues &values,
                           std::string *diagnostic)
 {
     try {
-        if (prepared.owner_ != input_scene_id_ || prepared.revision_ != transaction_revision_ ||
-            !prepared.candidate_ || prepared.candidate_->theme_ != theme_ ||
-            prepared.candidate_->font_ != font_) {
+        if (!IsCurrent(prepared) || !prepared.Ready() || !prepared.candidate_ ||
+            prepared.candidate_->theme_ != theme_ || prepared.candidate_->font_ != font_) {
             throw std::invalid_argument("Stale or consumed region preparation");
         }
-        prepared.Complete();
         auto &candidate = *prepared.candidate_;
         const auto &updates = prepared.updates_;
         std::set<std::string> names;
@@ -363,8 +340,6 @@ bool Scene::CommitRegions(PreparedRegionTransaction &prepared, const BindingValu
         }
         std::vector<std::pair<Node *, Node *>> pairs;
         CollectMountPairs(*root_, *candidate.root_, names, pairs);
-        // A detached candidate never supplies the live owner's shaping service.
-        candidate.shaper_ = shaper_;
         for (const auto &[live, prepared] : pairs) {
             // These live values can change without staling the transaction.
             // Conservatively rebuild geometry when synchronizing a difference.
@@ -386,11 +361,18 @@ bool Scene::CommitRegions(PreparedRegionTransaction &prepared, const BindingValu
                 prepared->image_ready = live->image_ready;
             }
         }
-        ValidateCandidate(candidate, values);
-        auto next_nodes = nodes_;
-        auto next_generations = node_generations_;
+        {
+            const PreparedRegionTransaction::ShapingScope scope(prepared, *this);
+            ValidateCandidate(candidate, values);
+        }
+        auto next_nodes = candidate.nodes_;
+        for (const auto &[live, projected] : pairs) {
+            if (live->id != projected->id) {
+                throw std::logic_error("Retained region identity changed");
+            }
+            next_nodes[live->id.index] = live;
+        }
         std::vector<Node *> added;
-        std::vector<std::pair<Node *, contracts::NodeId>> assigned;
         std::vector<std::pair<Node *, Node *>> replacements;
         std::vector<Node *> removed;
         bool replaces_owner_modal = false;
@@ -407,32 +389,6 @@ bool Scene::CommitRegions(PreparedRegionTransaction &prepared, const BindingValu
             for (auto &child : prepared->children) {
                 CollectNodes(*child, added);
             }
-        }
-        for (const auto *node : removed) {
-            next_nodes[node->id.index] = nullptr;
-        }
-        std::vector<std::size_t> free_slots;
-        for (std::size_t index = 0; index < next_nodes.size(); ++index) {
-            if (!next_nodes[index] && next_generations[index] < UINT32_MAX) {
-                free_slots.push_back(index);
-            }
-        }
-        std::size_t free_index = 0;
-        for (auto *node : added) {
-            std::size_t index = next_nodes.size();
-            if (free_index < free_slots.size()) {
-                index = free_slots[free_index++];
-                ++next_generations[index];
-                next_nodes[index] = node;
-            } else {
-                if (index >= UINT32_MAX) {
-                    throw std::length_error("Scene NodeId limit");
-                }
-                next_nodes.push_back(node);
-                next_generations.push_back(1);
-            }
-            assigned.emplace_back(node, contracts::NodeId{static_cast<std::uint32_t>(index),
-                                                          next_generations[index]});
         }
         std::unordered_map<std::string, std::vector<BindingTarget>> next_bindings;
         std::unordered_map<std::string, Node *> next_regions;
@@ -457,11 +413,8 @@ bool Scene::CommitRegions(PreparedRegionTransaction &prepared, const BindingValu
                 child->parent = live;
             }
         }
-        for (const auto &[node, id] : assigned) {
-            node->id = id;
-        }
         nodes_.swap(next_nodes);
-        node_generations_.swap(next_generations);
+        node_count_ = candidate.node_count_;
         BindInteractionTree(*root_, nullptr, false);
         DropAnimationsForNodes(removed);
         CancelHiddenAnimations();
@@ -481,12 +434,13 @@ bool Scene::CommitRegions(PreparedRegionTransaction &prepared, const BindingValu
         state_styles_dirty_ = true;
         ResolveStateTargets(now, true);
         candidate.nodes_.clear();
-        candidate.node_generations_.clear();
+        candidate.node_count_ = 0;
         candidate.bindings_.clear();
         candidate.regions_.clear();
         candidate.root_.reset();
         candidate.render_tree_.reset();
         prepared.candidate_.reset();
+        prepared.state_ = RegionPreparationState::Consumed;
         render_tree_.reset();
         input_dirty_ = true;
         ++transaction_revision_;

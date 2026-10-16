@@ -1,5 +1,6 @@
 #include "../fixtures/shared_panel.hpp"
 #include "../support/paint_commands.hpp"
+#include "../support/region_transactions.hpp"
 #include "prism/contracts/display_list_validation.hpp"
 #include "prism/render_skia/raster_renderer.hpp"
 #include "prism/runtime/owner_feedback_panel.hpp"
@@ -190,7 +191,7 @@ void RenderCase(const std::filesystem::path &root, const std::filesystem::path &
         runtime::RegionUpdate{std::string(runtime::kOwnerFeedbackPanelRegion),
                               runtime::InstantiateOwnerFeedbackPanel(shared, request, 1)}};
     std::string diagnostic;
-    assert(scene.ReplaceRegions(updates, values, &diagnostic));
+    assert(prism::tests::ReplaceRegionsForTest(scene, updates, values, &diagnostic));
     assert(diagnostic.empty());
     scene.ResolveLayout();
     values.insert_or_assign(

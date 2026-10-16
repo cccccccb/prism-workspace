@@ -101,6 +101,7 @@ add_library(prism_client_scene STATIC
     scene_construction.cpp
     scene_transaction.cpp
     scene_region_preparation.cpp
+    scene_region_projection.cpp
     scene_properties.cpp
     scene_property_contract.cpp
     scene_regions.cpp

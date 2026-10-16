@@ -1,6 +1,7 @@
 #include "prism/runtime/dsl_frontend.hpp"
 #include "prism/runtime/owner_modal.hpp"
 #include "prism/runtime/scene.hpp"
+#include "support/region_transactions.hpp"
 
 #include <cassert>
 #include <cmath>
@@ -616,7 +617,7 @@ void CheckTransactionsAndPopupExclusion()
                 Button("Retained popup anchor", action:"inside-open", height:40)
             }
         )")};
-    assert(!f.scene.MountRegions(std::span(&bad, 1), {}, &diagnostic));
+    assert(!prism::tests::MountRegionsForTest(f.scene, std::span(&bad, 1), {}, &diagnostic));
     assert(!diagnostic.empty());
     assert(f.scene.OwnerModalToken() == token && f.scene.OwnerModalEpoch() == epoch);
     assert(f.scene.IsVisible(f.scope) && !f.scene.RegionMounted("scope-slot"));
@@ -629,7 +630,7 @@ void CheckTransactionsAndPopupExclusion()
                 Button("Retained popup anchor", action:"inside-open", height:40)
             }
         )")};
-    assert(f.scene.MountRegions(std::span(&update, 1), {}, &diagnostic));
+    assert(prism::tests::MountRegionsForTest(f.scene, std::span(&update, 1), {}, &diagnostic));
     f.Present();
     assert(!f.scene.IsVisible(f.scope) && !f.scene.OwnerModalToken());
     assert(f.scene.OwnerModalEpoch() > epoch && f.scene.RegionMounted("scope-slot"));

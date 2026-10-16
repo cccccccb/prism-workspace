@@ -5,6 +5,7 @@
 #include "prism/runtime/owner_task_panel.hpp"
 #include "prism/runtime/text_buffer.hpp"
 #include "prism/theme/compiler.hpp"
+#include "support/region_transactions.hpp"
 
 #include <array>
 #include <cassert>
@@ -86,7 +87,7 @@ void CheckMatrix()
                     const std::array updates{runtime::RegionUpdate{
                         std::string(runtime::kOwnerFeedbackPanelRegion),
                         runtime::InstantiateOwnerFeedbackPanel(shared, request, 1)}};
-                    assert(scene.ReplaceRegions(updates, values));
+                    assert(prism::tests::ReplaceRegionsForTest(scene, updates, values));
                     const auto list = scene.Build({1});
                     assert(list);
                     contracts::ValidateDisplayList(*list);
@@ -159,7 +160,7 @@ void CheckExplicitCardMarker()
     const std::array updates{
         runtime::RegionUpdate{std::string(runtime::kOwnerFeedbackPanelRegion),
                               runtime::InstantiateOwnerFeedbackPanel(shared, request, 1)}};
-    assert(scene.ReplaceRegions(updates, values));
+    assert(prism::tests::ReplaceRegionsForTest(scene, updates, values));
     assert(scene.Build({1}));
     const auto card = scene.RegionId(runtime::kOwnerFeedbackCardRegion);
     assert(card && scene.RegionMounted(runtime::kOwnerFeedbackCardRegion));

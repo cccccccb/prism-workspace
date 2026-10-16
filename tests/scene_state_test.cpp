@@ -3,6 +3,7 @@
 #include "prism/runtime/region_transaction.hpp"
 #include "prism/runtime/scene.hpp"
 #include "support/paint_commands.hpp"
+#include "support/region_transactions.hpp"
 
 #include <array>
 #include <cassert>
@@ -488,7 +489,7 @@ void CheckRegionStateLifetimes()
     assert(!diagnostic.empty() && !scene.RegionMounted("body"));
     assert(scene.TransactionRevision() == transaction && scene.PixelsRevision() == pixels);
 
-    assert(scene.MountRegions(std::span(&update, 1), {}));
+    assert(prism::tests::MountRegionsForTest(scene, std::span(&update, 1), {}));
     assert(scene.State(retained).hovered && scene.HasActiveAnimations());
     assert(Near(PaintFor(Build(scene), baseColor).transform[0], 1.05));
     clock.now_ns += 150'000'000;
@@ -501,7 +502,7 @@ void CheckRegionStateLifetimes()
     const auto old = replaced.HitTest({120, 10})->node;
     Down(replaced, {120, 10});
     assert(replaced.HasActiveAnimations() && replaced.State(old).captured);
-    assert(replaced.MountRegions(std::span(&update, 1), {}));
+    assert(prism::tests::MountRegionsForTest(replaced, std::span(&update, 1), {}));
     Build(replaced);
     assert(!replaced.State(old).enabled && !replaced.State(old).captured);
     assert(!replaced.HasActiveAnimations());

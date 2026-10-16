@@ -6,6 +6,7 @@
 #include "prism/theme/compiler.hpp"
 #include "prism/theme/motion_compiler.hpp"
 #include "scene_p.hpp"
+#include "support/region_transactions.hpp"
 
 #include <array>
 #include <cassert>
@@ -183,7 +184,10 @@ bool SubmitAndComplete(sdk::ClientApplication &app, const contracts::OwnerFeedba
     if (app.SubmitOwnerFeedback(request) != contracts::FeedbackAdmission::Accepted) {
         return false;
     }
-    app.impl_->AdvanceOwnerFeedback();
+    for (std::size_t turn = 0; turn < 65536 && !app.impl_->owner_feedback_result; ++turn) {
+        app.impl_->ResetUiWorkBudget();
+        app.impl_->AdvanceOwnerFeedback();
+    }
     const auto result = app.TakeOwnerFeedbackResult();
     return result && result->request_id == request.request_id &&
            result->status == contracts::FeedbackResultStatus::Committed;
@@ -197,7 +201,10 @@ void CheckAdmissionAndResults()
     assert(app.SubmitOwnerFeedback(request) == contracts::FeedbackAdmission::Accepted);
     assert(!app.impl_->owner_feedback && !app.TakeOwnerFeedbackResult());
     assert(app.SubmitOwnerFeedback(Request(20)) == contracts::FeedbackAdmission::Busy);
-    app.impl_->AdvanceOwnerFeedback();
+    for (std::size_t turn = 0; turn < 65536 && !app.impl_->owner_feedback_result; ++turn) {
+        app.impl_->ResetUiWorkBudget();
+        app.impl_->AdvanceOwnerFeedback();
+    }
     assert(app.impl_->owner_feedback->request_id == request.request_id);
     assert(app.SubmitOwnerFeedback(Request(20)) == contracts::FeedbackAdmission::Busy);
     const auto committed = app.TakeOwnerFeedbackResult();
@@ -223,10 +230,45 @@ void CheckActionBeforeSuccessorResult()
     app.impl_->AdvanceOwnerFeedback();
     assert(!app.TakeOwnerFeedbackResult());
     assert(app.TakeOwnerFeedbackAction() == (contracts::OwnerFeedbackAction{19, 1}));
-    app.impl_->AdvanceOwnerFeedback();
+    for (std::size_t turn = 0; turn < 65536 && !app.impl_->owner_feedback_result; ++turn) {
+        app.impl_->ResetUiWorkBudget();
+        app.impl_->AdvanceOwnerFeedback();
+    }
     const auto result = app.TakeOwnerFeedbackResult();
     assert(result && result->request_id == 20 &&
            result->status == contracts::FeedbackResultStatus::Committed);
+}
+
+void CheckPendingPreparationInterleaving()
+{
+    Fixture fixture;
+    auto &app = fixture.app;
+    auto &impl = *app.impl_;
+    assert(SubmitAndComplete(app, Request()));
+    impl.config.install_limits.nodes_per_turn = 1;
+    assert(app.SubmitOwnerFeedback(Request(20)) == contracts::FeedbackAdmission::Accepted);
+    impl.ResetUiWorkBudget();
+    impl.AdvanceOwnerFeedback();
+    assert(impl.pending_feedback && impl.pending_feedback->preparation);
+    assert(impl.pending_feedback->preparation->ConstructedNodes() == 1);
+    assert(!app.TakeOwnerFeedbackResult());
+    assert(impl.owner_feedback->request_id == 19);
+    assert(app.DismissOwnerFeedback(20));
+    const auto cancelled = app.TakeOwnerFeedbackResult();
+    assert(cancelled && cancelled->status == contracts::FeedbackResultStatus::Cancelled);
+    assert(!impl.pending_feedback && impl.owner_feedback->request_id == 19);
+
+    assert(app.SubmitOwnerFeedback(Request(21)) == contracts::FeedbackAdmission::Accepted);
+    impl.ResetUiWorkBudget();
+    impl.AdvanceOwnerFeedback();
+    assert(impl.pending_feedback && !app.TakeOwnerFeedbackResult());
+    assert(impl.scene->SetViewport({500, 400}));
+    impl.ResetUiWorkBudget();
+    impl.AdvanceOwnerFeedback();
+    const auto failed = app.TakeOwnerFeedbackResult();
+    assert(failed && failed->request_id == 21 &&
+           failed->status == contracts::FeedbackResultStatus::Failed);
+    assert(!impl.pending_feedback && impl.owner_feedback->request_id == 19);
 }
 
 void CheckRestorationBarrier()
@@ -344,17 +386,17 @@ void CheckReplacementAndBounds()
         assert(impl.scene->nodes_.size() == count);
     }
     const auto retired = impl.scene->RegionId(runtime::kOwnerFeedbackCardRegion);
-    impl.scene->node_generations_[retired.index] = UINT32_MAX;
-    impl.scene->nodes_[retired.index]->id.generation = UINT32_MAX;
-    const contracts::NodeId exhausted{retired.index, UINT32_MAX};
+    impl.scene->next_region_generation_ = UINT32_MAX;
     assert(SubmitAndComplete(fixture.app, Request(1021)));
-    assert(!impl.scene->Find(exhausted));
-    assert(!impl.scene->nodes_[retired.index]);
-    assert(impl.scene->node_generations_[retired.index] == UINT32_MAX);
-    assert(impl.scene->nodes_.size() == count + 1);
+    const auto last = impl.scene->RegionId(runtime::kOwnerFeedbackCardRegion);
+    assert(last.generation == UINT32_MAX && !impl.scene->Find(retired));
+    assert(impl.scene->nodes_.size() == count);
+    assert(!SubmitAndComplete(fixture.app, Request(1022)));
+    assert(impl.scene->RegionId(runtime::kOwnerFeedbackCardRegion) == last);
     while (impl.bridge->render_commands.TryPop()) {
     }
-    assert(!impl.scene->MountRegions(
+    assert(!prism::tests::MountRegionsForTest(
+        *impl.scene,
         std::array{runtime::RegionUpdate{std::string(runtime::kOwnerFeedbackPanelRegion),
                                          runtime::ParseBlueprint("Card {}")}},
         impl.owner_feedback_bindings));
@@ -511,6 +553,7 @@ void CheckReservedAndPostCommitFailure()
 int main()
 {
     CheckAdmissionAndResults();
+    CheckPendingPreparationInterleaving();
     CheckActionBeforeSuccessorResult();
     CheckRestorationBarrier();
     CheckAdoptionAndNoFocusGrab();

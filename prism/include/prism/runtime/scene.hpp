@@ -13,6 +13,7 @@
 #include "prism/runtime/blueprint.hpp"
 #include "prism/runtime/input_snapshot.hpp"
 #include "prism/runtime/ui_install.hpp"
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -194,14 +195,12 @@ public:
     // Throwaway candidates only: avoids duplicating budgeted node construction.
     // A failed candidate may be mutated and must not be installed.
     bool PrepareDetached(const BindingValues &, std::string *diagnostic = nullptr);
-    bool MountRegions(std::span<const RegionUpdate>, const BindingValues &,
-                      std::string *diagnostic = nullptr);
     Blueprint RegionBlueprint(std::span<const RegionUpdate>) const;
-    // Atomic child replacement also supports regions that have already mounted.
-    bool ReplaceRegions(std::span<const RegionUpdate>, const BindingValues &,
-                        std::string *diagnostic = nullptr);
     std::unique_ptr<PreparedRegionTransaction>
     PrepareRegions(std::span<const RegionUpdate>, const BindingValues &, bool replacement = false);
+    bool IsCurrent(const PreparedRegionTransaction &) const noexcept;
+    bool AdvanceRegions(PreparedRegionTransaction &, std::size_t max_nodes,
+                        std::chrono::steady_clock::time_point deadline);
     bool CommitRegions(PreparedRegionTransaction &, const BindingValues &,
                        std::string *diagnostic = nullptr);
     bool RegionMounted(std::string_view region) const;
@@ -334,7 +333,6 @@ public:
 private:
     friend class SceneConstruction;
     friend class PreparedRegionTransaction;
-    std::shared_ptr<const unsigned char> region_lifetime_{std::make_shared<const unsigned char>(0)};
     struct NodeValues;
     struct Node;
     SceneSnapshot CaptureResolvedSnapshot() const;
@@ -349,7 +347,8 @@ private:
     Scene(EmptyConstruction, ShapeText, contracts::ResourceId,
           std::optional<contracts::ThemeSnapshot>);
     std::unique_ptr<Node> MakeNode(Blueprint blueprint, std::size_t depth = 1);
-    std::unique_ptr<Node> MakeShallowNode(Blueprint blueprint, std::size_t depth);
+    std::unique_ptr<Node> MakeShallowNode(Blueprint blueprint, std::size_t depth,
+                                          contracts::NodeId identity = {});
     bool HasModel(std::string_view) const;
     bool AcceptsModel(std::string_view, const PropertyValue &) const;
     void InitializeNodeModels(Blueprint &);
@@ -554,7 +553,9 @@ private:
     contracts::ResourceId font_{};
     contracts::LogicalSize viewport_{};
     std::vector<Node *> nodes_;
-    std::vector<std::uint32_t> node_generations_;
+    std::size_t node_count_{};
+    // One namespace for all candidates of this Scene. Aborts never return epochs.
+    std::uint64_t next_region_generation_{2};
     std::unordered_map<std::string, Node *> regions_;
 
     struct BindingTarget {

@@ -3,25 +3,37 @@
 #include <stdexcept>
 
 namespace prism::runtime {
+namespace {
+ShapedText UnavailableRegionShaper(std::string_view, double)
+{
+    throw std::logic_error("Region projection requires its owner shaping scope");
+}
+} // namespace
+
 struct PreparedRegionTransaction::Pending {
-    const Scene::Node *source{};
+    contracts::NodeId source;
     std::optional<Blueprint> blueprint;
-    Scene::Node *parent{};
+    contracts::NodeId parent;
     std::size_t depth{1};
 };
 
 std::unique_ptr<Scene::Node> Scene::CopyRegionNode(const Node &source, Scene &candidate,
                                                    std::size_t depth) const
 {
-    if (candidate.nodes_.size() >= 8192 || depth > 64) {
+    if (candidate.node_count_ >= 8192 || depth > 64) {
         throw std::length_error("Combined scene node or depth limit");
     }
     auto node = std::make_unique<Node>();
     static_cast<NodeValues &>(*node) = static_cast<const NodeValues &>(source);
-    node->id = {static_cast<std::uint32_t>(candidate.nodes_.size()), 1};
     node->parent = node->state_owner = nullptr;
-    candidate.nodes_.push_back(node.get());
-    candidate.node_generations_.push_back(1);
+    if (candidate.nodes_.size() <= node->id.index) {
+        candidate.nodes_.resize(node->id.index + 1);
+    }
+    if (candidate.nodes_[node->id.index]) {
+        throw std::logic_error("Duplicate retained node identity");
+    }
+    candidate.nodes_[node->id.index] = node.get();
+    ++candidate.node_count_;
     if (!node->region.empty() && !candidate.regions_.emplace(node->region, node.get()).second) {
         throw std::invalid_argument("Duplicate region in preparation");
     }
@@ -59,15 +71,38 @@ Scene::PrepareRegions(std::span<const RegionUpdate> updates, const BindingValues
     }
 
     auto prepared = std::unique_ptr<PreparedRegionTransaction>(new PreparedRegionTransaction);
-    prepared->owner_ = input_scene_id_;
-    prepared->revision_ = transaction_revision_;
+    if (next_region_generation_ > UINT32_MAX) {
+        throw std::overflow_error("Scene region generation exhausted");
+    }
+    prepared->identity_ = {input_scene_id_, transaction_revision_,
+                           static_cast<std::uint32_t>(next_region_generation_++)};
     prepared->updates_.assign(updates.begin(), updates.end());
-    prepared->candidate_.reset(new Scene(EmptyConstruction{}, shaper_, font_, theme_));
+    prepared->candidate_.reset(
+        new Scene(EmptyConstruction{}, UnavailableRegionShaper, font_, theme_));
     auto &candidate = *prepared->candidate_;
     candidate.model_values_ = MergedModels(values);
-    prepared->source_ = this;
-    prepared->lifetime_ = region_lifetime_;
-    prepared->pending_.push_back({root_.get(), {}, nullptr, 1});
+    prepared->pending_.push_back({root_->id, {}, {}, 1});
+    // Reserve final slots before constructing replacement nodes. Concurrent
+    // candidates may use the same slots, but have distinct reserved generations.
+    std::vector<bool> available(nodes_.size());
+    for (std::size_t index = 0; index < nodes_.size(); ++index) {
+        available[index] = !nodes_[index];
+    }
+    std::vector<Node *> removed;
+    for (const auto &name : names) {
+        for (const auto &child : regions_.at(name)->children) {
+            CollectNodes(*child, removed);
+        }
+    }
+    for (const auto *node : removed) {
+        available[node->id.index] = true;
+    }
+    for (std::size_t index = 0; index < available.size(); ++index) {
+        if (available[index]) {
+            prepared->available_slots_.push_back(static_cast<std::uint32_t>(index));
+        }
+    }
+    prepared->next_slot_ = static_cast<std::uint32_t>(nodes_.size());
     if (scene_detail::ValidSize(viewport_)) {
         candidate.SetViewport(viewport_);
     }
@@ -76,13 +111,19 @@ Scene::PrepareRegions(std::span<const RegionUpdate> updates, const BindingValues
 
 PreparedRegionTransaction::PreparedRegionTransaction() = default;
 
-bool PreparedRegionTransaction::Advance(std::size_t max_nodes,
-                                        std::chrono::steady_clock::time_point deadline)
+bool Scene::AdvanceRegions(PreparedRegionTransaction &transaction, std::size_t max_nodes,
+                           std::chrono::steady_clock::time_point deadline)
 {
-    if (!max_nodes || !candidate_ || failed_ || lifetime_.expired() ||
-        source_->transaction_revision_ != revision_) {
-        throw std::logic_error("Stale or consumed region preparation");
+    if (!max_nodes || !IsCurrent(transaction) ||
+        transaction.state_ == RegionPreparationState::Failed || transaction.Consumed()) {
+        throw std::logic_error("Stale, failed or consumed region preparation");
     }
+    if (transaction.Ready()) {
+        return true;
+    }
+    auto &pending_ = transaction.pending_;
+    auto &candidate_ = transaction.candidate_;
+    auto &updates_ = transaction.updates_;
     try {
         std::size_t advanced = 0;
         while (!pending_.empty() && advanced < max_nodes &&
@@ -92,137 +133,105 @@ bool PreparedRegionTransaction::Advance(std::size_t max_nodes,
             std::unique_ptr<Scene::Node> node;
             std::vector<Blueprint> children;
             RegionUpdate *replacement = nullptr;
-            if (work.source) {
-                node = source_->CopyRegionNode(*work.source, *candidate_, work.depth);
+            const auto *source = work.source ? Find(work.source) : nullptr;
+            if (work.source && !source) {
+                throw std::logic_error("Retained node identity expired");
+            }
+            if (source) {
+                node = CopyRegionNode(*source, *candidate_, work.depth);
                 const auto found =
-                    std::find_if(updates_.begin(), updates_.end(), [&work](const auto &u) {
-                        return u.region == work.source->region;
-                    });
+                    std::find_if(updates_.begin(), updates_.end(),
+                                 [source](const auto &u) { return u.region == source->region; });
                 if (found != updates_.end()) {
                     replacement = &*found;
                     node->region_mounted = true;
                 }
             } else {
                 children = std::move(work.blueprint->children);
-                node = candidate_->MakeShallowNode(std::move(*work.blueprint), work.depth);
+                node = candidate_->MakeShallowNode(std::move(*work.blueprint), work.depth,
+                                                   transaction.AllocateNodeId());
             }
             auto *raw = node.get();
-            raw->parent = work.parent;
-            if (work.parent) {
-                work.parent->children.push_back(std::move(node));
+            auto *parent = work.parent ? candidate_->Find(work.parent) : nullptr;
+            if (work.parent && !parent) {
+                throw std::logic_error("Candidate parent identity expired");
+            }
+            raw->parent = parent;
+            if (parent) {
+                parent->children.push_back(std::move(node));
             } else {
                 candidate_->root_ = std::move(node);
             }
             if (replacement) {
                 // PrepareRegions already froze this owned subtree. Submission
                 // only needs the region name, so transfer it into construction.
-                pending_.push_back({nullptr, std::move(replacement->content), raw, work.depth + 1});
-            } else if (work.source) {
-                raw->children.reserve(work.source->children.size());
-                for (auto child = work.source->children.rbegin();
-                     child != work.source->children.rend(); ++child) {
-                    pending_.push_back({child->get(), {}, raw, work.depth + 1});
+                pending_.push_back({{}, std::move(replacement->content), raw->id, work.depth + 1});
+            } else if (source) {
+                raw->children.reserve(source->children.size());
+                for (auto child = source->children.rbegin(); child != source->children.rend();
+                     ++child) {
+                    pending_.push_back({(*child)->id, {}, raw->id, work.depth + 1});
                 }
             } else {
                 raw->children.reserve(children.size());
                 for (auto child = children.rbegin(); child != children.rend(); ++child) {
-                    pending_.push_back({nullptr, std::move(*child), raw, work.depth + 1});
+                    pending_.push_back({{}, std::move(*child), raw->id, work.depth + 1});
                 }
             }
             ++advanced;
         }
-        if (pending_.empty() && !ready_) {
+        if (pending_.empty()) {
             candidate_->PrepareInteractionTree();
-            ready_ = true;
+            transaction.state_ = RegionPreparationState::Ready;
         }
-        return Ready();
+        return transaction.Ready();
     } catch (...) {
-        failed_ = true;
+        transaction.state_ = RegionPreparationState::Failed;
         throw;
     }
 }
 
-void PreparedRegionTransaction::Complete()
+bool Scene::IsCurrent(const PreparedRegionTransaction &prepared) const noexcept
 {
-    while (!Ready()) {
-        Advance(8192, std::chrono::steady_clock::time_point::max());
+    return prepared.identity_.scene == input_scene_id_ &&
+           prepared.identity_.revision == transaction_revision_;
+}
+
+contracts::NodeId PreparedRegionTransaction::AllocateNodeId()
+{
+    const auto slot = next_available_ < available_slots_.size()
+                          ? available_slots_[next_available_++]
+                          : next_slot_++;
+    if (slot >= 8192) {
+        throw std::length_error("Combined scene node slot limit");
     }
+    return {slot, identity_.node_generation};
+}
+
+RegionTransactionIdentity PreparedRegionTransaction::Identity() const noexcept
+{
+    return identity_;
+}
+
+RegionPreparationState PreparedRegionTransaction::State() const noexcept
+{
+    return state_;
 }
 
 bool PreparedRegionTransaction::Ready() const noexcept
 {
-    return candidate_ && ready_ && !failed_;
+    return state_ == RegionPreparationState::Ready;
 }
 
 std::size_t PreparedRegionTransaction::ConstructedNodes() const noexcept
 {
-    return candidate_ ? candidate_->nodes_.size() : 0;
+    return candidate_ ? candidate_->node_count_ : 0;
 }
 
 PreparedRegionTransaction::~PreparedRegionTransaction() = default;
 
-const Scene &PreparedRegionTransaction::Preview() const
-{
-    if (!Ready()) {
-        throw std::logic_error("Region preparation has been consumed");
-    }
-    return *candidate_;
-}
-
-bool PreparedRegionTransaction::PrepareLayout(const BindingValues &values, std::string *diagnostic)
-{
-    Complete();
-    (void)Preview();
-    return candidate_->ProjectPreparedLayout(values, diagnostic);
-}
-
-bool PreparedRegionTransaction::SetBinding(std::string_view name, const PropertyValue &value)
-{
-    Complete();
-    (void)Preview();
-    return candidate_->SetBinding(name, value);
-}
-
-void PreparedRegionTransaction::ResolveLayout()
-{
-    Complete();
-    (void)Preview();
-    candidate_->ResolveLayout();
-}
-
-std::optional<TextLayoutInfo>
-PreparedRegionTransaction::TextLayoutInRegion(std::string_view region) const
-{
-    return Preview().TextLayoutInRegion(region);
-}
-
-std::shared_ptr<const InputSnapshot> PreparedRegionTransaction::CaptureInputSnapshot()
-{
-    Complete();
-    (void)Preview();
-    return candidate_->CaptureInputSnapshot();
-}
-
-void PreparedRegionTransaction::ImageReady(contracts::ResourceId id, contracts::LogicalSize size)
-{
-    Complete();
-    (void)Preview();
-    candidate_->ImageReady(id, size);
-}
-
-std::set<std::uint64_t> PreparedRegionTransaction::ReferencedImages() const
-{
-    std::set<std::uint64_t> result;
-    for (const auto *node : Preview().nodes_) {
-        if (node && node->image.value) {
-            result.insert(node->image.value);
-        }
-    }
-    return result;
-}
-
 bool PreparedRegionTransaction::Consumed() const noexcept
 {
-    return !candidate_;
+    return state_ == RegionPreparationState::Consumed;
 }
 } // namespace prism::runtime

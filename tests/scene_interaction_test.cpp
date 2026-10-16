@@ -1,6 +1,7 @@
 #include "prism/contracts/events.hpp"
 #include "prism/runtime/dsl_frontend.hpp"
 #include "prism/runtime/scene.hpp"
+#include "support/region_transactions.hpp"
 
 #include <cassert>
 #include <limits>
@@ -372,7 +373,7 @@ void CheckRegionLifetime()
     const auto removed = Target(scene, {90, 20});
     Down(scene, {90, 20});
     const RegionUpdate update{"body", Action("mounted")};
-    assert(scene.MountRegions(std::span(&update, 1), {}));
+    assert(prism::tests::MountRegionsForTest(scene, std::span(&update, 1), {}));
     assert(!scene.State(removed).enabled && !scene.State(removed).captured);
     Commit(scene);
     const auto mounted = Target(scene, {90, 20});
@@ -385,7 +386,7 @@ void CheckRegionLifetime()
     Layout(retained);
     const auto stable = Target(retained, {20, 20});
     Down(retained, {20, 20});
-    assert(retained.MountRegions(std::span(&update, 1), {}));
+    assert(prism::tests::MountRegionsForTest(retained, std::span(&update, 1), {}));
     Commit(retained);
     assert(Target(retained, {20, 20}) == stable && retained.State(stable).captured);
     ExpectActivation(Up(retained, {20, 20}), stable, "retained");
@@ -393,7 +394,7 @@ void CheckRegionLifetime()
     Scene disabled(root, Shape);
     Layout(disabled);
     assert(disabled.SetEnabled(disabled.RegionId("body"), false));
-    assert(disabled.MountRegions(std::span(&update, 1), {}));
+    assert(prism::tests::MountRegionsForTest(disabled, std::span(&update, 1), {}));
     Commit(disabled);
     assert(!disabled.HitTest({90, 20}));
     assert(disabled.SetEnabled(disabled.RegionId("body"), true));

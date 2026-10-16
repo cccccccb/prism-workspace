@@ -18,20 +18,31 @@ std::unique_ptr<Scene::Node> Scene::MakeNode(Blueprint blueprint, std::size_t de
     return node;
 }
 
-std::unique_ptr<Scene::Node> Scene::MakeShallowNode(Blueprint blueprint, std::size_t depth)
+std::unique_ptr<Scene::Node> Scene::MakeShallowNode(Blueprint blueprint, std::size_t depth,
+                                                    contracts::NodeId identity)
 {
     InitializeNodeModels(blueprint);
 
     auto node = std::make_unique<Node>();
     auto descriptor = std::make_shared<NodeDescriptor>();
     node->descriptor = descriptor;
-    if (nodes_.size() >= 8192 || depth > 64) {
+    if (node_count_ >= 8192 || depth > 64) {
         throw std::length_error("Scene node limit");
     }
-    node->id = {static_cast<std::uint32_t>(nodes_.size()), 1};
+    node->id =
+        identity ? identity : contracts::NodeId{static_cast<std::uint32_t>(nodes_.size()), 1};
+    if (node->id.index >= 8192) {
+        throw std::length_error("Scene node slot limit");
+    }
     Node *raw = node.get();
-    nodes_.push_back(raw);
-    node_generations_.push_back(1);
+    if (node->id.index >= nodes_.size()) {
+        nodes_.resize(node->id.index + 1);
+    }
+    if (nodes_[node->id.index]) {
+        throw std::logic_error("Duplicate scene node identity");
+    }
+    nodes_[node->id.index] = raw;
+    ++node_count_;
     if (blueprint.kind < Kind::Row || blueprint.kind > Kind::Tooltip) {
         throw std::invalid_argument("Invalid Blueprint node kind");
     }

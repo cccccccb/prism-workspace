@@ -337,7 +337,8 @@ runtime::UiInstallState ClientApplication::AdvanceUiInstall(const runtime::Bindi
                 return runtime::UiInstallState::Pending;
             }
             const auto before = stage.region_preparation->ConstructedNodes();
-            const bool ready = stage.region_preparation->Advance(
+            const bool ready = app.scene->AdvanceRegions(
+                *stage.region_preparation,
                 app.config.install_limits.nodes_per_turn - app.owner_turn_nodes, deadline);
             const auto constructed = stage.region_preparation->ConstructedNodes() - before;
             app.owner_turn_nodes += constructed;
@@ -389,7 +390,7 @@ runtime::UiInstallState ClientApplication::AdvanceUiInstall(const runtime::Bindi
                 const contracts::LogicalSize size{static_cast<double>(image->width),
                                                   static_cast<double>(image->height)};
                 if (stage.regions) {
-                    stage.region_preparation->ImageReady(id, size);
+                    stage.region_preparation->ImageReady(*app.scene, id, size);
                 } else {
                     stage.scene->ImageReady(id, size);
                 }

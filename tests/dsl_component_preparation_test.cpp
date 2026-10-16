@@ -5,6 +5,7 @@
 #include "prism/runtime/region_transaction.hpp"
 #include "prism/runtime/scene_construction.hpp"
 #include "prism/runtime/scene_snapshot.hpp"
+#include "support/region_transactions.hpp"
 #include <algorithm>
 #include <chrono>
 #include <type_traits>
@@ -213,21 +214,21 @@ component Limit(unused:E.Small) { U.Card { U.Text("Limited") } }
 export document Main(width:C.Number=10) { Limit($width) })",
                                                Catalog()));
     RegionUpdate update{"body", limited};
-    assert(scene.MountRegions(std::span(&update, 1), {}));
+    assert(prism::tests::MountRegionsForTest(scene, std::span(&update, 1), {}));
     assert(scene.SetBinding("width", 20.0));
     assert(!scene.SetBinding("width", 40.0));
     const auto revision = scene.TransactionRevision();
     // Replacing can remove a constraint; the current model remains authoritative.
     update.content =
         LinkComponent(Prepare(R"(export document Main(width:C.Number=10) { U.Text("Broad") })"));
-    assert(scene.ReplaceRegions(std::span(&update, 1), {}));
+    assert(prism::tests::ReplaceRegionsForTest(scene, std::span(&update, 1), {}));
     assert(scene.SetBinding("width", 40.0));
     assert(scene.TransactionRevision() > revision);
     assert(!scene.AcceptsBinding("missing", 1.0));
     update.content = limited;
-    assert(!scene.ReplaceRegions(std::span(&update, 1), {}));
+    assert(!prism::tests::ReplaceRegionsForTest(scene, std::span(&update, 1), {}));
     assert(scene.AcceptsBinding("width", 100.0));
-    assert(scene.ReplaceRegions(std::span(&update, 1), {{"width", 25.0}}));
+    assert(prism::tests::ReplaceRegionsForTest(scene, std::span(&update, 1), {{"width", 25.0}}));
     auto prepared = scene.PrepareRegions(std::span(&update, 1), {}, true);
     assert(scene.SetBinding("width", 20.0));
     assert(!scene.CommitRegions(*prepared, {}));
