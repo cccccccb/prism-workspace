@@ -72,6 +72,7 @@ Skill 与参考资料只有一份正文，统一在仓库维护。人和 AI 使�
 | Host局部重放与共享准备 | [HOST_REPLAY_PREPARATION](HOST_REPLAY_PREPARATION.md)（67/67、12会话；发令8160→3770，生产CPU仅−1.17%；小动画帧准备与上游展开待优化） |
 | Host不可变内容与快照复制优化 | [HOST_CONTENT_PREPARATION](HOST_CONTENT_PREPARATION.md)（69/69、9会话；生产CPU−6.99%、UI−7.38%；同步反馈54.6ms及整树快照仍待架构优化） |
 | Host区域事务阶段细化 | [HOST_TRANSACTION_PHASES](HOST_TRANSACTION_PHASES.md)（69/69、9会话；重复Blueprint复制移除但无净提速，保留节点克隆/候选校验/同步回收为下一步重点） |
+| Host候选布局复用 | [HOST_LAYOUT_REUSE](HOST_LAYOUT_REUSE.md)（69/69、9会话；生产UI CPU−4.43%、进程−2.57%；保留节点克隆与同步回收仍待架构优化） |
 
 修改某项通用能力时，同时更新对应契约、Skill 中受影响的指南和相关示例，避免应用
 作者依赖过期属性或测试结论。
