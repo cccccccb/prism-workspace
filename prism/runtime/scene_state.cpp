@@ -1,5 +1,6 @@
 #include "prism/runtime/scene_snapshot.hpp"
 #include "prism/runtime/theme_tokens.hpp"
+#include "scene_global_validation_p.hpp"
 #include "scene_p.hpp"
 #include <new>
 #include <stdexcept>
@@ -156,8 +157,9 @@ void Scene::BindInteractionNode(const Node &node, const Node *&owner, bool &deco
 
 void Scene::PrepareInteractionTree()
 {
-    ValidatePopupTree();
-    ValidateTooltipTree();
+    GlobalValidation validation;
+    while (!AdvanceGlobalValidation(validation)) {
+    }
     ValidateScrollTree(*root_);
     ValidateSliderTree(*root_);
     ValidateChoiceTree(*root_);

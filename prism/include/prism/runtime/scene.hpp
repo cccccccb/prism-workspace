@@ -470,9 +470,12 @@ private:
     bool ValidSliderAssignment(const Node &, DslProperty, const PropertyValue &) const;
     void ValidateSliderNode(const Node &node) const;
     void ValidateSliderTree(const Node &node) const;
-    void ValidatePopupTree() const;
+    struct GlobalValidation;
+    bool AdvanceGlobalValidation(GlobalValidation &) const;
+    void ValidatePopupNode(const Node &, GlobalValidation &) const;
+    void ValidateTooltipNode(const Node &, GlobalValidation &) const;
     void ValidateTooltipTree() const;
-    void ValidateTooltipContents(const Node &, std::size_t &, bool tooltip_root = false) const;
+    void ValidateTooltipContentNode(const Node &, std::size_t &, bool tooltip_root) const;
     void ObserveTooltipInput(const contracts::WindowEvent &,
                              const std::shared_ptr<const InputSnapshot> &, bool);
     void InvalidateTooltipGeometry() noexcept;
@@ -485,7 +488,7 @@ private:
     bool HandlePopupActivation(const Activation &, std::uint64_t seat);
     bool BackPopup();
     bool HandleMenuKey(const contracts::KeyEvent &, const InputSnapshot *, bool);
-    void ValidateMenuTree() const;
+
     bool InPopupScope(const Node &) const;
     void ValidateScrollNode(const Node &node) const;
     void ValidateScrollTree(const Node &node) const;

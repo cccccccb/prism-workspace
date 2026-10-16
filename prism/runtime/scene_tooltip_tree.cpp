@@ -1,3 +1,4 @@
+#include "scene_global_validation_p.hpp"
 #include "scene_p.hpp"
 #include "tooltip_validation_p.hpp"
 
@@ -24,8 +25,8 @@ template <typename Node> bool DynamicProperty(const Node &node, DslProperty id)
 
 } // namespace
 
-void Scene::ValidateTooltipContents(const Node &node, std::size_t &text_bytes,
-                                    bool tooltip_root) const
+void Scene::ValidateTooltipContentNode(const Node &node, std::size_t &text_bytes,
+                                       bool tooltip_root) const
 {
     if ((!tooltip_root && !IsTooltipContentKind(node.Content().kind)) ||
         !node.Content().region.empty() || node.Content().gesture || node.Content().contour_source ||
@@ -38,70 +39,50 @@ void Scene::ValidateTooltipContents(const Node &node, std::size_t &text_bytes,
     if (!ValidTooltipText(node.Content().text) || text_bytes > kMaxTooltipTextBytes) {
         throw std::invalid_argument("Tooltip text requires at most 256 bytes of valid UTF-8");
     }
-    for (const auto &child : Children(node)) {
-        ValidateTooltipContents(*child, text_bytes);
-    }
 }
 
 void Scene::ValidateTooltipTree() const
 {
-    std::set<std::string> anchors;
-    bool floating = false;
-    for (const auto &child : Children(*root_)) {
-        if (IsFloatingKind(child->Content().kind)) {
-            floating = true;
-        } else if (floating) {
-            throw std::invalid_argument("Floating declarations must follow root content");
-        }
+    GlobalValidation state;
+    state.popups = false;
+    while (!AdvanceGlobalValidation(state)) {
     }
-    for (const auto *node : nodes_) {
-        if (!node) {
-            continue;
-        }
-        if (node->Content().kind != Kind::Tooltip) {
-            if (!node->Content().tooltip_for.empty() ||
-                node->Content().authored.Values().contains(DslProperty::TooltipFor) ||
-                node->Content().authored.Values().contains(DslProperty::TooltipDelayMs) ||
-                DynamicProperty(*node, DslProperty::TooltipFor) ||
-                DynamicProperty(*node, DslProperty::TooltipDelayMs)) {
-                throw std::invalid_argument("Tooltip properties belong to Tooltip");
-            }
-            continue;
-        }
-        if (Parent(*node) != root_ ||
-            !ValidPropertyValue(DslProperty::TooltipFor, node->Content().tooltip_for) ||
-            !anchors.insert(node->Content().tooltip_for).second ||
-            node->Content().style.width <= 0 || node->Content().style.height <= 0 ||
-            DynamicProperty(*node, DslProperty::TooltipFor)) {
-            throw std::invalid_argument(
-                "Tooltip requires a unique literal anchor and explicit size");
-        }
+}
 
-        std::size_t matches{};
-        for (const auto *anchor : nodes_) {
-            if (!anchor || anchor->Content().action != node->Content().tooltip_for) {
-                continue;
-            }
-            if (DynamicProperty(*anchor, DslProperty::Action) ||
-                IsFloatingKind(anchor->Content().kind) || IsChoiceGroup(anchor->Content().kind) ||
-                anchor->Content().kind == Kind::ScrollView) {
-                throw std::invalid_argument("Tooltip anchor must be a fixed action target");
-            }
-            for (auto *parent = anchor; parent; parent = Parent(*parent)) {
-                if (IsFloatingKind(parent->Content().kind) ||
-                    parent->Content().kind == Kind::Visual) {
-                    throw std::invalid_argument(
-                        "Tooltip anchor must belong to normal Scene content");
-                }
-            }
-            ++matches;
+void Scene::ValidateTooltipNode(const Node &value, GlobalValidation &state) const
+{
+    const auto *node = &value;
+    if (node->Content().kind != Kind::Tooltip) {
+        if (!node->Content().tooltip_for.empty() ||
+            node->Content().authored.Values().contains(DslProperty::TooltipFor) ||
+            node->Content().authored.Values().contains(DslProperty::TooltipDelayMs) ||
+            DynamicProperty(*node, DslProperty::TooltipFor) ||
+            DynamicProperty(*node, DslProperty::TooltipDelayMs)) {
+            throw std::invalid_argument("Tooltip properties belong to Tooltip");
         }
-        if (matches != 1) {
-            throw std::invalid_argument("Tooltip anchor action must resolve exactly once");
-        }
+        return;
+    }
+    if (Parent(*node) != root_ ||
+        !ValidPropertyValue(DslProperty::TooltipFor, node->Content().tooltip_for) ||
+        !state.tooltip_anchors.insert(node->Content().tooltip_for).second ||
+        node->Content().style.width <= 0 || node->Content().style.height <= 0 ||
+        DynamicProperty(*node, DslProperty::TooltipFor)) {
+        throw std::invalid_argument("Tooltip requires a unique literal anchor and explicit size");
+    }
 
-        std::size_t text_bytes{};
-        ValidateTooltipContents(*node, text_bytes, true);
+    const auto found = state.actions.find(node->Content().tooltip_for);
+    if (found == state.actions.end() || found->second.count != 1) {
+        throw std::invalid_argument("Tooltip anchor action must resolve exactly once");
+    }
+    const auto *anchor = Find(found->second.node);
+    if (DynamicProperty(*anchor, DslProperty::Action) || IsFloatingKind(anchor->Content().kind) ||
+        IsChoiceGroup(anchor->Content().kind) || anchor->Content().kind == Kind::ScrollView) {
+        throw std::invalid_argument("Tooltip anchor must be a fixed action target");
+    }
+    for (auto *parent = anchor; parent; parent = Parent(*parent)) {
+        if (IsFloatingKind(parent->Content().kind) || parent->Content().kind == Kind::Visual) {
+            throw std::invalid_argument("Tooltip anchor must belong to normal Scene content");
+        }
     }
 }
 } // namespace prism::runtime

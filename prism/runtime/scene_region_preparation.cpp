@@ -1,4 +1,5 @@
 #include "prism/runtime/region_transaction.hpp"
+#include "scene_global_validation_p.hpp"
 #include "scene_p.hpp"
 #include <stdexcept>
 
@@ -227,16 +228,13 @@ bool Scene::AdvanceRegionValidation(PreparedRegionTransaction &transaction)
     using Phase = PreparedRegionTransaction::ValidationPhase;
     auto &phase = transaction.validation_phase_;
     auto &cursor = transaction.validation_cursor_;
-    // Cross-node validators still require separate resumable graph/index work.
-    // Keep them explicit rather than hiding them inside the last node step.
-    if (phase == Phase::Popup) {
-        ValidatePopupTree();
-        phase = Phase::Tooltip;
-        return false;
-    }
-    if (phase == Phase::Tooltip) {
-        ValidateTooltipTree();
-        phase = Phase::Scroll;
+    if (phase == Phase::Global) {
+        if (!transaction.global_validation_) {
+            transaction.global_validation_ = std::make_unique<GlobalValidation>();
+        }
+        if (AdvanceGlobalValidation(*transaction.global_validation_)) {
+            phase = Phase::Scroll;
+        }
         return false;
     }
     if (cursor == transaction.validation_order_.size()) {
@@ -288,8 +286,7 @@ bool Scene::AdvanceRegionValidation(PreparedRegionTransaction &transaction)
             ResolveNodeStateTargets(*EditNode(id), transaction.validation_time_, false);
         }
         break;
-    case Phase::Popup:
-    case Phase::Tooltip:
+    case Phase::Global:
         throw std::logic_error("Invalid region validation phase");
     }
     ++cursor;

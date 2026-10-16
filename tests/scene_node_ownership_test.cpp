@@ -1,3 +1,4 @@
+#include "../prism/runtime/scene_global_validation_p.hpp"
 #include "../prism/runtime/scene_p.hpp"
 #include "../prism/runtime/scene_region_p.hpp"
 #include "../prism/runtime/scene_text_preparation_p.hpp"
@@ -455,7 +456,7 @@ void CheckResumableRegionValidation()
     while (prepared->ConstructedNodes() < 12) {
         assert(!scene.AdvanceRegions(*prepared, 1, forever));
     }
-    assert(!prepared->Ready() && prepared->validation_phase_ == Phase::Popup);
+    assert(!prepared->Ready() && prepared->validation_phase_ == Phase::Global);
     assert(!scene.CommitRegions(*prepared, {}));
     bool rejected = false;
     try {
@@ -464,9 +465,14 @@ void CheckResumableRegionValidation()
         rejected = true;
     }
     assert(rejected);
-    assert(!scene.AdvanceRegions(*prepared, 1, forever));
-    assert(prepared->validation_phase_ == Phase::Tooltip);
-    assert(!scene.AdvanceRegions(*prepared, 1, forever));
+    std::size_t global_steps = 0;
+    while (prepared->validation_phase_ == Phase::Global) {
+        assert(!scene.AdvanceRegions(*prepared, 1, std::chrono::steady_clock::now()));
+        assert(!scene.AdvanceRegions(*prepared, 1, forever));
+        assert(prepared->ConstructedNodes() == 12);
+        assert(++global_steps < 200);
+    }
+    assert(global_steps > 12);
     assert(prepared->validation_phase_ == Phase::Scroll);
     std::size_t calls = 0;
     while (!prepared->Ready()) {
@@ -485,6 +491,143 @@ void CheckResumableRegionValidation()
     assert(calls == 6 * 13); // Six node passes, each with its own phase boundary.
     assert(scene.CommitRegions(*prepared, {}));
     CheckStorage(scene);
+}
+
+Blueprint FloatingValidationTree()
+{
+    auto root = Root();
+    auto trigger = Box();
+    trigger.properties.push_back({DslProperty::Action, std::string("menu")});
+    root.children.push_back(trigger);
+    trigger.properties.back().value = std::string("tip");
+    root.children.push_back(trigger);
+    trigger.properties.back().value = std::string("popup");
+    root.children.push_back(trigger);
+
+    auto menu = Box();
+    menu.kind = Kind::Menu;
+    menu.properties.push_back({DslProperty::PopupFor, std::string("menu")});
+    auto item = Box();
+    item.kind = Kind::MenuItem;
+    item.properties.push_back({DslProperty::Action, std::string("sub")});
+    menu.children.push_back(item);
+    auto first_back = Box();
+    first_back.kind = Kind::MenuBack;
+    menu.children.push_back(first_back);
+    root.children.push_back(menu);
+    menu.properties.back().value = std::string("sub");
+    menu.children.clear();
+    auto back = Box();
+    back.kind = Kind::MenuBack;
+    menu.children.push_back(back);
+    root.children.push_back(menu);
+
+    auto popup = Box();
+    popup.kind = Kind::Popup;
+    popup.properties.push_back({DslProperty::PopupFor, std::string("popup")});
+    root.children.push_back(popup);
+    auto tip = Box();
+    tip.kind = Kind::Tooltip;
+    tip.properties.push_back({DslProperty::TooltipFor, std::string("tip")});
+    Blueprint text;
+    text.kind = Kind::Text;
+    text.properties.push_back({DslProperty::Text, std::string(100, 'a')});
+    tip.children = {text, text};
+    root.children.push_back(tip);
+    return root;
+}
+
+void CheckGlobalValidationBudgets()
+{
+    Scene scene(FloatingValidationTree(), Shape);
+    const RegionUpdate update{"slot", Box("payload", 16)};
+    auto prepared = scene.PrepareRegions(std::span(&update, 1), {}, true);
+    const auto forever = std::chrono::steady_clock::time_point::max();
+    using Phase = Scene::GlobalValidation::Phase;
+    std::set<Phase> visited;
+    std::size_t steps{};
+    while (!prepared->Ready()) {
+        if (prepared->global_validation_) {
+            const auto &state = *prepared->global_validation_;
+            visited.insert(state.phase);
+            const auto phase = state.phase;
+            const auto cursor = state.cursor;
+            const auto path_size = state.graph_path.size();
+            assert(!scene.AdvanceRegions(*prepared, 1, std::chrono::steady_clock::now()));
+            assert(state.phase == phase && state.cursor == cursor &&
+                   state.graph_path.size() == path_size);
+        }
+        scene.AdvanceRegions(*prepared, 1, forever);
+        assert(++steps < 2000);
+    }
+    assert(visited.size() == 8);
+    assert(scene.CommitRegions(*prepared, {}));
+    CheckStorage(scene);
+
+    auto cancelled = scene.PrepareRegions(std::span(&update, 1), {}, true);
+    while (!cancelled->global_validation_ ||
+           cancelled->global_validation_->phase != Phase::MenuGraph ||
+           cancelled->global_validation_->graph_path.empty()) {
+        assert(!scene.AdvanceRegions(*cancelled, 1, forever));
+    }
+    std::weak_ptr<const NodeDescriptor> discarded =
+        cancelled->candidate_->Find(cancelled->candidate_->RegionId("payload"))
+            ->Content()
+            .descriptor;
+    cancelled.reset();
+    assert(discarded.expired());
+    CheckStorage(scene);
+}
+
+void CheckGlobalValidationFailures()
+{
+    // Mutate the unpublished test candidate before indexing, so both synchronous
+    // and budgeted validators see identical malformed content without UI policy
+    // setters rejecting the fixture before validation is reached.
+    for (unsigned failure = 0; failure < 6; ++failure) {
+        Scene scene(FloatingValidationTree(), Shape);
+        const RegionUpdate update{"slot", Box("payload")};
+        auto prepared = scene.PrepareRegions(std::span(&update, 1), {}, true);
+        const auto forever = std::chrono::steady_clock::time_point::max();
+        while (prepared->ConstructedNodes() < scene.node_count_ - 3 + 1) {
+            assert(!scene.AdvanceRegions(*prepared, 1, forever));
+        }
+        auto &candidate = *prepared->candidate_;
+        for (const auto *node : candidate.nodes_) {
+            if (!node) {
+                continue;
+            }
+            const auto &content = node->Content();
+            if (failure == 0 && content.action == "tip") {
+                candidate.EditNode(node->id)->EditContent().action = "menu";
+            } else if (failure == 1 && content.kind == Kind::MenuBack) {
+                candidate.EditNode(node->id)->EditContent().kind = Kind::Box;
+            } else if (failure == 2 && content.kind == Kind::Menu) {
+                candidate.EditNode(node->id)->EditContent().popup_for = "sub";
+            } else if (failure == 3 && content.kind == Kind::Text) {
+                candidate.EditNode(node->id)->EditContent().text = std::string(200, 'a');
+            } else if (failure == 4 && content.kind == Kind::Text) {
+                candidate.EditNode(node->id)->EditContent().action = "forbidden";
+            } else if (failure == 5 && content.kind == Kind::Tooltip) {
+                candidate.EditNode(node->id)->EditContent().tooltip_for = "missing";
+            }
+        }
+        bool sync_failed = false;
+        try {
+            candidate.PrepareInteractionTree();
+        } catch (const std::invalid_argument &) {
+            sync_failed = true;
+        }
+        assert(sync_failed);
+        bool staged_failed = false;
+        try {
+            tests::FinishRegionPreparation(scene, *prepared);
+        } catch (const std::invalid_argument &) {
+            staged_failed = true;
+        }
+        assert(staged_failed && prepared->State() == RegionPreparationState::Failed);
+        assert(!scene.CommitRegions(*prepared, {}) && !scene.RegionId("payload"));
+    }
 }
 
 void CheckValidationFailureAndCancellation()
@@ -879,6 +1022,8 @@ int main()
     CheckRecordTableIsolation();
     CheckDemandDrivenNodes();
     CheckResumableRegionValidation();
+    CheckGlobalValidationBudgets();
+    CheckGlobalValidationFailures();
     CheckValidationFailureAndCancellation();
     CheckLayoutWritebackIsolation();
     CheckResolvedCandidateKeepsUnchangedNodes();

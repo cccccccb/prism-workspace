@@ -3,59 +3,6 @@
 #include <stdexcept>
 
 namespace prism::runtime {
-void Scene::ValidateMenuTree() const
-{
-    for (const auto *node : nodes_) {
-        if (!node) {
-            continue;
-        }
-        if (IsMenuRow(node->Content().kind)) {
-            auto *owner = Parent(*node);
-            while (owner && !IsPopupKind(owner->Content().kind)) {
-                owner = Parent(*owner);
-            }
-            if (!owner || owner->Content().kind != Kind::Menu ||
-                (node->Content().kind == Kind::MenuItem && node->Content().action.empty()) ||
-                (node->Content().kind == Kind::MenuBack && !node->Content().action.empty())) {
-                throw std::invalid_argument("Menu rows require a Menu and a valid command role");
-            }
-        }
-        if (node->Content().kind != Kind::Menu) {
-            continue;
-        }
-        std::set<const Node *> path;
-        const Node *current = node;
-        while (current) {
-            if (!path.insert(current).second) {
-                throw std::invalid_argument("Menu anchor graph cannot contain cycles");
-            }
-            const Node *trigger = nullptr;
-            for (const auto *candidate : nodes_) {
-                if (candidate && candidate->Content().action == current->Content().popup_for) {
-                    trigger = candidate;
-                }
-            }
-            auto *owner = trigger ? Parent(*trigger) : nullptr;
-            while (owner && !IsPopupKind(owner->Content().kind)) {
-                owner = Parent(*owner);
-            }
-            if (owner) {
-                bool back = false;
-                for (const auto *candidate : nodes_) {
-                    if (candidate && candidate->Content().kind == Kind::MenuBack &&
-                        DescendantOf(candidate, *current)) {
-                        back = true;
-                    }
-                }
-                if (!back) {
-                    throw std::invalid_argument("Submenu needs an explicit MenuBack entry");
-                }
-            }
-            current = owner;
-        }
-    }
-}
-
 bool Scene::BackPopup()
 {
     if (popup_stack_.size() <= 1) {

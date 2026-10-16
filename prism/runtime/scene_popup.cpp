@@ -1,66 +1,48 @@
+#include "scene_global_validation_p.hpp"
 #include "scene_p.hpp"
 
 #include <stdexcept>
 
 namespace prism::runtime {
-void Scene::ValidatePopupTree() const
+void Scene::ValidatePopupNode(const Node &value, GlobalValidation &state) const
 {
-    ValidateMenuTree();
-    bool declarations = false;
-    std::set<std::string> anchors;
-    for (const auto &child : Children(*root_)) {
-        if (IsFloatingKind(child->Content().kind)) {
-            declarations = true;
-        } else if (declarations) {
-            throw std::invalid_argument("Popup declarations must follow root content");
+    const auto *node = &value;
+    if (!IsPopupKind(node->Content().kind)) {
+        if (!node->Content().popup_for.empty()) {
+            throw std::invalid_argument("popupFor belongs to Popup");
+        }
+        return;
+    }
+    if (Parent(*node) != root_ || node->Content().popup_for.empty() ||
+        !state.popup_anchors.insert(node->Content().popup_for).second ||
+        node->Content().style.width <= 0 || node->Content().style.height <= 0 ||
+        !node->Content().action.empty() || !node->Content().region.empty()) {
+        throw std::invalid_argument("Popup requires a unique anchor action and explicit size");
+    }
+    for (const auto &binding : node->Content().descriptor->bindings) {
+        if (binding.target == DslProperty::PopupFor) {
+            throw std::invalid_argument("Popup anchor identity must be literal");
         }
     }
-    for (const auto *node : nodes_) {
-        if (!node) {
-            continue;
+    for (const auto &ref : node->Content().authored.ThemeRefs()) {
+        if (ref.target == DslProperty::PopupFor) {
+            throw std::invalid_argument("Popup anchor identity cannot be themed");
         }
-        if (!IsPopupKind(node->Content().kind)) {
-            if (!node->Content().popup_for.empty()) {
-                throw std::invalid_argument("popupFor belongs to Popup");
-            }
-            continue;
+    }
+    const auto found = state.actions.find(node->Content().popup_for);
+    if (found == state.actions.end() || found->second.count != 1) {
+        throw std::invalid_argument("Popup trigger action must resolve exactly once");
+    }
+    const auto *anchor = Find(found->second.node);
+    for (auto *parent = anchor; parent; parent = Parent(*parent)) {
+        if (parent->Content().kind == Kind::Visual ||
+            (IsPopupKind(parent->Content().kind) &&
+             (parent->Content().kind != Kind::Menu || node->Content().kind != Kind::Menu))) {
+            throw std::invalid_argument("Nested popup anchors are not supported yet");
         }
-        if (Parent(*node) != root_ || node->Content().popup_for.empty() ||
-            !anchors.insert(node->Content().popup_for).second || node->Content().style.width <= 0 ||
-            node->Content().style.height <= 0 || !node->Content().action.empty() ||
-            !node->Content().region.empty()) {
-            throw std::invalid_argument("Popup requires a unique anchor action and explicit size");
-        }
-        for (const auto &binding : node->Content().descriptor->bindings) {
-            if (binding.target == DslProperty::PopupFor) {
-                throw std::invalid_argument("Popup anchor identity must be literal");
-            }
-        }
-        for (const auto &ref : node->Content().authored.ThemeRefs()) {
-            if (ref.target == DslProperty::PopupFor) {
-                throw std::invalid_argument("Popup anchor identity cannot be themed");
-            }
-        }
-        std::size_t matches = 0;
-        for (const auto *anchor : nodes_) {
-            if (!anchor || anchor->Content().action != node->Content().popup_for) {
-                continue;
-            }
-            for (auto *parent = anchor; parent; parent = Parent(*parent)) {
-                if (parent->Content().kind == Kind::Visual ||
-                    (IsPopupKind(parent->Content().kind) && (parent->Content().kind != Kind::Menu ||
-                                                             node->Content().kind != Kind::Menu))) {
-                    throw std::invalid_argument("Nested popup anchors are not supported yet");
-                }
-            }
-            if (IsControlTarget(anchor->Content().kind)) {
-                throw std::invalid_argument("Popup trigger must be an action target");
-            }
-            ++matches;
-        }
-        if (matches != 1) {
-            throw std::invalid_argument("Popup trigger action must resolve exactly once");
-        }
+    }
+    if (IsControlTarget(anchor->Content().kind)) {
+        throw std::invalid_argument("Popup trigger must be an action target");
     }
 }
 
