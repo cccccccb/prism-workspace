@@ -1,0 +1,132 @@
+#include "../prism/runtime/scene_p.hpp"
+#include "prism/runtime/region_transaction.hpp"
+#include "support/region_transactions.hpp"
+#include <cassert>
+#include <chrono>
+#include <set>
+
+using namespace prism;
+using namespace prism::runtime;
+
+namespace {
+ShapedText Shape(std::string_view text, double size)
+{
+    return {{}, text.size() * size / 2, size};
+}
+
+Blueprint Box(std::string region = {}, std::size_t children = 0)
+{
+    Blueprint box;
+    box.region = std::move(region);
+    box.properties = {{DslProperty::Width, 100.0}, {DslProperty::Height, 60.0}};
+    box.children.resize(children);
+    return box;
+}
+
+Blueprint Root()
+{
+    auto root = Box();
+    root.children = {Box("retained"), Box("slot", 3)};
+    return root;
+}
+
+void CheckSubtree(const Scene &scene, const Scene::Node &node, std::set<std::uint32_t> &seen)
+{
+    assert(seen.insert(node.id.index).second);
+    assert(scene.nodes_.at(node.id.index) == &node);
+    assert(scene.node_owners_.at(node.id.index).get() == &node);
+    for (const auto *child : node.children) {
+        assert(child->parent == &node);
+        CheckSubtree(scene, *child, seen);
+    }
+}
+
+void CheckStorage(const Scene &scene)
+{
+    std::set<std::uint32_t> seen;
+    CheckSubtree(scene, *scene.root_, seen);
+    assert(seen.size() == scene.node_count_);
+    assert(scene.nodes_.size() == scene.node_owners_.size());
+    for (std::size_t slot = 0; slot < scene.nodes_.size(); ++slot) {
+        assert(scene.nodes_[slot] == scene.node_owners_[slot].get());
+        assert(bool(scene.nodes_[slot]) == seen.contains(slot));
+    }
+}
+
+void CheckIndependentLifetime()
+{
+    auto scene = std::make_unique<Scene>(Root(), Shape);
+    CheckStorage(*scene);
+    const auto child = scene->RegionId("slot");
+    std::weak_ptr<const NodeDescriptor> descriptor = scene->Find(child)->descriptor;
+    const auto root_slot = scene->RootId().index;
+    scene->root_ = nullptr;
+    scene->nodes_[root_slot] = nullptr;
+    scene->node_owners_[root_slot].reset();
+    // Removing a topology parent no longer recursively destroys its children.
+    assert(!descriptor.expired() && scene->Find(child));
+    scene.reset();
+    assert(descriptor.expired());
+}
+
+void CheckPublicationAndCancellation()
+{
+    Scene scene(Root(), Shape);
+    const auto retained = scene.RegionId("retained");
+    const auto *retained_address = scene.Find(retained);
+    for (const auto count : {20U, 1U, 40U, 0U, 7U}) {
+        CheckStorage(scene);
+        const auto *old = scene.Find(scene.RegionId("slot"))->children.front();
+        std::weak_ptr<const NodeDescriptor> removed = old->descriptor;
+        const RegionUpdate update{"slot", Box("payload", count)};
+        auto winner = tests::PrepareReadyForTest(scene, std::span(&update, 1), {}, true);
+        auto loser = tests::PrepareReadyForTest(scene, std::span(&update, 1), {}, true);
+        CheckStorage(*winner->candidate_);
+        CheckStorage(*loser->candidate_);
+        const auto next = winner->RegionId("payload");
+        const auto losing = loser->RegionId("payload");
+        const auto *next_address = winner->candidate_->Find(next);
+        std::weak_ptr<const NodeDescriptor> cancelled = loser->candidate_->Find(losing)->descriptor;
+        assert(scene.CommitRegions(*winner, {}));
+        CheckStorage(scene);
+        assert(scene.Find(retained) == retained_address);
+        assert(scene.Find(next) == next_address);
+        assert(removed.expired());
+        assert(!scene.CommitRegions(*loser, {}));
+        loser.reset();
+        assert(cancelled.expired());
+        assert(scene.Find(next) == next_address);
+    }
+}
+
+void CheckFailedPartialPreparation()
+{
+    Scene scene(Root(), Shape);
+    auto content = Box("payload", 1);
+    content.children.front().properties.push_back({DslProperty::Width, -1.0});
+    const RegionUpdate update{"slot", std::move(content)};
+    auto pending = scene.PrepareRegions(std::span(&update, 1), {}, true);
+    const auto deadline = std::chrono::steady_clock::time_point::max();
+    assert(!scene.AdvanceRegions(*pending, 4, deadline));
+    const auto payload = pending->candidate_->RegionId("payload");
+    assert(payload);
+    std::weak_ptr<const NodeDescriptor> staged = pending->candidate_->Find(payload)->descriptor;
+    bool rejected = false;
+    try {
+        scene.AdvanceRegions(*pending, 1, deadline);
+    } catch (const std::exception &) {
+        rejected = true;
+    }
+    assert(rejected && pending->State() == RegionPreparationState::Failed);
+    pending.reset();
+    assert(staged.expired());
+    CheckStorage(scene);
+}
+} // namespace
+
+int main()
+{
+    CheckIndependentLifetime();
+    CheckPublicationAndCancellation();
+    CheckFailedPartialPreparation();
+}

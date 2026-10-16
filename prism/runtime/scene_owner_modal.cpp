@@ -104,7 +104,7 @@ void Scene::RestoreOwnerModalFocus(const OwnerModalState &previous) noexcept
     // the next submitted geometry governs hover and any later keyboard input.
     const auto *region = Find(previous.return_region);
     if (region && (!IsVisible(*region) || !IsEnabled(*region))) {
-        region = root_.get();
+        region = root_;
     }
     const auto *old_root = Find(previous.root);
     contracts::NodeId fallback;

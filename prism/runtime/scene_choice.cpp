@@ -114,7 +114,7 @@ std::vector<Scene::Node *> Scene::ChoiceOptions(const Node &group, const InputSn
     std::vector<Node *> options;
     for (const auto &child : group.children) {
         if (IsInteractive(child->id) && (!submitted || IsInteractive(child->id, snapshot))) {
-            options.push_back(child.get());
+            options.push_back(child);
         }
     }
     return options;

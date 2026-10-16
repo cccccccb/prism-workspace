@@ -17,8 +17,7 @@ struct PreparedRegionTransaction::Pending {
     std::size_t depth{1};
 };
 
-std::unique_ptr<Scene::Node> Scene::CopyRegionNode(const Node &source, Scene &candidate,
-                                                   std::size_t depth) const
+Scene::Node *Scene::CopyRegionNode(const Node &source, Scene &candidate, std::size_t depth) const
 {
     if (candidate.node_count_ >= 8192 || depth > 64) {
         throw std::length_error("Combined scene node or depth limit");
@@ -47,7 +46,7 @@ std::unique_ptr<Scene::Node> Scene::CopyRegionNode(const Node &source, Scene &ca
     model.model_contract = node->descriptor->model_contract;
     candidate.InitializeNodeModels(model);
 
-    return node;
+    return candidate.AdoptNode(std::move(node));
 }
 
 std::unique_ptr<PreparedRegionTransaction>
@@ -134,7 +133,7 @@ bool Scene::AdvanceRegions(PreparedRegionTransaction &transaction, std::size_t m
                std::chrono::steady_clock::now() < deadline) {
             auto work = std::move(pending_.back());
             pending_.pop_back();
-            std::unique_ptr<Scene::Node> node;
+            Scene::Node *node{};
             std::vector<Blueprint> children;
             RegionUpdate *replacement = nullptr;
             const auto *source = work.source ? Find(work.source) : nullptr;
@@ -155,16 +154,16 @@ bool Scene::AdvanceRegions(PreparedRegionTransaction &transaction, std::size_t m
                 node = candidate_->MakeShallowNode(std::move(*work.blueprint), work.depth,
                                                    transaction.AllocateNodeId());
             }
-            auto *raw = node.get();
+            auto *raw = node;
             auto *parent = work.parent ? candidate_->Find(work.parent) : nullptr;
             if (work.parent && !parent) {
                 throw std::logic_error("Candidate parent identity expired");
             }
             raw->parent = parent;
             if (parent) {
-                parent->children.push_back(std::move(node));
+                parent->children.push_back(node);
             } else {
-                candidate_->root_ = std::move(node);
+                candidate_->root_ = node;
             }
             if (replacement) {
                 // PrepareRegions already froze this owned subtree. Submission

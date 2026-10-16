@@ -25,7 +25,7 @@ void Scene::ValidatePopupTree() const
             }
             continue;
         }
-        if (node->parent != root_.get() || node->popup_for.empty() ||
+        if (node->parent != root_ || node->popup_for.empty() ||
             !anchors.insert(node->popup_for).second || node->style.width <= 0 ||
             node->style.height <= 0 || !node->action.empty() || !node->region.empty()) {
             throw std::invalid_argument("Popup requires a unique anchor action and explicit size");
@@ -85,7 +85,7 @@ bool Scene::OpenPopup(contracts::NodeId anchor_id, std::uint64_t seat)
     for (auto &child : root_->children) {
         if (IsPopupKind(child->kind) && child->popup_for == anchor->action &&
             child->style.visible && child->style.FitsViewport(viewport_) && IsEnabled(*child)) {
-            popup = child.get();
+            popup = child;
         }
     }
     if (!popup) {

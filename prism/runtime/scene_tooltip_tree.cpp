@@ -66,7 +66,7 @@ void Scene::ValidateTooltipTree() const
             }
             continue;
         }
-        if (node->parent != root_.get() ||
+        if (node->parent != root_ ||
             !ValidPropertyValue(DslProperty::TooltipFor, node->tooltip_for) ||
             !anchors.insert(node->tooltip_for).second || node->style.width <= 0 ||
             node->style.height <= 0 || DynamicProperty(*node, DslProperty::TooltipFor)) {

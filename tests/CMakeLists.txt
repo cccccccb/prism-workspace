@@ -652,6 +652,12 @@ set_tests_properties(image_scheduler_test PROPERTIES TIMEOUT 25)
 add_executable(scene_transaction_scaling_probe probes/scene_transaction_scaling.cpp)
 target_link_libraries(scene_transaction_scaling_probe PRIVATE prism_client_scene nlohmann_json::nlohmann_json)
 
+add_executable(scene_node_ownership_test scene_node_ownership_test.cpp)
+target_link_libraries(scene_node_ownership_test PRIVATE prism_client_scene)
+target_compile_options(scene_node_ownership_test PRIVATE -UNDEBUG -fno-access-control)
+add_test(NAME scene_node_ownership_test COMMAND scene_node_ownership_test)
+set_tests_properties(scene_node_ownership_test PROPERTIES TIMEOUT 20)
+
 add_executable(scene_region_transaction_test scene_region_transaction_test.cpp)
 target_link_libraries(scene_region_transaction_test PRIVATE prism_client_scene)
 target_compile_options(scene_region_transaction_test PRIVATE -UNDEBUG)

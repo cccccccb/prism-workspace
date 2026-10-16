@@ -6,20 +6,34 @@
 #include <utility>
 
 namespace prism::runtime {
-std::unique_ptr<Scene::Node> Scene::MakeNode(Blueprint blueprint, std::size_t depth)
+Scene::Node *Scene::AdoptNode(std::unique_ptr<Node> node)
+{
+    const auto slot = node->id.index;
+    if (node_owners_.size() <= slot) {
+        node_owners_.resize(slot + 1);
+    }
+    if (node_owners_[slot]) {
+        throw std::logic_error("Duplicate node ownership slot");
+    }
+    auto *result = node.get();
+    node_owners_[slot] = std::move(node);
+    return result;
+}
+
+Scene::Node *Scene::MakeNode(Blueprint blueprint, std::size_t depth)
 {
     auto children = std::move(blueprint.children);
     auto node = MakeShallowNode(std::move(blueprint), depth);
     for (auto &child : children) {
         auto created = MakeNode(std::move(child), depth + 1);
-        created->parent = node.get();
-        node->children.push_back(std::move(created));
+        created->parent = node;
+        node->children.push_back(created);
     }
     return node;
 }
 
-std::unique_ptr<Scene::Node> Scene::MakeShallowNode(Blueprint blueprint, std::size_t depth,
-                                                    contracts::NodeId identity)
+Scene::Node *Scene::MakeShallowNode(Blueprint blueprint, std::size_t depth,
+                                    contracts::NodeId identity)
 {
     InitializeNodeModels(blueprint);
 
@@ -205,7 +219,7 @@ std::unique_ptr<Scene::Node> Scene::MakeShallowNode(Blueprint blueprint, std::si
     }
     descriptor->state_rules = std::move(blueprint.state_rules);
     PrepareNodeStates(*node);
-    return node;
+    return AdoptNode(std::move(node));
 }
 
 Blueprint Scene::CurrentBlueprint(const Node &node) const

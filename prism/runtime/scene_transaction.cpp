@@ -368,7 +368,8 @@ bool Scene::CommitRegions(PreparedRegionTransaction &prepared, const BindingValu
             ValidateCandidate(candidate, values);
         }
         for (const auto &[live, projected] : pairs) {
-            if (live->id != projected->id) {
+            if (live->id != projected->id || node_owners_.at(live->id.index).get() != live ||
+                candidate.node_owners_.at(projected->id.index).get() != projected) {
                 throw std::logic_error("Retained region identity changed");
             }
         }
@@ -404,8 +405,10 @@ bool Scene::CommitRegions(PreparedRegionTransaction &prepared, const BindingValu
             }
         }
         for (const auto &[live, projected] : pairs) {
+            node_owners_[live->id.index].swap(candidate.node_owners_[live->id.index]);
             candidate.nodes_[live->id.index] = live;
         }
+        node_owners_.swap(candidate.node_owners_);
         nodes_.swap(candidate.nodes_);
         node_count_ = candidate.node_count_;
         BindInteractionTree(*root_, nullptr, false);
@@ -430,7 +433,8 @@ bool Scene::CommitRegions(PreparedRegionTransaction &prepared, const BindingValu
         candidate.node_count_ = 0;
         candidate.bindings_.clear();
         candidate.regions_.clear();
-        candidate.root_.reset();
+        candidate.root_ = nullptr;
+        candidate.node_owners_.clear();
         candidate.render_tree_.reset();
         prepared.candidate_.reset();
         prepared.state_ = RegionPreparationState::Consumed;

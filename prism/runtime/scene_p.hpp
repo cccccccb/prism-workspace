@@ -86,7 +86,8 @@ struct Scene::Node : NodeValues {
     NodeLayoutState layout;
     Node *parent{};
     Node *state_owner{};
-    std::vector<std::unique_ptr<Node>> children;
+    // Non-owning topology links; Scene slot storage owns every node.
+    std::vector<Node *> children;
 };
 
 struct Scene::InputState {

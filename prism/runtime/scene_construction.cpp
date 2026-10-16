@@ -45,13 +45,13 @@ bool SceneConstruction::Advance(std::size_t max_nodes,
             impl_->pending.pop_back();
             auto children = std::move(current.blueprint.children);
             auto node = impl_->scene->MakeShallowNode(std::move(current.blueprint), current.depth);
-            auto *raw = node.get();
+            auto *raw = node;
             raw->parent = current.parent;
             raw->children.reserve(children.size());
             if (current.parent) {
-                current.parent->children.push_back(std::move(node));
+                current.parent->children.push_back(node);
             } else {
-                impl_->scene->root_ = std::move(node);
+                impl_->scene->root_ = node;
             }
             for (auto child = children.rbegin(); child != children.rend(); ++child) {
                 impl_->pending.push_back({std::move(*child), raw, current.depth + 1});

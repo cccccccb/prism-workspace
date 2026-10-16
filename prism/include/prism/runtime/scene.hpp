@@ -347,9 +347,9 @@ private:
 
     Scene(EmptyConstruction, ShapeText, contracts::ResourceId,
           std::optional<contracts::ThemeSnapshot>);
-    std::unique_ptr<Node> MakeNode(Blueprint blueprint, std::size_t depth = 1);
-    std::unique_ptr<Node> MakeShallowNode(Blueprint blueprint, std::size_t depth,
-                                          contracts::NodeId identity = {});
+    Node *AdoptNode(std::unique_ptr<Node>);
+    Node *MakeNode(Blueprint blueprint, std::size_t depth = 1);
+    Node *MakeShallowNode(Blueprint blueprint, std::size_t depth, contracts::NodeId identity = {});
     bool HasModel(std::string_view) const;
     bool AcceptsModel(std::string_view, const PropertyValue &) const;
     void InitializeNodeModels(Blueprint &);
@@ -369,7 +369,7 @@ private:
                            std::vector<std::pair<Node *, Node *>> &) const;
     Blueprint CurrentBlueprint(const Node &) const;
     Blueprint BuildRegionBlueprint(std::span<const RegionUpdate>, bool replacement) const;
-    std::unique_ptr<Node> CopyRegionNode(const Node &, Scene &, std::size_t depth) const;
+    Node *CopyRegionNode(const Node &, Scene &, std::size_t depth) const;
     Node *Find(contracts::NodeId id) const;
     bool IsVisible(const Node &) const;
     const PropertyDescriptor *NodeProperty(const Node &, DslProperty) const;
@@ -549,7 +549,9 @@ private:
 
     std::vector<PopupRelease> popup_releases_;
     std::optional<contracts::InputSource> popup_escape_;
-    std::unique_ptr<Node> root_;
+    Node *root_{};
+    // Node lifetime is independent of parent/child topology.
+    std::vector<std::unique_ptr<Node>> node_owners_;
     ShapeText shaper_;
     contracts::ResourceId font_{};
     contracts::LogicalSize viewport_{};
