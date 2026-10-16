@@ -199,7 +199,7 @@ bool Scene::AdvanceAnimations(std::uint64_t now)
     bool changed = false;
     for (auto it = animation_state_->tracks.begin(); it != animation_state_->tracks.end();) {
         auto &track = *it->second;
-        Node *node = Find(track.node);
+        Node *node = EditNode(track.node);
         if (!node || !IsVisible(*node)) {
             it = animation_state_->tracks.erase(it);
             continue;
@@ -274,7 +274,7 @@ void Scene::CancelAnimations() noexcept
     bool changed = false;
     for (const auto &[key, owned] : animation_state_->tracks) {
         (void)key;
-        Node *node = Find(owned->node);
+        Node *node = EditNode(owned->node);
         if (node && IsVisible(*node) &&
             owned->presented != EffectiveProperty(*node, owned->property)) {
             ++node->revision;
@@ -295,7 +295,7 @@ void Scene::CancelHiddenAnimations() noexcept
     }
 
     for (auto it = animation_state_->tracks.begin(); it != animation_state_->tracks.end();) {
-        Node *node = Find(it->second->node);
+        const Node *node = Find(it->second->node);
         if (!node || !IsVisible(*node)) {
             it = animation_state_->tracks.erase(it);
         } else {
@@ -332,7 +332,7 @@ void Scene::ReconcileCommittedAnimations(
     }
 }
 
-void Scene::DropAnimationsForNodes(const std::vector<Node *> &nodes) noexcept
+void Scene::DropAnimationsForNodes(const std::vector<const Node *> &nodes) noexcept
 {
     if (!animation_state_) {
         return;

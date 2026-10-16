@@ -268,6 +268,42 @@ TransactionView，也没有证明 CPU/RSS 的净收益；新建内容记录多�
 代码风格和差异检查通过。完整链接及 Pi 原生/像素/性能验证继续留待统一验收。当前完整 dev 输入保持原样；证据目录：
 `/home/ss/build/prism/validation/host-content-overlay-20261016`。
 
+### Scene 解析上下文与只读访问边界
+
+基线 `host-scene-view-baseline-20261016` 保留 b36933d。内容共享之后仍不能直接让候选
+读取基础节点：旧 Node 内的 Scene 指针会把 Parent/Children 遍历带回源场景，而且
+const Scene::Find 也返回可写 Node。本阶段删除 Node::scene 和节点自带的关系解析方法，
+由选定 Scene 显式解析拓扑 IDs，发布时不再逐个重绑新增节点的 Scene 指针。
+
+Find/Parent/Children 只返回 const Node，非 const Scene 的读取也不会隐式选择写入口。
+EditNode/MutableChildren 是明确的写入口；查找与遍历目前仍使用已有节点表，尚无懒构造。
+NodeRange 只借用拓扑 IDs 与解析上下文，不拥有冻结场景，也不能跨表替换/回收保存。
+传入关系记录应属于同一逻辑场景的有效源或候选视图；这不是任意独立 Scene 之间的合并
+接口。子孙查询先在选定视图按 NodeId 重新解析起点，再沿该视图的父关系判断；被替换的
+旧 generation 不会因原节点仍活着而重新进入候选树。
+
+源/候选配对和资源投影显式传入目标 Scene，双方分别解析各自子节点；候选新增节点收集
+也在候选视图中完成。焦点顺序、选项查询、删除节点收集、轮廓准备等纯读取路径改为
+const 节点；布局写回、状态绑定与输入修改显式进入写路径。无变化的属性、Enabled 和
+Gesture 设置先完成只读判断，再请求可写节点。Slider 默认值移到构造阶段初始化，
+ValidateSliderTree 改为 const 校验，不再为了验证而申请写入；保留原 domain/part/数值检查。
+
+新增编译期约束检查可变 Scene 的 Find/Children 仍返回 const 节点，以及 const Scene
+不能调用 EditNode。运行用例新增同一保留关系记录在源/候选中解析到各自节点、反向遍历、
+被替换 generation 拒绝读写解析、候选修改隔离与发布后父子关系，以及 Slider 默认值/
+只读校验/共享保持。既有所有权、tooltip 与 native probe 的私有访问同步迁移，无兼容包装。
+
+本阶段仍不是完整不可变 SceneGeneration 或局部 TransactionView：Node 包装和运行时
+状态仍由各 Scene 拥有，内部节点表还有直接访问，准备、校验、布局及发布配对仍可能
+整树处理。此步封住的是关系解析和查找接口上的隐含源场景/写入依赖，不能据此声称已跳过
+无关节点或取得性能提升。下一步需以独立持有的基础记录表和候选覆盖表实现读写选择，
+并处理 owner 运行时状态投影及有预算的准备/发布，不借用可变 live Node 作为冻结基础。
+
+49 个相关编译单元通过 GCC14 ARM64 语法检查；最后调整的无变化写入口另行重查。
+风格及差异检查通过，dev manifest/CMakeCache 保持不变。新增运行用例、完整链接及 Pi
+像素/性能对照仍留待统一验收。证据：
+`/home/ss/build/prism/validation/host-scene-view-20261016`。
+
 ## 为什么补这轮验证
 
 前两轮的真实Host诊断已经看到同步反馈约36ms，但单个固定负载不足以判断：

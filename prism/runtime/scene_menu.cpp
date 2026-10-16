@@ -10,9 +10,9 @@ void Scene::ValidateMenuTree() const
             continue;
         }
         if (IsMenuRow(node->Content().kind)) {
-            auto *owner = node->Parent();
+            auto *owner = Parent(*node);
             while (owner && !IsPopupKind(owner->Content().kind)) {
-                owner = owner->Parent();
+                owner = Parent(*owner);
             }
             if (!owner || owner->Content().kind != Kind::Menu ||
                 (node->Content().kind == Kind::MenuItem && node->Content().action.empty()) ||
@@ -35,9 +35,9 @@ void Scene::ValidateMenuTree() const
                     trigger = candidate;
                 }
             }
-            auto *owner = trigger ? trigger->Parent() : nullptr;
+            auto *owner = trigger ? Parent(*trigger) : nullptr;
             while (owner && !IsPopupKind(owner->Content().kind)) {
-                owner = owner->Parent();
+                owner = Parent(*owner);
             }
             if (owner) {
                 bool back = false;
@@ -62,8 +62,8 @@ bool Scene::BackPopup()
         return ClosePopup(PopupCloseReason::Escape);
     }
     const auto frame = popup_stack_.back();
-    auto *popup = Find(frame.node);
-    auto *parent = Find(popup_stack_[popup_stack_.size() - 2].node);
+    auto *popup = EditNode(frame.node);
+    auto *parent = EditNode(popup_stack_[popup_stack_.size() - 2].node);
     if (!popup || !parent) {
         return ClosePopup(PopupCloseReason::Unavailable);
     }
@@ -122,7 +122,7 @@ bool Scene::HandleMenuKey(const contracts::KeyEvent &event, const InputSnapshot 
         return true;
     }
 
-    std::vector<Node *> rows;
+    std::vector<const Node *> rows;
     for (auto *candidate : nodes_) {
         if (candidate && IsMenuRow(candidate->Content().kind) && InPopupScope(*candidate) &&
             IsInteractive(candidate->id) &&

@@ -218,12 +218,12 @@ void DirectBlueprintAndProjection()
                 Shape);
     scene.SetViewport({320, 240});
     assert(scene.Preflight({{"tip", std::string("Save document")}, {"delay", 650.0}}));
-    const auto tooltip = scene.root_->Children().back()->id;
+    const auto tooltip = scene.Children(*scene.root_).back()->id;
     assert(scene.Find(tooltip)->Content().tooltip_delay_ms == 650);
     const auto before = scene.TransactionRevision();
     assert(!scene.Preflight({{"tip", std::string(257, 'x')}}));
     assert(scene.TransactionRevision() == before);
-    assert(scene.Find(tooltip)->Children().front()->Content().text == "Save document");
+    assert(scene.Children(*scene.Find(tooltip)).front()->Content().text == "Save document");
     assert(scene.Preflight({{"delay", 0.0}}));
     assert(scene.Find(tooltip)->Content().tooltip_delay_ms == 0);
     assert(!scene.Preflight({{"delay", 10001.0}}));

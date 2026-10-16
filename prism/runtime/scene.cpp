@@ -60,7 +60,16 @@ Scene::Scene(EmptyConstruction, ShapeText shaper, contracts::ResourceId font,
     }
 }
 
-Scene::Node *Scene::Find(contracts::NodeId id) const
+const Scene::Node *Scene::Find(contracts::NodeId id) const
+{
+    if (!id || id.index >= nodes_.size()) {
+        return nullptr;
+    }
+    const Node *node = nodes_[id.index];
+    return node && node->id == id ? node : nullptr;
+}
+
+Scene::Node *Scene::EditNode(contracts::NodeId id)
 {
     if (!id || id.index >= nodes_.size()) {
         return nullptr;
@@ -69,9 +78,24 @@ Scene::Node *Scene::Find(contracts::NodeId id) const
     return node && node->id == id ? node : nullptr;
 }
 
+const Scene::Node *Scene::Parent(const Node &node) const
+{
+    return Find(node.topology.Parent());
+}
+
+Scene::NodeRange<const Scene::Node> Scene::Children(const Node &node) const
+{
+    return {this, node.topology.Children()};
+}
+
+Scene::NodeRange<Scene::Node> Scene::MutableChildren(const Node &node)
+{
+    return {this, node.topology.Children()};
+}
+
 bool Scene::IsVisible(const Node &node) const
 {
-    for (const Node *current = &node; current; current = current->Parent()) {
+    for (const Node *current = &node; current; current = Parent(*current)) {
         if ((IsPopupKind(current->Content().kind) && !current->runtime.popup_token) ||
             (current->Content().kind == Kind::Tooltip && current->id != active_tooltip_) ||
             !current->Content().style.visible ||
@@ -89,7 +113,7 @@ contracts::NodeId Scene::RootId() const
 
 contracts::LogicalRect Scene::Bounds(contracts::NodeId id) const
 {
-    Node *node = Find(id);
+    const Node *node = Find(id);
     return node ? node->layout.bounds : contracts::LogicalRect{};
 }
 
@@ -160,18 +184,20 @@ bool Scene::SetProperty(contracts::NodeId id, DslProperty property, PropertyValu
 bool Scene::SetPropertyAt(contracts::NodeId id, DslProperty property, PropertyValue value,
                           std::uint64_t now)
 {
-    Node *node = Find(id);
-    if (!node || !CanSetNodeProperty(*node, property, value)) {
+    const Node *current = Find(id);
+    if (!current || !CanSetNodeProperty(*current, property, value)) {
         return false;
     }
     if (property == DslProperty::Enabled) {
         return SetEnabled(id, std::get<bool>(value));
     }
 
-    const auto previous = CurrentProperty(*node, property);
+    const auto previous = CurrentProperty(*current, property);
     if (previous == value) {
         return false;
     }
+
+    Node *node = EditNode(id);
     if (property == DslProperty::Action || property == DslProperty::SelectedKey) {
         PrepareInputGeometry();
         input_snapshot_dirty_ = true;
@@ -365,7 +391,7 @@ std::optional<contracts::DisplayList> Scene::Build(contracts::WindowId window)
         if (auto *node = Find(item.id);
             node && IsVisible(*node) &&
             (node->Content().kind == Kind::TextField || node->Content().kind == Kind::TextArea)) {
-            PrepareTextVisual(*node, item);
+            PrepareTextVisual(*EditNode(node->id), item);
         }
     }
     UpdateInputSnapshot();

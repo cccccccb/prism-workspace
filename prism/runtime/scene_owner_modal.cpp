@@ -49,7 +49,7 @@ std::optional<std::uint64_t> Scene::BeginOwnerModal(contracts::NodeId id, std::u
         owner_modal_epoch_ >= std::numeric_limits<std::uint64_t>::max() - 1) {
         return std::nullopt;
     }
-    for (const auto *parent = root->Parent(); parent; parent = parent->Parent()) {
+    for (const auto *parent = Parent(*root); parent; parent = Parent(*parent)) {
         if (IsFloatingKind(parent->Content().kind)) {
             return std::nullopt;
         }
@@ -57,7 +57,7 @@ std::optional<std::uint64_t> Scene::BeginOwnerModal(contracts::NodeId id, std::u
 
     auto next = std::make_unique<OwnerModalState>();
     next->root = id;
-    next->return_region = root->Parent() ? root->Parent()->id : RootId();
+    next->return_region = Parent(*root) ? Parent(*root)->id : RootId();
     next->token = owner_modal_epoch_ + 1;
     next->surface_token = next->token;
     next->seat = seat;

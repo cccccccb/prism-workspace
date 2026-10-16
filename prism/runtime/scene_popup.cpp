@@ -8,7 +8,7 @@ void Scene::ValidatePopupTree() const
     ValidateMenuTree();
     bool declarations = false;
     std::set<std::string> anchors;
-    for (const auto &child : root_->Children()) {
+    for (const auto &child : Children(*root_)) {
         if (IsFloatingKind(child->Content().kind)) {
             declarations = true;
         } else if (declarations) {
@@ -25,7 +25,7 @@ void Scene::ValidatePopupTree() const
             }
             continue;
         }
-        if (node->Parent() != root_ || node->Content().popup_for.empty() ||
+        if (Parent(*node) != root_ || node->Content().popup_for.empty() ||
             !anchors.insert(node->Content().popup_for).second || node->Content().style.width <= 0 ||
             node->Content().style.height <= 0 || !node->Content().action.empty() ||
             !node->Content().region.empty()) {
@@ -46,7 +46,7 @@ void Scene::ValidatePopupTree() const
             if (!anchor || anchor->Content().action != node->Content().popup_for) {
                 continue;
             }
-            for (auto *parent = anchor; parent; parent = parent->Parent()) {
+            for (auto *parent = anchor; parent; parent = Parent(*parent)) {
                 if (parent->Content().kind == Kind::Visual ||
                     (IsPopupKind(parent->Content().kind) && (parent->Content().kind != Kind::Menu ||
                                                              node->Content().kind != Kind::Menu))) {
@@ -83,18 +83,18 @@ bool Scene::OpenPopup(contracts::NodeId anchor_id, std::uint64_t seat)
         return false;
     }
     Node *popup = nullptr;
-    for (auto *child : root_->Children()) {
+    for (auto *child : Children(*root_)) {
         if (IsPopupKind(child->Content().kind) &&
             child->Content().popup_for == anchor->Content().action &&
             child->Content().style.visible && child->Content().style.FitsViewport(viewport_) &&
             IsEnabled(*child)) {
-            popup = child;
+            popup = EditNode(child->id);
         }
     }
     if (!popup) {
         return false;
     }
-    auto *parent_popup = Find(active_popup_);
+    auto *parent_popup = EditNode(active_popup_);
     const bool submenu = parent_popup && InPopupScope(*anchor) &&
                          parent_popup->Content().kind == Kind::Menu &&
                          popup->Content().kind == Kind::Menu;
@@ -158,7 +158,7 @@ bool Scene::ClosePopup(PopupCloseReason reason)
         return false;
     }
     DropPopupSurfaceAdoption();
-    auto *popup = Find(active_popup_);
+    auto *popup = EditNode(active_popup_);
     const auto anchor_id = popup ? popup->runtime.popup_anchor : contracts::NodeId{};
     if (popup) {
         CancelScrolledInput(*popup);
@@ -196,7 +196,7 @@ void Scene::ReconcilePopup()
             return;
         }
         for (const auto *node : {popup, anchor}) {
-            for (auto *parent = node; parent; parent = parent->Parent()) {
+            for (auto *parent = node; parent; parent = Parent(*parent)) {
                 // Suspended ancestor menus are hidden only by their frontend token.
                 if (!parent->Content().enabled || !parent->Content().style.visible ||
                     !parent->Content().style.FitsViewport(viewport_)) {
@@ -218,7 +218,7 @@ bool Scene::HandlePopupActivation(const Activation &activation, std::uint64_t se
         BackPopup();
         return true;
     }
-    for (const auto &child : root_->Children()) {
+    for (const auto &child : Children(*root_)) {
         if (IsPopupKind(child->Content().kind) && child->Content().popup_for == activation.action) {
             OpenPopup(node->id, seat);
             return true;

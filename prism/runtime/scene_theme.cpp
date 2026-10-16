@@ -16,10 +16,10 @@ bool Scene::ApplyTheme(const contracts::ThemeSnapshot &theme, std::string *diagn
             return true;
         }
         Scene candidate(CurrentBlueprint(*root_), shaper_, font_, theme, model_values_);
-        CopyResources(*root_, *candidate.root_);
+        CopyResources(*root_, candidate, *candidate.root_);
         ValidateCandidate(candidate, {});
         std::vector<std::pair<Node *, Node *>> pairs;
-        CollectPairs(*root_, *candidate.root_, pairs);
+        CollectPairs(*root_, candidate, *candidate.root_, pairs);
         Dirty affected = Dirty::None;
         const bool controls_changed = !theme_ || theme_->controls != theme.controls;
         for (const auto &[live, prepared] : pairs) {

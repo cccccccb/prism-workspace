@@ -15,7 +15,6 @@ Scene::Node *Scene::AdoptNode(std::unique_ptr<Node> node)
     if (node_owners_[slot]) {
         throw std::logic_error("Duplicate node ownership slot");
     }
-    node->scene = this;
     auto *result = node.get();
     node_owners_[slot] = std::move(node);
     return result;
@@ -224,6 +223,12 @@ Scene::Node *Scene::MakeShallowNode(Blueprint blueprint, std::size_t depth,
         (!node->Content().slider_part.empty() || !node->Content().scroll_part.empty())) {
         throw std::invalid_argument("Generated slider/scroll parts do not support Contour");
     }
+    // Resolve the default once during construction. Tree validation only reads
+    // the prepared value; it must not materialize retained nodes in a view.
+    if (node->Content().kind == Kind::Slider &&
+        !node->Content().authored.Values().contains(DslProperty::Value)) {
+        node->EditContent().value = node->Content().number_domain.minimum;
+    }
     descriptor->state_rules = std::move(blueprint.state_rules);
     PrepareNodeStates(*node);
     return AdoptNode(std::move(node));
@@ -260,7 +265,7 @@ Blueprint Scene::CurrentBlueprint(const Node &node) const
             result.properties.push_back({id, std::move(value)});
         }
     }
-    for (const auto &child : node.Children()) {
+    for (const auto &child : Children(node)) {
         result.children.push_back(CurrentBlueprint(*child));
     }
     return result;

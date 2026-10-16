@@ -4,11 +4,25 @@
 #include <cassert>
 #include <chrono>
 #include <set>
+#include <type_traits>
+#include <utility>
 
 using namespace prism;
 using namespace prism::runtime;
 
 namespace {
+static_assert(std::is_same_v<decltype(std::declval<Scene &>().Find(contracts::NodeId{})),
+                             const Scene::Node *>);
+static_assert(
+    std::is_same_v<
+        decltype(std::declval<Scene &>().Children(std::declval<const Scene::Node &>()).front()),
+        const Scene::Node *>);
+static_assert(
+    std::is_same_v<decltype(std::declval<Scene &>().EditNode(contracts::NodeId{})), Scene::Node *>);
+static_assert(
+    std::is_invocable_v<decltype(&Scene::ValidateSliderTree), const Scene &, const Scene::Node &>);
+static_assert(!std::is_invocable_v<decltype(&Scene::EditNode), const Scene &, contracts::NodeId>);
+
 ShapedText Shape(std::string_view text, double size)
 {
     return {{}, text.size() * size / 2, size};
@@ -33,11 +47,10 @@ Blueprint Root()
 void CheckSubtree(const Scene &scene, const Scene::Node &node, std::set<std::uint32_t> &seen)
 {
     assert(seen.insert(node.id.index).second);
-    assert(node.scene == &scene);
     assert(scene.nodes_.at(node.id.index) == &node);
     assert(scene.node_owners_.at(node.id.index).get() == &node);
-    for (const auto *child : node.Children()) {
-        assert(child->Parent() == &node);
+    for (const auto *child : scene.Children(node)) {
+        assert(scene.Parent(*child) == &node);
         CheckSubtree(scene, *child, seen);
     }
 }
@@ -102,7 +115,7 @@ void CheckPublicationAndCancellation()
     const auto *retained_address = scene.Find(retained);
     for (const auto count : {20U, 1U, 40U, 0U, 7U}) {
         CheckStorage(scene);
-        const auto *old = scene.Find(scene.RegionId("slot"))->Children().front();
+        const auto *old = scene.Children(*scene.Find(scene.RegionId("slot"))).front();
         std::weak_ptr<const NodeDescriptor> removed = old->Content().descriptor;
         const RegionUpdate update{"slot", Box("payload", count)};
         auto winner = tests::PrepareReadyForTest(scene, std::span(&update, 1), {}, true);
@@ -111,9 +124,10 @@ void CheckPublicationAndCancellation()
         CheckStorage(*loser->candidate_);
         assert(&winner->candidate_->root_->topology.Children() ==
                &scene.root_->topology.Children());
-        assert(winner->candidate_->root_->Children().front() != scene.root_->Children().front());
-        assert(winner->candidate_->root_->Children().front()->id ==
-               scene.root_->Children().front()->id);
+        assert(winner->candidate_->Children(*winner->candidate_->root_).front() !=
+               scene.Children(*scene.root_).front());
+        assert(winner->candidate_->Children(*winner->candidate_->root_).front()->id ==
+               scene.Children(*scene.root_).front()->id);
         const auto slot = scene.RegionId("slot");
         auto old_topology = scene.Find(slot)->topology;
         assert(&old_topology.Children() != &winner->candidate_->Find(slot)->topology.Children());
@@ -135,6 +149,78 @@ void CheckPublicationAndCancellation()
         assert(cancelled.expired());
         assert(scene.Find(next) == next_address);
     }
+}
+
+void CheckReadOnlySliderValidation()
+{
+    auto root = Root();
+    Blueprint slider;
+    slider.kind = Kind::Slider;
+    slider.properties = {{DslProperty::Action, std::string("volume")},
+                         {DslProperty::Minimum, 10.0},
+                         {DslProperty::Maximum, 20.0}};
+    for (const auto *part : {"track", "fill", "thumb"}) {
+        Blueprint visual;
+        visual.kind = Kind::Visual;
+        visual.properties = {{DslProperty::SliderPart, std::string(part)},
+                             {DslProperty::Width, 16.0},
+                             {DslProperty::Height, 4.0}};
+        slider.children.push_back(std::move(visual));
+    }
+    root.children.front().children.push_back(std::move(slider));
+    Scene scene(std::move(root), Shape);
+    const auto id = scene.Children(*scene.Find(scene.RegionId("retained"))).front()->id;
+    const auto *content = &scene.Find(id)->Content();
+    assert(content->value == 10);
+    const RegionUpdate update{"slot", Box("payload")};
+    auto prepared = tests::PrepareReadyForTest(scene, std::span(&update, 1), {}, true);
+    const Scene &view = *prepared->candidate_;
+    assert(&view.Find(id)->Content() == content);
+    view.ValidateSliderTree(*view.root_);
+    assert(&view.Find(id)->Content() == content);
+    assert(scene.SetProperty(id, DslProperty::Value, 15.0));
+    scene.ValidateSliderTree(*scene.root_);
+    assert(scene.Find(id)->Content().value == 15);
+    assert(view.Find(id)->Content().value == 10);
+}
+
+void CheckViewResolution()
+{
+    Scene scene(Root(), Shape);
+    const auto retained = scene.RegionId("retained");
+    const auto slot = scene.RegionId("slot");
+    const auto *removed = scene.Children(*scene.Find(slot)).front();
+    const RegionUpdate update{"slot", Box("payload")};
+    auto prepared = tests::PrepareReadyForTest(scene, std::span(&update, 1), {}, true);
+    auto &view = *prepared->candidate_;
+    const auto *base = scene.Find(retained);
+
+    // The same retained relationship record is resolved by the selected view,
+    // not by a Scene pointer carried by that record.
+    assert(view.Parent(*base) == view.root_);
+    assert(view.Parent(*base) != scene.root_);
+    assert(view.Children(*scene.root_).front() == view.Find(retained));
+    assert(scene.Children(*view.root_).front() == base);
+    assert(view.DescendantOf(base, *scene.root_));
+    assert(!view.DescendantOf(removed, *scene.root_));
+    assert(!view.Find(removed->id));
+    assert(!view.EditNode(removed->id));
+    const auto read = view.Children(*view.root_);
+    const auto write = view.MutableChildren(*view.root_);
+    assert(read.size() == write.size());
+    assert(*read.rbegin() == view.Find(slot));
+    assert(read.back() == write.back());
+    auto last = read.end();
+    --last;
+    assert(*last == read.back());
+
+    // A write explicitly resolved in the candidate must not target the source.
+    assert(view.SetProperty(view.EditNode(retained)->id, DslProperty::Width, 125.0));
+    assert(base->Content().style.width == 100);
+    assert(view.Find(retained)->Content().style.width == 125);
+    assert(scene.CommitRegions(*prepared, {}));
+    assert(scene.Find(retained) == base);
+    assert(scene.Parent(*scene.Find(scene.RegionId("payload"))) == scene.Find(slot));
 }
 
 void CheckContentIsolation()
@@ -222,6 +308,8 @@ void CheckFailedPartialPreparation()
 int main()
 {
     CheckTopologySnapshots();
+    CheckReadOnlySliderValidation();
+    CheckViewResolution();
     CheckContentIsolation();
     CheckContentLifetime();
     CheckIndependentLifetime();

@@ -33,7 +33,7 @@ bool Scene::ValidSliderAssignment(const Node &node, DslProperty property,
             *number <= node.Content().number_domain.maximum);
 }
 
-void Scene::ValidateSliderTree(Node &node)
+void Scene::ValidateSliderTree(const Node &node) const
 {
     for (const auto &binding : node.Content().descriptor->bindings) {
         if (DomainProperty(binding.target)) {
@@ -46,8 +46,8 @@ void Scene::ValidateSliderTree(Node &node)
         }
     }
     if (!node.Content().slider_part.empty() &&
-        (node.Content().kind != Kind::Visual || !node.Parent() ||
-         node.Parent()->Content().kind != Kind::Slider || !node.Children().empty())) {
+        (node.Content().kind != Kind::Visual || !Parent(node) ||
+         Parent(node)->Content().kind != Kind::Slider || !Children(node).empty())) {
         throw std::invalid_argument("Slider part must be a direct leaf Visual of Slider");
     }
     if (node.Content().kind == Kind::Slider) {
@@ -55,16 +55,11 @@ void Scene::ValidateSliderTree(Node &node)
         if (domain.maximum <= domain.minimum || domain.step < 0) {
             throw std::invalid_argument("Slider requires minimum < maximum and step >= 0");
         }
-        if (!node.Content().authored.Values().contains(DslProperty::Value) &&
-            node.Content().value != domain.minimum) {
-            node.EditContent().value =
-                domain.minimum; // A bound value may arrive after construction.
-        }
         if (!ValidSliderAssignment(node, DslProperty::Value, node.Content().value)) {
             throw std::invalid_argument("Slider value outside its domain");
         }
         std::set<std::string> parts;
-        for (const auto &child : node.Children()) {
+        for (const auto &child : Children(node)) {
             if (child->Content().kind != Kind::Visual ||
                 (!child->Content().slider_part.empty() &&
                  !parts.insert(child->Content().slider_part).second)) {
@@ -84,7 +79,7 @@ void Scene::ValidateSliderTree(Node &node)
         (node.Content().value < 0 || node.Content().value > 1)) {
         throw std::invalid_argument("Progress value must be within 0..1");
     }
-    for (auto *child : node.Children()) {
+    for (auto *child : Children(node)) {
         ValidateSliderTree(*child);
     }
 }
@@ -98,7 +93,7 @@ contracts::LogicalRect Scene::SliderTrack(const Node &node) const
     const double width = std::max(0.0, node.layout.bounds.width - 2 * px);
     const double height = std::max(0.0, node.layout.bounds.height - 2 * py);
     double thumb_width = 0;
-    for (const auto &child : node.Children()) {
+    for (const auto &child : Children(node)) {
         if (child->Content().slider_part == "thumb") {
             thumb_width = std::min(width, child->Content().style.width);
         }
@@ -128,7 +123,7 @@ void Scene::ApplySliderVisuals(SceneSnapshot &snapshot) const
         const double fraction = std::clamp((SliderPresentedValue(*node) - domain.minimum) /
                                                (domain.maximum - domain.minimum),
                                            0.0, 1.0);
-        for (const auto &child : node->Children()) {
+        for (const auto &child : Children(*node)) {
             if (child->Content().slider_part.empty()) {
                 continue;
             }

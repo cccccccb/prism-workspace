@@ -51,7 +51,7 @@ void Scene::PreviewSlider(std::size_t index, double value)
         return;
     }
     stream.preview_pending = true;
-    if (auto *node = Find(stream.node)) {
+    if (auto *node = EditNode(stream.node)) {
         ++node->revision;
     }
     Invalidate(Dirty::Paint);
@@ -69,7 +69,7 @@ void Scene::FinishSlider(std::size_t index, ValueCancelReason reason) noexcept
         stream.terminal = stream.session.Cancel(1, reason);
     }
     stream.preview_pending = false;
-    if (auto *node = Find(stream.node)) {
+    if (auto *node = EditNode(stream.node)) {
         ++node->revision;
     }
     Invalidate(Dirty::Paint);

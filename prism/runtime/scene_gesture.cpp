@@ -20,12 +20,13 @@ std::uint64_t NextGestureId()
 
 bool Scene::SetGesture(contracts::NodeId id, std::optional<GestureSpec> spec)
 {
-    auto *node = Find(id);
-    if (!node || node->Content().kind != Kind::InteractionTarget ||
-        (spec && !ValidGestureSpec(*spec)) || node->Content().gesture == spec) {
+    const auto *current = Find(id);
+    if (!current || current->Content().kind != Kind::InteractionTarget ||
+        (spec && !ValidGestureSpec(*spec)) || current->Content().gesture == spec) {
         return false;
     }
 
+    auto *node = EditNode(id);
     node->EditContent().gesture.swap(spec);
     input_snapshot_dirty_ = true;
     ++transaction_revision_;

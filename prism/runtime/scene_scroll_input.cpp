@@ -51,7 +51,7 @@ bool Scene::HandleScrollInput(const contracts::WindowEvent &event,
 
     double remaining = wheel->delta_y;
     bool handled = false;
-    for (; node; node = node->Parent()) {
+    for (; node; node = Parent(*node)) {
         if (!InOwnerModalScope(*node)) {
             break;
         }
@@ -95,7 +95,7 @@ void Scene::RevealScrollTarget(contracts::NodeId id)
         return;
     }
     auto bounds = target->layout.bounds;
-    for (auto *parent = target->Parent(); parent; parent = parent->Parent()) {
+    for (auto *parent = Parent(*target); parent; parent = Parent(*parent)) {
         if (!InOwnerModalScope(*parent)) {
             break;
         }

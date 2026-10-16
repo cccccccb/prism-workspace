@@ -91,42 +91,45 @@ Blueprint Scene::BuildRegionBlueprint(std::span<const RegionUpdate> updates, boo
     return blueprint;
 }
 
-void Scene::CollectPairs(Node &live, Node &candidate,
-                         std::vector<std::pair<Node *, Node *>> &pairs) const
+void Scene::CollectPairs(Node &live, Scene &target, Node &candidate,
+                         std::vector<std::pair<Node *, Node *>> &pairs)
 {
     pairs.emplace_back(&live, &candidate);
-    if (live.Children().size() != candidate.Children().size()) {
+    if (Children(live).size() != target.Children(candidate).size()) {
         throw std::invalid_argument("Candidate topology differs from scene");
     }
-    for (std::size_t i = 0; i < live.Children().size(); ++i) {
-        CollectPairs(*live.Children()[i], *candidate.Children()[i], pairs);
+    for (std::size_t i = 0; i < Children(live).size(); ++i) {
+        CollectPairs(*MutableChildren(live)[i], target, *target.MutableChildren(candidate)[i],
+                     pairs);
     }
 }
 
-void Scene::CollectMountPairs(Node &live, Node &candidate, const std::set<std::string> &updates,
-                              std::vector<std::pair<Node *, Node *>> &pairs) const
+void Scene::CollectMountPairs(Node &live, Scene &target, Node &candidate,
+                              const std::set<std::string> &updates,
+                              std::vector<std::pair<Node *, Node *>> &pairs)
 {
     pairs.emplace_back(&live, &candidate);
     if (updates.contains(live.Content().region)) {
         return;
     }
-    if (live.Children().size() != candidate.Children().size()) {
+    if (Children(live).size() != target.Children(candidate).size()) {
         throw std::invalid_argument("Candidate topology differs outside region");
     }
-    for (std::size_t i = 0; i < live.Children().size(); ++i) {
-        CollectMountPairs(*live.Children()[i], *candidate.Children()[i], updates, pairs);
+    for (std::size_t i = 0; i < Children(live).size(); ++i) {
+        CollectMountPairs(*MutableChildren(live)[i], target, *target.MutableChildren(candidate)[i],
+                          updates, pairs);
     }
 }
 
-void Scene::CollectNodes(Node &node, std::vector<Node *> &nodes) const
+void Scene::CollectNodes(const Node &node, std::vector<const Node *> &nodes) const
 {
     nodes.push_back(&node);
-    for (auto *child : node.Children()) {
+    for (auto *child : Children(node)) {
         CollectNodes(*child, nodes);
     }
 }
 
-void Scene::CopyResources(const Node &live, Node &candidate) const
+void Scene::CopyResources(const Node &live, Scene &target, Node &candidate) const
 {
     if (live.Content().contour_source && candidate.Content().contour_source &&
         *live.Content().contour_source == *candidate.Content().contour_source) {
@@ -147,11 +150,11 @@ void Scene::CopyResources(const Node &live, Node &candidate) const
         candidate.EditContent().intrinsic_size = live.Content().intrinsic_size;
         candidate.EditContent().image_ready = live.Content().image_ready;
     }
-    if (live.Children().size() != candidate.Children().size()) {
+    if (Children(live).size() != target.Children(candidate).size()) {
         throw std::invalid_argument("Resource candidate topology differs");
     }
-    for (std::size_t i = 0; i < live.Children().size(); ++i) {
-        CopyResources(*live.Children()[i], *candidate.Children()[i]);
+    for (std::size_t i = 0; i < Children(live).size(); ++i) {
+        CopyResources(*Children(live)[i], target, *target.MutableChildren(candidate)[i]);
     }
 }
 
@@ -276,10 +279,10 @@ bool Scene::Preflight(const BindingValues &values, std::string *diagnostic)
             throw std::invalid_argument("Scene candidate has been consumed");
         }
         Scene candidate(CurrentBlueprint(*root_), shaper_, font_, theme_, MergedModels(values));
-        CopyResources(*root_, *candidate.root_);
+        CopyResources(*root_, candidate, *candidate.root_);
         ValidateCandidate(candidate, values);
         std::vector<std::pair<Node *, Node *>> pairs;
-        CollectPairs(*root_, *candidate.root_, pairs);
+        CollectPairs(*root_, candidate, *candidate.root_, pairs);
 
         CommitValues(pairs);
         model_values_.swap(candidate.model_values_);
@@ -313,7 +316,7 @@ bool Scene::CommitRegions(PreparedRegionTransaction &prepared, const BindingValu
             names.insert(update.region);
         }
         std::vector<std::pair<Node *, Node *>> pairs;
-        CollectMountPairs(*root_, *candidate.root_, names, pairs);
+        CollectMountPairs(*root_, candidate, *candidate.root_, names, pairs);
         for (const auto &[live, prepared] : pairs) {
             // These live values can change without staling the transaction.
             // Conservatively rebuild geometry when synchronizing a difference.
@@ -347,22 +350,22 @@ bool Scene::CommitRegions(PreparedRegionTransaction &prepared, const BindingValu
                 throw std::logic_error("Retained region identity changed");
             }
         }
-        std::vector<Node *> added;
+        std::vector<const Node *> added;
         std::vector<std::pair<Node *, Node *>> replacements;
-        std::vector<Node *> removed;
+        std::vector<const Node *> removed;
         bool replaces_owner_modal = false;
         for (const auto &name : names) {
-            auto *live = Find(regions_.at(name));
+            auto *live = EditNode(regions_.at(name));
             if (owner_modal_ && DescendantOf(Find(owner_modal_->root), *live)) {
                 replaces_owner_modal = true;
             }
-            auto *prepared = candidate.Find(candidate.regions_.at(name));
+            auto *prepared = candidate.EditNode(candidate.regions_.at(name));
             replacements.emplace_back(live, prepared);
-            for (auto *child : live->Children()) {
+            for (auto *child : Children(*live)) {
                 CollectNodes(*child, removed);
             }
-            for (auto *child : prepared->Children()) {
-                CollectNodes(*child, added);
+            for (auto *child : candidate.Children(*prepared)) {
+                candidate.CollectNodes(*child, added);
             }
         }
         // Preparation already validated uniqueness and built the final identity
@@ -380,9 +383,6 @@ bool Scene::CommitRegions(PreparedRegionTransaction &prepared, const BindingValu
             candidate.nodes_[live->id.index] = live;
         }
         node_owners_.swap(candidate.node_owners_);
-        for (auto *node : added) {
-            node->scene = this;
-        }
         nodes_.swap(candidate.nodes_);
         node_count_ = candidate.node_count_;
         BindInteractionTree(*root_, nullptr, false);
@@ -399,7 +399,7 @@ bool Scene::CommitRegions(PreparedRegionTransaction &prepared, const BindingValu
         ReconcileInput();
         const auto now = AnimationNowNs();
         for (auto *node : added) {
-            ResolveNodeStateTargets(*node, now, false);
+            ResolveNodeStateTargets(*EditNode(node->id), now, false);
         }
         state_styles_dirty_ = true;
         ResolveStateTargets(now, true);

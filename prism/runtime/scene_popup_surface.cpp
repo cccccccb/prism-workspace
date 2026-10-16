@@ -216,7 +216,7 @@ Scene::CapturePopupSurfaceRequest(std::uint64_t parent_configure_generation,
                                                      (domain.maximum - domain.minimum),
                                                  0.0, 1.0);
         }
-        for (const auto &child : node->Children()) {
+        for (const auto &child : Children(*node)) {
             const auto &role = node->Content().kind == Kind::Slider ? child->Content().slider_part
                                                                     : child->Content().scroll_part;
             if (!role.empty()) {

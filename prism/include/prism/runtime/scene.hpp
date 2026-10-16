@@ -335,6 +335,7 @@ private:
     friend class PreparedRegionTransaction;
     struct NodeValues;
     struct Node;
+    template <typename NodeType> struct NodeRange;
     enum class SnapshotMode { ForLayout, Resolved };
     SceneSnapshot CaptureSnapshot(SnapshotMode mode) const;
     void ApplyResolvedLayout(const SceneSnapshot &snapshot);
@@ -361,16 +362,20 @@ private:
     void ProjectCandidateBindings(Scene &, const BindingValues &) const;
     void ValidateCandidate(Scene &, const BindingValues &) const;
 
-    void CopyResources(const Node &, Node &) const;
-    void CollectPairs(Node &, Node &, std::vector<std::pair<Node *, Node *>> &) const;
+    void CopyResources(const Node &, Scene &, Node &) const;
+    void CollectPairs(Node &, Scene &, Node &, std::vector<std::pair<Node *, Node *>> &);
     void CommitValues(const std::vector<std::pair<Node *, Node *>> &) noexcept;
-    void CollectNodes(Node &, std::vector<Node *> &) const;
-    void CollectMountPairs(Node &, Node &, const std::set<std::string> &,
-                           std::vector<std::pair<Node *, Node *>> &) const;
+    void CollectNodes(const Node &, std::vector<const Node *> &) const;
+    void CollectMountPairs(Node &, Scene &, Node &, const std::set<std::string> &,
+                           std::vector<std::pair<Node *, Node *>> &);
     Blueprint CurrentBlueprint(const Node &) const;
     Blueprint BuildRegionBlueprint(std::span<const RegionUpdate>, bool replacement) const;
     Node *CopyRegionNode(const Node &, Scene &, std::size_t depth) const;
-    Node *Find(contracts::NodeId id) const;
+    const Node *Find(contracts::NodeId id) const;
+    Node *EditNode(contracts::NodeId id);
+    const Node *Parent(const Node &) const;
+    NodeRange<const Node> Children(const Node &) const;
+    NodeRange<Node> MutableChildren(const Node &);
     bool IsVisible(const Node &) const;
     const PropertyDescriptor *NodeProperty(const Node &, DslProperty) const;
     bool ValidNodeProperty(const Node &, DslProperty, const PropertyValue &) const;
@@ -395,7 +400,7 @@ private:
     void CancelAnimations() noexcept;
     void CancelHiddenAnimations() noexcept;
     void ReconcileCommittedAnimations(const std::vector<std::pair<Node *, Node *>> &pairs) noexcept;
-    void DropAnimationsForNodes(const std::vector<Node *> &nodes) noexcept;
+    void DropAnimationsForNodes(const std::vector<const Node *> &nodes) noexcept;
     void ApplyCachedProperty(Node &node, DslProperty property, const PropertyValue &value);
     PropertyValue CurrentProperty(const Node &node, DslProperty property) const;
     std::optional<HitResult> Hit(const Node &node, contracts::LogicalPoint point) const;
@@ -448,9 +453,10 @@ private:
                                const PropertyValue &value) const;
     void ValidateChoiceTree(const Node &node) const;
     bool ValidSliderAssignment(const Node &, DslProperty, const PropertyValue &) const;
-    void ValidateSliderTree(Node &node);
+    void ValidateSliderTree(const Node &node) const;
     void ValidatePopupTree() const;
     void ValidateTooltipTree() const;
+    void ValidateTooltipContents(const Node &, std::size_t &, bool tooltip_root = false) const;
     void ObserveTooltipInput(const contracts::WindowEvent &,
                              const std::shared_ptr<const InputSnapshot> &, bool);
     void InvalidateTooltipGeometry() noexcept;
@@ -470,8 +476,8 @@ private:
                            const std::shared_ptr<const InputSnapshot> &, bool submitted);
     void RevealScrollTarget(contracts::NodeId id);
     void CancelScrolledInput(const Node &content) noexcept;
-    static bool DescendantOf(const Node *node, const Node &parent) noexcept;
-    static void TranslateScrolledTree(Node &node, double delta) noexcept;
+    bool DescendantOf(const Node *node, const Node &parent) const noexcept;
+    void TranslateScrolledTree(Node &node, double delta) noexcept;
     void ApplyScrollVisuals(struct SceneSnapshot &snapshot) const;
     bool CurrentScrollGeometry(const Node &, const InputSnapshot &) const;
     contracts::LogicalRect SliderTrack(const Node &node) const;
@@ -485,9 +491,10 @@ private:
     void FinishSlider(std::size_t index, ValueCancelReason reason) noexcept;
     void ReconcileSliders() noexcept;
     void ReconcileSliderGeometry(const InputSnapshot &) noexcept;
-    std::vector<Node *> ChoiceOptions(const Node &group, const InputSnapshot *snapshot,
-                                      bool submitted) const;
-    Node *ChoiceTabStop(const Node &group, const InputSnapshot *snapshot, bool submitted) const;
+    std::vector<const Node *> ChoiceOptions(const Node &group, const InputSnapshot *snapshot,
+                                            bool submitted) const;
+    const Node *ChoiceTabStop(const Node &group, const InputSnapshot *snapshot,
+                              bool submitted) const;
     std::optional<Activation> HandleChoiceKey(const contracts::KeyEvent &event,
                                               const InputSnapshot *snapshot, bool submitted);
     std::optional<ControlEdit> CommitControl(const Activation &activation);
@@ -524,7 +531,7 @@ private:
     void CollectInputRegions(const Node &, std::vector<SceneRegionShape> &,
                              std::vector<contracts::SurfaceInputRegion> &,
                              const SceneRegionPlacement * = nullptr) const;
-    void PrepareScrolledContours(Node &, SceneRegionPlacement &) const;
+    void PrepareScrolledContours(const Node &, SceneRegionPlacement &) const;
     std::vector<contracts::SurfaceInputRegion>
     PrepareScrolledRegions(const SceneRegionPlacement &) const;
     void Invalidate(Dirty affected);

@@ -8,8 +8,8 @@ namespace prism::runtime {
 void Scene::ValidateScrollTree(const Node &node) const
 {
     if (!node.Content().scroll_part.empty() &&
-        (node.Content().kind != Kind::Visual || !node.Parent() ||
-         node.Parent()->Content().kind != Kind::ScrollView || !node.Children().empty() ||
+        (node.Content().kind != Kind::Visual || !Parent(node) ||
+         Parent(node)->Content().kind != Kind::ScrollView || !Children(node).empty() ||
          node.Content().style.width <= 0 || !node.Content().slider_part.empty())) {
         throw std::invalid_argument("Scroll part requires a direct leaf Visual with a width");
     }
@@ -31,7 +31,7 @@ void Scene::ValidateScrollTree(const Node &node) const
         }
         unsigned contents = 0;
         std::set<std::string> parts;
-        for (const auto &child : node.Children()) {
+        for (const auto &child : Children(node)) {
             if (child->Content().kind == Kind::Visual) {
                 if (child->Content().scroll_part.empty() ||
                     !parts.insert(child->Content().scroll_part).second) {
@@ -44,13 +44,13 @@ void Scene::ValidateScrollTree(const Node &node) const
         if (contents != 1) {
             throw std::invalid_argument("ScrollView requires exactly one flow content child");
         }
-        for (const auto *parent = node.Parent(); parent; parent = parent->Parent()) {
+        for (const auto *parent = Parent(node); parent; parent = Parent(*parent)) {
             if (parent->Content().kind == Kind::Visual) {
                 throw std::invalid_argument("ScrollView cannot be decorative");
             }
         }
     }
-    for (const auto &child : node.Children()) {
+    for (const auto &child : Children(node)) {
         ValidateScrollTree(*child);
     }
 }
@@ -70,10 +70,10 @@ std::optional<ScrollMetrics> Scene::ScrollInfo(contracts::NodeId id) const
         node->layout.bounds.height, node->layout.scroll_content_height};
 }
 
-bool Scene::DescendantOf(const Node *node, const Node &parent) noexcept
+bool Scene::DescendantOf(const Node *node, const Node &parent) const noexcept
 {
-    for (; node; node = node->Parent()) {
-        if (node == &parent) {
+    for (node = node ? Find(node->id) : nullptr; node; node = Parent(*node)) {
+        if (node->id == parent.id) {
             return true;
         }
     }
@@ -83,12 +83,12 @@ bool Scene::DescendantOf(const Node *node, const Node &parent) noexcept
 void Scene::TranslateScrolledTree(Node &node, double delta) noexcept
 {
     node.layout.bounds.y += delta;
-    for (auto *child : node.Children()) {
+    for (auto *child : MutableChildren(node)) {
         TranslateScrolledTree(*child, delta);
     }
 }
 
-void Scene::PrepareScrolledContours(Node &node, SceneRegionPlacement &placement) const
+void Scene::PrepareScrolledContours(const Node &node, SceneRegionPlacement &placement) const
 {
     if (node.Content().contour_source && IsVisible(node) && node.layout.bounds.width > 0 &&
         node.layout.bounds.height > 0) {
@@ -98,7 +98,7 @@ void Scene::PrepareScrolledContours(Node &node, SceneRegionPlacement &placement)
                               {node.layout.bounds.x, node.layout.bounds.y + placement.delta},
                               node.Content().contour));
     }
-    for (auto *child : node.Children()) {
+    for (auto *child : Children(node)) {
         PrepareScrolledContours(*child, placement);
     }
 }
@@ -108,7 +108,7 @@ bool Scene::ScrollTo(contracts::NodeId id, double offset)
     if (PopupScrollInfo(id)) {
         return ScrollPopupTo(id, offset);
     }
-    auto *node = Find(id);
+    auto *node = EditNode(id);
     if (!node || node->Content().kind != Kind::ScrollView || !std::isfinite(offset) ||
         Has(dirty_, Dirty::Layout)) {
         return false;
@@ -127,7 +127,7 @@ bool Scene::ScrollTo(contracts::NodeId id, double offset)
     placement.close_popup = popup && DescendantOf(Find(popup->runtime.popup_anchor), *node);
     std::vector<contracts::SurfaceInputRegion> prepared_input;
     try {
-        for (auto *child : node->Children()) {
+        for (auto *child : Children(*node)) {
             if (child->Content().kind != Kind::Visual) {
                 PrepareScrolledContours(*child, placement);
             }
@@ -156,7 +156,7 @@ bool Scene::ScrollTo(contracts::NodeId id, double offset)
     if (placement.close_popup) {
         ClosePopup(PopupCloseReason::Unavailable);
     }
-    for (auto *child : node->Children()) {
+    for (auto *child : MutableChildren(*node)) {
         if (child->Content().kind != Kind::Visual) {
             CancelScrolledInput(*child);
             TranslateScrolledTree(*child, delta);
@@ -177,7 +177,7 @@ bool Scene::ScrollTo(contracts::NodeId id, double offset)
 
 bool Scene::CurrentScrollGeometry(const Node &node, const InputSnapshot &snapshot) const
 {
-    for (const auto *parent = node.Parent(); parent; parent = parent->Parent()) {
+    for (const auto *parent = Parent(node); parent; parent = Parent(*parent)) {
         if (parent->Content().kind == Kind::ScrollView) {
             const auto *item = snapshot.Find(parent->id);
             const auto local =
@@ -199,7 +199,7 @@ void Scene::ApplyScrollVisuals(SceneSnapshot &snapshot) const
         }
         const double maximum =
             std::max(0.0, node->layout.scroll_content_height - node->layout.bounds.height);
-        for (const auto &child : node->Children()) {
+        for (const auto &child : Children(*node)) {
             if (child->Content().kind != Kind::Visual) {
                 continue;
             }

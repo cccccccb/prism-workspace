@@ -20,7 +20,7 @@ contracts::NodeId Scene::TooltipForAnchor(contracts::NodeId id) const
     if (!anchor || !IsInteractive(id, input_snapshot_.get())) {
         return {};
     }
-    for (const auto &child : root_->Children()) {
+    for (const auto &child : Children(*root_)) {
         if (child->Content().kind == Kind::Tooltip &&
             child->Content().tooltip_for == anchor->Content().action &&
             child->Content().style.visible && child->Content().style.FitsViewport(viewport_) &&
@@ -38,12 +38,12 @@ bool Scene::SetTooltipPresentation(contracts::NodeId tooltip, contracts::NodeId 
     }
     auto &state = *tooltip_state_;
     state.mutating = true;
-    if (auto *old = Find(active_tooltip_)) {
+    if (auto *old = EditNode(active_tooltip_)) {
         ++old->revision;
     }
     active_tooltip_ = tooltip;
     tooltip_anchor_ = anchor;
-    if (auto *node = Find(tooltip)) {
+    if (auto *node = EditNode(tooltip)) {
         ++node->revision;
     }
     ++transaction_revision_;

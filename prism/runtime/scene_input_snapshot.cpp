@@ -66,7 +66,7 @@ void Scene::UpdateInputSnapshot()
             continue;
         }
         bool tooltip = false;
-        for (const auto *parent = node; parent; parent = parent->Parent()) {
+        for (const auto *parent = node; parent; parent = Parent(*parent)) {
             tooltip = tooltip || parent->Content().kind == Kind::Tooltip;
         }
         if (tooltip) {
@@ -96,7 +96,7 @@ void Scene::UpdateInputSnapshot()
               (IsPopupKind(node->Content().kind) || node->Content().kind == Kind::ScrollView)));
         item.action = InputAction(*node);
         item.gesture = node->Content().gesture;
-        for (const auto &child : node->Children()) {
+        for (const auto &child : Children(*node)) {
             if (!child->decorative && child->Content().kind != Kind::Visual &&
                 child->Content().kind != Kind::Tooltip) {
                 item.children.push_back(child->id);

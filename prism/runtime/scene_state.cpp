@@ -90,7 +90,7 @@ void Scene::PrepareNodeStates(Node &node)
 void Scene::ValidateInteractionTree(const Node &node, const Node *owner, bool decorative) const
 {
     if (node.Content().kind == Kind::Visual) {
-        if (!node.Parent()) {
+        if (!Parent(node)) {
             throw std::invalid_argument("Visual cannot be a scene root");
         }
         decorative = true;
@@ -122,7 +122,7 @@ void Scene::ValidateInteractionTree(const Node &node, const Node *owner, bool de
             throw std::invalid_argument("Invalid decoration binding scope");
         }
     }
-    for (const auto &child : node.Children()) {
+    for (const auto &child : Children(node)) {
         ValidateInteractionTree(*child, owner, decorative);
     }
 }
@@ -135,7 +135,7 @@ void Scene::BindInteractionTree(Node &node, Node *owner, bool decorative) noexce
     decorative = decorative || node.Content().kind == Kind::Visual;
     node.state_owner = owner ? owner->id : contracts::NodeId{};
     node.decorative = decorative;
-    for (auto *child : node.Children()) {
+    for (auto *child : MutableChildren(node)) {
         BindInteractionTree(*child, owner, decorative);
     }
 }

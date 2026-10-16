@@ -22,8 +22,10 @@ template <typename Node> bool DynamicProperty(const Node &node, DslProperty id)
     return false;
 }
 
-template <typename Node>
-void ValidateContents(const Node &node, std::size_t &text_bytes, bool tooltip_root = false)
+} // namespace
+
+void Scene::ValidateTooltipContents(const Node &node, std::size_t &text_bytes,
+                                    bool tooltip_root) const
 {
     if ((!tooltip_root && !IsTooltipContentKind(node.Content().kind)) ||
         !node.Content().region.empty() || node.Content().gesture || node.Content().contour_source ||
@@ -36,17 +38,16 @@ void ValidateContents(const Node &node, std::size_t &text_bytes, bool tooltip_ro
     if (!ValidTooltipText(node.Content().text) || text_bytes > kMaxTooltipTextBytes) {
         throw std::invalid_argument("Tooltip text requires at most 256 bytes of valid UTF-8");
     }
-    for (const auto &child : node.Children()) {
-        ValidateContents(*child, text_bytes);
+    for (const auto &child : Children(node)) {
+        ValidateTooltipContents(*child, text_bytes);
     }
 }
-} // namespace
 
 void Scene::ValidateTooltipTree() const
 {
     std::set<std::string> anchors;
     bool floating = false;
-    for (const auto &child : root_->Children()) {
+    for (const auto &child : Children(*root_)) {
         if (IsFloatingKind(child->Content().kind)) {
             floating = true;
         } else if (floating) {
@@ -67,7 +68,7 @@ void Scene::ValidateTooltipTree() const
             }
             continue;
         }
-        if (node->Parent() != root_ ||
+        if (Parent(*node) != root_ ||
             !ValidPropertyValue(DslProperty::TooltipFor, node->Content().tooltip_for) ||
             !anchors.insert(node->Content().tooltip_for).second ||
             node->Content().style.width <= 0 || node->Content().style.height <= 0 ||
@@ -86,7 +87,7 @@ void Scene::ValidateTooltipTree() const
                 anchor->Content().kind == Kind::ScrollView) {
                 throw std::invalid_argument("Tooltip anchor must be a fixed action target");
             }
-            for (auto *parent = anchor; parent; parent = parent->Parent()) {
+            for (auto *parent = anchor; parent; parent = Parent(*parent)) {
                 if (IsFloatingKind(parent->Content().kind) ||
                     parent->Content().kind == Kind::Visual) {
                     throw std::invalid_argument(
@@ -100,7 +101,7 @@ void Scene::ValidateTooltipTree() const
         }
 
         std::size_t text_bytes{};
-        ValidateContents(*node, text_bytes, true);
+        ValidateTooltipContents(*node, text_bytes, true);
     }
 }
 } // namespace prism::runtime

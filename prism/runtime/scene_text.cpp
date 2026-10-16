@@ -14,18 +14,18 @@ bool Scene::HandleTextInput(const contracts::WindowEvent &event, InteractionResu
     if (button || scroll) {
         const auto hit =
             InputHit(button ? button->position : scroll->position, snapshot, submitted);
-        node = hit ? Find(hit->node) : nullptr;
+        node = hit ? EditNode(hit->node) : nullptr;
     } else if (motion) {
         for (const auto &pointer : input_state_->pointers) {
             if (pointer.source == motion->source && pointer.captured) {
-                node = Find(pointer.captured);
+                node = EditNode(pointer.captured);
             }
         }
     } else if (key || text) {
         const auto seat = key ? key->source.seat : text->source.seat;
         for (const auto &focus : input_state_->focus) {
             if (focus.seat == seat) {
-                node = Find(focus.node);
+                node = EditNode(focus.node);
                 break;
             }
         }

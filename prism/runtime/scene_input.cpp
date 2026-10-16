@@ -19,7 +19,7 @@ void AddTarget(std::vector<contracts::NodeId> &targets, contracts::NodeId id)
 
 bool Scene::IsEnabled(const Node &node) const
 {
-    for (const Node *current = &node; current; current = current->Parent()) {
+    for (const Node *current = &node; current; current = Parent(*current)) {
         if (!current->Content().enabled) {
             return false;
         }
@@ -30,14 +30,14 @@ bool Scene::IsEnabled(const Node &node) const
 bool Scene::IsInteractive(contracts::NodeId id) const
 {
     const auto *node = Find(id);
-    for (const auto *parent = node; parent; parent = parent->Parent()) {
+    for (const auto *parent = node; parent; parent = Parent(*parent)) {
         if (parent->Content().kind == Kind::Tooltip) {
             return false;
         }
     }
     return node && InOwnerModalScope(*node) && IsVisible(*node) && IsEnabled(*node) &&
            (!IsChoiceOption(node->Content().kind) ||
-            !node->Parent()->Content().selected_key.empty()) &&
+            !Parent(*node)->Content().selected_key.empty()) &&
            (!InputAction(*node).empty() || node->Content().kind == Kind::InteractionTarget ||
             (IsPopupKind(node->Content().kind) || node->Content().kind == Kind::ScrollView));
 }
@@ -58,10 +58,12 @@ InteractionState Scene::State(contracts::NodeId id) const
 
 bool Scene::SetEnabled(contracts::NodeId id, bool enabled)
 {
-    auto *node = Find(id);
-    if (!node || node->Content().enabled == enabled) {
+    const auto *current = Find(id);
+    if (!current || current->Content().enabled == enabled) {
         return false;
     }
+
+    auto *node = EditNode(id);
     PrepareInputGeometry();
     node->EditContent().authored.SetAuthored(DslProperty::Enabled, enabled);
     node->EditContent().enabled = enabled;
@@ -99,7 +101,7 @@ std::optional<HitResult> Scene::Hit(const Node &node, contracts::LogicalPoint po
         return std::nullopt;
     }
 
-    for (auto it = node.Children().rbegin(); it != node.Children().rend(); ++it) {
+    for (auto it = Children(node).rbegin(); it != Children(node).rend(); ++it) {
         if (auto hit = Hit(**it, point)) {
             return hit;
         }
@@ -177,8 +179,9 @@ bool Scene::RefreshInputStates() noexcept
             state.pressed = state.pressed || (touch.captured == id && touch.inside);
         }
         if (node->runtime.interaction != state) {
-            node->runtime.interaction = state;
-            ++node->revision;
+            auto *changed_node = EditNode(id);
+            changed_node->runtime.interaction = state;
+            ++changed_node->revision;
             changed = true;
         }
     }
@@ -327,19 +330,19 @@ bool Scene::SetInputFocus(contracts::NodeId id, std::uint64_t seat, bool visible
 bool Scene::MoveInputFocus(std::uint64_t seat, bool reverse, const InputSnapshot *snapshot,
                            bool submitted)
 {
-    std::vector<Node *> order;
+    std::vector<const Node *> order;
     if (root_) {
         CollectNodes(*root_, order);
     }
-    std::vector<Node *> stops;
+    std::vector<const Node *> stops;
     std::set<const Node *> groups;
     for (auto *node : order) {
         if (!InPopupScope(*node)) {
             continue;
         }
         if (IsChoiceOption(node->Content().kind)) {
-            if (groups.insert(node->Parent()).second) {
-                if (auto *stop = ChoiceTabStop(*node->Parent(), snapshot, submitted)) {
+            if (groups.insert(Parent(*node)).second) {
+                if (auto *stop = ChoiceTabStop(*Parent(*node), snapshot, submitted)) {
                     stops.push_back(stop);
                 }
             }
@@ -357,12 +360,12 @@ bool Scene::MoveInputFocus(std::uint64_t seat, bool reverse, const InputSnapshot
                      [seat](const InputState::Focus &item) { return item.seat == seat; });
     auto current = focus == input_state_->focus.end() ? contracts::NodeId{} : focus->node;
     if (const auto *node = Find(current); node && IsChoiceOption(node->Content().kind)) {
-        const auto *stop = ChoiceTabStop(*node->Parent(), snapshot, submitted);
+        const auto *stop = ChoiceTabStop(*Parent(*node), snapshot, submitted);
         current = stop ? stop->id : contracts::NodeId{};
     }
     const auto position = std::find_if(order.begin(), order.end(),
                                        [current](const Node *node) { return node->id == current; });
-    Node *next = reverse ? order.back() : order.front();
+    const Node *next = reverse ? order.back() : order.front();
     if (position != order.end()) {
         if (reverse) {
             next = position == order.begin() ? order.back() : *std::prev(position);

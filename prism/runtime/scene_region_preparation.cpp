@@ -74,8 +74,8 @@ Scene::PrepareRegions(std::span<const RegionUpdate> updates, const BindingValues
         }
     }
     for (const auto &update : updates) {
-        for (const auto *node = Find(regions_.at(update.region))->Parent(); node;
-             node = node->Parent()) {
+        for (const auto *node = Parent(*Find(regions_.at(update.region))); node;
+             node = Parent(*node)) {
             if (names.contains(node->Content().region)) {
                 throw std::invalid_argument("Overlapping region transaction");
             }
@@ -100,9 +100,9 @@ Scene::PrepareRegions(std::span<const RegionUpdate> updates, const BindingValues
     for (std::size_t index = 0; index < nodes_.size(); ++index) {
         available[index] = !nodes_[index];
     }
-    std::vector<Node *> removed;
+    std::vector<const Node *> removed;
     for (const auto &name : names) {
-        for (const auto &child : Find(regions_.at(name))->Children()) {
+        for (const auto &child : Children(*Find(regions_.at(name)))) {
             CollectNodes(*child, removed);
         }
     }
@@ -166,7 +166,7 @@ bool Scene::AdvanceRegions(PreparedRegionTransaction &transaction, std::size_t m
                                                    transaction.AllocateNodeId());
             }
             auto *raw = node;
-            auto *parent = work.parent ? candidate_->Find(work.parent) : nullptr;
+            auto *parent = work.parent ? candidate_->EditNode(work.parent) : nullptr;
             if (work.parent && !parent) {
                 throw std::logic_error("Candidate parent identity expired");
             }

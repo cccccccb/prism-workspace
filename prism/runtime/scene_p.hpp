@@ -13,6 +13,7 @@
 #include <cmath>
 #include <iterator>
 #include <set>
+#include <type_traits>
 
 namespace prism::runtime {
 // Authored metadata is frozen when a node is constructed. Region candidates
@@ -122,111 +123,108 @@ private:
 public:
     NodeRuntimeState runtime;
     NodeLayoutState layout;
-    Scene *scene{};
     NodeTopology topology;
     contracts::NodeId state_owner;
+};
 
-    Node *Parent() const noexcept
-    {
-        return topology.Parent() ? scene->Find(topology.Parent()) : nullptr;
-    }
+// Short-lived ranges borrow topology IDs and an explicit resolution context.
+// They neither own a frozen scene nor extend the lifetime of the node table.
+template <typename NodeType> struct Scene::NodeRange {
+    using Owner = std::conditional_t<std::is_const_v<NodeType>, const Scene, Scene>;
 
-    struct ChildIterator {
+    struct Iterator {
         using iterator_category = std::bidirectional_iterator_tag;
-        using value_type = Node *;
+        using value_type = NodeType *;
         using difference_type = std::ptrdiff_t;
-        using pointer = Node **;
-        using reference = Node *;
-        Scene *scene{};
+        using pointer = NodeType **;
+        using reference = NodeType *;
+        Owner *scene{};
         std::vector<contracts::NodeId>::const_iterator position;
 
-        Node *operator*() const
+        NodeType *operator*() const
         {
-            return scene->Find(*position);
+            if constexpr (std::is_const_v<NodeType>) {
+                return scene->Find(*position);
+            } else {
+                return scene->EditNode(*position);
+            }
         }
 
-        ChildIterator &operator++()
+        Iterator &operator++()
         {
             ++position;
             return *this;
         }
 
-        ChildIterator operator++(int)
+        Iterator operator++(int)
         {
             auto old = *this;
             ++*this;
             return old;
         }
 
-        ChildIterator &operator--()
+        Iterator &operator--()
         {
             --position;
             return *this;
         }
 
-        ChildIterator operator--(int)
+        Iterator operator--(int)
         {
             auto old = *this;
             --*this;
             return old;
         }
 
-        bool operator==(const ChildIterator &) const = default;
+        bool operator==(const Iterator &) const = default;
     };
 
-    struct ChildRange {
-        Scene *scene;
-        const std::vector<contracts::NodeId> &ids;
+    Owner *scene;
+    const std::vector<contracts::NodeId> &ids;
 
-        ChildIterator begin() const
-        {
-            return {scene, ids.begin()};
-        }
-
-        ChildIterator end() const
-        {
-            return {scene, ids.end()};
-        }
-
-        auto rbegin() const
-        {
-            return std::make_reverse_iterator(end());
-        }
-
-        auto rend() const
-        {
-            return std::make_reverse_iterator(begin());
-        }
-
-        std::size_t size() const
-        {
-            return ids.size();
-        }
-
-        bool empty() const
-        {
-            return ids.empty();
-        }
-
-        Node *operator[](std::size_t index) const
-        {
-            return scene->Find(ids[index]);
-        }
-
-        Node *front() const
-        {
-            return (*this)[0];
-        }
-
-        Node *back() const
-        {
-            return (*this)[ids.size() - 1];
-        }
-    };
-
-    ChildRange Children() const noexcept
+    Iterator begin() const
     {
-        return {scene, topology.Children()};
+        return {scene, ids.begin()};
+    }
+
+    Iterator end() const
+    {
+        return {scene, ids.end()};
+    }
+
+    auto rbegin() const
+    {
+        return std::make_reverse_iterator(end());
+    }
+
+    auto rend() const
+    {
+        return std::make_reverse_iterator(begin());
+    }
+
+    std::size_t size() const
+    {
+        return ids.size();
+    }
+
+    bool empty() const
+    {
+        return ids.empty();
+    }
+
+    NodeType *operator[](std::size_t index) const
+    {
+        return *Iterator{scene, ids.begin() + index};
+    }
+
+    NodeType *front() const
+    {
+        return (*this)[0];
+    }
+
+    NodeType *back() const
+    {
+        return (*this)[ids.size() - 1];
     }
 };
 

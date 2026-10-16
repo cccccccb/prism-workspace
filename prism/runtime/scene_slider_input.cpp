@@ -67,7 +67,7 @@ bool Scene::HandleSliderInput(const contracts::WindowEvent &event,
         Node *node = nullptr;
         for (const auto &focus : input_state_->focus) {
             if (focus.seat == key->source.seat) {
-                node = Find(focus.node);
+                node = EditNode(focus.node);
                 break;
             }
         }
@@ -139,7 +139,7 @@ bool Scene::HandleSliderInput(const contracts::WindowEvent &event,
         return false;
     }
     const auto hit = InputHit(position, snapshot, submitted);
-    auto *node = hit ? Find(hit->node) : nullptr;
+    auto *node = hit ? EditNode(hit->node) : nullptr;
     if (!node || node->Content().kind != Kind::Slider || !IsInteractive(node->id)) {
         return false;
     }

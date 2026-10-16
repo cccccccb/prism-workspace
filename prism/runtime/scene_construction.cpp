@@ -47,7 +47,7 @@ bool SceneConstruction::Advance(std::size_t max_nodes,
             auto node = impl_->scene->MakeShallowNode(std::move(current.blueprint), current.depth);
             auto *raw = node;
             raw->topology.SetParent(current.parent);
-            auto *parent = current.parent ? impl_->scene->Find(current.parent) : nullptr;
+            auto *parent = current.parent ? impl_->scene->EditNode(current.parent) : nullptr;
             if (current.parent && !parent) {
                 throw std::logic_error("Construction parent identity expired");
             }

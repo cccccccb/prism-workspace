@@ -7,21 +7,21 @@ std::optional<TextLayoutInfo> Scene::TextLayoutInRegion(std::string_view region)
 {
     const auto *node = Find(RegionId(region));
     if (!node || node->Content().kind != Kind::Box || !IsVisible(*node) ||
-        node->Children().size() != 1 || node->Children().front()->Content().kind != Kind::Text) {
+        Children(*node).size() != 1 || Children(*node).front()->Content().kind != Kind::Text) {
         return std::nullopt;
     }
 
-    const auto height = node->Parent() && node->Parent()->Content().kind == Kind::ScrollView
-                            ? node->Parent()->layout.bounds.height
+    const auto height = Parent(*node) && Parent(*node)->Content().kind == Kind::ScrollView
+                            ? Parent(*node)->layout.bounds.height
                             : node->layout.bounds.height;
     return TextLayoutInfo{node->layout.bounds.width, height,
-                          node->Children().front()->Content().style.font_size};
+                          Children(*node).front()->Content().style.font_size};
 }
 
 void Scene::ApplyResolvedLayout(const SceneSnapshot &snapshot)
 {
     for (const auto &item : snapshot.nodes) {
-        if (auto *node = Find(item.id)) {
+        if (auto *node = EditNode(item.id)) {
             node->layout.bounds = item.bounds;
             node->layout.scroll_offset = item.scroll_offset;
             node->layout.scroll_content_height = item.scroll_content_height;
