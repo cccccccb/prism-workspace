@@ -4,6 +4,21 @@
 #include <optional>
 
 namespace prism::runtime {
+class DisplayListBuildWork {
+public:
+    DisplayListBuildWork(const RenderTree &, contracts::WindowId, contracts::ResourceId,
+                         std::uint64_t generation);
+    ~DisplayListBuildWork();
+    bool Advance(std::size_t, std::chrono::steady_clock::time_point);
+    bool Ready() const noexcept;
+    std::size_t CompletedWork() const noexcept;
+    contracts::DisplayList Take();
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
 class DisplayListBuilder {
 public:
     static contracts::DisplayList Build(const RenderTree &tree, contracts::WindowId window,

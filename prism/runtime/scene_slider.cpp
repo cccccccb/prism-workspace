@@ -117,37 +117,42 @@ double Scene::SliderPresentedValue(const Node &node) const
     return node.Content().value;
 }
 
+void Scene::ApplySliderVisualsNode(SceneSnapshot &snapshot, const Node *node) const
+{
+    if (!node || node->Content().kind != Kind::Slider || !IsVisible(*node)) {
+        return;
+    }
+    const auto track = SliderTrack(*node);
+    const auto &domain = node->Content().number_domain;
+    const double fraction = std::clamp((SliderPresentedValue(*node) - domain.minimum) /
+                                           (domain.maximum - domain.minimum),
+                                       0.0, 1.0);
+    for (const auto &child : Children(*node)) {
+        if (child->Content().slider_part.empty()) {
+            continue;
+        }
+        auto &part = snapshot.Get(child->id);
+        const double height = std::min(track.height, child->Content().style.height);
+        const double px = node->Content().style.padding_x < 0 ? node->Content().style.padding
+                                                              : node->Content().style.padding_x;
+        const double width = std::min(std::max(0.0, node->layout.bounds.width - 2 * px),
+                                      child->Content().style.width);
+        if (child->Content().slider_part == "thumb") {
+            part.bounds = {track.x + track.width * fraction - width / 2, track.y - height / 2,
+                           width, height};
+        } else {
+            part.bounds = {track.x, track.y - height / 2,
+                           child->Content().slider_part == "fill" ? track.width * fraction
+                                                                  : track.width,
+                           height};
+        }
+    }
+}
+
 void Scene::ApplySliderVisuals(SceneSnapshot &snapshot) const
 {
     for (const auto *node : nodes_) {
-        if (!node || node->Content().kind != Kind::Slider || !IsVisible(*node)) {
-            continue;
-        }
-        const auto track = SliderTrack(*node);
-        const auto &domain = node->Content().number_domain;
-        const double fraction = std::clamp((SliderPresentedValue(*node) - domain.minimum) /
-                                               (domain.maximum - domain.minimum),
-                                           0.0, 1.0);
-        for (const auto &child : Children(*node)) {
-            if (child->Content().slider_part.empty()) {
-                continue;
-            }
-            auto &part = snapshot.Get(child->id);
-            const double height = std::min(track.height, child->Content().style.height);
-            const double px = node->Content().style.padding_x < 0 ? node->Content().style.padding
-                                                                  : node->Content().style.padding_x;
-            const double width = std::min(std::max(0.0, node->layout.bounds.width - 2 * px),
-                                          child->Content().style.width);
-            if (child->Content().slider_part == "thumb") {
-                part.bounds = {track.x + track.width * fraction - width / 2, track.y - height / 2,
-                               width, height};
-            } else {
-                part.bounds = {track.x, track.y - height / 2,
-                               child->Content().slider_part == "fill" ? track.width * fraction
-                                                                      : track.width,
-                               height};
-            }
-        }
+        ApplySliderVisualsNode(snapshot, node);
     }
 }
 } // namespace prism::runtime

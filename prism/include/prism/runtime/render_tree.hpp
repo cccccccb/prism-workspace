@@ -117,6 +117,30 @@ struct RenderTree {
     const RenderNode &Get(contracts::NodeId id) const;
 };
 
+// Snapshot and previous tree remain immutable and alive until Take/cancellation.
+class RenderTreeBuildWork {
+public:
+    RenderTreeBuildWork(const SceneSnapshot &, const RenderTree *previous = nullptr);
+    bool Advance(std::size_t, std::chrono::steady_clock::time_point);
+    bool Ready() const noexcept;
+    std::size_t CompletedWork() const noexcept;
+    RenderTree Take();
+
+private:
+    struct Visit {
+        contracts::NodeId id;
+        std::size_t child{};
+    };
+
+    const SceneSnapshot &snapshot_;
+    const RenderTree *previous_;
+    RenderTree tree_;
+    std::vector<bool> visible_;
+    std::vector<Visit> pending_;
+    std::size_t cursor_{}, completed_{};
+    bool failed_{}, consumed_{};
+};
+
 class RenderTreeBuilder {
 public:
     static RenderTree Build(const SceneSnapshot &snapshot, const RenderTree *previous = nullptr);

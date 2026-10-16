@@ -32,23 +32,26 @@ PlaceSceneContour(const contracts::Contour &source, contracts::LogicalPoint orig
     return std::make_shared<const contracts::Contour>(std::move(placed));
 }
 
+void PrepareSceneContour(SnapshotNode &node)
+{
+    if (!node.id || !node.style.visible || node.bounds.width <= 0 || node.bounds.height <= 0) {
+        node.contour.reset();
+        return;
+    }
+    if (!node.contour_source) {
+        if (!node.contour_spec) {
+            node.contour.reset();
+        }
+        return;
+    }
+    node.contour =
+        PlaceSceneContour(*node.contour_source, {node.bounds.x, node.bounds.y}, node.contour);
+}
+
 void PrepareSceneContours(SceneSnapshot &snapshot)
 {
-    // Work on the detached snapshot. The caller publishes live bounds and input
-    // only after every contour has passed final surface-coordinate validation.
     for (auto &node : snapshot.nodes) {
-        if (!node.id || !node.style.visible || node.bounds.width <= 0 || node.bounds.height <= 0) {
-            node.contour.reset();
-            continue;
-        }
-        if (!node.contour_source) {
-            if (!node.contour_spec) {
-                node.contour.reset();
-            }
-            continue;
-        }
-        node.contour =
-            PlaceSceneContour(*node.contour_source, {node.bounds.x, node.bounds.y}, node.contour);
+        PrepareSceneContour(node);
     }
     PrepareAttachedPanelContours(snapshot);
 }

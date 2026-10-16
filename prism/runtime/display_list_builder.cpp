@@ -184,57 +184,166 @@ std::vector<contracts::PaintScope> Scopes(const contracts::DisplayList &list)
     return result;
 }
 
+struct PaintTraversal {
+    struct Frame {
+        contracts::NodeId id;
+        std::size_t cursor{};
+        enum class Phase { Begin, Primitives, Children, Inner, Outer } phase{Phase::Begin};
+        PaintBuilderState::Primitives primitives;
+        PaintBuilderState::PrimitiveCommands primitive_commands;
+        std::unique_ptr<contracts::PaintPublicationWork> publication;
+        contracts::DisplayList inner;
+    };
+
+    const RenderTree &tree;
+    contracts::ResourceId font;
+    std::optional<SubtreeOpacity> opacity;
+    contracts::DisplayList result;
+    std::vector<Frame> pending;
+    std::size_t completed{};
+    bool failed{};
+
+    PaintTraversal(const RenderTree &source, contracts::NodeId root, contracts::ResourceId resource,
+                   const SubtreeOpacity *selected)
+        : tree(source), font(resource)
+    {
+        if (!tree.paint_state) {
+            throw std::invalid_argument("RenderTree has no paint producer");
+        }
+        if (selected) {
+            opacity = *selected;
+        }
+        Frame frame;
+        frame.id = root;
+        pending.push_back(std::move(frame));
+    }
+
+    bool Step(std::chrono::steady_clock::time_point deadline)
+    {
+        auto &frame = pending.back();
+        const auto &node = tree.Get(frame.id);
+        const bool selected = opacity && frame.id == opacity->root;
+        auto &state = *tree.paint_state;
+        if (frame.phase == Frame::Phase::Begin) {
+            if (!node.visible || node.bounds.width <= 0 || node.bounds.height <= 0 ||
+                (selected && opacity->value == 0)) {
+                pending.pop_back();
+                return true;
+            }
+            if (!state.MatchesPrimitives(node, font)) {
+                frame.primitive_commands = PreparePrimitives(node, font);
+                frame.phase = Frame::Phase::Primitives;
+            } else {
+                frame.primitives = state.GetPrimitives(frame.id);
+                frame.inner.commands.emplace_back(
+                    contracts::PaintInstance{frame.primitives[1], {}});
+                frame.phase = Frame::Phase::Children;
+            }
+            return true;
+        }
+        if (frame.phase == Frame::Phase::Primitives) {
+            if (!frame.publication) {
+                frame.publication =
+                    state.BeginPublish(frame.id, static_cast<PaintBuilderState::Part>(frame.cursor),
+                                       std::move(frame.primitive_commands[frame.cursor]));
+                return true;
+            }
+            const auto before = frame.publication->CompletedWork();
+            if (!frame.publication->Advance(1, deadline)) {
+                return frame.publication->CompletedWork() != before;
+            }
+            frame.primitives[frame.cursor++] = frame.publication->Result();
+            frame.publication.reset();
+            if (frame.cursor == frame.primitives.size()) {
+                state.RememberPrimitives(node, font, frame.primitives);
+                frame.cursor = 0;
+                frame.inner.commands.emplace_back(
+                    contracts::PaintInstance{frame.primitives[1], {}});
+                frame.phase = Frame::Phase::Children;
+            }
+            return true;
+        }
+        if (frame.phase == Frame::Phase::Children) {
+            if (frame.cursor < node.children.size()) {
+                if (pending.size() >= 256) {
+                    throw std::invalid_argument("RenderTree paint depth exceeds 256");
+                }
+                Frame child;
+                child.id = node.children[frame.cursor++];
+                pending.push_back(std::move(child));
+            } else {
+                frame.inner.commands.emplace_back(
+                    contracts::PaintInstance{frame.primitives[2], {}});
+                frame.publication = state.BeginPublish(frame.id, PaintBuilderState::Part::Inner,
+                                                       std::move(frame.inner.commands));
+                frame.phase = Frame::Phase::Inner;
+            }
+            return true;
+        }
+        const auto before = frame.publication->CompletedWork();
+        if (!frame.publication->Advance(1, deadline)) {
+            return frame.publication->CompletedWork() != before;
+        }
+        auto content = frame.publication->Result();
+        frame.publication.reset();
+        if (frame.phase == Frame::Phase::Inner) {
+            contracts::DisplayList clip;
+            if (node.clip) {
+                EmitClip(node, clip);
+            }
+            std::vector<contracts::DrawCommand> outer;
+            outer.emplace_back(contracts::PaintInstance{frame.primitives[0], {}});
+            outer.emplace_back(contracts::PaintInstance{std::move(content), Scopes(clip)});
+            frame.publication =
+                state.BeginPublish(frame.id, PaintBuilderState::Part::Node, std::move(outer));
+            frame.phase = Frame::Phase::Outer;
+            return true;
+        }
+        std::vector<contracts::PaintScope> scopes;
+        if (selected && opacity->value < 1) {
+            scopes.emplace_back(contracts::PushOpacity{opacity->value});
+        }
+        contracts::DisplayList local;
+        PushPresentation(node, local);
+        auto local_scopes = Scopes(local);
+        scopes.insert(scopes.end(), local_scopes.begin(), local_scopes.end());
+        contracts::DrawCommand command =
+            contracts::PaintInstance{std::move(content), std::move(scopes)};
+        pending.pop_back();
+        auto &output = pending.empty() ? result.commands : pending.back().inner.commands;
+        output.push_back(std::move(command));
+        return true;
+    }
+
+    bool Advance(std::size_t budget, std::chrono::steady_clock::time_point deadline)
+    {
+        if (failed) {
+            throw std::logic_error("Failed paint traversal cannot resume");
+        }
+        try {
+            while (!pending.empty() && budget && std::chrono::steady_clock::now() < deadline) {
+                if (!Step(deadline)) {
+                    break;
+                }
+                --budget;
+                ++completed;
+            }
+        } catch (...) {
+            failed = true;
+            throw;
+        }
+        return pending.empty();
+    }
+};
+
 void Emit(const RenderTree &tree, contracts::NodeId id, contracts::ResourceId font,
-          contracts::DisplayList &list, const SubtreeOpacity *opacity = nullptr,
-          std::size_t depth = 0)
+          contracts::DisplayList &list, const SubtreeOpacity *opacity = nullptr)
 {
-    if (depth >= 256) {
-        throw std::invalid_argument("RenderTree paint depth exceeds 256");
+    PaintTraversal work(tree, id, font, opacity);
+    while (!work.Advance(1024, std::chrono::steady_clock::time_point::max())) {
     }
-    const auto &node = tree.Get(id);
-    const bool selected = opacity && id == opacity->root;
-    if (!node.visible || node.bounds.width <= 0 || node.bounds.height <= 0 ||
-        (selected && opacity->value == 0)) {
-        return;
-    }
-    if (!tree.paint_state) {
-        throw std::invalid_argument("RenderTree has no paint producer");
-    }
-
-    auto &state = *tree.paint_state;
-    if (!state.MatchesPrimitives(node, font)) {
-        state.SetPrimitives(node, font, PreparePrimitives(node, font));
-    }
-    // Copy only immutable references; recursive insertion can grow the state map.
-    const auto primitives = state.GetPrimitives(id);
-    contracts::DisplayList inner;
-    inner.commands.emplace_back(contracts::PaintInstance{primitives[1], {}});
-
-    for (auto child : node.children) {
-        Emit(tree, child, font, inner, opacity, depth + 1);
-    }
-    inner.commands.emplace_back(contracts::PaintInstance{primitives[2], {}});
-    auto inner_content =
-        state.Publish(id, PaintBuilderState::Part::Inner, std::move(inner.commands));
-
-    contracts::DisplayList clip;
-    if (node.clip) {
-        EmitClip(node, clip);
-    }
-    std::vector<contracts::DrawCommand> outer;
-    outer.emplace_back(contracts::PaintInstance{primitives[0], {}});
-    outer.emplace_back(contracts::PaintInstance{std::move(inner_content), Scopes(clip)});
-    auto content = state.Publish(id, PaintBuilderState::Part::Node, std::move(outer));
-
-    std::vector<contracts::PaintScope> scopes;
-    if (selected && opacity->value < 1) {
-        scopes.emplace_back(contracts::PushOpacity{opacity->value});
-    }
-    contracts::DisplayList local;
-    PushPresentation(node, local);
-    auto local_scopes = Scopes(local);
-    scopes.insert(scopes.end(), local_scopes.begin(), local_scopes.end());
-    list.commands.emplace_back(contracts::PaintInstance{std::move(content), std::move(scopes)});
+    list.commands.insert(list.commands.end(), std::make_move_iterator(work.result.commands.begin()),
+                         std::make_move_iterator(work.result.commands.end()));
 }
 
 const RenderNode *FindNode(const RenderTree &tree, contracts::NodeId id)
@@ -314,20 +423,79 @@ bool FindExportablePath(const RenderTree &tree, contracts::NodeId root,
 }
 } // namespace
 
+struct DisplayListBuildWork::Impl {
+    PaintTraversal traversal;
+    bool pruned{}, consumed{};
+    PaintBuilderState::PruneCursor prune;
+
+    Impl(const RenderTree &tree, contracts::WindowId window, contracts::ResourceId font,
+         std::uint64_t generation)
+        : traversal(tree, tree.root, font, nullptr)
+    {
+        traversal.result.window = window;
+        traversal.result.generation = generation;
+    }
+};
+
+DisplayListBuildWork::DisplayListBuildWork(const RenderTree &tree, contracts::WindowId window,
+                                           contracts::ResourceId font, std::uint64_t generation)
+    : impl_(std::make_unique<Impl>(tree, window, font, generation))
+{
+}
+
+DisplayListBuildWork::~DisplayListBuildWork() = default;
+
+bool DisplayListBuildWork::Ready() const noexcept
+{
+    return !impl_->consumed && !impl_->traversal.failed && impl_->pruned &&
+           impl_->traversal.pending.empty();
+}
+
+std::size_t DisplayListBuildWork::CompletedWork() const noexcept
+{
+    return impl_->traversal.completed;
+}
+
+bool DisplayListBuildWork::Advance(std::size_t budget,
+                                   std::chrono::steady_clock::time_point deadline)
+{
+    if (impl_->consumed || impl_->traversal.failed) {
+        throw std::logic_error("Paint result unavailable");
+    }
+    try {
+        while (!impl_->pruned && budget && std::chrono::steady_clock::now() < deadline) {
+            impl_->pruned =
+                impl_->traversal.tree.paint_state->PruneNext(impl_->traversal.tree, impl_->prune);
+            --budget;
+            ++impl_->traversal.completed;
+        }
+        if (impl_->pruned) {
+            impl_->traversal.Advance(budget, deadline);
+        }
+    } catch (...) {
+        impl_->traversal.failed = true;
+        throw;
+    }
+    return Ready();
+}
+
+contracts::DisplayList DisplayListBuildWork::Take()
+{
+    if (!Ready()) {
+        throw std::logic_error("Paint result is not ready");
+    }
+    impl_->consumed = true;
+    return std::move(impl_->traversal.result);
+}
+
 contracts::DisplayList DisplayListBuilder::Build(const RenderTree &tree, contracts::WindowId window,
                                                  contracts::ResourceId font,
                                                  std::uint64_t generation)
 {
-    if (!tree.paint_state) {
-        throw std::invalid_argument("RenderTree has no paint producer");
+    DisplayListBuildWork work(tree, window, font, generation);
+    while (!work.Advance(1024, std::chrono::steady_clock::time_point::max())) {
     }
-    tree.paint_state->Prune(tree);
-
-    contracts::DisplayList list;
-    list.window = window;
-    list.generation = generation;
-    Emit(tree, tree.root, font, list);
-    return list;
+    return work.Take();
 }
 
 std::optional<SubtreePaint> DisplayListBuilder::CaptureSubtree(const RenderTree &tree,

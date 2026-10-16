@@ -1,3 +1,4 @@
+#include "scene_build_p.hpp"
 #include "scene_p.hpp"
 #include "scene_region_p.hpp"
 #include <algorithm>
@@ -20,6 +21,7 @@ void PreparedRegionTransaction::BeginValidation(Scene &owner, const BindingValue
 {
     const ShapingScope scope(*this, owner);
     publication_validation_.reset();
+    candidate_->build_preparation_.reset();
     auto validation = std::make_unique<PublicationValidation>();
     validation->values = values;
     validation->viewport_valid = scene_detail::ValidSize(owner.viewport_);
@@ -133,15 +135,25 @@ bool PreparedRegionTransaction::AdvanceValidation(Scene &owner, std::size_t max_
         while (validation.phase != Phase::Done && max_work &&
                std::chrono::steady_clock::now() < deadline) {
             switch (validation.phase) {
-            case Phase::Build:
-                validation.list = candidate_->Build({1});
+            case Phase::Build: {
+                if (!candidate_->build_preparation_) {
+                    candidate_->BeginBuild({1});
+                }
+                const auto used = candidate_->AdvanceBuild(max_work, deadline);
+                completed_work_ += used;
+                max_work -= used;
+                if (!candidate_->BuildReady()) {
+                    return false;
+                }
+                validation.list = candidate_->TakeBuild();
                 if (!validation.list || !validation.list->window) {
                     throw std::invalid_argument("Candidate display list is unavailable");
                 }
                 validation.expansion =
                     std::make_unique<contracts::PaintExpansionWork>(validation.list->commands);
                 validation.phase = Phase::Expand;
-                break;
+                continue;
+            }
             case Phase::Expand: {
                 const auto before = validation.expansion->CompletedWork();
                 const bool ready = validation.expansion->Advance(max_work, deadline);

@@ -1,3 +1,4 @@
+#include "../prism/runtime/scene_build_p.hpp"
 #include "../prism/runtime/scene_global_validation_p.hpp"
 #include "../prism/runtime/scene_p.hpp"
 #include "../prism/runtime/scene_region_p.hpp"
@@ -351,7 +352,7 @@ void CheckExplicitPublicationValidation()
         complete = prepared->AdvanceValidation(scene, 1, forever);
         assert(prepared->CompletedWork() == before + 1);
         assert(scene.TransactionRevision() == revision && !scene.RegionId("payload"));
-        assert(++turns < 2000);
+        assert(++turns < 100000);
     }
     assert(phases.size() == 9 && prepared->ValidationReady(scene, {}));
     const auto &plan = *prepared->publication_validation_;
@@ -1125,6 +1126,41 @@ void CheckRecordTableIsolation()
     assert(rejected && live.Find(neighbour) == untouched);
 }
 
+void CheckBudgetedSceneBuild()
+{
+    Scene synchronous(Root(), Shape);
+    Scene staged(Root(), Shape);
+    synchronous.SetViewport({400, 300});
+    staged.SetViewport({400, 300});
+    const auto expected = synchronous.Build({1});
+    staged.BeginBuild({1});
+    const auto forever = std::chrono::steady_clock::time_point::max();
+    std::size_t turns{};
+    std::set<Scene::BuildPreparation::Phase> phases;
+    while (!staged.BuildReady()) {
+        phases.insert(staged.build_preparation_->phase);
+        assert(staged.AdvanceBuild(0, forever) == 0);
+        assert(staged.AdvanceBuild(1, std::chrono::steady_clock::now()) == 0);
+        assert(staged.AdvanceBuild(1, forever) == 1);
+        assert(++turns < 100000);
+    }
+    assert(phases.size() >= 15);
+    const auto result = staged.TakeBuild();
+    assert(expected && result &&
+           contracts::SamePaintCommands(expected->commands, result->commands));
+    assert(!staged.Build({1}));
+    CheckStorage(staged);
+    // Cancelling a private candidate during Build leaves the live scene untouched.
+    const RegionUpdate update{"slot", Box("pending", 8)};
+    const auto revision = staged.TransactionRevision();
+    auto candidate = tests::PrepareReadyForTest(staged, std::span(&update, 1), {}, true);
+    candidate->BeginValidation(staged, {});
+    assert(!candidate->AdvanceValidation(staged, 20, forever));
+    candidate.reset();
+    assert(staged.TransactionRevision() == revision && !staged.RegionId("pending"));
+    CheckStorage(staged);
+}
+
 void CheckBudgetedRetirement()
 {
     Scene scene(Root(), Shape);
@@ -1161,7 +1197,7 @@ void CheckBudgetedRetirement()
     std::size_t turns{};
     while (!next->AdvanceValidation(scene, 1, forever)) {
         assert(scene.Find(visible) == address);
-        assert(++turns < 5000);
+        assert(++turns < 100000);
     }
     assert(!scene.RetirementPending());
     assert(scene.CommitRegions(*next, {}) && scene.RetirementPending());
@@ -1202,6 +1238,7 @@ void CheckFailedPartialPreparation()
 
 int main()
 {
+    CheckBudgetedSceneBuild();
     CheckBudgetedRetirement();
     CheckTopologySnapshots();
     CheckReadOnlySliderValidation();

@@ -79,6 +79,27 @@ void PaintBuilderState::SetPrimitives(const RenderNode &node, contracts::Resourc
     entry.primitives = std::move(prepared);
 }
 
+std::unique_ptr<contracts::PaintPublicationWork>
+PaintBuilderState::BeginPublish(contracts::NodeId node, Part part,
+                                std::vector<contracts::DrawCommand> commands)
+{
+    const auto index = static_cast<std::size_t>(part);
+    if (index >= static_cast<std::size_t>(Part::Count)) {
+        throw std::invalid_argument("Invalid paint part");
+    }
+    return std::make_unique<contracts::PaintPublicationWork>(pool_, Find(node).ids[index],
+                                                             std::move(commands));
+}
+
+void PaintBuilderState::RememberPrimitives(const RenderNode &node, contracts::ResourceId font,
+                                           Primitives primitives)
+{
+    auto &entry = Find(node.id);
+    entry.source = PrimitiveSource{node.bounds, node.contour, node.visuals};
+    entry.font = font;
+    entry.primitives = std::move(primitives);
+}
+
 std::shared_ptr<const contracts::PaintContent>
 PaintBuilderState::Publish(contracts::NodeId node, Part part,
                            std::vector<contracts::DrawCommand> commands)
@@ -108,25 +129,39 @@ PaintBuilderState::PublishRange(contracts::NodeId parent, std::size_t begin, std
     return pool_.Publish(it->second, std::move(commands));
 }
 
+bool PaintBuilderState::PruneNext(const RenderTree &tree, PruneCursor &cursor)
+{
+    if (!cursor.entries_done) {
+        auto it = cursor.node ? entries_.upper_bound(*cursor.node) : entries_.begin();
+        if (it != entries_.end()) {
+            cursor.node = it->first;
+            if (!Present(tree, it->second.node)) {
+                Retire(it->second);
+                entries_.erase(it);
+            }
+            return false;
+        }
+        cursor.entries_done = true;
+        return false;
+    }
+    auto it = cursor.range ? ranges_.upper_bound(*cursor.range) : ranges_.begin();
+    if (it == ranges_.end()) {
+        return true;
+    }
+    cursor.range = it->first;
+    const auto &[index, generation, begin, end] = it->first;
+    const contracts::NodeId id{index, generation};
+    if (!Present(tree, id) || end > tree.Get(id).children.size()) {
+        pool_.Retire(it->second);
+        ranges_.erase(it);
+    }
+    return false;
+}
+
 void PaintBuilderState::Prune(const RenderTree &tree)
 {
-    for (auto it = entries_.begin(); it != entries_.end();) {
-        if (Present(tree, it->second.node)) {
-            ++it;
-        } else {
-            Retire(it->second);
-            it = entries_.erase(it);
-        }
-    }
-    for (auto it = ranges_.begin(); it != ranges_.end();) {
-        const auto &[index, generation, begin, end] = it->first;
-        const contracts::NodeId id{index, generation};
-        if (Present(tree, id) && end <= tree.Get(id).children.size()) {
-            ++it;
-        } else {
-            pool_.Retire(it->second);
-            it = ranges_.erase(it);
-        }
+    PruneCursor cursor;
+    while (!PruneNext(tree, cursor)) {
     }
 }
 } // namespace prism::runtime

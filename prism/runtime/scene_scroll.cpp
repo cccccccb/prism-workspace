@@ -196,35 +196,40 @@ bool Scene::CurrentScrollGeometry(const Node &node, const InputSnapshot &snapsho
     return true;
 }
 
+void Scene::ApplyScrollVisualsNode(SceneSnapshot &snapshot, const Node *node) const
+{
+    if (!node || node->Content().kind != Kind::ScrollView || !IsVisible(*node)) {
+        return;
+    }
+    const double maximum =
+        std::max(0.0, node->layout.scroll_content_height - node->layout.bounds.height);
+    for (const auto &child : Children(*node)) {
+        if (child->Content().kind != Kind::Visual) {
+            continue;
+        }
+        auto &part = snapshot.Get(child->id);
+        part.style.visible = part.style.visible && maximum > 0;
+        const double inset = child->Content().style.inset;
+        const double track = std::max(0.0, node->layout.bounds.height - 2 * inset);
+        double height = track;
+        double y = node->layout.bounds.y + inset;
+        if (child->Content().scroll_part == "thumb" && maximum > 0) {
+            height = std::min(track, std::max(child->Content().style.height,
+                                              track * node->layout.bounds.height /
+                                                  node->layout.scroll_content_height));
+            y += (track - height) * node->layout.scroll_offset / maximum;
+        }
+        const double width = std::min(child->Content().style.width, node->layout.bounds.width);
+        part.bounds = {node->layout.bounds.x +
+                           std::max(0.0, node->layout.bounds.width - inset - width),
+                       y, width, height};
+    }
+}
+
 void Scene::ApplyScrollVisuals(SceneSnapshot &snapshot) const
 {
     for (const auto *node : nodes_) {
-        if (!node || node->Content().kind != Kind::ScrollView || !IsVisible(*node)) {
-            continue;
-        }
-        const double maximum =
-            std::max(0.0, node->layout.scroll_content_height - node->layout.bounds.height);
-        for (const auto &child : Children(*node)) {
-            if (child->Content().kind != Kind::Visual) {
-                continue;
-            }
-            auto &part = snapshot.Get(child->id);
-            part.style.visible = part.style.visible && maximum > 0;
-            const double inset = child->Content().style.inset;
-            const double track = std::max(0.0, node->layout.bounds.height - 2 * inset);
-            double height = track;
-            double y = node->layout.bounds.y + inset;
-            if (child->Content().scroll_part == "thumb" && maximum > 0) {
-                height = std::min(track, std::max(child->Content().style.height,
-                                                  track * node->layout.bounds.height /
-                                                      node->layout.scroll_content_height));
-                y += (track - height) * node->layout.scroll_offset / maximum;
-            }
-            const double width = std::min(child->Content().style.width, node->layout.bounds.width);
-            part.bounds = {node->layout.bounds.x +
-                               std::max(0.0, node->layout.bounds.width - inset - width),
-                           y, width, height};
-        }
+        ApplyScrollVisualsNode(snapshot, node);
     }
 }
 } // namespace prism::runtime

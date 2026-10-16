@@ -360,6 +360,14 @@ private:
     struct OwnerModalState;
     struct TooltipState;
 
+    struct BuildPreparation;
+    std::unique_ptr<BuildPreparation> build_preparation_;
+    void BeginBuild(contracts::WindowId);
+    std::size_t AdvanceBuild(std::size_t, std::chrono::steady_clock::time_point);
+    bool BuildReady() const noexcept;
+    std::optional<contracts::DisplayList> TakeBuild();
+    void StepBuild();
+
     struct EmptyConstruction {};
 
     Scene(EmptyConstruction, ShapeText, contracts::ResourceId,
@@ -506,10 +514,12 @@ private:
     bool DescendantOf(const Node *node, const Node &parent) const noexcept;
     void TranslateScrolledTree(Node &node, double delta) noexcept;
     void ApplyScrollVisuals(struct SceneSnapshot &snapshot) const;
+    void ApplyScrollVisualsNode(SceneSnapshot &, const Node *) const;
     bool CurrentScrollGeometry(const Node &, const InputSnapshot &) const;
     contracts::LogicalRect SliderTrack(const Node &node) const;
     double SliderPresentedValue(const Node &node) const;
     void ApplySliderVisuals(struct SceneSnapshot &snapshot) const;
+    void ApplySliderVisualsNode(SceneSnapshot &, const Node *) const;
     bool HandleSliderInput(const contracts::WindowEvent &,
                            const std::shared_ptr<const InputSnapshot> &, bool submitted);
     void StartSlider(Node &, contracts::InputSource, std::uint32_t key,

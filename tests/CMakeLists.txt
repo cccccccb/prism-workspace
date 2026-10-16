@@ -1395,3 +1395,7 @@ add_executable(wm_offscreen_allocator_test wm_offscreen_allocator_test.cpp)
 target_link_libraries(wm_offscreen_allocator_test PRIVATE prism_core)
 add_test(NAME wm_offscreen_allocator_test COMMAND wm_offscreen_allocator_test)
 set_tests_properties(wm_offscreen_allocator_test PROPERTIES TIMEOUT 45 RUN_SERIAL TRUE)
+
+add_executable(scene_build_budget_probe probes/scene_build_budget.cpp)
+target_link_libraries(scene_build_budget_probe PRIVATE prism_client_scene nlohmann_json::nlohmann_json)
+target_compile_options(scene_build_budget_probe PRIVATE -fno-access-control)

@@ -43,6 +43,30 @@ void Equivalent(const contracts::DisplayList &graph, const contracts::DisplayLis
     }
 }
 
+void BudgetedPainter()
+{
+    auto tree = test_support::PaintSceneFixture();
+    const auto reference = runtime::ReferenceDisplayListBuilder::Build(tree, window, font, 1);
+    runtime::DisplayListBuildWork work(tree, window, font, 1);
+    const auto forever = std::chrono::steady_clock::time_point::max();
+    std::size_t turns{};
+    while (!work.Ready()) {
+        const auto before = work.CompletedWork();
+        assert(!work.Advance(0, forever));
+        assert(!work.Advance(1, std::chrono::steady_clock::now()));
+        assert(work.CompletedWork() == before);
+        work.Advance(1, forever);
+        assert(work.CompletedWork() == before + 1);
+        assert(++turns < 100000);
+    }
+    Equivalent(work.Take(), reference);
+    for (std::size_t budget : {1, 5, 20, 100}) {
+        runtime::DisplayListBuildWork cancelled(tree, window, font, 2);
+        cancelled.Advance(budget, forever);
+    }
+    Equivalent(runtime::DisplayListBuilder::Build(tree, window, font, 3), reference);
+}
+
 runtime::SceneSnapshot Snapshot()
 {
     runtime::SceneSnapshot snapshot;
@@ -241,6 +265,7 @@ void PainterOrder()
 
 int main()
 {
+    BudgetedPainter();
     Identities();
     DeepScene();
     InvalidOptionalPaint();

@@ -818,6 +818,37 @@ ClientApplication::Pump 在 PublishFramePacket 后用剩余额度调用回收，
 证据：`/home/ss/build/prism/validation/host-region-retirement-20261016`。冻结构建和原日志
 不变，无新展开载荷需清理，无完整链接、运行测试或 Pi 性能结论。
 
+### Build 主链收尾（2026-10-16，统一验证进行中）
+
+本阶段基线 `host-build-closure-baseline-20261016` 指向 `0064ba3`。范围固定为 Scene::Build
+至绘制内容发布；不把其他取消/回收优化继续并入。同步 Build 与候选事务共用同一套
+工作对象。候选 Build 在 publication validation 中消费 owner 额度，不再调用整批 Build。
+
+| 路径 | 当前处理方式 |
+| --- | --- |
+| Snapshot 捕获、轮廓/附着轮廓准备、布局回填、presentation/文本/控件视觉投影 | 按节点推进 |
+| 布局 | 复用 LayoutWork 的额度推进 |
+| RenderTree | 显式可见性栈按边推进，渲染节点逐项生成，保留共享视觉载荷 |
+| 绘制组合 | 显式后序遍历；图元准备、子节点组合和内容发布分阶段 |
+| PaintContent 发布 | 逐命令比较、预算展开/数值校验、逐项依赖收集，最后 guard 后发布 |
+| 绘制缓存 prune | 按缓存项推进，删除整批 map 扫描入口内的循环 |
+| 同步 API / subtree painter | 驱动相同引擎完成，无第二套递归绘制实现 |
+
+PaintPublicationWork 只在最后发布新内容；取消保留已发布 revision，交错修改同一内容 ID
+会被 guard 拒绝。资源依赖以有序集合逐项建立，避免最终全量排序。单节点图元形成仍
+可能复制长字形数组；分配、独立载荷值比较、底层 contour/shaper 调用不是可抢占操作。
+
+仍显式保留同步边界：交互/浮层状态协调、命中几何刷新、输入快照更新、popup scroll
+覆盖、最终缓存/快照交换与工作载荷销毁。它们不再被笼统写成 Build 全部已解决；
+测试专用 scene_build_budget_probe 逐单位记录每个阶段的总耗时与最大单步，统一验证
+根据这些数据决定是否阻塞验收。此阶段的目标是主链接通且能定位残余，非硬实时保证。
+
+边界用例补充：PaintContent 逐额度发布、取消、不变 revision 复用、交错发布/非法内容
+失败；绘制工作与独立旧版参考 painter 的顺序对照；Scene 同步/预算 Build 的结果、
+零/过期额度、无变化 Build、候选取消不改变现场。probe 仅在 tests，不进入生产包。
+完整构建使用 `/home/ss/build/prism/build-closure/dev`，原冻结 dev 不覆盖。
+证据目录 `/home/ss/build/prism/validation/host-build-closure-20261016`；结果在统一验证后补记。
+
 ## 为什么补这轮验证
 
 前两轮的真实Host诊断已经看到同步反馈约36ms，但单个固定负载不足以判断：

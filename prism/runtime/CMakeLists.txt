@@ -85,6 +85,7 @@ add_library(prism_client_scene STATIC
     scene_slider_input.cpp
     scene_text.cpp
     scene_text_layout.cpp
+    scene_build.cpp
     scene.cpp
     scene_models.cpp
     scene_contour.cpp

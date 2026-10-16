@@ -4,6 +4,7 @@
 #include "prism/runtime/render_tree.hpp"
 #include "prism/runtime/scene_snapshot.hpp"
 #include "prism/runtime/theme_tokens.hpp"
+#include "scene_build_p.hpp"
 #include "scene_contour_p.hpp"
 #include "scene_p.hpp"
 #include <algorithm>
@@ -327,118 +328,11 @@ bool Scene::ImageReady(contracts::ResourceId image, contracts::LogicalSize intri
 
 std::optional<contracts::DisplayList> Scene::Build(contracts::WindowId window)
 {
-    ReconcileTooltipAvailability();
-    ReconcileOwnerModal();
-    ReconcilePopup();
-    ResolveInteractionStyles();
-    ++build_calls_;
-    if (!root_ || !window || !scene_detail::ValidSize(viewport_)) {
-        return std::nullopt;
+    BeginBuild(window);
+    while (!BuildReady()) {
+        AdvanceBuild(1024, std::chrono::steady_clock::time_point::max());
     }
-    input_snapshot_dirty_ = input_snapshot_dirty_ || hit_geometry_dirty_;
-    if (!Has(dirty_, Dirty::Layout) && !Has(dirty_, Dirty::Paint)) {
-        UpdateInputSnapshot();
-        return std::nullopt;
-    }
-
-    if (hit_geometry_dirty_) {
-        PrepareInputGeometry();
-    }
-    const bool layout_changed = Has(dirty_, Dirty::Layout);
-    SceneSnapshot snapshot =
-        CaptureSnapshot(layout_changed ? SnapshotMode::ForLayout : SnapshotMode::Resolved);
-    if (layout_changed) {
-        LayoutEngine::Compute(snapshot, viewport_, shaper_);
-    }
-
-    PrepareSceneContours(snapshot);
-    if (layout_changed) {
-        ApplyResolvedLayout(snapshot);
-    }
-    for (const auto &item : snapshot.nodes) {
-        if (!item.id) {
-            continue;
-        }
-        const Node *node = Find(item.id);
-        const auto &content = node->Content();
-        if (content.contour != item.contour || content.contour_request != item.contour_request ||
-            content.contour_prepared != item.contour_prepared ||
-            content.popup_placement != item.popup_placement) {
-            auto &changed = EditNode(node->id)->EditContent();
-            changed.contour = item.contour;
-            changed.contour_request = item.contour_request;
-            changed.contour_prepared = item.contour_prepared;
-            changed.popup_placement = item.popup_placement;
-        }
-    }
-
-    if (const auto *popup = Find(active_popup_);
-        popup && (popup->layout.bounds.width <= 0 || popup->layout.bounds.height <= 0)) {
-        snapshot.Get(popup->id).style.visible = false;
-        ClosePopup(PopupCloseReason::Unavailable);
-    }
-    if (const auto *tooltip = Find(active_tooltip_);
-        tooltip && (!snapshot.Get(tooltip->id).style.visible || tooltip->layout.bounds.width <= 0 ||
-                    tooltip->layout.bounds.height <= 0)) {
-        snapshot.Get(tooltip->id).style.visible = false;
-        HideTooltip(true);
-    }
-
-    if (hit_geometry_dirty_) {
-        RefreshInputGeometry();
-        ResolveInteractionStyles();
-        hit_geometry_dirty_ = false;
-        for (auto &item : snapshot.nodes) {
-            if (const auto *node = Find(item.id)) {
-                item.interaction = State(item.id);
-                item.revision = node->revision;
-                ApplyPresentation(*node, item);
-            }
-        }
-    }
-
-    for (auto &item : snapshot.nodes) {
-        if (auto *node = Find(item.id);
-            node && IsVisible(*node) &&
-            (node->Content().kind == Kind::TextField || node->Content().kind == Kind::TextArea)) {
-            PrepareTextVisual(*node, item);
-        }
-    }
-    UpdateInputSnapshot();
-    ApplyPopupScrollOffsets(snapshot);
-    ApplyScrollVisuals(snapshot);
-    ApplySliderVisuals(snapshot);
-
-    const auto native_root = NativeSurfaceRoot();
-    const bool separate_surface = HasPopupSurfacePresentation();
-    const bool native_visible = native_root ? snapshot.Get(native_root).style.visible : false;
-    if (separate_surface) {
-        snapshot.Get(native_root).style.visible = false;
-    }
-    auto next = RenderTreeBuilder::Build(snapshot, render_tree_.get());
-    if (separate_surface) {
-        snapshot.Get(native_root).style.visible = native_visible;
-    }
-    if (!paint_state_) {
-        paint_state_ = MakePaintBuilderState();
-    }
-    next.paint_state = paint_state_;
-
-    auto list = DisplayListBuilder::Build(next, window, font_, generation_ + 1);
-    // The root render tree owns its values. Transfer the resolved parent-space
-    // snapshot to the child after root exclusion, without copying the Scene.
-    auto popup_snapshot = native_root ? std::make_shared<const SceneSnapshot>(std::move(snapshot))
-                                      : std::shared_ptr<const SceneSnapshot>{};
-    render_tree_ = std::make_unique<RenderTree>(std::move(next));
-    popup_snapshot_ = std::move(popup_snapshot);
-    popup_surface_source_.reset();
-    popup_snapshot_window_ = window;
-    popup_snapshot_revision_ = transaction_revision_;
-    popup_snapshot_pixels_revision_ = pixels_revision_;
-    ++generation_;
-
-    dirty_ = Has(dirty_, Dirty::Composite) ? Dirty::Composite : Dirty::None;
-    return list;
+    return TakeBuild();
 }
 
 } // namespace prism::runtime

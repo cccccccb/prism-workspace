@@ -25,6 +25,18 @@ public:
     std::shared_ptr<const contracts::PaintContent>
     PublishRange(contracts::NodeId parent, std::size_t begin, std::size_t end,
                  std::vector<contracts::DrawCommand>);
+    std::unique_ptr<contracts::PaintPublicationWork>
+        BeginPublish(contracts::NodeId, Part, std::vector<contracts::DrawCommand>);
+    void RememberPrimitives(const RenderNode &, contracts::ResourceId, Primitives);
+    using RangeKey = std::tuple<std::uint32_t, std::uint32_t, std::size_t, std::size_t>;
+
+    struct PruneCursor {
+        std::optional<std::uint32_t> node;
+        std::optional<RangeKey> range;
+        bool entries_done{};
+    };
+
+    bool PruneNext(const RenderTree &, PruneCursor &);
     void Prune(const RenderTree &);
 
 private:
@@ -42,7 +54,6 @@ private:
         Primitives primitives;
     };
 
-    using RangeKey = std::tuple<std::uint32_t, std::uint32_t, std::size_t, std::size_t>;
     Entry &Find(contracts::NodeId);
     void Retire(Entry &);
 

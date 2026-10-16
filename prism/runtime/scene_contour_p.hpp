@@ -10,6 +10,8 @@ namespace prism::runtime {
 contracts::PanelContourSpec ResolveContourRecipe(const AttachedPanelRecipe &,
                                                  const contracts::ThemeSnapshot *);
 void PrepareAttachedPanelContours(SceneSnapshot &);
+void PrepareSceneContour(SnapshotNode &);
+void PrepareAttachedPanelContour(SceneSnapshot &, SnapshotNode &);
 
 struct SceneRegionShape {
     contracts::SurfaceInputRegion rounded;

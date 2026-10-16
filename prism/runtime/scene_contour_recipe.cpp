@@ -113,21 +113,26 @@ contracts::PanelContourSpec ResolveContourRecipe(const AttachedPanelRecipe &reci
     return spec;
 }
 
+void PrepareAttachedPanelContour(SceneSnapshot &snapshot, SnapshotNode &node)
+{
+    if (!node.id || !node.contour_spec || !node.style.visible || node.bounds.width <= 0 ||
+        node.bounds.height <= 0) {
+        return;
+    }
+    const auto request = Request(snapshot, node);
+    if (!node.contour_prepared || node.contour_request != request) {
+        node.contour_prepared =
+            std::make_shared<const contracts::Contour>(contracts::PreparePanelContour(request));
+        node.contour_request = request;
+    }
+    node.contour =
+        PlaceSceneContour(*node.contour_prepared, {node.bounds.x, node.bounds.y}, node.contour);
+}
+
 void PrepareAttachedPanelContours(SceneSnapshot &snapshot)
 {
     for (auto &node : snapshot.nodes) {
-        if (!node.id || !node.contour_spec || !node.style.visible || node.bounds.width <= 0 ||
-            node.bounds.height <= 0) {
-            continue;
-        }
-        const auto request = Request(snapshot, node);
-        if (!node.contour_prepared || node.contour_request != request) {
-            node.contour_prepared =
-                std::make_shared<const contracts::Contour>(contracts::PreparePanelContour(request));
-            node.contour_request = request;
-        }
-        node.contour =
-            PlaceSceneContour(*node.contour_prepared, {node.bounds.x, node.bounds.y}, node.contour);
+        PrepareAttachedPanelContour(snapshot, node);
     }
 }
 } // namespace prism::runtime
