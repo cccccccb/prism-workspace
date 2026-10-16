@@ -11,19 +11,34 @@ ClientApplication::Impl::CollectImageUses(const contracts::DisplayList &list) co
 {
     std::set<std::uint64_t> seen;
     std::vector<runtime::ImageVersion> uses;
-    const contracts::PaintCommandView commands(list);
-    for (const auto *entry : commands.Commands()) {
-        const auto &command = *entry;
-        const auto *image = std::get_if<contracts::DrawImage>(&command);
-        if (!image || !seen.insert(image->image.value).second) {
-            continue;
+    for (const auto &command : list.commands) {
+        if (const auto *image = std::get_if<contracts::DrawImage>(&command)) {
+            seen.insert(image->image.value);
+        } else if (const auto *instance = std::get_if<contracts::PaintInstance>(&command)) {
+            if (instance->content && instance->content->PreparedView()) {
+                for (const auto image : instance->content->images) {
+                    seen.insert(image.value);
+                }
+            } else {
+                const contracts::PaintCommandView view(std::span(&command, 1));
+                for (const auto *entry : view.Commands()) {
+                    if (const auto *image = std::get_if<contracts::DrawImage>(entry)) {
+                        seen.insert(image->image.value);
+                    }
+                }
+            }
         }
+    }
 
-        const auto generation = resources.Generation(image->image);
+    // Reuse immutable dependency identities, never resource generations. The
+    // owner must resolve every generation again for the newly captured frame.
+    for (const auto value : seen) {
+        const contracts::ResourceId image{value};
+        const auto generation = resources.Generation(image);
         if (!generation) {
             throw std::runtime_error("Visible image has no live resource generation");
         }
-        uses.push_back({image->image, generation});
+        uses.push_back({image, generation});
     }
     return std::make_shared<const std::vector<runtime::ImageVersion>>(std::move(uses));
 }
