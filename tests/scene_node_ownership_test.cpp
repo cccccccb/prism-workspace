@@ -263,20 +263,117 @@ void CheckContentIsolation()
 
 void CheckContentLifetime()
 {
-    Scene::Node retained;
+    std::unique_ptr<Scene::NodeRecords> retained;
+    contracts::NodeId id;
     {
         Scene scene(Root(), Shape);
-        retained.ShareContent(*scene.Find(scene.RegionId("retained")));
+        id = scene.RegionId("retained");
+        retained = scene.node_records_->Fork();
     }
-    assert(retained.Content().region == "retained");
-    assert(retained.Content().style.width == 100);
-    Scene::Node other;
-    other.ShareContent(retained);
-    other.EditContent().style.width = 200;
-    assert(retained.Content().style.width == 100);
-    retained.SwapContent(other);
-    assert(retained.Content().style.width == 200);
-    assert(other.Content().style.width == 100);
+    assert(retained->Find(id)->region == "retained");
+    assert(retained->Find(id)->style.width == 100);
+    auto other = retained->Fork();
+    other->Edit(id).style.width = 200;
+    assert(retained->Find(id)->style.width == 100);
+    retained->Reserve(id);
+    other->Reserve(id);
+    retained->SwapPrepared(id, *other, id);
+    assert(retained->Find(id)->style.width == 200);
+    assert(other->Find(id)->style.width == 100);
+}
+
+struct RecordProbe {
+    static inline int copies{};
+    static inline bool fail_copy{};
+    int value{};
+    RecordProbe() = default;
+
+    RecordProbe(const RecordProbe &other) : value(other.value)
+    {
+        if (fail_copy) {
+            throw std::runtime_error("record copy failure");
+        }
+        ++copies;
+    }
+};
+
+void CheckRecordTableIsolation()
+{
+    using Records = NodeRecordTable<RecordProbe>;
+    Records live;
+    const contracts::NodeId first{0, 1};
+    {
+        Records isolated;
+        isolated.Create(first);
+        isolated.Edit(first).value = 1;
+        isolated.Seal();
+        RecordProbe::copies = 0;
+        isolated.Edit(first).value = 2;
+        assert(RecordProbe::copies == 0);
+    }
+    const contracts::NodeId neighbour{Records::PageSize - 1, 1};
+    const contracts::NodeId next_page{Records::PageSize, 1};
+    for (const auto id : {first, neighbour, next_page}) {
+        live.Create(id);
+        live.Edit(id).value = 10;
+    }
+    const auto *untouched = live.Find(neighbour);
+    const auto *distant = live.Find(next_page);
+    RecordProbe::copies = 0;
+    auto candidate = live.Fork();
+    auto cancelled = live.Fork();
+    assert(RecordProbe::copies == 0);
+    candidate->Edit(first).value = 20;
+    assert(RecordProbe::copies == 1);
+    assert(live.Find(first)->value == 10 && cancelled->Find(first)->value == 10);
+    assert(candidate->Find(neighbour) == untouched && candidate->Find(next_page) == distant);
+    candidate->Edit(first).value = 21;
+    assert(RecordProbe::copies == 1);
+
+    auto frozen = candidate->Fork();
+    candidate->Edit(first).value = 22;
+    assert(frozen->Find(first)->value == 21);
+    live.Edit(first).value = 30;
+    assert(cancelled->Find(first)->value == 10);
+    cancelled.reset();
+
+    RecordProbe::fail_copy = true;
+    bool failed = false;
+    try {
+        candidate->Edit(next_page).value = 99;
+    } catch (const std::runtime_error &) {
+        failed = true;
+    }
+    RecordProbe::fail_copy = false;
+    assert(failed && candidate->Find(next_page) == distant && distant->value == 10);
+
+    const contracts::NodeId reused{first.index, 2};
+    candidate->Create(reused);
+    candidate->Edit(reused).value = 40;
+    assert(!candidate->Find(first) && frozen->Find(first)->value == 21);
+    live.Reserve(first);
+    candidate->Reserve(reused);
+    const auto copies = RecordProbe::copies;
+    live.SwapPrepared(first, *candidate, reused);
+    assert(live.Find(first)->value == 40 && candidate->Find(reused)->value == 30);
+    assert(RecordProbe::copies == copies);
+    live.PublishPrepared(reused, *candidate, reused);
+    live.RemovePrepared(first); // must not erase the newly published generation
+    live.Seal();
+    assert(!live.Find(first) && live.Find(reused)->value == 30);
+    live.Reserve(reused);
+    live.RemovePrepared(reused);
+    live.Seal();
+    assert(!live.Find(reused) && candidate->Find(reused)->value == 30);
+    assert(live.Find(neighbour) == untouched && live.Find(next_page) == distant);
+
+    bool rejected = false;
+    try {
+        live.Create({Records::MaxSlots, 1});
+    } catch (const std::length_error &) {
+        rejected = true;
+    }
+    assert(rejected && live.Find(neighbour) == untouched);
 }
 
 void CheckFailedPartialPreparation()
@@ -312,6 +409,7 @@ int main()
     CheckViewResolution();
     CheckContentIsolation();
     CheckContentLifetime();
+    CheckRecordTableIsolation();
     CheckIndependentLifetime();
     CheckPublicationAndCancellation();
     CheckFailedPartialPreparation();

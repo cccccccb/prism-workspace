@@ -218,6 +218,16 @@ void Scene::ValidateCandidate(Scene &candidate, const BindingValues &values) con
     }
 }
 
+void Scene::PrepareContentPublication(const std::vector<std::pair<Node *, Node *>> &pairs)
+{
+    for (const auto &[live, candidate] : pairs) {
+        if (&live->Content() != &candidate->Content()) {
+            live->PrepareContentWrite();
+            candidate->PrepareContentWrite();
+        }
+    }
+}
+
 void Scene::CommitValues(const std::vector<std::pair<Node *, Node *>> &pairs) noexcept
 {
     for (const auto &[live, candidate] : pairs) {
@@ -240,7 +250,9 @@ void Scene::CommitValues(const std::vector<std::pair<Node *, Node *>> &pairs) no
         }
         live->runtime.popup_token = candidate->runtime.popup_token;
         live->runtime.popup_anchor = candidate->runtime.popup_anchor;
-        live->SwapContent(*candidate);
+        if (&before != &after) {
+            live->SwapContent(*candidate);
+        }
         live->layout.Swap(candidate->layout);
         ++live->revision;
     }
@@ -283,10 +295,12 @@ bool Scene::Preflight(const BindingValues &values, std::string *diagnostic)
         ValidateCandidate(candidate, values);
         std::vector<std::pair<Node *, Node *>> pairs;
         CollectPairs(*root_, candidate, *candidate.root_, pairs);
+        PrepareContentPublication(pairs);
 
         CommitValues(pairs);
         model_values_.swap(candidate.model_values_);
         ReconcileCommittedAnimations(pairs);
+        node_records_->Seal();
         CancelHiddenAnimations();
         ++transaction_revision_;
         input_dirty_ = true;
@@ -368,6 +382,17 @@ bool Scene::CommitRegions(PreparedRegionTransaction &prepared, const BindingValu
                 candidate.CollectNodes(*child, added);
             }
         }
+        PrepareContentPublication(pairs);
+        for (const auto *node : added) {
+            node_records_->Reserve(node->id);
+        }
+        for (const auto *node : removed) {
+            node_records_->Reserve(node->id);
+        }
+
+        // Retired node descriptors must be read before their record slots can
+        // be reused by the incoming generation. All page allocation is done.
+        DropAnimationsForNodes(removed);
         // Preparation already validated uniqueness and built the final identity
         // indices. Retained nodes keep their IDs when their live addresses win;
         // added nodes keep theirs when ownership moves out of the candidate.
@@ -375,6 +400,14 @@ bool Scene::CommitRegions(PreparedRegionTransaction &prepared, const BindingValu
         // subsequent interaction reconciliation still runs on the owner thread.
         CommitValues(pairs);
         ReconcileCommittedAnimations(pairs);
+        for (const auto *node : added) {
+            node_records_->PublishPrepared(node->id, *candidate.node_records_, node->id);
+            candidate.EditNode(node->id)->RebindRecords(*node_records_);
+        }
+        for (const auto *node : removed) {
+            node_records_->RemovePrepared(node->id);
+        }
+        node_records_->Seal();
         for (auto &[live, prepared] : replacements) {
             live->topology.Swap(prepared->topology);
         }
@@ -386,7 +419,6 @@ bool Scene::CommitRegions(PreparedRegionTransaction &prepared, const BindingValu
         nodes_.swap(candidate.nodes_);
         node_count_ = candidate.node_count_;
         BindInteractionTree(*root_, nullptr, false);
-        DropAnimationsForNodes(removed);
         CancelHiddenAnimations();
         bindings_.swap(candidate.bindings_);
         model_contracts_.swap(candidate.model_contracts_);

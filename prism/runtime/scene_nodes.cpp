@@ -37,17 +37,18 @@ Scene::Node *Scene::MakeShallowNode(Blueprint blueprint, std::size_t depth,
 {
     InitializeNodeModels(blueprint);
 
-    auto node = std::make_unique<Node>();
-    auto descriptor = std::make_shared<NodeDescriptor>();
-    node->EditContent().descriptor = descriptor;
     if (node_count_ >= 8192 || depth > 64) {
         throw std::length_error("Scene node limit");
     }
-    node->id =
+    const auto id =
         identity ? identity : contracts::NodeId{static_cast<std::uint32_t>(nodes_.size()), 1};
-    if (node->id.index >= 8192) {
+    if (id.index >= 8192) {
         throw std::length_error("Scene node slot limit");
     }
+    node_records_->Create(id);
+    auto node = std::make_unique<Node>(id, *node_records_);
+    auto descriptor = std::make_shared<NodeDescriptor>();
+    node->EditContent().descriptor = descriptor;
     Node *raw = node.get();
     if (node->id.index >= nodes_.size()) {
         nodes_.resize(node->id.index + 1);

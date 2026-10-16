@@ -22,10 +22,8 @@ Scene::Node *Scene::CopyRegionNode(const Node &source, Scene &candidate, std::si
     if (candidate.node_count_ >= 8192 || depth > 64) {
         throw std::length_error("Combined scene node or depth limit");
     }
-    auto node = std::make_unique<Node>();
-    node->id = source.id;
+    auto node = std::make_unique<Node>(source.id, *candidate.node_records_);
     node->revision = source.revision;
-    node->ShareContent(source);
     node->state_values = source.state_values;
     node->decorative = source.decorative;
     node->topology = source.topology;
@@ -92,6 +90,7 @@ Scene::PrepareRegions(std::span<const RegionUpdate> updates, const BindingValues
     prepared->candidate_.reset(
         new Scene(EmptyConstruction{}, UnavailableRegionShaper, font_, theme_));
     auto &candidate = *prepared->candidate_;
+    candidate.node_records_ = node_records_->Fork();
     candidate.model_values_ = MergedModels(values);
     prepared->pending_.push_back({root_->id, {}, {}, 1});
     // Reserve final slots before constructing replacement nodes. Concurrent
@@ -108,7 +107,11 @@ Scene::PrepareRegions(std::span<const RegionUpdate> updates, const BindingValues
     }
     for (const auto *node : removed) {
         available[node->id.index] = true;
+        candidate.node_records_->Reserve(node->id);
+        candidate.node_records_->RemovePrepared(node->id);
     }
+    // Do not pin excluded subtrees through otherwise shared base pages.
+    candidate.node_records_->Seal();
     for (std::size_t index = 0; index < available.size(); ++index) {
         if (available[index]) {
             prepared->available_slots_.push_back(static_cast<std::uint32_t>(index));

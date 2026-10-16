@@ -49,7 +49,8 @@ Scene::Scene(Blueprint root, ShapeText shaper, contracts::ResourceId font,
 
 Scene::Scene(EmptyConstruction, ShapeText shaper, contracts::ResourceId font,
              std::optional<contracts::ThemeSnapshot> theme)
-    : tooltip_state_(std::make_unique<TooltipState>()), shaper_(std::move(shaper)), font_(font),
+    : tooltip_state_(std::make_unique<TooltipState>()),
+      node_records_(std::make_unique<NodeRecords>()), shaper_(std::move(shaper)), font_(font),
       input_state_(std::make_unique<InputState>()), theme_(std::move(theme))
 {
     if (!shaper_) {

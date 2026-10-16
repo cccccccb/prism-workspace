@@ -45,9 +45,12 @@ bool Scene::ApplyTheme(const contracts::ThemeSnapshot &theme, std::string *diagn
             affected = affected | Dirty::Paint;
         }
 
+        PrepareContentPublication(pairs);
+
         CancelAnimations();
         theme_.swap(candidate.theme_);
         CommitValues(pairs);
+        node_records_->Seal();
         ReconcileInput();
         state_styles_dirty_ = true;
         ResolveStateTargets(AnimationNowNs(), false);

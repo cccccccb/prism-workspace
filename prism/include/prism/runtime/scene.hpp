@@ -33,6 +33,7 @@ class AnimationClock;
 }
 
 namespace prism::runtime {
+template <typename Record> class NodeRecordTable;
 struct RenderTree;
 class PaintBuilderState;
 struct SnapshotNode;
@@ -334,6 +335,7 @@ private:
     friend class SceneConstruction;
     friend class PreparedRegionTransaction;
     struct NodeValues;
+    using NodeRecords = NodeRecordTable<NodeValues>;
     struct Node;
     template <typename NodeType> struct NodeRange;
     enum class SnapshotMode { ForLayout, Resolved };
@@ -364,6 +366,7 @@ private:
 
     void CopyResources(const Node &, Scene &, Node &) const;
     void CollectPairs(Node &, Scene &, Node &, std::vector<std::pair<Node *, Node *>> &);
+    void PrepareContentPublication(const std::vector<std::pair<Node *, Node *>> &);
     void CommitValues(const std::vector<std::pair<Node *, Node *>> &) noexcept;
     void CollectNodes(const Node &, std::vector<const Node *> &) const;
     void CollectMountPairs(Node &, Scene &, Node &, const std::set<std::string> &,
@@ -557,6 +560,7 @@ private:
     std::vector<PopupRelease> popup_releases_;
     std::optional<contracts::InputSource> popup_escape_;
     Node *root_{};
+    std::unique_ptr<NodeRecords> node_records_;
     // Node lifetime is independent of parent/child topology.
     std::vector<std::unique_ptr<Node>> node_owners_;
     ShapeText shaper_;

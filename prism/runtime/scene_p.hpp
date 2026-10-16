@@ -8,6 +8,7 @@
 #include "prism/runtime/text_buffer.hpp"
 #include "scene_node_layout_p.hpp"
 #include "scene_node_properties_p.hpp"
+#include "scene_node_records_p.hpp"
 #include "scene_node_topology_p.hpp"
 #include <algorithm>
 #include <cmath>
@@ -85,40 +86,42 @@ struct Scene::Node {
     std::vector<PropertyAssignment> state_values;
     bool decorative{};
 
-    // All content reads stay const, including reads through a mutable Node.
-    // Edit references are scoped to synchronous writes: never retain one across
-    // ShareContent/SwapContent or a call that prepares another transaction.
+    Node(contracts::NodeId identity, NodeRecords &records) : id(identity), records_(&records)
+    {
+        assert(records_->Find(id));
+    }
+
+    // Short-lived edit references must not cross a table fork or publication.
     const NodeValues &Content() const noexcept
     {
-        return *content_;
+        const auto *record = records_->Find(id);
+        assert(record);
+        return *record;
     }
 
     NodeValues &EditContent()
     {
-        if (!content_.unique()) {
-            content_ = std::make_shared<NodeValues>(*content_);
-        }
-        return *content_;
+        return records_->Edit(id);
     }
 
-    void ShareContent(const Node &source) noexcept
+    void PrepareContentWrite()
     {
-        content_ = source.content_;
+        records_->Reserve(id);
     }
 
     void SwapContent(Node &other) noexcept
     {
-        content_.swap(other.content_);
+        records_->SwapPrepared(id, *other.records_, other.id);
+    }
+
+    void RebindRecords(NodeRecords &records) noexcept
+    {
+        assert(records.Find(id));
+        records_ = &records;
     }
 
 private:
-    static const std::shared_ptr<NodeValues> &EmptyContent()
-    {
-        static const auto empty = std::make_shared<NodeValues>();
-        return empty;
-    }
-
-    std::shared_ptr<NodeValues> content_{EmptyContent()};
+    NodeRecords *records_;
 
 public:
     NodeRuntimeState runtime;
