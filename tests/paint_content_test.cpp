@@ -388,6 +388,41 @@ void NumericAndNamespaceBounds()
     assert(ink->local_ink && ink->revision == 2);
 }
 
+void BudgetedPublication()
+{
+    PaintContentPool pool;
+    const auto id = pool.Reserve();
+    const auto old = pool.Publish(id, {Fill()});
+    const auto forever = std::chrono::steady_clock::time_point::max();
+    {
+        PaintPublicationWork cancelled(pool, id, std::vector<DrawCommand>(100, Fill(90)));
+        assert(!cancelled.Advance(8, forever));
+    }
+    assert(pool.Publish(id, {Fill()}) == old);
+    PaintPublicationWork work(pool, id, std::vector<DrawCommand>(100, Fill(91)));
+    std::size_t turns{};
+    while (!work.Ready()) {
+        const auto before = work.CompletedWork();
+        assert(!work.Advance(0, forever));
+        assert(!work.Advance(1, std::chrono::steady_clock::now()));
+        assert(work.CompletedWork() == before);
+        work.Advance(1, forever);
+        assert(work.CompletedWork() == before + 1);
+        assert(old->revision == 1 && old->commands.size() == 1);
+        assert(++turns < 10000);
+    }
+    assert(work.Result()->revision == 2 && work.Result()->commands.size() == 100);
+    assert(pool.Publish(id, work.Result()->commands) == work.Result());
+    PaintPublicationWork stale(pool, id, {Fill(92)});
+    const auto fresh = pool.Publish(id, {Fill(93)});
+    Rejects<std::logic_error>([&] { stale.Advance(10000, forever); });
+    assert(pool.Publish(id, {Fill(93)}) == fresh);
+    PaintPublicationWork invalid(pool, id, {PopOpacity{}});
+    Rejects([&] { invalid.Advance(10000, forever); });
+    Rejects<std::logic_error>([&] { invalid.Advance(1, forever); });
+    assert(pool.Publish(id, {Fill(93)}) == fresh);
+}
+
 void BudgetedExpansion()
 {
     PaintContentPool pool;
@@ -527,6 +562,7 @@ int main()
     ExpandedBudgets();
     NumericAndNamespaceBounds();
     PublishedPreparation();
+    BudgetedPublication();
     BudgetedExpansion();
     BudgetedValidation();
     std::cout << "paint_content_test: identity, lifetime, order, resources and bounds passed\n";

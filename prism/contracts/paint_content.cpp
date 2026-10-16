@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <atomic>
 #include <limits>
+#include <set>
 #include <stdexcept>
 #include <unordered_map>
 #include <utility>
@@ -25,29 +26,6 @@ std::uint64_t ReserveProducer()
     }
 }
 
-bool ResourceLess(ResourceId lhs, ResourceId rhs)
-{
-    return lhs.value < rhs.value;
-}
-
-void Canonicalize(std::vector<ResourceId> &resources)
-{
-    std::sort(resources.begin(), resources.end(), ResourceLess);
-    resources.erase(std::unique(resources.begin(), resources.end()), resources.end());
-}
-
-void CollectResources(PaintContent &content, const PaintCommandView &view)
-{
-    for (const auto *command : view.Commands()) {
-        if (const auto *image = std::get_if<DrawImage>(command)) {
-            content.images.push_back(image->image);
-        } else if (const auto *glyphs = std::get_if<DrawGlyphRun>(command)) {
-            content.fonts.push_back(glyphs->font);
-        }
-    }
-    Canonicalize(content.images);
-    Canonicalize(content.fonts);
-}
 } // namespace
 
 struct PaintContentPool::Impl {
@@ -101,37 +79,186 @@ PaintContentId PaintContentPool::Reserve()
     return {impl_->producer, value};
 }
 
+struct PaintPublicationWork::Impl {
+    enum class Phase { Compare, Expand, Validate, Resources, Images, Fonts, Commit, Done };
+    PaintContentPool &pool;
+    std::shared_ptr<const PaintContent> old, result;
+    std::shared_ptr<PaintContent> next;
+    std::unique_ptr<PaintExpansionWork> expansion;
+    std::shared_ptr<PaintCommandView> view;
+    std::unique_ptr<PaintValidationWork> numeric;
+    std::set<std::uint64_t> images, fonts;
+    Phase phase{Phase::Compare};
+    std::size_t cursor{}, completed{};
+    bool failed{};
+
+    Impl(PaintContentPool &owner) : pool(owner)
+    {
+    }
+};
+
+PaintPublicationWork::PaintPublicationWork(PaintContentPool &pool, PaintContentId id,
+                                           std::vector<DrawCommand> commands,
+                                           std::optional<LogicalRect> ink)
+    : impl_(std::make_unique<Impl>(pool))
+{
+    auto &work = *impl_;
+    work.old = pool.impl_->Find(id)->second;
+    work.next = std::make_shared<PaintContent>();
+    work.next->id = id;
+    work.next->local_ink = ink;
+    work.next->commands = std::move(commands);
+    if (ink && !paint_detail::ValidInk(*ink)) {
+        throw std::invalid_argument("Paint content has invalid local ink");
+    }
+    if (!work.old || work.old->local_ink != ink ||
+        work.old->commands.size() != work.next->commands.size()) {
+        work.phase = Impl::Phase::Expand;
+    }
+}
+
+PaintPublicationWork::~PaintPublicationWork() = default;
+
+bool PaintPublicationWork::Ready() const noexcept
+{
+    return !impl_->failed && impl_->phase == Impl::Phase::Done;
+}
+
+std::size_t PaintPublicationWork::CompletedWork() const noexcept
+{
+    return impl_->completed;
+}
+
+std::shared_ptr<const PaintContent> PaintPublicationWork::Result() const
+{
+    if (!Ready()) {
+        throw std::logic_error("Paint publication is not ready");
+    }
+    return impl_->result;
+}
+
+bool PaintPublicationWork::Advance(std::size_t budget,
+                                   std::chrono::steady_clock::time_point deadline)
+{
+    auto &work = *impl_;
+    using Phase = Impl::Phase;
+    if (work.failed) {
+        throw std::logic_error("Failed paint publication cannot resume");
+    }
+    try {
+        while (!Ready() && budget && std::chrono::steady_clock::now() < deadline) {
+            switch (work.phase) {
+            case Phase::Compare:
+                if (work.cursor < work.next->commands.size()) {
+                    const auto index = work.cursor++;
+                    if (work.old->commands[index] != work.next->commands[index]) {
+                        work.phase = Phase::Expand;
+                    }
+                } else {
+                    if (work.pool.impl_->Find(work.next->id)->second != work.old) {
+                        throw std::logic_error("Paint publication source changed");
+                    }
+                    work.result = work.old;
+                    work.phase = Phase::Done;
+                }
+                break;
+            case Phase::Expand:
+                if (!work.expansion) {
+                    if (work.old &&
+                        work.old->revision == std::numeric_limits<std::uint64_t>::max()) {
+                        throw std::overflow_error("Paint content revision exhausted");
+                    }
+                    work.next->revision = work.old ? work.old->revision + 1 : 1;
+                    work.expansion = std::make_unique<PaintExpansionWork>(work.next->commands);
+                } else {
+                    const auto before = work.expansion->CompletedWork();
+                    const auto ready = work.expansion->Advance(budget, deadline);
+                    const auto used = work.expansion->CompletedWork() - before;
+                    work.completed += used;
+                    budget -= used;
+                    if (!ready) {
+                        return false;
+                    }
+                    work.view = std::make_shared<PaintCommandView>(work.expansion->Take());
+                    work.numeric = std::make_unique<PaintValidationWork>(*work.view);
+                    work.phase = Phase::Validate;
+                    continue;
+                }
+                break;
+            case Phase::Validate: {
+                const auto before = work.numeric->CompletedWork();
+                const auto ready = work.numeric->Advance(budget, deadline);
+                const auto used = work.numeric->CompletedWork() - before;
+                work.completed += used;
+                budget -= used;
+                if (!ready) {
+                    return false;
+                }
+                work.cursor = 0;
+                work.phase = Phase::Resources;
+                continue;
+            }
+            case Phase::Resources:
+                if (work.cursor < work.view->Commands().size()) {
+                    const auto *command = work.view->Commands()[work.cursor++];
+                    if (const auto *image = std::get_if<DrawImage>(command)) {
+                        work.images.insert(image->image.value);
+                    } else if (const auto *run = std::get_if<DrawGlyphRun>(command)) {
+                        work.fonts.insert(run->font.value);
+                    }
+                } else {
+                    work.phase = Phase::Images;
+                }
+                break;
+            case Phase::Images:
+                if (!work.images.empty()) {
+                    work.next->images.push_back({*work.images.begin()});
+                    work.images.erase(work.images.begin());
+                } else {
+                    work.phase = Phase::Fonts;
+                }
+                break;
+            case Phase::Fonts:
+                if (!work.fonts.empty()) {
+                    work.next->fonts.push_back({*work.fonts.begin()});
+                    work.fonts.erase(work.fonts.begin());
+                } else {
+                    work.phase = Phase::Commit;
+                }
+                break;
+            case Phase::Commit: {
+                auto entry = work.pool.impl_->Find(work.next->id);
+                if (entry->second != work.old) {
+                    throw std::logic_error("Paint publication source changed");
+                }
+                work.next->prepared_ = work.view;
+                work.next->prepared_owner_ = work.next.get();
+                entry->second = work.next;
+                work.result = work.next;
+                work.phase = Phase::Done;
+                break;
+            }
+            case Phase::Done:
+                break;
+            }
+            --budget;
+            ++work.completed;
+        }
+    } catch (...) {
+        work.failed = true;
+        throw;
+    }
+    return Ready();
+}
+
 std::shared_ptr<const PaintContent> PaintContentPool::Publish(PaintContentId id,
                                                               std::vector<DrawCommand> commands,
                                                               std::optional<LogicalRect> local_ink)
 {
-    const auto entry = impl_->Find(id);
-    const auto &old = entry->second;
-    if (old && old->commands == commands && old->local_ink == local_ink) {
-        return old;
+    PaintPublicationWork work(*this, id, std::move(commands), local_ink);
+    while (!work.Advance(1024, std::chrono::steady_clock::time_point::max())) {
     }
-
-    if (local_ink && !paint_detail::ValidInk(*local_ink)) {
-        throw std::invalid_argument("Paint content has invalid local ink");
-    }
-
-    if (old && old->revision == std::numeric_limits<std::uint64_t>::max()) {
-        throw std::overflow_error("Paint content revision exhausted");
-    }
-
-    auto next = std::make_shared<PaintContent>();
-    next->id = id;
-    next->revision = old ? old->revision + 1 : 1;
-    next->local_ink = local_ink;
-    next->commands = std::move(commands);
-    auto view = std::make_shared<const PaintCommandView>(next->commands);
-    ValidatePaintCommands(*view);
-    CollectResources(*next, *view);
-    next->prepared_ = std::move(view);
-    next->prepared_owner_ = next.get();
-
-    entry->second = next;
-    return next;
+    return work.Result();
 }
 
 void PaintContentPool::Retire(PaintContentId id)

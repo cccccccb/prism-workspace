@@ -33,6 +33,7 @@ struct PaintContent {
 
 private:
     friend class PaintContentPool;
+    friend class PaintPublicationWork;
     const PaintContent *prepared_owner_{};
     std::shared_ptr<const PaintCommandView> prepared_;
 };
@@ -50,6 +51,24 @@ public:
                                                 std::optional<LogicalRect> local_ink = {});
     // Existing immutable references remain valid. Retired IDs cannot be reused.
     void Retire(PaintContentId id);
+
+private:
+    friend class PaintPublicationWork;
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+// Pool and immutable child references must outlive this owner-thread work.
+// Cancellation leaves the previous published revision intact.
+class PaintPublicationWork {
+public:
+    PaintPublicationWork(PaintContentPool &, PaintContentId, std::vector<DrawCommand>,
+                         std::optional<LogicalRect> local_ink = {});
+    ~PaintPublicationWork();
+    bool Advance(std::size_t, std::chrono::steady_clock::time_point);
+    bool Ready() const noexcept;
+    std::size_t CompletedWork() const noexcept;
+    std::shared_ptr<const PaintContent> Result() const;
 
 private:
     struct Impl;
