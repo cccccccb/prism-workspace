@@ -20,10 +20,16 @@ namespace prism::render_skia::detail {
 void ReplayPaintCommands(std::span<const contracts::DrawCommand *const> commands, SkCanvas &canvas,
                          std::span<const std::optional<SkRect>> opacity_hints,
                          const ResourceTable &resources, const ImageProvider *images,
-                         PaintLayerProvider *layers)
+                         PaintLayerProvider *layers, std::span<const PaintReplayRange> ranges,
+                         const contracts::DamageRegion &repair)
 {
     std::size_t layer_index = 0;
     for (std::size_t index = 0; index < commands.size(); ++index) {
+        if (!ranges.empty() && OutsideRepair(ranges[index], repair)) {
+            layer_index += ranges[index].opacity_count;
+            index = ranges[index].end - 1;
+            continue;
+        }
         if (layers) {
             if (const auto cached = layers->Draw(index, canvas)) {
                 layer_index += cached->opacity_count;

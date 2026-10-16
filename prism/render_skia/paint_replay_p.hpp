@@ -1,5 +1,6 @@
 #pragma once
 #include "include/core/SkRect.h"
+#include "paint_replay_plan_p.hpp"
 #include "prism/contracts/display_list.hpp"
 #include <cstddef>
 #include <optional>
@@ -28,5 +29,7 @@ public:
 void ReplayPaintCommands(std::span<const contracts::DrawCommand *const>, SkCanvas &,
                          std::span<const std::optional<SkRect>> opacity_hints,
                          const ResourceTable &, const ImageProvider *,
-                         PaintLayerProvider *layers = nullptr);
+                         PaintLayerProvider *layers = nullptr,
+                         std::span<const PaintReplayRange> ranges = {},
+                         const contracts::DamageRegion &repair = contracts::DamageRegion::Full());
 } // namespace prism::render_skia::detail
