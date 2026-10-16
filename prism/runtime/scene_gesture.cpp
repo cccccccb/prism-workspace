@@ -21,12 +21,12 @@ std::uint64_t NextGestureId()
 bool Scene::SetGesture(contracts::NodeId id, std::optional<GestureSpec> spec)
 {
     auto *node = Find(id);
-    if (!node || node->kind != Kind::InteractionTarget || (spec && !ValidGestureSpec(*spec)) ||
-        node->gesture == spec) {
+    if (!node || node->Content().kind != Kind::InteractionTarget ||
+        (spec && !ValidGestureSpec(*spec)) || node->Content().gesture == spec) {
         return false;
     }
 
-    node->gesture.swap(spec);
+    node->EditContent().gesture.swap(spec);
     input_snapshot_dirty_ = true;
     ++transaction_revision_;
     ReconcileInput();
@@ -41,7 +41,7 @@ std::uint64_t Scene::StartGesture(contracts::NodeId id, contracts::InputSource s
                                   const std::shared_ptr<const InputSnapshot> &snapshot)
 {
     const auto *node = Find(id);
-    if (!node || !node->gesture) {
+    if (!node || !node->Content().gesture) {
         return 0;
     }
     // Bound retained streams even when a direct Scene consumer does not drain.
@@ -54,7 +54,7 @@ std::uint64_t Scene::StartGesture(contracts::NodeId id, contracts::InputSource s
     gesture.event = {contracts::GesturePhase::Begin,
                      NextGestureId(),
                      id,
-                     node->gesture->action,
+                     node->Content().gesture->action,
                      source,
                      touch,
                      contact,
@@ -64,8 +64,8 @@ std::uint64_t Scene::StartGesture(contracts::NodeId id, contracts::InputSource s
                      time_ns,
                      snapshot ? snapshot->scene : input_scene_id_,
                      snapshot ? snapshot->version : 0};
-    gesture.spec = *node->gesture;
-    gesture.click_action = node->action;
+    gesture.spec = *node->Content().gesture;
+    gesture.click_action = node->Content().action;
     if (gesture.spec.threshold == 0) {
         gesture.dragging = true;
         gesture.begin_pending = true;
@@ -145,8 +145,9 @@ void Scene::ReconcileGestures() noexcept
             continue;
         }
         const auto *node = Find(gesture.event.node);
-        if (!IsInteractive(gesture.event.node) || !node->gesture ||
-            *node->gesture != gesture.spec || node->action != gesture.click_action) {
+        if (!IsInteractive(gesture.event.node) || !node->Content().gesture ||
+            *node->Content().gesture != gesture.spec ||
+            node->Content().action != gesture.click_action) {
             gesture.terminal = contracts::GesturePhase::Cancel;
         }
     }

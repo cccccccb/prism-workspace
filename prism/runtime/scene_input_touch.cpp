@@ -26,7 +26,7 @@ void Scene::HandleTouchDown(const contracts::TouchDownEvent &event,
     const auto gesture =
         StartGesture(hit->node, event.source, true, event.contact, event.protocol_serial,
                      event.position, event.time_ns, snapshot);
-    touches.push_back({event.source, event.contact, hit->node, Find(hit->node)->action,
+    touches.push_back({event.source, event.contact, hit->node, Find(hit->node)->Content().action,
                        event.position, true, snapshot, submitted, gesture});
     SetInputFocus(hit->node, event.source.seat, false);
 }
@@ -72,8 +72,8 @@ std::optional<Activation> Scene::HandleTouchUp(const contracts::TouchUpEvent &ev
     const bool dragged =
         FinishGesture(current->gesture, contracts::GesturePhase::End, event.time_ns);
     std::optional<Activation> activation;
-    if (!dragged && hit && hit->node == current->captured && node->action == current->action &&
-        !current->action.empty()) {
+    if (!dragged && hit && hit->node == current->captured &&
+        node->Content().action == current->action && !current->action.empty()) {
         activation = Activation{current->captured, current->action};
     }
     touches.erase(current);

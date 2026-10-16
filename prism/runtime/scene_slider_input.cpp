@@ -71,7 +71,7 @@ bool Scene::HandleSliderInput(const contracts::WindowEvent &event,
                 break;
             }
         }
-        if (!node || node->kind != Kind::Slider || !IsInteractive(node->id) ||
+        if (!node || node->Content().kind != Kind::Slider || !IsInteractive(node->id) ||
             (submitted && !IsInteractive(node->id, snapshot.get()))) {
             return false;
         }
@@ -140,7 +140,7 @@ bool Scene::HandleSliderInput(const contracts::WindowEvent &event,
     }
     const auto hit = InputHit(position, snapshot, submitted);
     auto *node = hit ? Find(hit->node) : nullptr;
-    if (!node || node->kind != Kind::Slider || !IsInteractive(node->id)) {
+    if (!node || node->Content().kind != Kind::Slider || !IsInteractive(node->id)) {
         return false;
     }
     const auto *geometry = snapshot ? snapshot->Find(node->id) : nullptr;
@@ -150,7 +150,8 @@ bool Scene::HandleSliderInput(const contracts::WindowEvent &event,
     }
     MoveInputPointer(source, position, snapshot, submitted);
     StartSlider(*node, source, 0, track);
-    PreviewSlider(streams.size() - 1, PointerProposal(position.x, track, node->number_domain));
+    PreviewSlider(streams.size() - 1,
+                  PointerProposal(position.x, track, node->Content().number_domain));
     return true;
 }
 } // namespace prism::runtime

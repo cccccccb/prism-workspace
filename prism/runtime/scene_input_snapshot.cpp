@@ -62,12 +62,12 @@ void Scene::UpdateInputSnapshot()
     snapshot.viewport = viewport_;
     snapshot.nodes.resize(nodes_.size());
     for (const auto *node : nodes_) {
-        if (!node || node->decorative || node->kind == Kind::Visual) {
+        if (!node || node->decorative || node->Content().kind == Kind::Visual) {
             continue;
         }
         bool tooltip = false;
         for (const auto *parent = node; parent; parent = parent->Parent()) {
-            tooltip = tooltip || parent->kind == Kind::Tooltip;
+            tooltip = tooltip || parent->Content().kind == Kind::Tooltip;
         }
         if (tooltip) {
             continue;
@@ -76,24 +76,29 @@ void Scene::UpdateInputSnapshot()
         item.id = node->id;
         item.parent = node->topology.Parent();
         item.bounds = node->layout.bounds;
-        item.radius = node->contour_source || node->contour_recipe ? 0 : node->style.radius;
-        item.contour = node->contour;
-        item.scroll_offset = node->scroll_offset;
-        if (node->kind == Kind::Slider) {
+        item.radius = node->Content().contour_source || node->Content().contour_recipe
+                          ? 0
+                          : node->Content().style.radius;
+        item.contour = node->Content().contour;
+        item.scroll_offset = node->layout.scroll_offset;
+        if (node->Content().kind == Kind::Slider) {
             item.slider_track = SliderTrack(*node);
         }
-        item.clip = (IsPopupKind(node->kind) || node->kind == Kind::ScrollView) ||
-                    node->style.clip || node->style.overflow == "clip";
+        item.clip =
+            (IsPopupKind(node->Content().kind) || node->Content().kind == Kind::ScrollView) ||
+            node->Content().style.clip || node->Content().style.overflow == "clip";
         item.visible = IsVisible(*node);
         item.enabled = IsEnabled(*node);
-        item.interactive = InOwnerModalScope(*node) &&
-                           (!InputAction(*node).empty() ||
-                            (node->kind == Kind::InteractionTarget ||
-                             (IsPopupKind(node->kind) || node->kind == Kind::ScrollView)));
+        item.interactive =
+            InOwnerModalScope(*node) &&
+            (!InputAction(*node).empty() ||
+             (node->Content().kind == Kind::InteractionTarget ||
+              (IsPopupKind(node->Content().kind) || node->Content().kind == Kind::ScrollView)));
         item.action = InputAction(*node);
-        item.gesture = node->gesture;
+        item.gesture = node->Content().gesture;
         for (const auto &child : node->Children()) {
-            if (!child->decorative && child->kind != Kind::Visual && child->kind != Kind::Tooltip) {
+            if (!child->decorative && child->Content().kind != Kind::Visual &&
+                child->Content().kind != Kind::Tooltip) {
                 item.children.push_back(child->id);
             }
         }
@@ -162,7 +167,7 @@ bool Scene::IsInteractive(contracts::NodeId id, const InputSnapshot *snapshot) c
     }
     return CurrentOwnerModalSnapshot(snapshot) && snapshot->popup_token == PopupToken() && item &&
            item->visible && item->enabled && item->interactive && IsInteractive(id) &&
-           item->action == InputAction(*node) && item->gesture == node->gesture &&
+           item->action == InputAction(*node) && item->gesture == node->Content().gesture &&
            CurrentScrollGeometry(*node, *snapshot);
 }
 

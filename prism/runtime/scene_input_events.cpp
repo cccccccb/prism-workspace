@@ -105,7 +105,8 @@ Scene::HandleInputButton(const contracts::PointerButtonEvent &event,
     const auto *node = Find(current->captured);
     if (!dragged && IsInteractive(current->captured) && current->hovered == current->captured &&
         InputAction(*node) == current->action &&
-        (!IsControlTarget(node->kind) || ControlRevision(*node) == current->control_revision)) {
+        (!IsControlTarget(node->Content().kind) ||
+         ControlRevision(*node) == current->control_revision)) {
         if (!current->action.empty()) {
             activation = Activation{node->id, current->action};
         }
@@ -177,7 +178,7 @@ std::optional<Activation> Scene::HandleInputKey(const contracts::KeyEvent &event
             return std::nullopt;
         }
         const auto *node = Find(focus->node);
-        if (node->kind == Kind::Checkbox && event.physical_key != SpaceKey) {
+        if (node->Content().kind == Kind::Checkbox && event.physical_key != SpaceKey) {
             return std::nullopt;
         }
         CancelControlCapture(focus->node);
@@ -194,7 +195,8 @@ std::optional<Activation> Scene::HandleInputKey(const contracts::KeyEvent &event
     const auto *node = Find(current->node);
     if (focus != input_state_->focus.end() && focus->node == current->node &&
         IsInteractive(current->node) && InputAction(*node) == current->action &&
-        (!IsControlTarget(node->kind) || ControlRevision(*node) == current->control_revision) &&
+        (!IsControlTarget(node->Content().kind) ||
+         ControlRevision(*node) == current->control_revision) &&
         (!submitted || IsInteractive(current->node, snapshot))) {
         if (!current->action.empty()) {
             activation = Activation{node->id, current->action};
@@ -305,7 +307,7 @@ InteractionResult Scene::DispatchInput(const contracts::WindowEvent &event,
     }
     if (result.activation) {
         const auto *node = Find(result.activation->node);
-        if (node && IsControlTarget(node->kind)) {
+        if (node && IsControlTarget(node->Content().kind)) {
             if (!std::holds_alternative<contracts::TouchUpEvent>(event)) {
                 result.control_edit = CommitControl(*result.activation);
             }

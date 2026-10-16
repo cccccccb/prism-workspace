@@ -61,39 +61,39 @@ SceneSnapshot Scene::CaptureSnapshot(SnapshotMode mode) const
             continue;
         }
         item.id = node->id;
-        item.kind = node->kind;
-        item.popup_anchor = node->popup_anchor;
+        item.kind = node->Content().kind;
+        item.popup_anchor = node->runtime.popup_anchor;
         item.tooltip_anchor = node->id == active_tooltip_ ? tooltip_anchor_ : contracts::NodeId{};
         item.parent = node->topology.Parent();
-        item.style = node->style;
+        item.style = node->Content().style;
         item.style.visible = IsVisible(*node);
-        item.text = node->text;
-        item.icon = node->icon;
-        item.value = node->value;
-        item.scroll_offset = node->scroll_offset;
-        item.scroll_content_height = node->scroll_content_height;
-        item.checked = node->checked;
+        item.text = node->Content().text;
+        item.icon = node->Content().icon;
+        item.value = node->Content().value;
+        item.scroll_offset = node->layout.scroll_offset;
+        item.scroll_content_height = node->layout.scroll_content_height;
+        item.checked = node->Content().checked;
         item.interaction = State(node->id);
-        item.presentation = node->presentation;
-        item.image = node->image;
-        item.intrinsic_size = node->intrinsic_size;
-        item.image_ready = node->image_ready;
+        item.presentation = node->Content().presentation;
+        item.image = node->Content().image;
+        item.intrinsic_size = node->Content().intrinsic_size;
+        item.image_ready = node->Content().image_ready;
         item.bounds = node->layout.bounds;
-        item.contour_source = node->contour_source;
-        item.contour = node->contour;
-        item.contour_spec = node->contour_spec;
-        item.contour_request = node->contour_request;
-        item.contour_prepared = node->contour_prepared;
-        item.popup_placement = node->popup_placement;
+        item.contour_source = node->Content().contour_source;
+        item.contour = node->Content().contour;
+        item.contour_spec = node->Content().contour_spec;
+        item.contour_request = node->Content().contour_request;
+        item.contour_prepared = node->Content().contour_prepared;
+        item.popup_placement = node->Content().popup_placement;
         if (mode == SnapshotMode::Resolved) {
             item.shaped = node->layout.Shape();
         }
         if (mode == SnapshotMode::Resolved &&
-            (node->kind == Kind::TextField || node->kind == Kind::TextArea) && popup_snapshot_ &&
-            !Has(dirty_, Dirty::Paint) && !Has(dirty_, Dirty::Layout) &&
+            (node->Content().kind == Kind::TextField || node->Content().kind == Kind::TextArea) &&
+            popup_snapshot_ && !Has(dirty_, Dirty::Paint) && !Has(dirty_, Dirty::Layout) &&
             node->id.index < popup_snapshot_->nodes.size()) {
             const auto &previous = popup_snapshot_->nodes[node->id.index];
-            if (previous.id == node->id && previous.text == node->text &&
+            if (previous.id == node->id && previous.text == node->Content().text &&
                 previous.bounds == node->layout.bounds) {
                 item.shaped = previous.shaped;
                 item.text_selection = previous.text_selection;
@@ -155,7 +155,7 @@ Scene::CapturePopupSurfaceRequest(std::uint64_t parent_configure_generation,
     request.scene = input_scene_id_;
     request.popup_token = NativeSurfaceToken();
     request.active_node = popup->id;
-    request.trigger = dialog ? contracts::NodeId{} : popup->popup_anchor;
+    request.trigger = dialog ? contracts::NodeId{} : popup->runtime.popup_anchor;
     request.parent_configure_generation = parent_configure_generation;
     request.scene_revision = transaction_revision_;
     request.pixels_revision = pixels_revision_;
@@ -205,19 +205,20 @@ Scene::CapturePopupSurfaceRequest(std::uint64_t parent_configure_generation,
     source->window = popup_snapshot_window_;
     for (const auto *node : nodes_) {
         if (!node || !DescendantOf(node, *popup) ||
-            (node->kind != Kind::Slider && node->kind != Kind::ScrollView)) {
+            (node->Content().kind != Kind::Slider && node->Content().kind != Kind::ScrollView)) {
             continue;
         }
         PopupControlLayout control;
         control.owner = node->id;
-        if (node->kind == Kind::Slider) {
-            const auto &domain = node->number_domain;
+        if (node->Content().kind == Kind::Slider) {
+            const auto &domain = node->Content().number_domain;
             control.slider_fraction = std::clamp((SliderPresentedValue(*node) - domain.minimum) /
                                                      (domain.maximum - domain.minimum),
                                                  0.0, 1.0);
         }
         for (const auto &child : node->Children()) {
-            const auto &role = node->kind == Kind::Slider ? child->slider_part : child->scroll_part;
+            const auto &role = node->Content().kind == Kind::Slider ? child->Content().slider_part
+                                                                    : child->Content().scroll_part;
             if (!role.empty()) {
                 control.parts.push_back({child->id, role, IsVisible(*child)});
             }
@@ -246,7 +247,7 @@ std::optional<PopupSurfacePlan> Scene::PreparePopupSurface(const PopupSurfaceReq
             request.source->input != input_snapshot_ ||
             request.source->metadata != Metadata(request) || !popup ||
             popup->id != request.active_node ||
-            (kind == ChildSurfaceKind::Popup && popup->popup_anchor != request.trigger) ||
+            (kind == ChildSurfaceKind::Popup && popup->runtime.popup_anchor != request.trigger) ||
             request.scene != input_scene_id_ || request.popup_token != NativeSurfaceToken() ||
             request.scene_revision != transaction_revision_ ||
             request.pixels_revision != pixels_revision_ ||

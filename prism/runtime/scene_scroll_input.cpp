@@ -45,7 +45,7 @@ bool Scene::HandleScrollInput(const contracts::WindowEvent &event,
     if (!node || !IsInteractive(node->id)) {
         return false;
     }
-    if (node->kind == Kind::TextField || node->kind == Kind::TextArea) {
+    if (node->Content().kind == Kind::TextField || node->Content().kind == Kind::TextArea) {
         return false; // Existing editor scrolling retains its own input contract.
     }
 
@@ -55,7 +55,7 @@ bool Scene::HandleScrollInput(const contracts::WindowEvent &event,
         if (!InOwnerModalScope(*node)) {
             break;
         }
-        if (node->kind != Kind::ScrollView || !IsEnabled(*node) || !IsVisible(*node)) {
+        if (node->Content().kind != Kind::ScrollView || !IsEnabled(*node) || !IsVisible(*node)) {
             continue;
         }
         const auto *shown = snapshot ? snapshot->Find(node->id) : nullptr;
@@ -66,17 +66,17 @@ bool Scene::HandleScrollInput(const contracts::WindowEvent &event,
         const auto local = submitted && IsPopupInputSnapshot(snapshot.get())
                                ? PopupScrollInfo(node->id)
                                : std::nullopt;
-        const double before = local ? local->offset : node->scroll_offset;
+        const double before = local ? local->offset : node->layout.scroll_offset;
         const double maximum =
             local ? local->maximum
-                  : std::max(0.0, node->scroll_content_height - node->layout.bounds.height);
-        const double request = remaining > 0
-                                   ? std::min(remaining, (maximum - before) / node->scroll_speed)
-                                   : std::max(remaining, -before / node->scroll_speed);
-        if (ScrollTo(node->id, before + request * node->scroll_speed)) {
+                  : std::max(0.0, node->layout.scroll_content_height - node->layout.bounds.height);
+        const double request =
+            remaining > 0 ? std::min(remaining, (maximum - before) / node->Content().scroll_speed)
+                          : std::max(remaining, -before / node->Content().scroll_speed);
+        if (ScrollTo(node->id, before + request * node->Content().scroll_speed)) {
             const auto after = local ? PopupScrollInfo(node->id) : std::nullopt;
-            remaining -=
-                ((after ? after->offset : node->scroll_offset) - before) / node->scroll_speed;
+            remaining -= ((after ? after->offset : node->layout.scroll_offset) - before) /
+                         node->Content().scroll_speed;
         }
         if (std::abs(remaining) < 1e-9) {
             break;
@@ -99,7 +99,7 @@ void Scene::RevealScrollTarget(contracts::NodeId id)
         if (!InOwnerModalScope(*parent)) {
             break;
         }
-        if (parent->kind != Kind::ScrollView) {
+        if (parent->Content().kind != Kind::ScrollView) {
             continue;
         }
         double delta = 0;
@@ -110,7 +110,7 @@ void Scene::RevealScrollTarget(contracts::NodeId id)
             delta =
                 bounds.y + bounds.height - parent->layout.bounds.y - parent->layout.bounds.height;
         }
-        ScrollTo(parent->id, parent->scroll_offset + delta);
+        ScrollTo(parent->id, parent->layout.scroll_offset + delta);
         // Outer viewports reveal the inner viewport, rather than trying to expose an
         // arbitrarily tall descendant that is already clipped by the inner viewport.
         bounds = parent->layout.bounds;

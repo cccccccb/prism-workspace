@@ -7,12 +7,13 @@ void Scene::PrepareTextVisual(Node &node, SnapshotNode &item)
 {
     auto &editor = node.runtime.editor;
     const auto &text = editor.Text();
-    const double padding = node.style.padding;
-    const double font_height = shaper_("Mg", node.style.font_size).height;
-    const double requested =
-        node.style.line_height > 0 ? node.style.line_height : node.style.font_size * 1.5;
+    const double padding = node.Content().style.padding;
+    const double font_height = shaper_("Mg", node.Content().style.font_size).height;
+    const double requested = node.Content().style.line_height > 0
+                                 ? node.Content().style.line_height
+                                 : node.Content().style.font_size * 1.5;
     const double height = std::max({1.0, font_height, requested});
-    const double space = std::max(1.0, shaper_(" ", node.style.font_size).width);
+    const double space = std::max(1.0, shaper_(" ", node.Content().style.font_size).width);
     const double width = std::max(1.0, node.layout.bounds.width - 2 * padding);
     const double view_height = std::max(height, node.layout.bounds.height - 2 * padding);
     std::vector<contracts::LogicalRect> cells;
@@ -28,7 +29,7 @@ void Scene::PrepareTextVisual(Node &node, SnapshotNode &item)
         const bool newline = scalar == "\n" || scalar == "\r\n";
         if (!scalar.empty() && !newline && scalar != "\r" && scalar != "\t" &&
             !shapes.contains(std::string(scalar))) {
-            shapes.emplace(std::string(scalar), shaper_(scalar, node.style.font_size));
+            shapes.emplace(std::string(scalar), shaper_(scalar, node.Content().style.font_size));
         }
         const double advance = scalar.empty() || newline || scalar == "\r" ? space
                                : scalar == "\t"
@@ -43,7 +44,7 @@ void Scene::PrepareTextVisual(Node &node, SnapshotNode &item)
         if (i == text.size()) {
             break;
         }
-        if (newline && node.kind == Kind::TextArea) {
+        if (newline && node.Content().kind == Kind::TextArea) {
             x = 0;
             y += height;
         } else {
@@ -87,7 +88,7 @@ void Scene::PrepareTextVisual(Node &node, SnapshotNode &item)
         for (auto glyph : shaped.glyphs) {
             glyph.origin.x += cell.x;
             glyph.origin.y += cell.y;
-            if (node.style.line_height > 0) {
+            if (node.Content().style.line_height > 0) {
                 glyph.origin.y += (height - shaped.height) / 2;
             }
             item.shaped.glyphs.push_back(glyph);

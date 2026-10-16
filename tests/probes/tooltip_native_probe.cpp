@@ -104,7 +104,8 @@ public:
     {
         for (const auto &focus : Scene().input_state_->focus) {
             const auto *node = Scene().Find(focus.node);
-            if (focus.seat && node && node->action == action && (!keyboard || focus.visible)) {
+            if (focus.seat && node && node->Content().action == action &&
+                (!keyboard || focus.visible)) {
                 return true;
             }
         }
@@ -182,7 +183,7 @@ template <typename Node> bool FrameHasTooltipGlyphs(Owner &owner, const Node &to
         return false;
     }
     const auto &text = *tooltip.Children().front();
-    if (text.kind != prism::runtime::Kind::Text || text.layout.Shape().glyphs.empty()) {
+    if (text.Content().kind != prism::runtime::Kind::Text || text.layout.Shape().glyphs.empty()) {
         return false;
     }
     auto glyphs = text.layout.Shape().glyphs;
@@ -192,8 +193,8 @@ template <typename Node> bool FrameHasTooltipGlyphs(Owner &owner, const Node &to
     }
     for (const auto &command : prism::tests::ExpandedPaintCommands(frame->display_list->commands)) {
         const auto *run = std::get_if<prism::contracts::DrawGlyphRun>(&command);
-        if (run && run->glyphs == glyphs && run->font_size == text.style.font_size &&
-            run->color == text.style.foreground) {
+        if (run && run->glyphs == glyphs && run->font_size == text.Content().style.font_size &&
+            run->color == text.Content().style.foreground) {
             return true;
         }
     }
@@ -203,7 +204,7 @@ template <typename Node> bool FrameHasTooltipGlyphs(Owner &owner, const Node &to
 template <typename Node> void CheckExcluded(const Snapshot &input, const Node &node)
 {
     Require(!input.Find(node.id), "Tooltip or its content entered the input snapshot tree");
-    Require(node.action.empty(), "Tooltip content acquired a business action");
+    Require(node.Content().action.empty(), "Tooltip content acquired a business action");
     for (const auto &child : node.Children()) {
         CheckExcluded(input, *child);
     }
@@ -215,7 +216,7 @@ bool TooltipAdopted(Owner &owner, std::string_view action)
     const auto input = owner.Adopted();
     const auto *anchor = scene.Find(scene.TooltipAnchor());
     const auto *tooltip = scene.Find(scene.TooltipNode());
-    return input && anchor && tooltip && anchor->action == action &&
+    return input && anchor && tooltip && anchor->Content().action == action &&
            input->tooltip_anchor == anchor->id && input->tooltip_node == tooltip->id &&
            tooltip->layout.bounds.width > 0 && tooltip->layout.bounds.height > 0 &&
            FrameHasTooltipGlyphs(owner, *tooltip);
@@ -326,7 +327,7 @@ void Run(Owner &owner, Input &input, Report &report)
         owner, [&owner] { return owner.Focused("new", true); },
         "Native Tab never focused the New document target");
     const auto *immediate = owner.Scene().Find(owner.Scene().TooltipNode());
-    Require(immediate && immediate->tooltip_for == "new",
+    Require(immediate && immediate->Content().tooltip_for == "new",
             "Keyboard focus used the pointer hover delay for Tooltip");
     CheckTooltip(owner, "new");
     ++report.adopted_tooltips;

@@ -9,6 +9,7 @@ namespace prism::runtime {
 class NodeLayoutState {
 public:
     contracts::LogicalRect bounds{};
+    double scroll_offset{}, scroll_content_height{};
 
     const ShapedText &Shape() const noexcept
     {
@@ -28,6 +29,8 @@ public:
     void Swap(NodeLayoutState &other) noexcept
     {
         std::swap(bounds, other.bounds);
+        std::swap(scroll_offset, other.scroll_offset);
+        std::swap(scroll_content_height, other.scroll_content_height);
         shaped_.swap(other.shaped_);
     }
 

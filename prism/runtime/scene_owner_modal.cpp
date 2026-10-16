@@ -42,15 +42,15 @@ bool Scene::CurrentOwnerModalSnapshot(const InputSnapshot *snapshot) const noexc
 std::optional<std::uint64_t> Scene::BeginOwnerModal(contracts::NodeId id, std::uint64_t seat)
 {
     const auto *root = Find(id);
-    if (owner_modal_ || !root || root->decorative || root->kind == Kind::Visual ||
-        IsFloatingKind(root->kind) || !IsVisible(*root) || !IsEnabled(*root) ||
+    if (owner_modal_ || !root || root->decorative || root->Content().kind == Kind::Visual ||
+        IsFloatingKind(root->Content().kind) || !IsVisible(*root) || !IsEnabled(*root) ||
         Has(dirty_, Dirty::Layout) || owner_modal_closures_.size() >= 256 ||
         owner_modal_escape_.size() >= 256 ||
         owner_modal_epoch_ >= std::numeric_limits<std::uint64_t>::max() - 1) {
         return std::nullopt;
     }
     for (const auto *parent = root->Parent(); parent; parent = parent->Parent()) {
-        if (IsFloatingKind(parent->kind)) {
+        if (IsFloatingKind(parent->Content().kind)) {
             return std::nullopt;
         }
     }
@@ -65,7 +65,7 @@ std::optional<std::uint64_t> Scene::BeginOwnerModal(contracts::NodeId id, std::u
     if (const auto *popup = Find(active_popup_)) {
         for (auto &focus : next->focus) {
             if (DescendantOf(Find(focus.node), *popup)) {
-                focus.node = popup->popup_anchor;
+                focus.node = popup->runtime.popup_anchor;
                 focus.visible = true;
             }
         }

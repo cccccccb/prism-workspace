@@ -51,11 +51,6 @@ public:
                       [property](const ThemeRef &ref) { return ref.target == property; });
     }
 
-    void Swap(NodeProperties &other) noexcept
-    {
-        data_.swap(other.data_);
-    }
-
 private:
     struct Data {
         std::map<DslProperty, PropertyValue> values;

@@ -218,6 +218,8 @@ void CheckLayoutCacheIsolation()
 {
     NodeLayoutState live;
     live.bounds = {10, 20, 100, 40};
+    live.scroll_offset = 12;
+    live.scroll_content_height = 200;
     ShapedText shape;
     shape.width = 30;
     shape.height = 15;
@@ -226,12 +228,17 @@ void CheckLayoutCacheIsolation()
     auto candidate = live;
     assert(&candidate.Shape() == &live.Shape());
     candidate.bounds.y += 40;
+    candidate.scroll_offset = 32;
+    candidate.scroll_content_height = 250;
+    assert(live.scroll_offset == 12 && live.scroll_content_height == 200);
     assert(live.bounds.y == 20);
     shape.glyphs.front().glyph_index = 29;
     candidate.SetShape(shape);
     assert(live.Shape().glyphs.front().glyph_index == 17);
     assert(candidate.Shape().glyphs.front().glyph_index == 29);
     live.Swap(candidate);
+    assert(live.scroll_offset == 32 && live.scroll_content_height == 250);
+    assert(candidate.scroll_offset == 12 && candidate.scroll_content_height == 200);
     assert(live.bounds.y == 60 && live.Shape().glyphs.front().glyph_index == 29);
     assert(candidate.bounds.y == 20 && candidate.Shape().glyphs.front().glyph_index == 17);
     candidate.SetShape({});
@@ -323,9 +330,10 @@ void CheckAuthoredStateIsolation()
     live.SetResolved(DslProperty::Width, 80.0);
     assert(std::get<double>(second.Values().at(DslProperty::Width)) == 40.0);
     assert(std::get<double>(first.Values().at(DslProperty::Width)) == 40.0);
-    live.Swap(first);
-    assert(live.ThemeRefs().empty());
-    assert(std::get<double>(first.Values().at(DslProperty::Width)) == 80.0);
+    live = first;
+    assert(live.ThemeRefs().empty() && &live.Values() == &first.Values());
+    first.SetResolved(DslProperty::Width, 80.0);
+    assert(std::get<double>(live.Values().at(DslProperty::Width)) == 40.0);
     second.MarkExplicit(DslProperty::Height);
     assert(!live.Explicit().contains(DslProperty::Height));
 }

@@ -30,14 +30,11 @@ struct NodeDescriptor {
 
 struct Scene::NodeValues {
     std::shared_ptr<const NodeDescriptor> descriptor;
-    contracts::NodeId id{};
     Kind kind{Kind::Box};
     std::string region;
     bool region_mounted{false};
     std::optional<GestureSpec> gesture;
     std::shared_ptr<const std::vector<StateRule>> resolved_state_rules;
-    std::vector<PropertyAssignment> state_values;
-    bool decorative{};
     VisualPresentation presentation{};
     Style style{};
     std::shared_ptr<const contracts::Contour> contour_source;
@@ -57,10 +54,7 @@ struct Scene::NodeValues {
     std::string popup_for;
     std::string tooltip_for;
     double tooltip_delay_ms{500};
-    std::uint64_t popup_token{};
-    contracts::NodeId popup_anchor;
     std::string scroll_part;
-    double scroll_offset{}, scroll_content_height{};
     double scroll_speed{3};
     bool checked{false};
     std::string selected_key;
@@ -68,14 +62,15 @@ struct Scene::NodeValues {
     contracts::ResourceId image{};
     contracts::LogicalSize intrinsic_size{};
     bool image_ready{false};
-    std::uint64_t revision{1};
     bool enabled{true};
 };
 
-// Owner-local input state is deliberately excluded from NodeValues copying.
+// Owner-local input state is deliberately excluded from shared node content.
 // Candidates receive an explicit visual projection; sessions and hit cells stay
 // with their owner. Unchanged text preserves the live selection and history.
 struct NodeRuntimeState {
+    std::uint64_t popup_token{};
+    contracts::NodeId popup_anchor;
     TextBuffer editor;
     std::vector<std::pair<std::size_t, contracts::LogicalRect>> text_cells;
     std::uint64_t control_revision{};
@@ -83,7 +78,48 @@ struct NodeRuntimeState {
     std::unique_ptr<ControlValueSession> control_session;
 };
 
-struct Scene::Node : NodeValues {
+struct Scene::Node {
+    contracts::NodeId id{};
+    std::uint64_t revision{1};
+    std::vector<PropertyAssignment> state_values;
+    bool decorative{};
+
+    // All content reads stay const, including reads through a mutable Node.
+    // Edit references are scoped to synchronous writes: never retain one across
+    // ShareContent/SwapContent or a call that prepares another transaction.
+    const NodeValues &Content() const noexcept
+    {
+        return *content_;
+    }
+
+    NodeValues &EditContent()
+    {
+        if (!content_.unique()) {
+            content_ = std::make_shared<NodeValues>(*content_);
+        }
+        return *content_;
+    }
+
+    void ShareContent(const Node &source) noexcept
+    {
+        content_ = source.content_;
+    }
+
+    void SwapContent(Node &other) noexcept
+    {
+        content_.swap(other.content_);
+    }
+
+private:
+    static const std::shared_ptr<NodeValues> &EmptyContent()
+    {
+        static const auto empty = std::make_shared<NodeValues>();
+        return empty;
+    }
+
+    std::shared_ptr<NodeValues> content_{EmptyContent()};
+
+public:
     NodeRuntimeState runtime;
     NodeLayoutState layout;
     Scene *scene{};

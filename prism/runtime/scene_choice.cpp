@@ -4,38 +4,40 @@
 namespace prism::runtime {
 std::string_view Scene::InputAction(const Node &node) const
 {
-    if (node.kind == Kind::MenuBack) {
+    if (node.Content().kind == Kind::MenuBack) {
         return "$prism.menu.back";
     }
-    if (IsChoiceGroup(node.kind)) {
+    if (IsChoiceGroup(node.Content().kind)) {
         return {};
     }
-    if (IsChoiceOption(node.kind)) {
-        return node.Parent() ? std::string_view(node.Parent()->action) : std::string_view{};
+    if (IsChoiceOption(node.Content().kind)) {
+        return node.Parent() ? std::string_view(node.Parent()->Content().action)
+                             : std::string_view{};
     }
-    return node.action;
+    return node.Content().action;
 }
 
 std::uint64_t Scene::ControlRevision(const Node &node) const
 {
-    return IsChoiceOption(node.kind) && node.Parent() ? node.Parent()->runtime.control_revision
-                                                      : node.runtime.control_revision;
+    return IsChoiceOption(node.Content().kind) && node.Parent()
+               ? node.Parent()->runtime.control_revision
+               : node.runtime.control_revision;
 }
 
 bool Scene::Selected(const Node &node) const
 {
-    if (IsChoiceOption(node.kind)) {
-        return node.Parent() && !node.option_key.empty() &&
-               node.Parent()->selected_key == node.option_key;
+    if (IsChoiceOption(node.Content().kind)) {
+        return node.Parent() && !node.Content().option_key.empty() &&
+               node.Parent()->Content().selected_key == node.Content().option_key;
     }
-    return node.kind == Kind::Checkbox && node.checked;
+    return node.Content().kind == Kind::Checkbox && node.Content().checked;
 }
 
 bool Scene::ValidChoiceAssignment(const Node &node, DslProperty property,
                                   const PropertyValue &value) const
 {
     if (property == DslProperty::PopupFor || property == DslProperty::ScrollPart ||
-        (node.kind == Kind::ScrollView &&
+        (node.Content().kind == Kind::ScrollView &&
          (property == DslProperty::Clip || property == DslProperty::Overflow ||
           property == DslProperty::Padding || property == DslProperty::PaddingX ||
           property == DslProperty::PaddingY || property == DslProperty::Action))) {
@@ -45,59 +47,63 @@ bool Scene::ValidChoiceAssignment(const Node &node, DslProperty property,
         return false;
     }
     if (property == DslProperty::OptionKey ||
-        (IsChoiceOption(node.kind) && property == DslProperty::Action)) {
+        (IsChoiceOption(node.Content().kind) && property == DslProperty::Action)) {
         return false; // Stable identity is fixed at construction, never rebound.
     }
     if (property != DslProperty::SelectedKey) {
         return true;
     }
     const auto *key = std::get_if<std::string>(&value);
-    if (!IsChoiceGroup(node.kind) || !key) {
+    if (!IsChoiceGroup(node.Content().kind) || !key) {
         return false;
     }
     if (key->empty()) {
         return true; // Uninitialized/cleared group waits for authoritative state.
     }
     return std::any_of(node.Children().begin(), node.Children().end(),
-                       [key](const auto &child) { return child->option_key == *key; });
+                       [key](const auto &child) { return child->Content().option_key == *key; });
 }
 
 void Scene::ValidateChoiceTree(const Node &node) const
 {
-    if (IsChoiceGroup(node.kind)) {
-        if (node.Children().empty() || node.Children().size() > 128 || !node.region.empty()) {
+    if (IsChoiceGroup(node.Content().kind)) {
+        if (node.Children().empty() || node.Children().size() > 128 ||
+            !node.Content().region.empty()) {
             throw std::invalid_argument(
                 "Choice group requires 1..128 direct options, without a region");
         }
         std::set<std::string> keys;
-        const auto expected = node.kind == Kind::RadioGroup ? Kind::Radio : Kind::Segment;
+        const auto expected = node.Content().kind == Kind::RadioGroup ? Kind::Radio : Kind::Segment;
         for (const auto &child : node.Children()) {
-            if (child->kind != expected || !keys.insert(child->option_key).second) {
+            if (child->Content().kind != expected ||
+                !keys.insert(child->Content().option_key).second) {
                 throw std::invalid_argument("Choice group has mixed or duplicate options");
             }
         }
-        if (!ValidChoiceAssignment(node, DslProperty::SelectedKey, node.selected_key)) {
+        if (!ValidChoiceAssignment(node, DslProperty::SelectedKey, node.Content().selected_key)) {
             throw std::invalid_argument("Unknown selected choice key");
         }
         for (const Node *parent = node.Parent(); parent; parent = parent->Parent()) {
-            if (parent->kind == Kind::Visual || IsChoiceOption(parent->kind)) {
+            if (parent->Content().kind == Kind::Visual || IsChoiceOption(parent->Content().kind)) {
                 throw std::invalid_argument("Choice group cannot be nested in an option or Visual");
             }
         }
     }
-    if (IsChoiceOption(node.kind)) {
-        const auto expected = node.kind == Kind::Radio ? Kind::RadioGroup : Kind::SegmentGroup;
-        if (!node.Parent() || node.Parent()->kind != expected || !node.region.empty() ||
-            !scene_detail::ValidPropertyValue(DslProperty::OptionKey, node.option_key) ||
-            !node.action.empty()) {
+    if (IsChoiceOption(node.Content().kind)) {
+        const auto expected =
+            node.Content().kind == Kind::Radio ? Kind::RadioGroup : Kind::SegmentGroup;
+        if (!node.Parent() || node.Parent()->Content().kind != expected ||
+            !node.Content().region.empty() ||
+            !scene_detail::ValidPropertyValue(DslProperty::OptionKey, node.Content().option_key) ||
+            !node.Content().action.empty()) {
             throw std::invalid_argument("Choice option requires a group and a stable literal key");
         }
-        for (const auto &binding : node.descriptor->bindings) {
+        for (const auto &binding : node.Content().descriptor->bindings) {
             if (binding.target == DslProperty::OptionKey || binding.target == DslProperty::Action) {
                 throw std::invalid_argument("Choice identity/action cannot be bound on an option");
             }
         }
-        for (const auto &ref : node.authored.ThemeRefs()) {
+        for (const auto &ref : node.Content().authored.ThemeRefs()) {
             if (ref.target == DslProperty::OptionKey || ref.target == DslProperty::Action) {
                 throw std::invalid_argument("Choice identity/action cannot come from a theme");
             }
@@ -125,7 +131,7 @@ Scene::Node *Scene::ChoiceTabStop(const Node &group, const InputSnapshot *snapsh
 {
     const auto options = ChoiceOptions(group, snapshot, submitted);
     for (auto *option : options) {
-        if (option->option_key == group.selected_key) {
+        if (option->Content().option_key == group.Content().selected_key) {
             return option;
         }
     }
@@ -139,7 +145,7 @@ std::optional<Activation> Scene::HandleChoiceKey(const contracts::KeyEvent &even
         input_state_->focus.begin(), input_state_->focus.end(),
         [&event](const InputState::Focus &item) { return item.seat == event.source.seat; });
     auto *current = focus == input_state_->focus.end() ? nullptr : Find(focus->node);
-    if (!current || !IsChoiceOption(current->kind) || !IsInteractive(current->id)) {
+    if (!current || !IsChoiceOption(current->Content().kind) || !IsInteractive(current->id)) {
         return std::nullopt;
     }
     auto options = ChoiceOptions(*current->Parent(), snapshot, submitted);

@@ -23,11 +23,17 @@ Scene::Node *Scene::CopyRegionNode(const Node &source, Scene &candidate, std::si
         throw std::length_error("Combined scene node or depth limit");
     }
     auto node = std::make_unique<Node>();
-    static_cast<NodeValues &>(*node) = static_cast<const NodeValues &>(source);
+    node->id = source.id;
+    node->revision = source.revision;
+    node->ShareContent(source);
+    node->state_values = source.state_values;
+    node->decorative = source.decorative;
     node->topology = source.topology;
     node->layout = source.layout;
     node->runtime.editor = source.runtime.editor.ProjectVisualState();
     node->runtime.interaction = source.runtime.interaction;
+    node->runtime.popup_token = source.runtime.popup_token;
+    node->runtime.popup_anchor = source.runtime.popup_anchor;
     node->runtime.control_revision = source.runtime.control_revision;
     if (candidate.nodes_.size() <= node->id.index) {
         candidate.nodes_.resize(node->id.index + 1);
@@ -37,14 +43,15 @@ Scene::Node *Scene::CopyRegionNode(const Node &source, Scene &candidate, std::si
     }
     candidate.nodes_[node->id.index] = node.get();
     ++candidate.node_count_;
-    if (!node->region.empty() && !candidate.regions_.emplace(node->region, node->id).second) {
+    if (!node->Content().region.empty() &&
+        !candidate.regions_.emplace(node->Content().region, node->id).second) {
         throw std::invalid_argument("Duplicate region in preparation");
     }
-    for (const auto &binding : node->descriptor->bindings) {
+    for (const auto &binding : node->Content().descriptor->bindings) {
         candidate.bindings_[binding.name].push_back({node->id, binding.target});
     }
     Blueprint model;
-    model.model_contract = node->descriptor->model_contract;
+    model.model_contract = node->Content().descriptor->model_contract;
     candidate.InitializeNodeModels(model);
 
     return candidate.AdoptNode(std::move(node));
@@ -61,14 +68,15 @@ Scene::PrepareRegions(std::span<const RegionUpdate> updates, const BindingValues
     for (const auto &update : updates) {
         const auto found = regions_.find(update.region);
         if (update.region.empty() || !names.insert(update.region).second ||
-            found == regions_.end() || (Find(found->second)->region_mounted && !replacement)) {
+            found == regions_.end() ||
+            (Find(found->second)->Content().region_mounted && !replacement)) {
             throw std::invalid_argument("Unknown, duplicate or mounted region");
         }
     }
     for (const auto &update : updates) {
         for (const auto *node = Find(regions_.at(update.region))->Parent(); node;
              node = node->Parent()) {
-            if (names.contains(node->region)) {
+            if (names.contains(node->Content().region)) {
                 throw std::invalid_argument("Overlapping region transaction");
             }
         }
@@ -144,11 +152,12 @@ bool Scene::AdvanceRegions(PreparedRegionTransaction &transaction, std::size_t m
             if (source) {
                 node = CopyRegionNode(*source, *candidate_, work.depth);
                 const auto found =
-                    std::find_if(updates_.begin(), updates_.end(),
-                                 [source](const auto &u) { return u.region == source->region; });
+                    std::find_if(updates_.begin(), updates_.end(), [source](const auto &u) {
+                        return u.region == source->Content().region;
+                    });
                 if (found != updates_.end()) {
                     replacement = &*found;
-                    node->region_mounted = true;
+                    node->EditContent().region_mounted = true;
                     node->topology.ClearChildren();
                 }
             } else {

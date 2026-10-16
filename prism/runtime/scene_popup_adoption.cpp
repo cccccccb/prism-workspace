@@ -84,7 +84,7 @@ bool Scene::AdoptPopupSurface(const PopupSurfacePlan &plan, const PopupSurfaceId
         plan.input_snapshot->owner_modal_epoch != owner_modal_epoch_ || !popup ||
         !IsVisible(*popup) || !IsEnabled(*popup) || plan.request.scene != input_scene_id_ ||
         plan.request.popup_token != NativeSurfaceToken() || plan.request.active_node != popup->id ||
-        (kind == ChildSurfaceKind::Popup && plan.request.trigger != popup->popup_anchor) ||
+        (kind == ChildSurfaceKind::Popup && plan.request.trigger != popup->runtime.popup_anchor) ||
         plan.request.parent_configure_generation != popup_parent_configure_generation_ ||
         plan.configure_generation != identity.configure_generation) {
         return false;
@@ -161,9 +161,10 @@ void Scene::DropPopupSurfaceAdoption()
     }
     const auto trusted = popup_surface_adoption_->trusted_input;
     for (const auto &[index, offset] : popup_surface_adoption_->scroll_offsets) {
-        if (index < nodes_.size() && nodes_[index] && nodes_[index]->kind == Kind::ScrollView) {
+        if (index < nodes_.size() && nodes_[index] &&
+            nodes_[index]->Content().kind == Kind::ScrollView) {
             if (popup_surface_adoption_->plan.input_snapshot->Find(nodes_[index]->id)) {
-                nodes_[index]->scroll_offset = offset;
+                nodes_[index]->layout.scroll_offset = offset;
             }
         }
     }

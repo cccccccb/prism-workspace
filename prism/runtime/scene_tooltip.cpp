@@ -21,8 +21,10 @@ contracts::NodeId Scene::TooltipForAnchor(contracts::NodeId id) const
         return {};
     }
     for (const auto &child : root_->Children()) {
-        if (child->kind == Kind::Tooltip && child->tooltip_for == anchor->action &&
-            child->style.visible && child->style.FitsViewport(viewport_) && IsEnabled(*child)) {
+        if (child->Content().kind == Kind::Tooltip &&
+            child->Content().tooltip_for == anchor->Content().action &&
+            child->Content().style.visible && child->Content().style.FitsViewport(viewport_) &&
+            IsEnabled(*child)) {
             return child->id;
         }
     }
@@ -86,10 +88,10 @@ bool Scene::ReconcileTooltipAvailability() noexcept
 {
     const auto *tooltip = Find(active_tooltip_);
     const auto *anchor = Find(tooltip_anchor_);
-    if (active_tooltip_ &&
-        (!tooltip || !anchor || !tooltip_state_->owner_available || OwnerModalToken() ||
-         PopupToken() || !IsVisible(*tooltip) || !IsEnabled(*tooltip) ||
-         !IsInteractive(tooltip_anchor_) || tooltip->tooltip_for != anchor->action)) {
+    if (active_tooltip_ && (!tooltip || !anchor || !tooltip_state_->owner_available ||
+                            OwnerModalToken() || PopupToken() || !IsVisible(*tooltip) ||
+                            !IsEnabled(*tooltip) || !IsInteractive(tooltip_anchor_) ||
+                            tooltip->Content().tooltip_for != anchor->Content().action)) {
         return HideTooltip(true);
     }
     return false;
@@ -155,7 +157,7 @@ bool Scene::ReconcileTooltip(std::uint64_t now)
         return HideTooltip() || unavailable;
     }
     const auto bounds = input_snapshot_->Find(candidate.anchor)->bounds;
-    const auto delay = candidate.keyboard ? 0 : Find(candidate.tooltip)->tooltip_delay_ms;
+    const auto delay = candidate.keyboard ? 0 : Find(candidate.tooltip)->Content().tooltip_delay_ms;
     if (candidate != state.candidate || bounds != state.candidate_bounds ||
         delay != state.candidate_delay_ms) {
         const bool hidden = SetTooltipPresentation({}, {});

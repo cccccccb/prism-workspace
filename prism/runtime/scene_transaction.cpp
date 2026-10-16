@@ -59,7 +59,7 @@ contracts::NodeId Scene::RegionId(std::string_view region) const
 bool Scene::RegionMounted(std::string_view region) const
 {
     const auto found = regions_.find(std::string(region));
-    return found != regions_.end() && Find(found->second)->region_mounted;
+    return found != regions_.end() && Find(found->second)->Content().region_mounted;
 }
 
 Blueprint Scene::RegionBlueprint(std::span<const RegionUpdate> updates) const
@@ -76,7 +76,8 @@ Blueprint Scene::BuildRegionBlueprint(std::span<const RegionUpdate> updates, boo
     for (const auto &update : updates) {
         const auto found = regions_.find(update.region);
         if (update.region.empty() || !names.insert(update.region).second ||
-            found == regions_.end() || (Find(found->second)->region_mounted && !replacement)) {
+            found == regions_.end() ||
+            (Find(found->second)->Content().region_mounted && !replacement)) {
             throw std::invalid_argument("Unknown, duplicate or already mounted region");
         }
     }
@@ -106,7 +107,7 @@ void Scene::CollectMountPairs(Node &live, Node &candidate, const std::set<std::s
                               std::vector<std::pair<Node *, Node *>> &pairs) const
 {
     pairs.emplace_back(&live, &candidate);
-    if (updates.contains(live.region)) {
+    if (updates.contains(live.Content().region)) {
         return;
     }
     if (live.Children().size() != candidate.Children().size()) {
@@ -127,23 +128,24 @@ void Scene::CollectNodes(Node &node, std::vector<Node *> &nodes) const
 
 void Scene::CopyResources(const Node &live, Node &candidate) const
 {
-    if (live.contour_source && candidate.contour_source &&
-        *live.contour_source == *candidate.contour_source) {
-        candidate.contour_source = live.contour_source;
-        candidate.contour = live.contour;
+    if (live.Content().contour_source && candidate.Content().contour_source &&
+        *live.Content().contour_source == *candidate.Content().contour_source) {
+        candidate.EditContent().contour_source = live.Content().contour_source;
+        candidate.EditContent().contour = live.Content().contour;
     }
-    if (live.contour_recipe && live.contour_recipe == candidate.contour_recipe) {
-        candidate.contour = live.contour;
-        candidate.contour_prepared = live.contour_prepared;
-        candidate.contour_request = live.contour_request;
+    if (live.Content().contour_recipe &&
+        live.Content().contour_recipe == candidate.Content().contour_recipe) {
+        candidate.EditContent().contour = live.Content().contour;
+        candidate.EditContent().contour_prepared = live.Content().contour_prepared;
+        candidate.EditContent().contour_request = live.Content().contour_request;
     }
-    candidate.popup_placement = live.popup_placement;
-    candidate.popup_token = live.popup_token;
-    candidate.popup_anchor = live.popup_anchor;
-    candidate.scroll_offset = live.scroll_offset;
-    if (live.image == candidate.image) {
-        candidate.intrinsic_size = live.intrinsic_size;
-        candidate.image_ready = live.image_ready;
+    candidate.EditContent().popup_placement = live.Content().popup_placement;
+    candidate.runtime.popup_token = live.runtime.popup_token;
+    candidate.runtime.popup_anchor = live.runtime.popup_anchor;
+    candidate.layout.scroll_offset = live.layout.scroll_offset;
+    if (live.Content().image == candidate.Content().image) {
+        candidate.EditContent().intrinsic_size = live.Content().intrinsic_size;
+        candidate.EditContent().image_ready = live.Content().image_ready;
     }
     if (live.Children().size() != candidate.Children().size()) {
         throw std::invalid_argument("Resource candidate topology differs");
@@ -203,7 +205,7 @@ void Scene::ValidateCandidate(Scene &candidate, const BindingValues &values) con
     } else {
         std::size_t effects = 0;
         for (const auto *node : candidate.nodes_) {
-            if (node && candidate.IsVisible(*node) && node->style.backdrop_blur > 0) {
+            if (node && candidate.IsVisible(*node) && node->Content().style.backdrop_blur > 0) {
                 ++effects;
             }
         }
@@ -216,57 +218,27 @@ void Scene::ValidateCandidate(Scene &candidate, const BindingValues &values) con
 void Scene::CommitValues(const std::vector<std::pair<Node *, Node *>> &pairs) noexcept
 {
     for (const auto &[live, candidate] : pairs) {
-        if (!live->contour || !candidate->contour || *live->contour != *candidate->contour) {
-            live->contour.swap(candidate->contour);
-        }
-        live->contour_spec.swap(candidate->contour_spec);
-        live->contour_request.swap(candidate->contour_request);
-        live->contour_prepared.swap(candidate->contour_prepared);
-        live->popup_placement.swap(candidate->popup_placement);
-        std::swap(live->style, candidate->style);
-        std::swap(live->presentation, candidate->presentation);
-        live->resolved_state_rules.swap(candidate->resolved_state_rules);
-        live->authored.Swap(candidate->authored);
-        if (live->text != candidate->text) {
-            // The projected editor was already prepared for the new text. Keep
-            // live selection/history on unchanged text, but publish a changed
-            // model value together with the editor that will accept input.
+        const auto &before = live->Content();
+        const auto &after = candidate->Content();
+        if (before.text != after.text) {
+            // Publish changed text with its prepared editor; unchanged text
+            // preserves live selection and undo history.
             std::swap(live->runtime.editor, candidate->runtime.editor);
             live->runtime.text_cells.clear();
         }
-        live->text.swap(candidate->text);
-        live->action.swap(candidate->action);
-        live->icon.swap(candidate->icon);
-        if (live->kind == Kind::Slider && live->value != candidate->value) {
+        if (before.kind == Kind::Slider && before.value != after.value) {
             ++live->runtime.control_revision;
         }
-        live->popup_for.swap(candidate->popup_for);
-        live->tooltip_for.swap(candidate->tooltip_for);
-        live->tooltip_delay_ms = candidate->tooltip_delay_ms;
-        live->popup_token = candidate->popup_token;
-        live->popup_anchor = candidate->popup_anchor;
-        live->scroll_offset = candidate->scroll_offset;
-        live->scroll_content_height = candidate->scroll_content_height;
-        live->scroll_speed = candidate->scroll_speed;
-        live->scroll_part.swap(candidate->scroll_part);
-        live->value = candidate->value;
-        live->number_domain = candidate->number_domain;
-        live->slider_part.swap(candidate->slider_part);
-        if (live->checked != candidate->checked) {
+        if (before.checked != after.checked) {
             ++live->runtime.control_revision;
         }
-        live->checked = candidate->checked;
-        if (live->selected_key != candidate->selected_key) {
+        if (before.selected_key != after.selected_key) {
             ++live->runtime.control_revision;
         }
-        live->selected_key.swap(candidate->selected_key);
-        live->option_key.swap(candidate->option_key);
-        live->enabled = candidate->enabled;
-        live->image = candidate->image;
-        live->intrinsic_size = candidate->intrinsic_size;
-        live->image_ready = candidate->image_ready;
+        live->runtime.popup_token = candidate->runtime.popup_token;
+        live->runtime.popup_anchor = candidate->runtime.popup_anchor;
+        live->SwapContent(*candidate);
         live->layout.Swap(candidate->layout);
-        live->region_mounted = candidate->region_mounted;
         ++live->revision;
     }
 }
@@ -345,22 +317,24 @@ bool Scene::CommitRegions(PreparedRegionTransaction &prepared, const BindingValu
         for (const auto &[live, prepared] : pairs) {
             // These live values can change without staling the transaction.
             // Conservatively rebuild geometry when synchronizing a difference.
-            const bool image_changed = live->image == prepared->image &&
-                                       (live->intrinsic_size != prepared->intrinsic_size ||
-                                        live->image_ready != prepared->image_ready);
-            if (live->popup_token != prepared->popup_token ||
-                live->popup_anchor != prepared->popup_anchor ||
-                live->scroll_offset != prepared->scroll_offset || image_changed) {
+            const bool image_changed =
+                live->Content().image == prepared->Content().image &&
+                (live->Content().intrinsic_size != prepared->Content().intrinsic_size ||
+                 live->Content().image_ready != prepared->Content().image_ready);
+            if (live->runtime.popup_token != prepared->runtime.popup_token ||
+                live->runtime.popup_anchor != prepared->runtime.popup_anchor ||
+                live->layout.scroll_offset != prepared->layout.scroll_offset || image_changed) {
                 candidate.Invalidate(Dirty::Layout | Dirty::Paint);
                 candidate.hit_geometry_dirty_ = true;
                 candidate.input_dirty_ = true;
-            }
-            prepared->popup_token = live->popup_token;
-            prepared->popup_anchor = live->popup_anchor;
-            prepared->scroll_offset = live->scroll_offset;
-            if (live->image == prepared->image) {
-                prepared->intrinsic_size = live->intrinsic_size;
-                prepared->image_ready = live->image_ready;
+                prepared->runtime.popup_token = live->runtime.popup_token;
+                prepared->runtime.popup_anchor = live->runtime.popup_anchor;
+                prepared->layout.scroll_offset = live->layout.scroll_offset;
+                if (image_changed) {
+                    auto &changed = prepared->EditContent();
+                    changed.intrinsic_size = live->Content().intrinsic_size;
+                    changed.image_ready = live->Content().image_ready;
+                }
             }
         }
         {

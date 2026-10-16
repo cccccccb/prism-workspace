@@ -546,7 +546,7 @@ bool Focused(Owner &owner, std::string_view action)
     const auto &scene = *owner.Frontend().impl_->scene;
     for (const auto &focus : scene.input_state_->focus) {
         const auto *node = scene.Find(focus.node);
-        if (focus.seat && node && node->action == action) {
+        if (focus.seat && node && node->Content().action == action) {
             return true;
         }
     }

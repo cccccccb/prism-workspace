@@ -29,7 +29,7 @@ std::optional<ScrollMetrics> Scene::PopupScrollInfo(contracts::NodeId id) const
     }
     const auto *node = Find(id);
     const auto *popup = Find(active_popup_);
-    if (!node || node->kind != Kind::ScrollView || !DescendantOf(node, *popup) ||
+    if (!node || node->Content().kind != Kind::ScrollView || !DescendantOf(node, *popup) ||
         !popup_surface_adoption_->plan.input_snapshot->Find(id)) {
         return std::nullopt;
     }
@@ -57,14 +57,14 @@ bool Scene::ScrollPopupTo(contracts::NodeId id, double offset)
     auto *node = Find(id);
     PrepareInputGeometry();
     for (const auto &child : node->Children()) {
-        if (child->kind != Kind::Visual) {
+        if (child->Content().kind != Kind::Visual) {
             CancelScrolledInput(*child);
         }
     }
     // Keep the semantic offset in the same Scene. Actual child geometry is
     // prepared from the cached layout; retained root coordinates stay intact.
     popup_surface_adoption_->scroll_offsets[id.index] = next;
-    node->scroll_offset = next;
+    node->layout.scroll_offset = next;
     ++node->revision;
     ++transaction_revision_;
     input_snapshot_dirty_ = true;
@@ -93,7 +93,7 @@ bool Scene::RevealPopupScrollTarget(contracts::NodeId id)
     auto bounds = shown->bounds;
     for (auto *parent = target->Parent(); parent && DescendantOf(parent, *popup);
          parent = parent->Parent()) {
-        if (parent->kind != Kind::ScrollView) {
+        if (parent->Content().kind != Kind::ScrollView) {
             continue;
         }
         const auto *geometry = snapshot.Find(parent->id);

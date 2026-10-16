@@ -40,8 +40,8 @@ void Scene::PrepareNodeStates(Node &node)
 {
     std::map<DslProperty, std::vector<StateCondition>> writers;
     std::vector<StateRule> resolved_rules;
-    resolved_rules.reserve(node.descriptor->state_rules.size());
-    for (const auto &rule : node.descriptor->state_rules) {
+    resolved_rules.reserve(node.Content().descriptor->state_rules.size());
+    for (const auto &rule : node.Content().descriptor->state_rules) {
         if (!ValidStateCondition(rule.condition) ||
             (rule.properties.empty() && rule.theme_refs.empty())) {
             throw std::invalid_argument("Invalid Blueprint state condition or empty rule");
@@ -62,7 +62,7 @@ void Scene::PrepareNodeStates(Node &node)
         for (const auto &assignment : resolved.properties) {
             const auto property = assignment.id;
             if (!NodeSupportsState(node, property) ||
-                !(node.descriptor->allowed_properties & PropertyBit(property)) ||
+                !(node.Content().descriptor->allowed_properties & PropertyBit(property)) ||
                 !ValidNodeProperty(node, property, assignment.value)) {
                 throw std::invalid_argument("Invalid Blueprint state property");
             }
@@ -78,7 +78,7 @@ void Scene::PrepareNodeStates(Node &node)
         resolved_rules.push_back(std::move(resolved));
     }
     if (!resolved_rules.empty()) {
-        node.resolved_state_rules =
+        node.EditContent().resolved_state_rules =
             std::make_shared<const std::vector<StateRule>>(std::move(resolved_rules));
     }
     for (const auto &[property, conditions] : writers) {
@@ -89,36 +89,36 @@ void Scene::PrepareNodeStates(Node &node)
 
 void Scene::ValidateInteractionTree(const Node &node, const Node *owner, bool decorative) const
 {
-    if (node.kind == Kind::Visual) {
+    if (node.Content().kind == Kind::Visual) {
         if (!node.Parent()) {
             throw std::invalid_argument("Visual cannot be a scene root");
         }
         decorative = true;
     }
-    if (IsInteractionOwner(node.kind)) {
+    if (IsInteractionOwner(node.Content().kind)) {
         if (decorative) {
             throw std::invalid_argument("InteractionTarget cannot be a Visual descendant");
         }
         owner = &node;
     }
-    if (!node.descriptor->state_rules.empty() && (!decorative || !owner)) {
+    if (!node.Content().descriptor->state_rules.empty() && (!decorative || !owner)) {
         throw std::invalid_argument("State rules require Visual and an enclosing target");
     }
-    if (decorative && !node.region.empty()) {
+    if (decorative && !node.Content().region.empty()) {
         throw std::invalid_argument("Visual cannot contain an asynchronous region");
     }
 
-    for (const auto property : node.authored.Explicit()) {
+    for (const auto property : node.Content().authored.Explicit()) {
         if ((decorative && ForbiddenDecorationProperty(property)) ||
             (property >= DslProperty::TranslateX && property <= DslProperty::Opacity &&
-             node.kind != Kind::Visual)) {
+             node.Content().kind != Kind::Visual)) {
             throw std::invalid_argument("Invalid decoration property scope");
         }
     }
-    for (const auto &binding : node.descriptor->bindings) {
+    for (const auto &binding : node.Content().descriptor->bindings) {
         if ((decorative && ForbiddenDecorationProperty(binding.target)) ||
             (binding.target >= DslProperty::TranslateX && binding.target <= DslProperty::Opacity &&
-             node.kind != Kind::Visual)) {
+             node.Content().kind != Kind::Visual)) {
             throw std::invalid_argument("Invalid decoration binding scope");
         }
     }
@@ -129,10 +129,10 @@ void Scene::ValidateInteractionTree(const Node &node, const Node *owner, bool de
 
 void Scene::BindInteractionTree(Node &node, Node *owner, bool decorative) noexcept
 {
-    if (IsInteractionOwner(node.kind)) {
+    if (IsInteractionOwner(node.Content().kind)) {
         owner = &node;
     }
-    decorative = decorative || node.kind == Kind::Visual;
+    decorative = decorative || node.Content().kind == Kind::Visual;
     node.state_owner = owner ? owner->id : contracts::NodeId{};
     node.decorative = decorative;
     for (auto *child : node.Children()) {
@@ -171,7 +171,7 @@ PropertyValue Scene::EffectiveProperty(const Node &node, DslProperty property) c
 
 void Scene::ResolveNodeStateTargets(Node &node, std::uint64_t now, bool animate) noexcept
 {
-    if (!node.state_owner || !node.resolved_state_rules) {
+    if (!node.state_owner || !node.Content().resolved_state_rules) {
         return;
     }
     const auto state = State(node.state_owner);
@@ -179,7 +179,7 @@ void Scene::ResolveNodeStateTargets(Node &node, std::uint64_t now, bool animate)
     for (auto &target : node.state_values) {
         auto value = CurrentProperty(node, target.id);
         int priority = 0;
-        for (const auto &rule : *node.resolved_state_rules) {
+        for (const auto &rule : *node.Content().resolved_state_rules) {
             if (!Matches(rule.condition, state) || StatePriority(rule.condition) <= priority) {
                 continue;
             }

@@ -30,7 +30,8 @@ bool Scene::HandleTextInput(const contracts::WindowEvent &event, InteractionResu
             }
         }
     }
-    if (!node || (node->kind != Kind::TextArea && node->kind != Kind::TextField) ||
+    if (!node ||
+        (node->Content().kind != Kind::TextArea && node->Content().kind != Kind::TextField) ||
         !IsInteractive(node->id) || (submitted && !IsInteractive(node->id, snapshot.get()))) {
         return false;
     }
@@ -71,7 +72,7 @@ bool Scene::HandleTextInput(const contracts::WindowEvent &event, InteractionResu
         editor.scroll_x = std::max(0.0, editor.scroll_x + scroll->delta_x * 3);
         editor.reveal = false;
     } else if (text) {
-        if (node->kind == Kind::TextField &&
+        if (node->Content().kind == Kind::TextField &&
             text->utf8.find_first_of("\r\n") != std::string::npos) {
             return true;
         }
@@ -92,21 +93,21 @@ bool Scene::HandleTextInput(const contracts::WindowEvent &event, InteractionResu
                 editor.Insert("");
             }
         } else if (key->modifiers.control && key->physical_key == 0x19) {
-            if (node->kind == Kind::TextArea ||
+            if (node->Content().kind == Kind::TextArea ||
                 input_state_->clipboard.find_first_of("\r\n") == std::string::npos) {
                 editor.Insert(input_state_->clipboard);
             }
         } else {
             editor.Key(key->physical_key, key->modifiers.control, key->modifiers.shift,
-                       node->kind == Kind::TextArea);
+                       node->Content().kind == Kind::TextArea);
         }
     }
 
     if (editor.Text() != before) {
-        node->text = editor.Text();
-        node->authored.SetResolved(DslProperty::Text, node->text);
+        node->EditContent().text = editor.Text();
+        node->EditContent().authored.SetResolved(DslProperty::Text, node->Content().text);
         ++transaction_revision_;
-        result.text_edit = TextEdit{node->action, node->text};
+        result.text_edit = TextEdit{node->Content().action, node->Content().text};
     }
     ++node->revision;
     Invalidate(Dirty::Paint);

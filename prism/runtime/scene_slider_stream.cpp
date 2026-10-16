@@ -13,17 +13,18 @@ void Scene::StartSlider(Node &node, contracts::InputSource source, std::uint32_t
     }
     InputState::SliderStream stream;
     stream.node = node.id;
-    stream.action = node.action;
+    stream.action = node.Content().action;
     stream.source = source;
     stream.key = key;
     stream.track = track;
-    stream.domain = node.number_domain;
+    stream.domain = node.Content().number_domain;
     stream.revision = node.runtime.control_revision;
     stream.interaction = ++input_state_->slider_sequence;
     // Business values are accepted anywhere inside the domain. Quantize user proposals,
     // not the authoritative before value (which may intentionally be off-grid).
-    stream.session = ControlValueSession(
-        NumberDomain{stream.domain.minimum, stream.domain.maximum, 0}, node.value, stream.revision);
+    stream.session =
+        ControlValueSession(NumberDomain{stream.domain.minimum, stream.domain.maximum, 0},
+                            node.Content().value, stream.revision);
     stream.session.Begin();
     input_state_->sliders.reserve(input_state_->sliders.size() + 1);
     TrackInputTarget(node.id);
@@ -82,7 +83,7 @@ void Scene::ReconcileSliders() noexcept
             continue;
         }
         const auto *node = Find(stream.node);
-        if (!node || !IsInteractive(stream.node) || node->action != stream.action) {
+        if (!node || !IsInteractive(stream.node) || node->Content().action != stream.action) {
             FinishSlider(i, ValueCancelReason::Unavailable);
         } else if (node->runtime.control_revision != stream.revision) {
             FinishSlider(i, ValueCancelReason::Superseded);

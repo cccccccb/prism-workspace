@@ -98,8 +98,8 @@ std::set<std::uint64_t> PreparedRegionTransaction::ReferencedImages() const
 {
     std::set<std::uint64_t> result;
     for (const auto *node : PreparedScene().nodes_) {
-        if (node && node->image.value) {
-            result.insert(node->image.value);
+        if (node && node->Content().image.value) {
+            result.insert(node->Content().image.value);
         }
     }
     return result;

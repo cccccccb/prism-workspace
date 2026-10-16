@@ -45,11 +45,13 @@ void AppendUniqueShape(const Shape &shape, std::vector<Shape> &shapes)
 
 SceneRegionShape Scene::RegionShape(const Node &node, const SceneRegionPlacement *placement) const
 {
-    if ((node.contour_source || node.contour_recipe) && !node.contour) {
+    if ((node.Content().contour_source || node.Content().contour_recipe) &&
+        !node.Content().contour) {
         throw std::logic_error("Contour regions require prepared visible geometry");
     }
-    Shape result{contracts::NormalizeRoundedRegion({node.layout.bounds, node.style.radius}),
-                 node.contour};
+    Shape result{
+        contracts::NormalizeRoundedRegion({node.layout.bounds, node.Content().style.radius}),
+        node.Content().contour};
     if (!placement) {
         return result;
     }
@@ -58,9 +60,9 @@ SceneRegionShape Scene::RegionShape(const Node &node, const SceneRegionPlacement
         if (current->Parent()->id != placement->scroll_root) {
             continue;
         }
-        if (current->kind != Kind::Visual) {
+        if (current->Content().kind != Kind::Visual) {
             result.rounded.bounds.y += placement->delta;
-            if (node.contour_source) {
+            if (node.Content().contour_source) {
                 result.contour = placement->contours.at(node.id.index);
             }
         }
@@ -73,18 +75,19 @@ void Scene::CollectSurfaceEffects(const Node &node, std::vector<Shape> &clips,
                                   std::vector<contracts::SurfaceEffectRegion> &result,
                                   const SceneRegionPlacement *placement) const
 {
-    if (node.kind == Kind::Visual || !IsVisible(node) || node.layout.bounds.width <= 0 ||
+    if (node.Content().kind == Kind::Visual || !IsVisible(node) || node.layout.bounds.width <= 0 ||
         node.layout.bounds.height <= 0 ||
         (HasPopupSurfacePresentation() && node.id == NativeSurfaceRoot()) ||
-        (placement && placement->close_popup && IsPopupKind(node.kind))) {
+        (placement && placement->close_popup && IsPopupKind(node.Content().kind))) {
         return;
     }
-    const bool clipped = IsFloatingKind(node.kind) || node.kind == Kind::ScrollView ||
-                         node.style.clip || node.style.overflow == "clip";
+    const bool clipped = IsFloatingKind(node.Content().kind) ||
+                         node.Content().kind == Kind::ScrollView || node.Content().style.clip ||
+                         node.Content().style.overflow == "clip";
     if (clipped) {
         clips.push_back(RegionShape(node, placement));
     }
-    if (node.style.backdrop_blur > 0) {
+    if (node.Content().style.backdrop_blur > 0) {
         std::optional<Shape> shape = RegionShape(node, placement);
         for (const auto &clip : clips) {
             shape = IntersectSurfaceEffectShapes(*shape, clip);
@@ -95,7 +98,7 @@ void Scene::CollectSurfaceEffects(const Node &node, std::vector<Shape> &clips,
         if (shape) {
             contracts::SurfaceEffectRegion effect{shape->Bounds(),
                                                   shape->contour ? 0 : shape->rounded.corner_radius,
-                                                  node.style.backdrop_blur};
+                                                  node.Content().style.backdrop_blur};
             if (shape->contour) {
                 effect.contour = *shape->contour;
             }
@@ -170,23 +173,25 @@ void Scene::CollectInputRegions(const Node &node, std::vector<Shape> &clips,
                                 std::vector<RoundedShape> &output,
                                 const SceneRegionPlacement *placement) const
 {
-    if (node.kind == Kind::Visual || node.kind == Kind::Tooltip || !IsVisible(node) ||
-        node.layout.bounds.width <= 0 || node.layout.bounds.height <= 0 ||
+    if (node.Content().kind == Kind::Visual || node.Content().kind == Kind::Tooltip ||
+        !IsVisible(node) || node.layout.bounds.width <= 0 || node.layout.bounds.height <= 0 ||
         (HasPopupSurfacePresentation() && node.id == NativeSurfaceRoot()) ||
-        (placement && placement->close_popup && IsPopupKind(node.kind))) {
+        (placement && placement->close_popup && IsPopupKind(node.Content().kind))) {
         return;
     }
-    const bool clipped = IsFloatingKind(node.kind) || node.kind == Kind::ScrollView ||
-                         node.style.clip || node.style.overflow == "clip";
+    const bool clipped = IsFloatingKind(node.Content().kind) ||
+                         node.Content().kind == Kind::ScrollView || node.Content().style.clip ||
+                         node.Content().style.overflow == "clip";
     if (clipped) {
         clips.push_back(RegionShape(node, placement));
     }
     const bool popup_open = (!placement || !placement->close_popup) && PopupToken();
-    const bool material = (&node == root_ && (popup_open || OwnerModalToken())) ||
-                          IsPopupKind(node.kind) || node.kind == Kind::ScrollView ||
-                          IsInteractionOwner(node.kind) || node.style.input_shape == "bounds" ||
-                          node.style.background.a || node.style.backdrop_blur > 0 ||
-                          !node.action.empty() || node.kind == Kind::Image;
+    const bool material =
+        (&node == root_ && (popup_open || OwnerModalToken())) || IsPopupKind(node.Content().kind) ||
+        node.Content().kind == Kind::ScrollView || IsInteractionOwner(node.Content().kind) ||
+        node.Content().style.input_shape == "bounds" || node.Content().style.background.a ||
+        node.Content().style.backdrop_blur > 0 || !node.Content().action.empty() ||
+        node.Content().kind == Kind::Image;
     if (material) {
         AddInputRegion(RegionShape(node, placement), clips, output);
     }

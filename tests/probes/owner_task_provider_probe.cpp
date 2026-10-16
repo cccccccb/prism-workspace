@@ -516,7 +516,7 @@ public:
                 for (const auto &focus : scene->input_state_->focus) {
                     const auto *node = scene->Find(focus.node);
                     std::cerr << " focus[seat=" << focus.seat << ",node=" << focus.node.index
-                              << ",action=" << (node ? node->action : "missing") << ']';
+                              << ",action=" << (node ? node->Content().action : "missing") << ']';
                 }
                 for (const auto &pointer : scene->input_state_->pointers) {
                     const auto *node = scene->Find(pointer.hovered);
@@ -525,7 +525,7 @@ public:
                               << ",generation=" << pointer.source.generation
                               << ",inside=" << pointer.inside << ",x=" << pointer.position.x
                               << ",y=" << pointer.position.y
-                              << ",hover=" << (node ? node->action : "none") << ']';
+                              << ",hover=" << (node ? node->Content().action : "none") << ']';
                 }
             }
         }
@@ -1153,8 +1153,8 @@ void FilenameDiagnostic(Owner &owner, prism::contracts::NodeId editor, std::stri
         std::cerr << " projection=\"" << app.owner_file_view->filename << '"';
     }
     if (node) {
-        std::cerr << " editor=\"" << node->runtime.editor.Text() << "\" node_text=\"" << node->text
-                  << "\" cursor=" << node->runtime.editor.Cursor()
+        std::cerr << " editor=\"" << node->runtime.editor.Text() << "\" node_text=\""
+                  << node->Content().text << "\" cursor=" << node->runtime.editor.Cursor()
                   << " anchor=" << node->runtime.editor.Anchor()
                   << " focused=" << app.scene->State(editor).focused;
     }
@@ -1205,7 +1205,7 @@ void NativeFilename(Group &group, Owner &owner, Input &input, std::string_view n
         const auto *node = scene.Find(editor);
         if (active && active->identity == identity && owner.Ready() && node &&
             NativeEditorFocused(scene, editor, pointer_source) &&
-            node->action == prism::runtime::kOwnerFileNameAction &&
+            node->Content().action == prism::runtime::kOwnerFileNameAction &&
             std::min(node->runtime.editor.Cursor(), node->runtime.editor.Anchor()) == 0 &&
             std::max(node->runtime.editor.Cursor(), node->runtime.editor.Anchor()) ==
                 node->runtime.editor.Text().size()) {

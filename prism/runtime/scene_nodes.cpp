@@ -40,7 +40,7 @@ Scene::Node *Scene::MakeShallowNode(Blueprint blueprint, std::size_t depth,
 
     auto node = std::make_unique<Node>();
     auto descriptor = std::make_shared<NodeDescriptor>();
-    node->descriptor = descriptor;
+    node->EditContent().descriptor = descriptor;
     if (node_count_ >= 8192 || depth > 64) {
         throw std::length_error("Scene node limit");
     }
@@ -61,41 +61,44 @@ Scene::Node *Scene::MakeShallowNode(Blueprint blueprint, std::size_t depth,
     if (blueprint.kind < Kind::Row || blueprint.kind > Kind::Tooltip) {
         throw std::invalid_argument("Invalid Blueprint node kind");
     }
-    node->kind = blueprint.kind;
+    node->EditContent().kind = blueprint.kind;
     descriptor->property_contract = std::move(blueprint.property_contract);
     descriptor->model_contract = std::move(blueprint.model_contract);
     descriptor->component_trace = std::move(blueprint.component_trace);
     descriptor->origin = blueprint.origin;
-    if (node->descriptor->property_contract &&
-        node->descriptor->property_contract->Catalog()
-                ->FindType(node->descriptor->property_contract->Type())
-                ->kind != node->kind) {
+    if (node->Content().descriptor->property_contract &&
+        node->Content()
+                .descriptor->property_contract->Catalog()
+                ->FindType(node->Content().descriptor->property_contract->Type())
+                ->kind != node->Content().kind) {
         throw std::invalid_argument("Blueprint primitive does not match its registered type");
     }
     if (blueprint.contour_recipe) {
-        if (blueprint.contour || !IsPopupKind(node->kind)) {
+        if (blueprint.contour || !IsPopupKind(node->Content().kind)) {
             throw std::invalid_argument(
                 "Attached panel recipe requires an exclusive Popup/Menu contour");
         }
-        node->contour_spec =
+        node->EditContent().contour_spec =
             ResolveContourRecipe(*blueprint.contour_recipe, theme_ ? &*theme_ : nullptr);
-        node->contour_recipe = std::move(blueprint.contour_recipe);
+        node->EditContent().contour_recipe = std::move(blueprint.contour_recipe);
     }
     if (blueprint.contour) {
-        if (!(node->descriptor->property_contract
-                  ? node->descriptor->property_contract->Catalog()->SupportsContour(node->kind)
-                  : SupportsContour(node->kind))) {
+        if (!(node->Content().descriptor->property_contract
+                  ? node->Content().descriptor->property_contract->Catalog()->SupportsContour(
+                        node->Content().kind)
+                  : SupportsContour(node->Content().kind))) {
             throw std::invalid_argument("Contour is not supported by this component");
         }
         contracts::ValidateContour(*blueprint.contour);
-        node->contour_source =
+        node->EditContent().contour_source =
             std::make_shared<const contracts::Contour>(std::move(*blueprint.contour));
     }
     for (const auto &transition : blueprint.transitions) {
         if (!NodeSupportsTransition(*node, transition.property) ||
             !(blueprint.allowed_properties & PropertyBit(transition.property)) ||
             transition.duration_ms > 10000 ||
-            std::any_of(node->descriptor->transitions.begin(), node->descriptor->transitions.end(),
+            std::any_of(node->Content().descriptor->transitions.begin(),
+                        node->Content().descriptor->transitions.end(),
                         [&transition](const TransitionSpec &existing) {
                             return existing.property == transition.property;
                         })) {
@@ -118,16 +121,17 @@ Scene::Node *Scene::MakeShallowNode(Blueprint blueprint, std::size_t depth,
         }
         descriptor->transitions.push_back(transition);
     }
-    node->region = std::move(blueprint.region);
-    node->region_mounted = blueprint.region_mounted;
-    if (!node->region.empty()) {
-        if (node->kind != Kind::Box || !regions_.emplace(node->region, node->id).second) {
+    node->EditContent().region = std::move(blueprint.region);
+    node->EditContent().region_mounted = blueprint.region_mounted;
+    if (!node->Content().region.empty()) {
+        if (node->Content().kind != Kind::Box ||
+            !regions_.emplace(node->Content().region, node->id).second) {
             throw std::invalid_argument("Invalid or duplicate region wrapper");
         }
     }
     descriptor->allowed_properties = blueprint.allowed_properties;
     if (theme_) {
-        node->style.inner_shadow_y = theme_->controls.inner_shadow_y;
+        node->EditContent().style.inner_shadow_y = theme_->controls.inner_shadow_y;
     }
     for (const auto &property : blueprint.properties) {
         if (property.id == DslProperty::Material) {
@@ -135,7 +139,8 @@ Scene::Node *Scene::MakeShallowNode(Blueprint blueprint, std::size_t depth,
                 throw std::invalid_argument("Material requires a theme snapshot");
             }
             const auto *name = std::get_if<std::string>(&property.value);
-            if ((node->contour_source || node->contour_recipe) && name && *name == "window") {
+            if ((node->Content().contour_source || node->Content().contour_recipe) && name &&
+                *name == "window") {
                 throw std::invalid_argument("Window material requires the standard frame contour");
             }
             const auto *material = name ? contracts::FindThemeMaterial(*theme_, *name) : nullptr;
@@ -159,22 +164,22 @@ Scene::Node *Scene::MakeShallowNode(Blueprint blueprint, std::size_t depth,
                                  ? "bounds"
                                  : "visible")}};
             for (const auto &value : values) {
-                if (!(node->descriptor->allowed_properties & PropertyBit(value.id)) ||
+                if (!(node->Content().descriptor->allowed_properties & PropertyBit(value.id)) ||
                     !ValidNodeProperty(*node, value.id, value.value)) {
                     throw std::invalid_argument("Material is not supported by this component");
                 }
-                node->authored.SetResolved(value.id, value.value);
+                node->EditContent().authored.SetResolved(value.id, value.value);
                 ApplyCachedProperty(*node, value.id, value.value);
             }
         }
     }
     for (auto &property : blueprint.properties) {
         if (!ValidNodeProperty(*node, property.id, property.value) ||
-            !(node->descriptor->allowed_properties & PropertyBit(property.id))) {
+            !(node->Content().descriptor->allowed_properties & PropertyBit(property.id))) {
             throw std::invalid_argument("Invalid Blueprint property");
         }
-        node->authored.SetResolved(property.id, property.value);
-        node->authored.MarkExplicit(property.id);
+        node->EditContent().authored.SetResolved(property.id, property.value);
+        node->EditContent().authored.MarkExplicit(property.id);
         ApplyCachedProperty(*node, property.id, property.value);
     }
     for (const auto &ref : blueprint.theme_refs) {
@@ -185,37 +190,38 @@ Scene::Node *Scene::MakeShallowNode(Blueprint blueprint, std::size_t depth,
         const auto *descriptor = NodeProperty(*node, ref.target);
         if (!descriptor || !(descriptor->sources & SourceBit(ValueSource::Theme)) || !value ||
             !ValidNodeProperty(*node, ref.target, *value) ||
-            !(node->descriptor->allowed_properties & PropertyBit(ref.target))) {
+            !(node->Content().descriptor->allowed_properties & PropertyBit(ref.target))) {
             throw std::invalid_argument("Invalid theme token for property: " + ref.name);
         }
-        node->authored.SetResolved(ref.target, *value);
-        node->authored.MarkExplicit(ref.target);
+        node->EditContent().authored.SetResolved(ref.target, *value);
+        node->EditContent().authored.MarkExplicit(ref.target);
         ApplyCachedProperty(*node, ref.target, *value);
-        node->authored.AddThemeRef(ref);
+        node->EditContent().authored.AddThemeRef(ref);
     }
     for (auto &binding : blueprint.bindings) {
         const auto *descriptor = NodeProperty(*node, binding.target);
         if (binding.name.empty() || !descriptor ||
             !(descriptor->sources & SourceBit(ValueSource::Model)) ||
-            !(node->descriptor->allowed_properties & PropertyBit(binding.target))) {
+            !(node->Content().descriptor->allowed_properties & PropertyBit(binding.target))) {
             throw std::invalid_argument("Invalid Blueprint binding");
         }
         bindings_[binding.name].push_back({node->id, binding.target});
-        node->authored.MarkExplicit(binding.target);
+        node->EditContent().authored.MarkExplicit(binding.target);
     }
     descriptor->bindings = std::move(blueprint.bindings);
     if (blueprint.gesture &&
         (blueprint.kind != Kind::InteractionTarget || !ValidGestureSpec(*blueprint.gesture))) {
         throw std::invalid_argument("Invalid Blueprint gesture");
     }
-    if ((node->kind == Kind::TextField || node->kind == Kind::TextArea) &&
-        (node->action.empty() || !scene_detail::ValidEditorText(node->kind, node->text))) {
+    if ((node->Content().kind == Kind::TextField || node->Content().kind == Kind::TextArea) &&
+        (node->Content().action.empty() ||
+         !scene_detail::ValidEditorText(node->Content().kind, node->Content().text))) {
         throw std::invalid_argument(
             "Text editor requires a nonempty action and bounded UTF-8 text");
     }
-    node->gesture = std::move(blueprint.gesture);
-    if ((node->contour_source || node->contour_recipe) &&
-        (!node->slider_part.empty() || !node->scroll_part.empty())) {
+    node->EditContent().gesture = std::move(blueprint.gesture);
+    if ((node->Content().contour_source || node->Content().contour_recipe) &&
+        (!node->Content().slider_part.empty() || !node->Content().scroll_part.empty())) {
         throw std::invalid_argument("Generated slider/scroll parts do not support Contour");
     }
     descriptor->state_rules = std::move(blueprint.state_rules);
@@ -226,25 +232,26 @@ Scene::Node *Scene::MakeShallowNode(Blueprint blueprint, std::size_t depth,
 Blueprint Scene::CurrentBlueprint(const Node &node) const
 {
     Blueprint result;
-    result.kind = node.kind;
-    result.contour_recipe = node.contour_recipe;
-    if (node.contour_source) {
-        result.contour = *node.contour_source;
+    result.kind = node.Content().kind;
+    result.contour_recipe = node.Content().contour_recipe;
+    if (node.Content().contour_source) {
+        result.contour = *node.Content().contour_source;
     }
-    result.region = node.region;
-    result.region_mounted = node.region_mounted;
-    result.bindings = node.descriptor->bindings;
-    result.transitions = node.descriptor->transitions;
-    result.state_rules = node.descriptor->state_rules;
-    result.gesture = node.gesture;
-    result.allowed_properties = node.descriptor->allowed_properties;
-    result.property_contract = node.descriptor->property_contract;
-    result.model_contract = node.descriptor->model_contract;
-    result.component_trace = node.descriptor->component_trace;
-    result.origin = node.descriptor->origin;
-    result.theme_refs = node.authored.ThemeRefs();
-    for (const auto id : node.authored.Explicit()) {
-        if (std::any_of(node.authored.ThemeRefs().begin(), node.authored.ThemeRefs().end(),
+    result.region = node.Content().region;
+    result.region_mounted = node.Content().region_mounted;
+    result.bindings = node.Content().descriptor->bindings;
+    result.transitions = node.Content().descriptor->transitions;
+    result.state_rules = node.Content().descriptor->state_rules;
+    result.gesture = node.Content().gesture;
+    result.allowed_properties = node.Content().descriptor->allowed_properties;
+    result.property_contract = node.Content().descriptor->property_contract;
+    result.model_contract = node.Content().descriptor->model_contract;
+    result.component_trace = node.Content().descriptor->component_trace;
+    result.origin = node.Content().descriptor->origin;
+    result.theme_refs = node.Content().authored.ThemeRefs();
+    for (const auto id : node.Content().authored.Explicit()) {
+        if (std::any_of(node.Content().authored.ThemeRefs().begin(),
+                        node.Content().authored.ThemeRefs().end(),
                         [id](const ThemeRef &ref) { return ref.target == id; })) {
             continue;
         }

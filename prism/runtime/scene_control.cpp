@@ -4,29 +4,29 @@ namespace prism::runtime {
 ValueCancelReason Scene::ControlEditInvalidation(const ControlEdit &edit) const
 {
     const auto *node = Find(edit.node);
-    if (!node || !IsControlTarget(node->kind) || !IsInteractive(node->id) ||
+    if (!node || !IsControlTarget(node->Content().kind) || !IsInteractive(node->id) ||
         InputAction(*node) != edit.action) {
         return ValueCancelReason::Unavailable;
     }
     if (ControlRevision(*node) != edit.event.revision) {
         return ValueCancelReason::Superseded;
     }
-    if (IsChoiceOption(node->kind)) {
+    if (IsChoiceOption(node->Content().kind)) {
         const auto *before = std::get_if<std::string>(&edit.event.before);
         const auto *value = std::get_if<std::string>(&edit.event.value);
-        return before && value && node->Parent()->selected_key == *before &&
-                       node->option_key == *value
+        return before && value && node->Parent()->Content().selected_key == *before &&
+                       node->Content().option_key == *value
                    ? ValueCancelReason::None
                    : ValueCancelReason::Superseded;
     }
-    if (node->kind == Kind::Slider) {
+    if (node->Content().kind == Kind::Slider) {
         const auto *before = std::get_if<double>(&edit.event.before);
-        return before && node->value == *before ? ValueCancelReason::None
-                                                : ValueCancelReason::Superseded;
+        return before && node->Content().value == *before ? ValueCancelReason::None
+                                                          : ValueCancelReason::Superseded;
     }
     const auto *before = std::get_if<bool>(&edit.event.before);
-    return before && node->checked == *before ? ValueCancelReason::None
-                                              : ValueCancelReason::Superseded;
+    return before && node->Content().checked == *before ? ValueCancelReason::None
+                                                        : ValueCancelReason::Superseded;
 }
 
 bool Scene::IsCurrentControlEdit(const ControlEdit &edit) const
@@ -37,48 +37,48 @@ bool Scene::IsCurrentControlEdit(const ControlEdit &edit) const
 void Scene::CancelControlCapture(contracts::NodeId id) noexcept
 {
     const auto *node = Find(id);
-    if (!node || !IsControlTarget(node->kind)) {
+    if (!node || !IsControlTarget(node->Content().kind)) {
         return;
     }
-    const auto *owner = IsChoiceOption(node->kind) ? node->Parent() : node;
+    const auto *owner = IsChoiceOption(node->Content().kind) ? node->Parent() : node;
     for (auto &pointer : input_state_->pointers) {
         const auto *captured = Find(pointer.captured);
-        if (captured && (captured == owner ||
-                         (IsChoiceOption(captured->kind) && captured->Parent() == owner))) {
+        if (captured && (captured == owner || (IsChoiceOption(captured->Content().kind) &&
+                                               captured->Parent() == owner))) {
             pointer.captured = {};
             pointer.action.clear();
         }
     }
     std::erase_if(input_state_->keys, [this, owner](const InputState::KeyPress &key) {
         const auto *captured = Find(key.node);
-        return captured && (captured == owner ||
-                            (IsChoiceOption(captured->kind) && captured->Parent() == owner));
+        return captured && (captured == owner || (IsChoiceOption(captured->Content().kind) &&
+                                                  captured->Parent() == owner));
     });
 }
 
 std::optional<ControlEdit> Scene::CommitControl(const Activation &activation)
 {
     auto *node = Find(activation.node);
-    if (!node || !IsControlTarget(node->kind) || !IsInteractive(node->id)) {
+    if (!node || !IsControlTarget(node->Content().kind) || !IsInteractive(node->id)) {
         return std::nullopt;
     }
 
-    if (node->kind == Kind::Slider) {
+    if (node->Content().kind == Kind::Slider) {
         return std::nullopt; // Continuous input is handled by the Slider stream.
     }
-    auto *owner = IsChoiceOption(node->kind) ? node->Parent() : node;
-    ControlValue before = node->checked;
-    ControlValue proposed = !node->checked;
-    if (IsChoiceOption(node->kind)) {
-        if (owner->selected_key == node->option_key) {
+    auto *owner = IsChoiceOption(node->Content().kind) ? node->Parent() : node;
+    ControlValue before = node->Content().checked;
+    ControlValue proposed = !node->Content().checked;
+    if (IsChoiceOption(node->Content().kind)) {
+        if (owner->Content().selected_key == node->Content().option_key) {
             return std::nullopt;
         }
-        before = owner->selected_key;
-        proposed = node->option_key;
+        before = owner->Content().selected_key;
+        proposed = node->Content().option_key;
         if (!owner->runtime.control_session) {
             ChoiceDomain domain;
             for (const auto &option : owner->Children()) {
-                domain.keys.push_back(option->option_key);
+                domain.keys.push_back(option->Content().option_key);
             }
             owner->runtime.control_session = std::make_unique<ControlValueSession>(
                 std::move(domain), before, owner->runtime.control_revision);

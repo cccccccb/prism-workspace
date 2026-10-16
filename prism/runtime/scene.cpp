@@ -72,9 +72,10 @@ Scene::Node *Scene::Find(contracts::NodeId id) const
 bool Scene::IsVisible(const Node &node) const
 {
     for (const Node *current = &node; current; current = current->Parent()) {
-        if ((IsPopupKind(current->kind) && !current->popup_token) ||
-            (current->kind == Kind::Tooltip && current->id != active_tooltip_) ||
-            !current->style.visible || !current->style.FitsViewport(viewport_)) {
+        if ((IsPopupKind(current->Content().kind) && !current->runtime.popup_token) ||
+            (current->Content().kind == Kind::Tooltip && current->id != active_tooltip_) ||
+            !current->Content().style.visible ||
+            !current->Content().style.FitsViewport(viewport_)) {
             return false;
         }
     }
@@ -179,7 +180,7 @@ bool Scene::SetPropertyAt(contracts::NodeId id, DslProperty property, PropertyVa
     const bool state_property = IsStateProperty(*node, property);
     const bool animated =
         !state_property && RetargetPresentation(*node, property, previous, value, now);
-    node->authored.SetAuthored(property, value);
+    node->EditContent().authored.SetAuthored(property, value);
     ApplyCachedProperty(*node, property, value);
     ReconcileOwnerModal();
     if (property == DslProperty::SelectedKey || property == DslProperty::Checked) {
@@ -189,8 +190,8 @@ bool Scene::SetPropertyAt(contracts::NodeId id, DslProperty property, PropertyVa
         ResolveNodeStateTargets(*node, now, true);
     }
     if (property == DslProperty::Source) {
-        node->image_ready = false;
-        node->intrinsic_size = {};
+        node->EditContent().image_ready = false;
+        node->EditContent().intrinsic_size = {};
     }
     ++transaction_revision_;
     // Retain all state while concealed, including cache revisions and resolved
@@ -206,7 +207,7 @@ bool Scene::SetPropertyAt(contracts::NodeId id, DslProperty property, PropertyVa
     }
     if (property == DslProperty::Visible || property == DslProperty::Checked ||
         property == DslProperty::SelectedKey ||
-        (node->kind == Kind::Slider && property == DslProperty::Value)) {
+        (node->Content().kind == Kind::Slider && property == DslProperty::Value)) {
         ReconcileInput();
     } else if (property == DslProperty::Action) {
         RefreshInputGeometry();
@@ -267,14 +268,16 @@ bool Scene::ImageReady(contracts::ResourceId image, contracts::LogicalSize intri
     }
     bool changed = false;
     for (Node *node : nodes_) {
-        if (!node || node->kind != Kind::Image || node->image != image) {
+        if (!node || node->Content().kind != Kind::Image || node->Content().image != image) {
             continue;
         }
-        if (!node->image_ready || node->intrinsic_size.width != intrinsic_size.width ||
-            node->intrinsic_size.height != intrinsic_size.height) {
-            const bool affects_layout = node->style.width <= 0 || node->style.height <= 0;
-            node->intrinsic_size = intrinsic_size;
-            node->image_ready = true;
+        if (!node->Content().image_ready ||
+            node->Content().intrinsic_size.width != intrinsic_size.width ||
+            node->Content().intrinsic_size.height != intrinsic_size.height) {
+            const bool affects_layout =
+                node->Content().style.width <= 0 || node->Content().style.height <= 0;
+            node->EditContent().intrinsic_size = intrinsic_size;
+            node->EditContent().image_ready = true;
             input_dirty_ = true;
             ++node->revision;
             if (node && IsVisible(*node)) {
@@ -321,10 +324,16 @@ std::optional<contracts::DisplayList> Scene::Build(contracts::WindowId window)
             continue;
         }
         Node *node = nodes_[item.id.index];
-        node->contour = item.contour;
-        node->contour_request = item.contour_request;
-        node->contour_prepared = item.contour_prepared;
-        node->popup_placement = item.popup_placement;
+        const auto &content = node->Content();
+        if (content.contour != item.contour || content.contour_request != item.contour_request ||
+            content.contour_prepared != item.contour_prepared ||
+            content.popup_placement != item.popup_placement) {
+            auto &changed = node->EditContent();
+            changed.contour = item.contour;
+            changed.contour_request = item.contour_request;
+            changed.contour_prepared = item.contour_prepared;
+            changed.popup_placement = item.popup_placement;
+        }
     }
 
     if (const auto *popup = Find(active_popup_);
@@ -355,7 +364,7 @@ std::optional<contracts::DisplayList> Scene::Build(contracts::WindowId window)
     for (auto &item : snapshot.nodes) {
         if (auto *node = Find(item.id);
             node && IsVisible(*node) &&
-            (node->kind == Kind::TextField || node->kind == Kind::TextArea)) {
+            (node->Content().kind == Kind::TextField || node->Content().kind == Kind::TextArea)) {
             PrepareTextVisual(*node, item);
         }
     }

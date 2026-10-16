@@ -29,6 +29,7 @@ struct PopupPlacement {
     bool width_constrained{false};
     bool height_constrained{false};
     contracts::LogicalRect effective_anchor;
+    bool operator==(const PopupPlacement &) const = default;
 };
 
 // All rectangles use one owner-provided logical coordinate space. No output lookup occurs here.

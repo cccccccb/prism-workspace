@@ -142,7 +142,7 @@ bool Scene::RetargetPresentation(Node &node, DslProperty property, const Propert
         return false;
     }
 
-    const auto *spec = FindTransition(node.descriptor->transitions, property);
+    const auto *spec = FindTransition(node.Content().descriptor->transitions, property);
     if (!spec || !Duration(*spec, theme_).duration_ns) {
         return false;
     }
@@ -255,7 +255,7 @@ void Scene::ApplyPresentation(const Node &node, SnapshotNode &snapshot) const
         return;
     }
 
-    for (const auto &spec : node.descriptor->transitions) {
+    for (const auto &spec : node.Content().descriptor->transitions) {
         const auto found = animation_state_->tracks.find({node.id.index, spec.property});
         if (found == animation_state_->tracks.end() || found->second->node != node.id) {
             continue;
@@ -313,7 +313,7 @@ void Scene::ReconcileCommittedAnimations(
 
     const auto now = animation_state_->clock.NowNs();
     for (const auto &[live, previous] : pairs) {
-        for (const auto &spec : live->descriptor->transitions) {
+        for (const auto &spec : live->Content().descriptor->transitions) {
             if (IsStateProperty(*live, spec.property)) {
                 continue;
             }
@@ -339,7 +339,7 @@ void Scene::DropAnimationsForNodes(const std::vector<Node *> &nodes) noexcept
     }
 
     for (const Node *node : nodes) {
-        for (const auto &spec : node->descriptor->transitions) {
+        for (const auto &spec : node->Content().descriptor->transitions) {
             const AnimationState::Key key{node->id.index, spec.property};
             const auto found = animation_state_->tracks.find(key);
             if (found != animation_state_->tracks.end() && found->second->node == node->id) {

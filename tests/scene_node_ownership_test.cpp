@@ -84,7 +84,7 @@ void CheckIndependentLifetime()
     auto scene = std::make_unique<Scene>(Root(), Shape);
     CheckStorage(*scene);
     const auto child = scene->RegionId("slot");
-    std::weak_ptr<const NodeDescriptor> descriptor = scene->Find(child)->descriptor;
+    std::weak_ptr<const NodeDescriptor> descriptor = scene->Find(child)->Content().descriptor;
     const auto root_slot = scene->RootId().index;
     scene->root_ = nullptr;
     scene->nodes_[root_slot] = nullptr;
@@ -103,7 +103,7 @@ void CheckPublicationAndCancellation()
     for (const auto count : {20U, 1U, 40U, 0U, 7U}) {
         CheckStorage(scene);
         const auto *old = scene.Find(scene.RegionId("slot"))->Children().front();
-        std::weak_ptr<const NodeDescriptor> removed = old->descriptor;
+        std::weak_ptr<const NodeDescriptor> removed = old->Content().descriptor;
         const RegionUpdate update{"slot", Box("payload", count)};
         auto winner = tests::PrepareReadyForTest(scene, std::span(&update, 1), {}, true);
         auto loser = tests::PrepareReadyForTest(scene, std::span(&update, 1), {}, true);
@@ -120,7 +120,8 @@ void CheckPublicationAndCancellation()
         const auto next = winner->RegionId("payload");
         const auto losing = loser->RegionId("payload");
         const auto *next_address = winner->candidate_->Find(next);
-        std::weak_ptr<const NodeDescriptor> cancelled = loser->candidate_->Find(losing)->descriptor;
+        std::weak_ptr<const NodeDescriptor> cancelled =
+            loser->candidate_->Find(losing)->Content().descriptor;
         assert(scene.CommitRegions(*winner, {}));
         CheckStorage(scene);
         assert(scene.Find(retained) == retained_address);
@@ -136,6 +137,62 @@ void CheckPublicationAndCancellation()
     }
 }
 
+void CheckContentIsolation()
+{
+    auto blueprint = Root();
+    blueprint.children.front().bindings.push_back({"width", DslProperty::Width});
+    Scene scene(std::move(blueprint), Shape);
+    scene.SetViewport({640, 480});
+    assert(scene.Build({1}));
+    const auto retained = scene.RegionId("retained");
+    const auto *base = &scene.Find(retained)->Content();
+    const RegionUpdate update{"slot", Box("payload")};
+    auto first = tests::PrepareReadyForTest(scene, std::span(&update, 1), {}, true);
+    auto second = tests::PrepareReadyForTest(scene, std::span(&update, 1), {}, true);
+    assert(&first->candidate_->Find(retained)->Content() == base);
+    assert(&second->candidate_->Find(retained)->Content() == base);
+    assert(first->PrepareLayout(scene, {}));
+    assert(&first->candidate_->Find(retained)->Content() == base);
+    assert(first->SetBinding(scene, "width", 120.0));
+    assert(&first->candidate_->Find(retained)->Content() != base);
+    assert(first->candidate_->Find(retained)->Content().style.width == 120);
+    assert(base->style.width == 100);
+    assert(&second->candidate_->Find(retained)->Content() == base);
+    first.reset();
+    assert(&scene.Find(retained)->Content() == base);
+    assert(second->PrepareLayout(scene, {}));
+    assert(scene.CommitRegions(*second, {}));
+    // Layout projection, validation Build and publication must not write an
+    // unchanged retained record just to copy the same values back into it.
+    assert(&scene.Find(retained)->Content() == base);
+
+    auto stale = tests::PrepareReadyForTest(scene, std::span(&update, 1), {}, true);
+    assert(scene.SetProperty(retained, DslProperty::Width, 140.0));
+    assert(&scene.Find(retained)->Content() != base);
+    assert(stale->candidate_->Find(retained)->Content().style.width == 100);
+    assert(!scene.CommitRegions(*stale, {}));
+    stale.reset();
+    assert(scene.Find(retained)->Content().style.width == 140);
+}
+
+void CheckContentLifetime()
+{
+    Scene::Node retained;
+    {
+        Scene scene(Root(), Shape);
+        retained.ShareContent(*scene.Find(scene.RegionId("retained")));
+    }
+    assert(retained.Content().region == "retained");
+    assert(retained.Content().style.width == 100);
+    Scene::Node other;
+    other.ShareContent(retained);
+    other.EditContent().style.width = 200;
+    assert(retained.Content().style.width == 100);
+    retained.SwapContent(other);
+    assert(retained.Content().style.width == 200);
+    assert(other.Content().style.width == 100);
+}
+
 void CheckFailedPartialPreparation()
 {
     Scene scene(Root(), Shape);
@@ -147,7 +204,8 @@ void CheckFailedPartialPreparation()
     assert(!scene.AdvanceRegions(*pending, 4, deadline));
     const auto payload = pending->candidate_->RegionId("payload");
     assert(payload);
-    std::weak_ptr<const NodeDescriptor> staged = pending->candidate_->Find(payload)->descriptor;
+    std::weak_ptr<const NodeDescriptor> staged =
+        pending->candidate_->Find(payload)->Content().descriptor;
     bool rejected = false;
     try {
         scene.AdvanceRegions(*pending, 1, deadline);
@@ -164,6 +222,8 @@ void CheckFailedPartialPreparation()
 int main()
 {
     CheckTopologySnapshots();
+    CheckContentIsolation();
+    CheckContentLifetime();
     CheckIndependentLifetime();
     CheckPublicationAndCancellation();
     CheckFailedPartialPreparation();

@@ -9,18 +9,18 @@ void Scene::ValidateMenuTree() const
         if (!node) {
             continue;
         }
-        if (IsMenuRow(node->kind)) {
+        if (IsMenuRow(node->Content().kind)) {
             auto *owner = node->Parent();
-            while (owner && !IsPopupKind(owner->kind)) {
+            while (owner && !IsPopupKind(owner->Content().kind)) {
                 owner = owner->Parent();
             }
-            if (!owner || owner->kind != Kind::Menu ||
-                (node->kind == Kind::MenuItem && node->action.empty()) ||
-                (node->kind == Kind::MenuBack && !node->action.empty())) {
+            if (!owner || owner->Content().kind != Kind::Menu ||
+                (node->Content().kind == Kind::MenuItem && node->Content().action.empty()) ||
+                (node->Content().kind == Kind::MenuBack && !node->Content().action.empty())) {
                 throw std::invalid_argument("Menu rows require a Menu and a valid command role");
             }
         }
-        if (node->kind != Kind::Menu) {
+        if (node->Content().kind != Kind::Menu) {
             continue;
         }
         std::set<const Node *> path;
@@ -31,18 +31,18 @@ void Scene::ValidateMenuTree() const
             }
             const Node *trigger = nullptr;
             for (const auto *candidate : nodes_) {
-                if (candidate && candidate->action == current->popup_for) {
+                if (candidate && candidate->Content().action == current->Content().popup_for) {
                     trigger = candidate;
                 }
             }
             auto *owner = trigger ? trigger->Parent() : nullptr;
-            while (owner && !IsPopupKind(owner->kind)) {
+            while (owner && !IsPopupKind(owner->Content().kind)) {
                 owner = owner->Parent();
             }
             if (owner) {
                 bool back = false;
                 for (const auto *candidate : nodes_) {
-                    if (candidate && candidate->kind == Kind::MenuBack &&
+                    if (candidate && candidate->Content().kind == Kind::MenuBack &&
                         DescendantOf(candidate, *current)) {
                         back = true;
                     }
@@ -72,10 +72,10 @@ bool Scene::BackPopup()
     CancelInput();
     popup_session_->Escape();
     popup_session_->TakeClosures();
-    popup->popup_token = 0;
+    popup->runtime.popup_token = 0;
     ++popup->revision;
     popup_stack_.pop_back();
-    parent->popup_token = popup_stack_.back().token;
+    parent->runtime.popup_token = popup_stack_.back().token;
     ++parent->revision;
     active_popup_ = parent->id;
     ++popup_epoch_;
@@ -94,14 +94,14 @@ bool Scene::HandleMenuKey(const contracts::KeyEvent &event, const InputSnapshot 
                           bool submitted)
 {
     const auto *menu = Find(active_popup_);
-    if (!menu || menu->kind != Kind::Menu) {
+    if (!menu || menu->Content().kind != Kind::Menu) {
         return false;
     }
     const auto focus = std::find_if(
         input_state_->focus.begin(), input_state_->focus.end(),
         [&event](const InputState::Focus &item) { return item.seat == event.source.seat; });
     auto *node = focus == input_state_->focus.end() ? nullptr : Find(focus->node);
-    if (!node || !IsMenuRow(node->kind) || !InPopupScope(*node)) {
+    if (!node || !IsMenuRow(node->Content().kind) || !InPopupScope(*node)) {
         return false; // Direction keys belong to the focused value control.
     }
     const auto key = event.physical_key;
@@ -115,7 +115,7 @@ bool Scene::HandleMenuKey(const contracts::KeyEvent &event, const InputSnapshot 
         if (!event.repeat) {
             if (key == 0x50 && popup_stack_.size() > 1) {
                 BackPopup();
-            } else if (key == 0x4f && node->kind == Kind::MenuItem) {
+            } else if (key == 0x4f && node->Content().kind == Kind::MenuItem) {
                 OpenPopup(node->id, event.source.seat);
             }
         }
@@ -124,7 +124,7 @@ bool Scene::HandleMenuKey(const contracts::KeyEvent &event, const InputSnapshot 
 
     std::vector<Node *> rows;
     for (auto *candidate : nodes_) {
-        if (candidate && IsMenuRow(candidate->kind) && InPopupScope(*candidate) &&
+        if (candidate && IsMenuRow(candidate->Content().kind) && InPopupScope(*candidate) &&
             IsInteractive(candidate->id) &&
             (!submitted || IsInteractive(candidate->id, snapshot))) {
             rows.push_back(candidate);
