@@ -6,6 +6,17 @@
 打包和验证副本，保留当前完整构建、SDK、最新验收及历史原始证据。先验证可恢复归档，
 再删重复或已归档的展开产物；维护不触及 Pi 和 Windows 备份。
 
+## 2026-10-16：Host局部重放与共享准备
+
+保存f7eb071基线，f771df3/efadfdb分别实现保守命令/作用域剔除与渲染端共享准备。
+完整GCC14 ARM64 267 ELF、WM字节不变；Pi相关67/67、12物理会话、两轮原生
+103场景/104读回、480 motion通过。生产进程CPU均值−1.17%，UI CPU+4.31%，
+root50→55/56帧，不能宣布显著整体提升。细化50帧发令8160→3770，准备加Replay
+115.87→72.99ms CPU；flush仍173.06ms。轻量时间线定位340像素动画帧仍需约11–13ms
+准备。下一步共享上游内容分析、减少快照/同步事务工作，再关联resolve等待。
+见 [Host局部重放与共享准备](HOST_REPLAY_PREPARATION.md)；证据目录
+`/home/ss/build/prism/validation/host-replay-preparation-20261016`。正式桌面未替换。
+
 ## 2026-10-15：Host stencil实现与flush/submit拆分
 
 保留8048925基线；319499f/10fd287分别提交通用EGL stencil优先选择/回退与测试能力

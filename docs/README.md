@@ -69,6 +69,7 @@ Skill 与参考资料只有一份正文，统一在仓库维护。人和 AI 使�
 | Host事务实现与统一验证 | [HOST_TRANSACTION_IMPLEMENTATION](HOST_TRANSACTION_IMPLEMENTATION.md)（64/64、11轮物理验证；修复像素减少但总CPU回退，定位Host Replay；有界提交未完成） |
 | Host Replay回退归因 | [HOST_REPLAY_ANALYSIS](HOST_REPLAY_ANALYSIS.md)（实际EGL缺stencil；14会话，外置stencil8实验CPU−7.65%，原生像素103场景通过；待实现能力选择与回退） |
 | Host stencil实现与flush拆分 | [HOST_STENCIL_IMPLEMENTATION](HOST_STENCIL_IMPLEMENTATION.md)（65/65、12会话；生产CPU−7.04%；瓶颈在flush与小路径resolve，submit很小） |
+| Host局部重放与共享准备 | [HOST_REPLAY_PREPARATION](HOST_REPLAY_PREPARATION.md)（67/67、12会话；发令8160→3770，生产CPU仅−1.17%；小动画帧准备与上游展开待优化） |
 
 修改某项通用能力时，同时更新对应契约、Skill 中受影响的指南和相关示例，避免应用
 作者依赖过期属性或测试结论。
