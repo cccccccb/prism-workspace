@@ -532,6 +532,35 @@ live 节点指针；有空洞的槽位也计入工作额度。菜单图每步只
 证据：`/home/ss/build/prism/validation/host-layout-work-20261016`。保留冻结 dev 构建和
 全部当前证据，无新增完整构建或 Pi 载荷，没有清理受保护目录。
 
+### 事务布局接入与 Host 反馈跨轮推进
+
+基线 `host-layout-integration-baseline-20261016` 保留 db56e08。事务移除同步 PrepareLayout，
+改为 BeginLayout/AdvanceLayout；测试的同步排空驱动只保留在 tests/support 中。反馈流程
+在候选结构准备完成后启动布局，按同一 owner turn 的时间和工作额度继续推进，不再在
+CommitOwnerFeedback 入口同步排空这次初始布局。
+
+候选持有布局快照与 LayoutWork，阶段为 Capture、Compute、Apply、Done。Capture 按槽位
+生成快照，Compute 推进一个引擎单元，Apply 按槽位回填。快照构造和回填提取单节点实现，
+与正常同步 Scene 路径共用；不保留两套属性复制或几何写入规则。Snapshot/布局状态按
+所有权次序销毁，不引用 live 节点；整形函数只在单次推进中从经身份检查的 owner 借用。
+
+布局中间态禁止 RegionId/文本/输入投影读取、候选变更和 CommitRegions；最后回填后
+才清 Layout dirty 并标记输入需要更新。每次推进检查 owner scene/revision，失败候选不能
+再发布。Ready 仍表示结构/交互准备就绪，LayoutPending/LayoutReady 表达独立布局状态。
+CompletedWork 统计构造、校验和布局实际执行单元；反馈及区域安装使用该差值扣除工作
+额度，ConstructedNodes 继续只用于构造数量统计，不再漏计校验工作。
+
+本次接入不等于全部发布预算已闭合：BeginLayout 的绑定投影、交互样式协调和快照容量
+预留仍同步；浮动滚动偏移投影、单节点大内容、宽容器、文字整形亦有不可中断单元。
+反馈文字适配后的 ResolveLayout、提交同步 live 状态后的必要布局重算、绘制命令生成与
+验证、输入/效果区域以及发布/回收仍需继续拆解。不得跳过这些校验或仅凭初始布局完成
+就直接发布。新快照暂存延长到事务结束，内存峰值和释放成本要纳入统一验收。
+
+补充单步/过期额度、布局期间读取/变更/提交拒绝、live 几何隔离、候选回填和取消用例；
+既有事务、文本缓存及 scaling probe 迁移到测试专用同步驱动。仅完成静态 ARM64/风格/
+差异检查，尚未运行新增用例或 Pi 测试。证据位于
+`/home/ss/build/prism/validation/host-layout-integration-20261016`；冻结构建未变化。
+
 ## 为什么补这轮验证
 
 前两轮的真实Host诊断已经看到同步反馈约36ms，但单个固定负载不足以判断：

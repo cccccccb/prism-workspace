@@ -53,59 +53,65 @@ SceneSnapshot Scene::CaptureSnapshot(SnapshotMode mode) const
     snapshot.root = root_->id;
     snapshot.nodes.reserve(nodes_.size());
     for (std::size_t index = 0; index < nodes_.size(); ++index) {
-        auto &item = snapshot.nodes.emplace_back();
-        const Node *node = nodes_[index];
-        if (!node) {
-            item.id = {static_cast<std::uint32_t>(index), 0};
-            item.style.visible = false;
-            continue;
-        }
-        item.id = node->id;
-        item.kind = node->Content().kind;
-        item.popup_anchor = node->runtime.popup_anchor;
-        item.tooltip_anchor = node->id == active_tooltip_ ? tooltip_anchor_ : contracts::NodeId{};
-        item.parent = node->topology.Parent();
-        item.style = node->Content().style;
-        item.style.visible = IsVisible(*node);
-        item.text = node->Content().text;
-        item.icon = node->Content().icon;
-        item.value = node->Content().value;
-        item.scroll_offset = node->layout.scroll_offset;
-        item.scroll_content_height = node->layout.scroll_content_height;
-        item.checked = node->Content().checked;
-        item.interaction = State(node->id);
-        item.presentation = node->Content().presentation;
-        item.image = node->Content().image;
-        item.intrinsic_size = node->Content().intrinsic_size;
-        item.image_ready = node->Content().image_ready;
-        item.bounds = node->layout.bounds;
-        item.contour_source = node->Content().contour_source;
-        item.contour = node->Content().contour;
-        item.contour_spec = node->Content().contour_spec;
-        item.contour_request = node->Content().contour_request;
-        item.contour_prepared = node->Content().contour_prepared;
-        item.popup_placement = node->Content().popup_placement;
-        if (mode == SnapshotMode::Resolved) {
-            item.shaped = node->layout.Shape();
-        }
-        if (mode == SnapshotMode::Resolved &&
-            (node->Content().kind == Kind::TextField || node->Content().kind == Kind::TextArea) &&
-            popup_snapshot_ && !Has(dirty_, Dirty::Paint) && !Has(dirty_, Dirty::Layout) &&
-            node->id.index < popup_snapshot_->nodes.size()) {
-            const auto &previous = popup_snapshot_->nodes[node->id.index];
-            if (previous.id == node->id && previous.text == node->Content().text &&
-                previous.bounds == node->layout.bounds) {
-                item.shaped = previous.shaped;
-                item.text_selection = previous.text_selection;
-                item.text_caret = previous.text_caret;
-            }
-        }
-        item.revision = node->revision;
-        ApplyPresentation(*node, item);
-        item.children = node->topology.Children();
+        snapshot.nodes.push_back(CaptureSnapshotNode(index, mode));
     }
     ApplyPopupScrollOffsets(snapshot);
     return snapshot;
+}
+
+SnapshotNode Scene::CaptureSnapshotNode(std::size_t index, SnapshotMode mode) const
+{
+    SnapshotNode item;
+    const Node *node = nodes_[index];
+    if (!node) {
+        item.id = {static_cast<std::uint32_t>(index), 0};
+        item.style.visible = false;
+        return item;
+    }
+    item.id = node->id;
+    item.kind = node->Content().kind;
+    item.popup_anchor = node->runtime.popup_anchor;
+    item.tooltip_anchor = node->id == active_tooltip_ ? tooltip_anchor_ : contracts::NodeId{};
+    item.parent = node->topology.Parent();
+    item.style = node->Content().style;
+    item.style.visible = IsVisible(*node);
+    item.text = node->Content().text;
+    item.icon = node->Content().icon;
+    item.value = node->Content().value;
+    item.scroll_offset = node->layout.scroll_offset;
+    item.scroll_content_height = node->layout.scroll_content_height;
+    item.checked = node->Content().checked;
+    item.interaction = State(node->id);
+    item.presentation = node->Content().presentation;
+    item.image = node->Content().image;
+    item.intrinsic_size = node->Content().intrinsic_size;
+    item.image_ready = node->Content().image_ready;
+    item.bounds = node->layout.bounds;
+    item.contour_source = node->Content().contour_source;
+    item.contour = node->Content().contour;
+    item.contour_spec = node->Content().contour_spec;
+    item.contour_request = node->Content().contour_request;
+    item.contour_prepared = node->Content().contour_prepared;
+    item.popup_placement = node->Content().popup_placement;
+    if (mode == SnapshotMode::Resolved) {
+        item.shaped = node->layout.Shape();
+    }
+    if (mode == SnapshotMode::Resolved &&
+        (node->Content().kind == Kind::TextField || node->Content().kind == Kind::TextArea) &&
+        popup_snapshot_ && !Has(dirty_, Dirty::Paint) && !Has(dirty_, Dirty::Layout) &&
+        node->id.index < popup_snapshot_->nodes.size()) {
+        const auto &previous = popup_snapshot_->nodes[node->id.index];
+        if (previous.id == node->id && previous.text == node->Content().text &&
+            previous.bounds == node->layout.bounds) {
+            item.shaped = previous.shaped;
+            item.text_selection = previous.text_selection;
+            item.text_caret = previous.text_caret;
+        }
+    }
+    item.revision = node->revision;
+    ApplyPresentation(*node, item);
+    item.children = node->topology.Children();
+    return item;
 }
 
 std::optional<PopupSurfaceRequest>

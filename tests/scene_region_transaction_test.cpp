@@ -469,7 +469,7 @@ void CheckBatchOrderAndDetached()
     // Completion order is intentionally the reverse of authored slot order.
     const RegionUpdate updates[] = {{"second", second}, {"first", first}};
     auto candidate = prism::tests::PrepareReadyForTest(scene, updates, {});
-    assert(candidate->PrepareLayout(scene, {}));
+    assert(prism::tests::PrepareLayoutForTest(*candidate, scene, {}));
     assert(scene.CommitRegions(*candidate, {}));
     const auto list = Build(scene);
     std::vector<contracts::Color> colors;
@@ -540,7 +540,7 @@ void CheckCandidateProvenance()
     // Only binding projection is public; callers cannot replace retained descriptors.
     candidate = prism::tests::PrepareReadyForTest(scene, std::span(&update, 1), {});
     const contracts::Color projected{50, 180, 70, 255};
-    assert(candidate->PrepareLayout(scene, {{"retained_color", projected}}));
+    assert(prism::tests::PrepareLayoutForTest(*candidate, scene, {{"retained_color", projected}}));
     assert(scene.CommitRegions(*candidate, {{"retained_color", projected}}));
     assert(scene.Bounds({1, 1}).width == 75 && scene.FocusedAction() == "retained");
     assert(HasColor(Build(scene), projected));
@@ -589,7 +589,7 @@ void CheckLayoutPreparationDoesNotAuthorizeCommit()
     const RegionUpdate update{"first", text};
     auto candidate = prism::tests::PrepareReadyForTest(scene, std::span(&update, 1), {});
 
-    assert(candidate->PrepareLayout(scene, {}));
+    assert(prism::tests::PrepareLayoutForTest(*candidate, scene, {}));
     assert(Has(candidate->PendingDirty(), Dirty::Paint));
     assert(!scene.CommitRegions(*candidate, {}));
     assert(scene.TransactionRevision() == revision && !scene.RegionMounted("first"));
@@ -617,7 +617,7 @@ void CheckPreparedLayoutReuse()
     Build(scene);
     const RegionUpdate update{"first", Action("new")};
     auto candidate = prism::tests::PrepareReadyForTest(scene, std::span(&update, 1), {});
-    assert(candidate->PrepareLayout(scene, {}));
+    assert(prism::tests::PrepareLayoutForTest(*candidate, scene, {}));
     const auto prepared_calls = shape_calls;
     assert(scene.CommitRegions(*candidate, {}));
     // Command validation must not shape an unchanged, already measured tree.
@@ -625,7 +625,7 @@ void CheckPreparedLayoutReuse()
     Build(scene);
 
     candidate = prism::tests::PrepareReadyForTest(scene, std::span(&update, 1), {}, true);
-    assert(candidate->PrepareLayout(scene, {}));
+    assert(prism::tests::PrepareLayoutForTest(*candidate, scene, {}));
     const auto before_changed_binding = shape_calls;
     assert(scene.CommitRegions(*candidate, {{"text", std::string("changed")}}));
     assert(shape_calls > before_changed_binding);
@@ -644,7 +644,7 @@ void CheckPreparedImageRefresh()
     Build(scene);
     const RegionUpdate update{"first", Action("new")};
     auto candidate = prism::tests::PrepareReadyForTest(scene, std::span(&update, 1), {});
-    assert(candidate->PrepareLayout(scene, {}));
+    assert(prism::tests::PrepareLayoutForTest(*candidate, scene, {}));
     const auto revision = scene.TransactionRevision();
     assert(scene.ImageReady({9}, {40, 50}));
     assert(scene.TransactionRevision() == revision);
@@ -665,7 +665,7 @@ void CheckFrozenRegionBindings()
     update.content.bindings.front().name = "caller-changed";
     update.content.properties.clear();
     prism::tests::FinishRegionPreparation(scene, *prepared);
-    assert(prepared->PrepareLayout(scene, {{"width", 41.0}}));
+    assert(prism::tests::PrepareLayoutForTest(*prepared, scene, {{"width", 41.0}}));
     // Candidate projection remains private until commit, even with shared metadata.
     assert(scene.ActionAt({10, 40}) == "old-first");
     assert(scene.CommitRegions(*prepared, {{"width", 41.0}}));
@@ -723,7 +723,7 @@ void CheckExplicitPreparationAndIdentities()
     auto prepared = scene.PrepareRegions(std::span(&update, 1), {});
     assert(prepared->State() == RegionPreparationState::Preparing);
     assert(scene.IsCurrent(*prepared));
-    assert(!prepared->PrepareLayout(scene, {}));
+    assert(!prism::tests::PrepareLayoutForTest(*prepared, scene, {}));
     assert(!scene.CommitRegions(*prepared, {}));
     assert(prepared->ConstructedNodes() == 0);
     bool unreadable = false;
@@ -746,13 +746,13 @@ void CheckExplicitPreparationAndIdentities()
     assert(published.index == abandoned.index && published.generation != abandoned.generation);
     assert(winner->Identity().node_generation > first_identity.node_generation);
     assert(loser->RegionId("new-region") != published);
-    assert(winner->PrepareLayout(scene, {}));
+    assert(prism::tests::PrepareLayoutForTest(*winner, scene, {}));
     const auto candidate_input = winner->CaptureInputSnapshot(scene);
     assert(scene.CommitRegions(*winner, {}));
     assert(scene.RegionId("new-region") == published);
     assert(winner->State() == RegionPreparationState::Consumed);
     assert(!scene.IsCurrent(*loser) && !scene.CommitRegions(*loser, {}));
-    assert(!loser->PrepareLayout(scene, {}));
+    assert(!prism::tests::PrepareLayoutForTest(*loser, scene, {}));
     // Stable node IDs alone do not grant authority to a candidate input snapshot.
     assert(!scene.ApplyInputSnapshot(candidate_input));
     assert(!scene.IsInputSnapshotAdopted(*candidate_input));
@@ -777,14 +777,14 @@ void CheckProjectionDoesNotRetainOwnerCallback()
     owner->SetViewport({300, 200});
     const RegionUpdate update{"first", Action("new")};
     auto prepared = prism::tests::PrepareReadyForTest(*owner, std::span(&update, 1), {});
-    assert(prepared->PrepareLayout(*owner, {}));
+    assert(prism::tests::PrepareLayoutForTest(*prepared, *owner, {}));
     assert(prepared->CaptureInputSnapshot(*owner));
     const auto retained = prepared->RegionId("second");
     owner.reset();
     assert(observed.expired());
     assert(prepared->RegionId("second") == retained);
     Scene other(Layout(), Shape);
-    assert(!prepared->PrepareLayout(other, {}));
+    assert(!prism::tests::PrepareLayoutForTest(*prepared, other, {}));
     assert(!other.CommitRegions(*prepared, {}));
 }
 

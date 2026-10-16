@@ -273,12 +273,28 @@ void ClientApplication::Impl::AdvanceOwnerFeedback()
                 PrepareOwnerFeedback(*pending_feedback);
             }
             auto &preparation = *pending_feedback->preparation;
-            const auto before = preparation.ConstructedNodes();
+            const auto before = preparation.CompletedWork();
             const bool ready = scene->AdvanceRegions(
                 preparation, config.install_limits.nodes_per_turn - owner_turn_nodes,
                 owner_turn_deadline);
-            owner_turn_nodes += preparation.ConstructedNodes() - before;
+            owner_turn_nodes += preparation.CompletedWork() - before;
             if (!ready || std::chrono::steady_clock::now() >= owner_turn_deadline) {
+                return;
+            }
+            if (owner_turn_nodes >= config.install_limits.nodes_per_turn) {
+                return;
+            }
+            if (!pending_feedback->layout_started) {
+                preparation.BeginLayout(*scene, pending_feedback->values);
+                pending_feedback->layout_started = true;
+                ++owner_turn_nodes;
+            }
+            const auto layout_before = preparation.CompletedWork();
+            const bool layout_ready = preparation.AdvanceLayout(
+                *scene, config.install_limits.nodes_per_turn - owner_turn_nodes,
+                owner_turn_deadline);
+            owner_turn_nodes += preparation.CompletedWork() - layout_before;
+            if (!layout_ready || std::chrono::steady_clock::now() >= owner_turn_deadline) {
                 return;
             }
             if (CommitOwnerFeedback(*pending_feedback)) {
@@ -334,7 +350,7 @@ bool ClientApplication::Impl::CommitOwnerFeedback(PendingFeedback &pending)
     bool committed = false;
     try {
         std::string failure;
-        if (!candidate.PrepareLayout(*app.scene, values, &failure)) {
+        if (!candidate.LayoutReady()) {
             return false;
         }
         FeedbackProjection projection{candidate, *app.scene};

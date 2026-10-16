@@ -1,6 +1,7 @@
 #include "prism/runtime/region_transaction.hpp"
 #include "scene_global_validation_p.hpp"
 #include "scene_p.hpp"
+#include "scene_region_p.hpp"
 #include <stdexcept>
 
 namespace prism::runtime {
@@ -146,6 +147,7 @@ bool Scene::AdvanceRegions(PreparedRegionTransaction &transaction, std::size_t m
     try {
         std::size_t advanced = 0;
         while (advanced < max_work && std::chrono::steady_clock::now() < deadline) {
+            ++transaction.completed_work_;
             if (pending_.empty()) {
                 ++advanced;
                 if (candidate_->AdvanceRegionValidation(transaction)) {

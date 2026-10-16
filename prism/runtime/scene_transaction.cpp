@@ -290,18 +290,6 @@ void Scene::CommitValues(const std::vector<std::pair<Node *, Node *>> &pairs) no
     }
 }
 
-bool Scene::ProjectPreparedLayout(const BindingValues &values, std::string *diagnostic)
-{
-    try {
-        ProjectCandidateBindings(*this, values);
-        ResolveLayout();
-        Success(diagnostic);
-        return true;
-    } catch (const std::exception &error) {
-        return Failure(diagnostic, error);
-    }
-}
-
 bool Scene::PrepareDetached(const BindingValues &values, std::string *diagnostic)
 {
     try {
@@ -351,8 +339,9 @@ bool Scene::CommitRegions(PreparedRegionTransaction &prepared, const BindingValu
                           std::string *diagnostic)
 {
     try {
-        if (!IsCurrent(prepared) || !prepared.Ready() || !prepared.candidate_ ||
-            prepared.candidate_->theme_ != theme_ || prepared.candidate_->font_ != font_) {
+        if (!IsCurrent(prepared) || !prepared.Ready() || prepared.LayoutPending() ||
+            !prepared.candidate_ || prepared.candidate_->theme_ != theme_ ||
+            prepared.candidate_->font_ != font_) {
             throw std::invalid_argument("Stale or consumed region preparation");
         }
         auto &candidate = *prepared.candidate_;

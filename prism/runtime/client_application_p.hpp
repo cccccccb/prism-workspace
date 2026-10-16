@@ -256,6 +256,7 @@ struct ClientApplication::Impl {
         runtime::UiLoadId ui;
         std::uint64_t generation{};
         runtime::BindingValues values, feedback;
+        bool layout_started{};
         std::unique_ptr<runtime::PreparedRegionTransaction> preparation;
     };
 

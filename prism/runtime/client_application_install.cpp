@@ -337,11 +337,12 @@ runtime::UiInstallState ClientApplication::AdvanceUiInstall(const runtime::Bindi
                 return runtime::UiInstallState::Pending;
             }
             const auto before = stage.region_preparation->ConstructedNodes();
+            const auto work_before = stage.region_preparation->CompletedWork();
             const bool ready = app.scene->AdvanceRegions(
                 *stage.region_preparation,
                 app.config.install_limits.nodes_per_turn - app.owner_turn_nodes, deadline);
             const auto constructed = stage.region_preparation->ConstructedNodes() - before;
-            app.owner_turn_nodes += constructed;
+            app.owner_turn_nodes += stage.region_preparation->CompletedWork() - work_before;
             app.install_stats.nodes += constructed;
             if (!ready) {
                 ++app.install_stats.budget_yields;

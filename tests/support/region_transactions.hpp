@@ -15,6 +15,29 @@ inline void FinishRegionPreparation(runtime::Scene &scene,
     }
 }
 
+inline bool PrepareLayoutForTest(runtime::PreparedRegionTransaction &prepared,
+                                 const runtime::Scene &owner, const runtime::BindingValues &values,
+                                 std::string *diagnostic = nullptr)
+{
+    try {
+        prepared.BeginLayout(owner, values);
+        for (std::size_t turn = 0; turn < 65536; ++turn) {
+            if (prepared.AdvanceLayout(owner, 128, std::chrono::steady_clock::time_point::max())) {
+                if (diagnostic) {
+                    diagnostic->clear();
+                }
+                return true;
+            }
+        }
+        throw std::runtime_error("Layout fixture did not finish preparation");
+    } catch (const std::exception &error) {
+        if (diagnostic) {
+            *diagnostic = error.what();
+        }
+        return false;
+    }
+}
+
 inline std::unique_ptr<runtime::PreparedRegionTransaction>
 PrepareReadyForTest(runtime::Scene &scene, std::span<const runtime::RegionUpdate> updates,
                     const runtime::BindingValues &values, bool replacement = false)

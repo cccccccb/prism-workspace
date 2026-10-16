@@ -347,6 +347,8 @@ private:
     enum class SnapshotMode { ForLayout, Resolved };
     SceneSnapshot CaptureSnapshot(SnapshotMode mode) const;
     void ApplyResolvedLayout(const SceneSnapshot &snapshot);
+    void ApplyResolvedLayoutNode(const SnapshotNode &);
+    SnapshotNode CaptureSnapshotNode(std::size_t, SnapshotMode) const;
     struct AnimationState;
     struct InputState;
     struct OwnerModalState;
@@ -366,7 +368,6 @@ private:
     BindingValues model_values_;
     std::map<std::string, std::vector<const ModelSlotContract *>, std::less<>> model_slots_;
     std::vector<std::shared_ptr<const ComponentModelContract>> model_contracts_;
-    bool ProjectPreparedLayout(const BindingValues &, std::string *diagnostic);
     void ProjectCandidateBindings(Scene &, const BindingValues &) const;
     void ValidateCandidate(Scene &, const BindingValues &) const;
 

@@ -1,3 +1,4 @@
+#include "../support/region_transactions.hpp"
 #include "prism/runtime/region_transaction.hpp"
 #include <nlohmann/json.hpp>
 
@@ -265,7 +266,7 @@ Row Run(std::size_t retained, std::size_t replacement, std::size_t batch, bool r
     }
     {
         Measurement measurement;
-        if (!prepared->PrepareLayout(scene, {})) {
+        if (!prism::tests::PrepareLayoutForTest(*prepared, scene, {})) {
             throw std::runtime_error("Candidate layout failed");
         }
         row.layout = measurement.Finish();

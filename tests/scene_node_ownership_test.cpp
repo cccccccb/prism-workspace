@@ -255,6 +255,64 @@ void CheckLayoutWritebackIsolation()
     assert(scene.Find(retained)->layout.scroll_offset == 0);
 }
 
+void CheckBudgetedCandidateLayout()
+{
+    Scene scene(Root(), Shape);
+    scene.SetViewport({400, 300});
+    scene.ResolveLayout();
+    const auto retained = scene.RegionId("retained");
+    const auto bounds = scene.Bounds(retained);
+    const RegionUpdate update{"slot", Box("payload", 20)};
+    auto prepared = tests::PrepareReadyForTest(scene, std::span(&update, 1), {}, true);
+    prepared->BeginLayout(scene, {});
+    assert(prepared->LayoutPending() && !prepared->LayoutReady());
+    assert(!scene.CommitRegions(*prepared, {}));
+    bool rejected = false;
+    try {
+        (void)prepared->RegionId("payload");
+    } catch (const std::logic_error &) {
+        rejected = true;
+    }
+    assert(rejected);
+    rejected = false;
+    try {
+        prepared->SetBinding(scene, "unused", true);
+    } catch (const std::logic_error &) {
+        rejected = true;
+    }
+    assert(rejected);
+    using Phase = PreparedRegionTransaction::LayoutPreparation::Phase;
+    std::set<Phase> phases;
+    const auto forever = std::chrono::steady_clock::time_point::max();
+    std::size_t turns{};
+    while (!prepared->LayoutReady()) {
+        phases.insert(prepared->layout_preparation_->phase);
+        const auto before = prepared->CompletedWork();
+        assert(!prepared->AdvanceLayout(scene, 0, forever));
+        assert(!prepared->AdvanceLayout(scene, 1, std::chrono::steady_clock::now()));
+        assert(prepared->CompletedWork() == before);
+        prepared->AdvanceLayout(scene, 1, forever);
+        assert(prepared->CompletedWork() == before + 1);
+        assert(scene.Bounds(retained) == bounds && !scene.RegionId("payload"));
+        assert(++turns < 1000);
+    }
+    assert(phases.size() == 3 && !prepared->LayoutPending());
+    assert(prepared->candidate_->Bounds(retained) == bounds);
+    assert(!prepared->candidate_->shaper_);
+    assert(scene.CommitRegions(*prepared, {}));
+    CheckStorage(scene);
+
+    auto cancelled = tests::PrepareReadyForTest(scene, std::span(&update, 1), {}, true);
+    cancelled->BeginLayout(scene, {});
+    while (cancelled->layout_preparation_->phase != Phase::Apply) {
+        cancelled->AdvanceLayout(scene, 1, forever);
+    }
+    const auto visible_payload = scene.RegionId("payload");
+    cancelled.reset();
+    assert(scene.RegionId("payload") == visible_payload);
+    CheckStorage(scene);
+}
+
 void CheckResolvedCandidateKeepsUnchangedNodes()
 {
     Scene scene(Root(), Shape);
@@ -264,7 +322,7 @@ void CheckResolvedCandidateKeepsUnchangedNodes()
     const auto bounds = scene.Bounds(retained);
     const RegionUpdate update{"slot", Box("payload")};
     auto prepared = tests::PrepareReadyForTest(scene, std::span(&update, 1), {}, true);
-    assert(prepared->PrepareLayout(scene, {}));
+    assert(prism::tests::PrepareLayoutForTest(*prepared, scene, {}));
     assert(prepared->candidate_->Bounds(retained) == bounds);
     assert(!prepared->candidate_->node_owners_[retained.index]);
     const auto input = prepared->CaptureInputSnapshot(scene);
@@ -847,7 +905,7 @@ void CheckContentIsolation()
     auto second = tests::PrepareReadyForTest(scene, std::span(&update, 1), {}, true);
     assert(&first->candidate_->Find(retained)->Content() == base);
     assert(&second->candidate_->Find(retained)->Content() == base);
-    assert(first->PrepareLayout(scene, {}));
+    assert(prism::tests::PrepareLayoutForTest(*first, scene, {}));
     assert(&first->candidate_->Find(retained)->Content() == base);
     assert(first->SetBinding(scene, "width", 120.0));
     assert(&first->candidate_->Find(retained)->Content() != base);
@@ -856,7 +914,7 @@ void CheckContentIsolation()
     assert(&second->candidate_->Find(retained)->Content() == base);
     first.reset();
     assert(&scene.Find(retained)->Content() == base);
-    assert(second->PrepareLayout(scene, {}));
+    assert(prism::tests::PrepareLayoutForTest(*second, scene, {}));
     assert(scene.CommitRegions(*second, {}));
     // Layout projection, validation Build and publication must not write an
     // unchanged retained record just to copy the same values back into it.
@@ -1027,6 +1085,7 @@ int main()
     CheckValidationFailureAndCancellation();
     CheckLayoutWritebackIsolation();
     CheckResolvedCandidateKeepsUnchangedNodes();
+    CheckBudgetedCandidateLayout();
     CheckTextGeometryWriteback();
     CheckClippedTextGeometry();
     CheckTextPreparationCache();
