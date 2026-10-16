@@ -136,7 +136,8 @@ bool ClientApplication::Impl::CommitInstall(const runtime::BindingValues &bindin
         }
         ReconcileOwnerTask();
 
-        // Retire the old candidate before releasing images it may still use.
+        // Retired CPU metadata is destruction-only and never renders again.
+        // Image lifetime follows active/render owners, not deferred Scene metadata.
         // The following frame is published after the new region tree is ready.
         QueueRenderInvalidate(installed_ui);
         queued_frame.reset();

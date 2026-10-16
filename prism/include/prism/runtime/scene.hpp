@@ -208,6 +208,11 @@ public:
     bool AdvanceRegions(PreparedRegionTransaction &, std::size_t max_work,
                         std::chrono::steady_clock::time_point deadline);
     // Requires explicit completed validation with these bindings; never drains preparation.
+    // Retains at most one consumed region batch. Work releases one node, page,
+    // render node or index entry; final ancillary destruction is still synchronous.
+    bool RetirementPending() const noexcept;
+    std::size_t AdvanceRetirement(std::size_t max_work,
+                                  std::chrono::steady_clock::time_point deadline);
     bool CommitRegions(PreparedRegionTransaction &, const BindingValues &,
                        std::string *diagnostic = nullptr);
     bool RegionMounted(std::string_view region) const;
@@ -607,6 +612,9 @@ private:
     // Preparation ownership survives resolved-tree invalidation/region mounts.
     std::shared_ptr<PaintBuilderState> paint_state_;
     std::unique_ptr<RenderTree> render_tree_;
+    std::unique_ptr<RenderTree> retired_render_tree_;
+    std::unique_ptr<Scene> retired_region_;
+    bool RetireRegionStep();
     std::shared_ptr<const SceneSnapshot> popup_snapshot_;
     std::shared_ptr<const PopupSurfaceSource> popup_surface_source_;
     contracts::WindowId popup_snapshot_window_;

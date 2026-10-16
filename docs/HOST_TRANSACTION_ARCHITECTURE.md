@@ -785,6 +785,39 @@ PaintBuilderState 的 PrimitiveSource 只保存 bounds、contour 和 VisualConte
 证据：`/home/ss/build/prism/validation/host-render-payload-20261016`。冻结 dev 构建保持
 不变，无新展开载荷需清理，无完整构建、运行测试、Pi 部署或性能结果。
 
+### 区域发布后的单批回收（2026-10-16，静态检查阶段）
+
+基线 `host-region-retirement-baseline-20261016` 指向 `e3a0be4`。CommitRegions 原先在交换
+完成后立即 clear 旧节点、索引和渲染树并销毁候选。本轮把已消费候选及旧现场 RenderTree
+移交给现场 Scene 持有的一个 retired_region；提交只转移 unique_ptr，不在此处批量销毁。
+旧候选不再参与查询/绘制，root 清空；其记录表在节点所有者和只读投影销毁前保持存活。
+
+AdvanceRetirement 使用工作额度和 deadline，每单位释放一个节点槽位、只读投影页、
+记录页、渲染节点或索引条目。页大小沿用通用 NodeRecordTable 存储粒度，不按 Pi 设定。
+旧/候选两份渲染树均逐节点释放，绑定、区域和模型索引逐条回收。此操作不改变现场
+事务 revision，不影响新树和输入身份；旧 CPU 元数据只供销毁，不延长其参与渲染的
+资格，图片释放仍服从既有活动 Scene/render 资源所有权。
+
+最多保留一批：下一次区域 AdvanceValidation 优先以同一额度清空旧批次，完成计数包含
+回收工作；最终 ValidationReady 也拒绝有旧批次的发布。没有无界积累的 retire 队列。
+ClientApplication::Pump 在 PublishFramePacket 后用剩余额度调用回收，已有 UI work turn
+唤醒逻辑保证未完成时继续轮转；即使没有新事务也会推进。零额度和过期 deadline 均不
+回收。后续全 Scene 替换、关闭或异常析构仍会同步释放剩余批次，不引入跨线程析构。
+
+新增 Scene 用例覆盖零/过期额度、单单位推进、发布后新树可用、revision 不变、下一
+事务先回收、单批接续及回收后无工作。反馈用例覆盖没有新请求时的 owner 额度回收，
+并验证当前反馈保持可见；原节点生命周期测试改为显式完成退休再检查最终释放。
+测试尚未运行，本轮只做静态检查。
+
+本阶段不是完整的硬耗时保证：单个节点/索引值内的容器、页内记录、最后的 PaintBuilderState
+和其他辅助状态析构仍可能有集中成本；现场记录在 PublishPrepared/RemovePrepared 中失去最后引用时仍会同步析构。准备事务
+自己的布局快照、展开/校验视图，以及取消/失败候选的销毁尚未接入此路径。下一步需要结合这些剩余载荷的所有权继续收口，
+不能把“主容器按单位释放”写成“所有析构均预算化”。同时保留一个旧批次增加驻留，
+要在统一测试中检查连续事务、输入交错、图像生命周期、峰值内存和退出路径。
+
+证据：`/home/ss/build/prism/validation/host-region-retirement-20261016`。冻结构建和原日志
+不变，无新展开载荷需清理，无完整链接、运行测试或 Pi 性能结论。
+
 ## 为什么补这轮验证
 
 前两轮的真实Host诊断已经看到同步反馈约36ms，但单个固定负载不足以判断：

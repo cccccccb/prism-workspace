@@ -397,16 +397,13 @@ bool Scene::CommitRegions(PreparedRegionTransaction &prepared, const BindingValu
         }
         state_styles_dirty_ = true;
         ResolveStateTargets(now, true);
-        candidate.nodes_.clear();
+        // No live operation may query the retired candidate. Keep its record
+        // tables alive until its owners/views have been destroyed incrementally.
         candidate.node_count_ = 0;
-        candidate.bindings_.clear();
-        candidate.regions_.clear();
         candidate.root_ = nullptr;
-        candidate.node_owners_.clear();
-        candidate.render_tree_.reset();
-        prepared.candidate_.reset();
+        candidate.retired_render_tree_ = std::move(render_tree_);
+        retired_region_ = std::move(prepared.candidate_);
         prepared.state_ = RegionPreparationState::Consumed;
-        render_tree_.reset();
         input_dirty_ = true;
         ++transaction_revision_;
         Invalidate(Dirty::Layout | Dirty::Paint | Dirty::Composite);

@@ -194,6 +194,38 @@ bool SubmitAndComplete(sdk::ClientApplication &app, const contracts::OwnerFeedba
            result->status == contracts::FeedbackResultStatus::Committed;
 }
 
+void CheckIdleRetirementBudget()
+{
+    Fixture fixture;
+    auto &impl = *fixture.app.impl_;
+    assert(SubmitAndComplete(fixture.app, Request(18)));
+    assert(impl.scene->RetirementPending());
+    const auto revision = impl.scene->TransactionRevision();
+    impl.config.install_limits.nodes_per_turn = 1;
+    impl.ui_work_turn_started = true;
+    impl.owner_turn_deadline = std::chrono::steady_clock::time_point::max();
+    impl.owner_turn_nodes = 1;
+    impl.AdvanceSceneRetirement();
+    assert(impl.owner_turn_nodes == 1 && impl.scene->RetirementPending());
+    impl.owner_turn_nodes = 0;
+    impl.owner_turn_deadline = std::chrono::steady_clock::now();
+    impl.AdvanceSceneRetirement();
+    assert(impl.owner_turn_nodes == 0 && impl.scene->RetirementPending());
+    std::size_t turns{};
+    while (impl.scene->RetirementPending()) {
+        impl.owner_turn_nodes = 0;
+        impl.owner_turn_deadline = std::chrono::steady_clock::time_point::max();
+        impl.AdvanceSceneRetirement();
+        assert(impl.owner_turn_nodes == 1);
+        assert(impl.scene->TransactionRevision() == revision);
+        assert(impl.owner_feedback && impl.owner_feedback->request_id == 18);
+        assert(++turns < 65536);
+    }
+    impl.owner_turn_nodes = 0;
+    impl.AdvanceSceneRetirement();
+    assert(impl.owner_turn_nodes == 0);
+}
+
 void CheckProjectionBudgetAndCancellation()
 {
     Fixture fixture;
@@ -600,6 +632,7 @@ void CheckReservedAndPostCommitFailure()
 int main()
 {
     CheckAdmissionAndResults();
+    CheckIdleRetirementBudget();
     CheckProjectionBudgetAndCancellation();
     CheckPendingPreparationInterleaving();
     CheckActionBeforeSuccessorResult();

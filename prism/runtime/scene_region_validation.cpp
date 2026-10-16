@@ -70,7 +70,8 @@ void PreparedRegionTransaction::BeginValidation(Scene &owner, const BindingValue
 bool PreparedRegionTransaction::ValidationReady(const Scene &owner,
                                                 const BindingValues &values) const
 {
-    if (!Ready() || !candidate_ || !owner.IsCurrent(*this) || !ValidationStarted(values) ||
+    if (!Ready() || !candidate_ || owner.RetirementPending() || !owner.IsCurrent(*this) ||
+        !ValidationStarted(values) ||
         publication_validation_->phase != PublicationValidation::Phase::Done ||
         publication_validation_->candidate_revision != candidate_->transaction_revision_) {
         return false;
@@ -119,6 +120,12 @@ bool PreparedRegionTransaction::AdvanceValidation(Scene &owner, std::size_t max_
     const ShapingScope scope(*this, owner);
     if (!publication_validation_) {
         throw std::logic_error("Publication validation has not started");
+    }
+    const auto retired = owner.AdvanceRetirement(max_work, deadline);
+    completed_work_ += retired;
+    max_work -= retired;
+    if (owner.RetirementPending()) {
+        return false;
     }
     using Phase = PublicationValidation::Phase;
     auto &validation = *publication_validation_;

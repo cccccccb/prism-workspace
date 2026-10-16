@@ -102,6 +102,17 @@ public:
         }
     }
 
+    // Destructive retirement only: callers must stop resolving this table.
+    bool ReleaseLastPage() noexcept
+    {
+        if (base_.empty()) {
+            return false;
+        }
+        overlay_.pop_back();
+        base_.pop_back();
+        return true;
+    }
+
     void Seal() noexcept
     {
         for (std::size_t page = 0; page < overlay_.size(); ++page) {

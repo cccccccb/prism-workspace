@@ -109,6 +109,7 @@ struct ClientApplication::Impl {
     void QueueRenderUpdate(bool deferred = false);
     void QueueRenderRedraw(bool deferred = false);
     void EnsureUiWorkBudget();
+    void AdvanceSceneRetirement();
     void ResetUiWorkBudget() noexcept;
     void RecordUiWorkBudget() noexcept;
 

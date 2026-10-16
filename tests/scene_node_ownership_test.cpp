@@ -880,6 +880,10 @@ void CheckPublicationAndCancellation()
         CheckStorage(scene);
         assert(scene.Find(retained) == retained_address);
         assert(scene.Find(next) == next_address);
+        assert(scene.RetirementPending());
+        while (scene.RetirementPending()) {
+            assert(scene.AdvanceRetirement(1, std::chrono::steady_clock::time_point::max()) == 1);
+        }
         assert(removed.expired());
         for (const auto id : old_topology.Children()) {
             assert(!scene.Find(id));
@@ -1121,6 +1125,55 @@ void CheckRecordTableIsolation()
     assert(rejected && live.Find(neighbour) == untouched);
 }
 
+void CheckBudgetedRetirement()
+{
+    Scene scene(Root(), Shape);
+    scene.SetViewport({400, 300});
+    (void)scene.Build({1});
+    const RegionUpdate first{"slot", Box("first", 32)};
+    auto prepared = tests::PrepareReadyForTest(scene, std::span(&first, 1), {}, true);
+    assert(tests::CommitRegionsForTest(scene, *prepared, {}));
+    assert(prepared->Consumed() && !prepared->candidate_ && scene.RetirementPending());
+    const auto identity = scene.TransactionRevision();
+    const auto visible = scene.RegionId("first");
+    const auto *address = scene.Find(visible);
+    const auto owners = scene.retired_region_->node_owners_.size();
+    const auto forever = std::chrono::steady_clock::time_point::max();
+    assert(owners > 1);
+    assert(scene.AdvanceRetirement(0, forever) == 0);
+    assert(scene.AdvanceRetirement(1, std::chrono::steady_clock::now()) == 0);
+    assert(scene.retired_region_->node_owners_.size() == owners);
+    assert(scene.AdvanceRetirement(1, forever) == 1);
+    assert(scene.retired_region_->node_owners_.size() == owners - 1);
+    assert(scene.Find(visible) == address && scene.TransactionRevision() == identity);
+    CheckStorage(scene);
+
+    // A second transaction drains the single retired batch through its own
+    // budget before it can publish. No retirement queue can accumulate.
+    const RegionUpdate second{"slot", Box("second", 4)};
+    auto next = tests::PrepareReadyForTest(scene, std::span(&second, 1), {}, true);
+    next->BeginValidation(scene, {});
+    const auto before = next->CompletedWork();
+    assert(!next->AdvanceValidation(scene, 1, forever));
+    assert(next->CompletedWork() == before + 1);
+    assert(scene.Find(visible) == address && !scene.RegionId("second"));
+    assert(!scene.CommitRegions(*next, {}));
+    std::size_t turns{};
+    while (!next->AdvanceValidation(scene, 1, forever)) {
+        assert(scene.Find(visible) == address);
+        assert(++turns < 5000);
+    }
+    assert(!scene.RetirementPending());
+    assert(scene.CommitRegions(*next, {}) && scene.RetirementPending());
+    const auto latest = scene.RegionId("second");
+    while (scene.RetirementPending()) {
+        assert(scene.AdvanceRetirement(1, forever) == 1);
+        assert(scene.RegionId("second") == latest);
+        CheckStorage(scene);
+    }
+    assert(scene.AdvanceRetirement(1, forever) == 0);
+}
+
 void CheckFailedPartialPreparation()
 {
     Scene scene(Root(), Shape);
@@ -1149,6 +1202,7 @@ void CheckFailedPartialPreparation()
 
 int main()
 {
+    CheckBudgetedRetirement();
     CheckTopologySnapshots();
     CheckReadOnlySliderValidation();
     CheckViewResolution();

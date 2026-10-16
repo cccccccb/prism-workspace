@@ -273,6 +273,7 @@ bool ClientApplication::Pump(int timeout_ms, std::span<pollfd> wake_fds)
         app.ReconcileOwnerFeedback();
         app.ReconcileTooltip();
         app.PublishFramePacket();
+        app.AdvanceSceneRetirement();
         if (app.ui_work_turn_started || app.pending_feedback || app.owner_feedback_result ||
             app.owner_feedback_action) {
             timeout_ms = 0;

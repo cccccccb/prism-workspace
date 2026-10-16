@@ -22,6 +22,18 @@ void ClientApplication::Impl::EnsureUiWorkBudget()
     }
 }
 
+void ClientApplication::Impl::AdvanceSceneRetirement()
+{
+    if (!scene || !scene->RetirementPending()) {
+        return;
+    }
+    EnsureUiWorkBudget();
+    if (owner_turn_nodes < config.install_limits.nodes_per_turn) {
+        owner_turn_nodes += scene->AdvanceRetirement(
+            config.install_limits.nodes_per_turn - owner_turn_nodes, owner_turn_deadline);
+    }
+}
+
 void ClientApplication::Impl::RecordUiWorkBudget() noexcept
 {
     if (ui_work_turn_started) {
