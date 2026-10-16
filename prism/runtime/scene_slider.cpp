@@ -35,6 +35,14 @@ bool Scene::ValidSliderAssignment(const Node &node, DslProperty property,
 
 void Scene::ValidateSliderTree(const Node &node) const
 {
+    ValidateSliderNode(node);
+    for (auto *child : Children(node)) {
+        ValidateSliderTree(*child);
+    }
+}
+
+void Scene::ValidateSliderNode(const Node &node) const
+{
     for (const auto &binding : node.Content().descriptor->bindings) {
         if (DomainProperty(binding.target)) {
             throw std::invalid_argument("Slider domain/part cannot be bound");
@@ -78,9 +86,6 @@ void Scene::ValidateSliderTree(const Node &node) const
     if (node.Content().kind == Kind::Progress &&
         (node.Content().value < 0 || node.Content().value > 1)) {
         throw std::invalid_argument("Progress value must be within 0..1");
-    }
-    for (auto *child : Children(node)) {
-        ValidateSliderTree(*child);
     }
 }
 

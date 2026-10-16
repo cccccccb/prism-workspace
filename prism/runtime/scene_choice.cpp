@@ -65,6 +65,14 @@ bool Scene::ValidChoiceAssignment(const Node &node, DslProperty property,
 
 void Scene::ValidateChoiceTree(const Node &node) const
 {
+    ValidateChoiceNode(node);
+    for (const auto &child : Children(node)) {
+        ValidateChoiceTree(*child);
+    }
+}
+
+void Scene::ValidateChoiceNode(const Node &node) const
+{
     if (IsChoiceGroup(node.Content().kind)) {
         if (Children(node).empty() || Children(node).size() > 128 ||
             !node.Content().region.empty()) {
@@ -107,9 +115,6 @@ void Scene::ValidateChoiceTree(const Node &node) const
                 throw std::invalid_argument("Choice identity/action cannot come from a theme");
             }
         }
-    }
-    for (const auto &child : Children(node)) {
-        ValidateChoiceTree(*child);
     }
 }
 

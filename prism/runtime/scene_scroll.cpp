@@ -7,6 +7,14 @@
 namespace prism::runtime {
 void Scene::ValidateScrollTree(const Node &node) const
 {
+    ValidateScrollNode(node);
+    for (const auto &child : Children(node)) {
+        ValidateScrollTree(*child);
+    }
+}
+
+void Scene::ValidateScrollNode(const Node &node) const
+{
     if (!node.Content().scroll_part.empty() &&
         (node.Content().kind != Kind::Visual || !Parent(node) ||
          Parent(node)->Content().kind != Kind::ScrollView || !Children(node).empty() ||
@@ -49,9 +57,6 @@ void Scene::ValidateScrollTree(const Node &node) const
                 throw std::invalid_argument("ScrollView cannot be decorative");
             }
         }
-    }
-    for (const auto &child : Children(node)) {
-        ValidateScrollTree(*child);
     }
 }
 

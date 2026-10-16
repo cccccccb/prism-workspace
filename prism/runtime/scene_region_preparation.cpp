@@ -129,10 +129,10 @@ Scene::PrepareRegions(std::span<const RegionUpdate> updates, const BindingValues
 
 PreparedRegionTransaction::PreparedRegionTransaction() = default;
 
-bool Scene::AdvanceRegions(PreparedRegionTransaction &transaction, std::size_t max_nodes,
+bool Scene::AdvanceRegions(PreparedRegionTransaction &transaction, std::size_t max_work,
                            std::chrono::steady_clock::time_point deadline)
 {
-    if (!max_nodes || !IsCurrent(transaction) ||
+    if (!max_work || !IsCurrent(transaction) ||
         transaction.state_ == RegionPreparationState::Failed || transaction.Consumed()) {
         throw std::logic_error("Stale, failed or consumed region preparation");
     }
@@ -144,8 +144,15 @@ bool Scene::AdvanceRegions(PreparedRegionTransaction &transaction, std::size_t m
     auto &updates_ = transaction.updates_;
     try {
         std::size_t advanced = 0;
-        while (!pending_.empty() && advanced < max_nodes &&
-               std::chrono::steady_clock::now() < deadline) {
+        while (advanced < max_work && std::chrono::steady_clock::now() < deadline) {
+            if (pending_.empty()) {
+                ++advanced;
+                if (candidate_->AdvanceRegionValidation(transaction)) {
+                    transaction.state_ = RegionPreparationState::Ready;
+                    break;
+                }
+                continue;
+            }
             auto work = std::move(pending_.back());
             pending_.pop_back();
             const Scene::Node *node{};
@@ -205,17 +212,88 @@ bool Scene::AdvanceRegions(PreparedRegionTransaction &transaction, std::size_t m
                     pending_.push_back({{}, std::move(*child), raw->id, work.depth + 1});
                 }
             }
+            transaction.validation_order_.push_back(raw->id);
             ++advanced;
-        }
-        if (pending_.empty()) {
-            candidate_->PrepareInteractionTree();
-            transaction.state_ = RegionPreparationState::Ready;
         }
         return transaction.Ready();
     } catch (...) {
         transaction.state_ = RegionPreparationState::Failed;
         throw;
     }
+}
+
+bool Scene::AdvanceRegionValidation(PreparedRegionTransaction &transaction)
+{
+    using Phase = PreparedRegionTransaction::ValidationPhase;
+    auto &phase = transaction.validation_phase_;
+    auto &cursor = transaction.validation_cursor_;
+    // Cross-node validators still require separate resumable graph/index work.
+    // Keep them explicit rather than hiding them inside the last node step.
+    if (phase == Phase::Popup) {
+        ValidatePopupTree();
+        phase = Phase::Tooltip;
+        return false;
+    }
+    if (phase == Phase::Tooltip) {
+        ValidateTooltipTree();
+        phase = Phase::Scroll;
+        return false;
+    }
+    if (cursor == transaction.validation_order_.size()) {
+        cursor = 0;
+        if (phase == Phase::State) {
+            state_styles_dirty_ = false;
+            return true;
+        }
+        phase = static_cast<Phase>(static_cast<unsigned>(phase) + 1);
+        if (phase == Phase::State) {
+            transaction.validation_time_ = AnimationNowNs();
+        }
+        return false;
+    }
+
+    const auto id = transaction.validation_order_[cursor];
+    const auto *node = Find(id);
+    if (!node) {
+        throw std::logic_error("Region validation identity expired");
+    }
+    const Node *owner = nullptr;
+    bool decorative = false;
+    if (phase == Phase::Interaction || phase == Phase::Binding) {
+        for (const auto *parent = Parent(*node); parent; parent = Parent(*parent)) {
+            decorative = decorative || parent->Content().kind == Kind::Visual;
+            if (!owner && IsInteractionOwner(parent->Content().kind)) {
+                owner = parent;
+            }
+        }
+    }
+    switch (phase) {
+    case Phase::Scroll:
+        ValidateScrollNode(*node);
+        break;
+    case Phase::Slider:
+        ValidateSliderNode(*node);
+        break;
+    case Phase::Choice:
+        ValidateChoiceNode(*node);
+        break;
+    case Phase::Interaction:
+        ValidateInteractionNode(*node, owner, decorative);
+        break;
+    case Phase::Binding:
+        BindInteractionNode(*node, owner, decorative);
+        break;
+    case Phase::State:
+        if (!node->state_values.empty()) {
+            ResolveNodeStateTargets(*EditNode(id), transaction.validation_time_, false);
+        }
+        break;
+    case Phase::Popup:
+    case Phase::Tooltip:
+        throw std::logic_error("Invalid region validation phase");
+    }
+    ++cursor;
+    return false;
 }
 
 bool Scene::IsCurrent(const PreparedRegionTransaction &prepared) const noexcept

@@ -203,7 +203,9 @@ public:
     std::unique_ptr<PreparedRegionTransaction>
     PrepareRegions(std::span<const RegionUpdate>, const BindingValues &, bool replacement = false);
     bool IsCurrent(const PreparedRegionTransaction &) const noexcept;
-    bool AdvanceRegions(PreparedRegionTransaction &, std::size_t max_nodes,
+    // Budget counts construction nodes, validation nodes and phase transitions.
+    // Deadlines are checked between work units, not within a validator.
+    bool AdvanceRegions(PreparedRegionTransaction &, std::size_t max_work,
                         std::chrono::steady_clock::time_point deadline);
     bool CommitRegions(PreparedRegionTransaction &, const BindingValues &,
                        std::string *diagnostic = nullptr);
@@ -398,6 +400,9 @@ private:
     void ApplyPresentation(const Node &node, SnapshotNode &snapshot) const;
     void PrepareNodeStates(Node &);
     void PrepareInteractionTree();
+    bool AdvanceRegionValidation(PreparedRegionTransaction &);
+    void ValidateInteractionNode(const Node &, const Node *&, bool &) const;
+    void BindInteractionNode(const Node &, const Node *&, bool &);
     void ValidateInteractionTree(const Node &, const Node *, bool) const;
     void BindInteractionTree(const Node &, const Node *, bool);
     bool IsStateProperty(const Node &, DslProperty) const noexcept;
@@ -460,8 +465,10 @@ private:
     bool Selected(const Node &node) const;
     bool ValidChoiceAssignment(const Node &node, DslProperty property,
                                const PropertyValue &value) const;
+    void ValidateChoiceNode(const Node &node) const;
     void ValidateChoiceTree(const Node &node) const;
     bool ValidSliderAssignment(const Node &, DslProperty, const PropertyValue &) const;
+    void ValidateSliderNode(const Node &node) const;
     void ValidateSliderTree(const Node &node) const;
     void ValidatePopupTree() const;
     void ValidateTooltipTree() const;
@@ -480,6 +487,7 @@ private:
     bool HandleMenuKey(const contracts::KeyEvent &, const InputSnapshot *, bool);
     void ValidateMenuTree() const;
     bool InPopupScope(const Node &) const;
+    void ValidateScrollNode(const Node &node) const;
     void ValidateScrollTree(const Node &node) const;
     bool HandleScrollInput(const contracts::WindowEvent &,
                            const std::shared_ptr<const InputSnapshot> &, bool submitted);

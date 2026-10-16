@@ -448,6 +448,34 @@ Kind/font 失效、不同 Scene/服务隔离、候选只读 memo 以及失败后
 RSS 结果决定缓存预算，并继续将输入几何与结构/交互身份按实际依赖分开，不宣称整体
 已经达到硬件瓶颈或取得确定的帧率/延迟收益。
 
+### 准备链显式阶段与逐节点交互校验
+
+基线 `host-preparation-stages-baseline-20261016` 保留 bee69d7。AdvanceRegions 不再在
+最后一个构造节点后直接调用完整 PrepareInteractionTree，而是继续停留 Preparing，使用
+显式 phase/cursor 推进 Popup、Tooltip、Scroll、Slider、Choice、Interaction、Binding、
+State 阶段。构造时登记稳定 NodeId 顺序，后续工作不持有源 Scene 或 Node 指针。
+
+Scroll/Slider/Choice 和交互作用域的单节点规则从递归遍历中提取；同步 Scene 构造与
+事务分步准备复用相同校验函数，没有两套规则或历史兼容实现。后六阶段每次处理一个
+节点，所属关系上下文通过最大深度受限的祖先链恢复。完整校验先于绑定，完整绑定先于
+状态解析；State 阶段使用同一时间样本，不因多次 Advance 混用不同动画采样时间。
+
+Advance 的工作额度现在同时计数构造节点、校验节点和阶段切换；ConstructedNodes
+仅报告构造数，在校验期间保持不变。每个工作单元前检查 deadline，过期调用不会偷偷
+完成剩余校验；未 Ready 的投影/提交继续拒绝，任何校验失败将事务标记 Failed。
+新增用例覆盖最终构造不隐式 Ready、逐节点推进、阶段间 deadline、失败拒绝提交和
+校验中的取消释放；既有推进测试同步取消“一次推进必然新增节点”的旧假设。
+
+这只是预算化准备链的第一阶段，不能认为 deadline 已约束所有长任务。Popup/Menu/
+Tooltip 仍使用原有完整跨节点校验，各占一个显式工作单元；某些节点规则仍扫描直接
+子节点，构造节点本身也可能处理较多属性。PrepareRegions 的排除/槽位工作、布局、命令
+校验、发布及回收仍有同步整树路径。下一阶段优先拆解全局锚点索引、菜单图和 Tooltip
+内容校验，再推进完整布局/校验链，禁止把粗粒度调用改名为 stage 就宣称预算已闭合。
+
+本阶段按统一验收安排只进行 GCC14 ARM64 语法、风格与差异检查；未链接或运行 Pi。
+证据：`/home/ss/build/prism/validation/host-preparation-stages-20261016`。阶段边界增加了
+调度次数，不以静态检查宣称整体提速，性能和最大单次推进耗时留待统一对照。
+
 ## 为什么补这轮验证
 
 前两轮的真实Host诊断已经看到同步反馈约36ms，但单个固定负载不足以判断：

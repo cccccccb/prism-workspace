@@ -89,6 +89,14 @@ void Scene::PrepareNodeStates(Node &node)
 
 void Scene::ValidateInteractionTree(const Node &node, const Node *owner, bool decorative) const
 {
+    ValidateInteractionNode(node, owner, decorative);
+    for (const auto *child : Children(node)) {
+        ValidateInteractionTree(*child, owner, decorative);
+    }
+}
+
+void Scene::ValidateInteractionNode(const Node &node, const Node *&owner, bool &decorative) const
+{
     if (node.Content().kind == Kind::Visual) {
         if (!Parent(node)) {
             throw std::invalid_argument("Visual cannot be a scene root");
@@ -122,12 +130,17 @@ void Scene::ValidateInteractionTree(const Node &node, const Node *owner, bool de
             throw std::invalid_argument("Invalid decoration binding scope");
         }
     }
-    for (const auto &child : Children(node)) {
-        ValidateInteractionTree(*child, owner, decorative);
-    }
 }
 
 void Scene::BindInteractionTree(const Node &node, const Node *owner, bool decorative)
+{
+    BindInteractionNode(node, owner, decorative);
+    for (const auto *child : Children(node)) {
+        BindInteractionTree(*child, owner, decorative);
+    }
+}
+
+void Scene::BindInteractionNode(const Node &node, const Node *&owner, bool &decorative)
 {
     if (IsInteractionOwner(node.Content().kind)) {
         owner = &node;
@@ -138,9 +151,6 @@ void Scene::BindInteractionTree(const Node &node, const Node *owner, bool decora
         auto *editable = EditNode(node.id);
         editable->state_owner = owner_id;
         editable->decorative = decorative;
-    }
-    for (const auto *child : Children(node)) {
-        BindInteractionTree(*child, owner, decorative);
     }
 }
 

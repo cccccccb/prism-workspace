@@ -704,7 +704,8 @@ void CheckPreparationBudgetAndLifetime()
     while (!prepared->Ready()) {
         const auto before = prepared->ConstructedNodes();
         scene.AdvanceRegions(*prepared, 1, std::chrono::steady_clock::time_point::max());
-        assert(prepared->ConstructedNodes() == before + 1);
+        assert(prepared->ConstructedNodes() >= before &&
+               prepared->ConstructedNodes() <= before + 1);
     }
     assert(scene.CommitRegions(*prepared, {}));
     assert(prepared->Consumed() && !scene.CommitRegions(*prepared, {}));

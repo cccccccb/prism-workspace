@@ -22,6 +22,7 @@ public:
     RegionTransactionIdentity Identity() const noexcept;
     RegionPreparationState State() const noexcept;
     bool Ready() const noexcept;
+    // Construction count can stay constant while validation is advancing.
     std::size_t ConstructedNodes() const noexcept;
     bool PrepareLayout(const Scene &owner, const BindingValues &,
                        std::string *diagnostic = nullptr);
@@ -44,6 +45,20 @@ private:
     const Scene &PreparedScene() const;
     void RequireOwner(const Scene &) const;
     contracts::NodeId AllocateNodeId();
+    enum class ValidationPhase {
+        Popup,
+        Tooltip,
+        Scroll,
+        Slider,
+        Choice,
+        Interaction,
+        Binding,
+        State
+    };
+    ValidationPhase validation_phase_{ValidationPhase::Popup};
+    std::vector<contracts::NodeId> validation_order_;
+    std::size_t validation_cursor_{};
+    std::uint64_t validation_time_{};
     std::vector<Pending> pending_;
     std::vector<std::uint32_t> available_slots_;
     std::size_t next_available_{};

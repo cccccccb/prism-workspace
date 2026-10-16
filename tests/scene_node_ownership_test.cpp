@@ -444,6 +444,91 @@ void CheckTextPreparationCache()
     assert(scene.PrepareTextLayout(*node) != cached);
 }
 
+void CheckResumableRegionValidation()
+{
+    Scene scene(Root(), Shape);
+    const RegionUpdate update{"slot", Box("payload", 8)};
+    auto prepared = scene.PrepareRegions(std::span(&update, 1), {}, true);
+    const auto forever = std::chrono::steady_clock::time_point::max();
+    using Phase = PreparedRegionTransaction::ValidationPhase;
+    // Construction no longer runs the validation tail on its final node.
+    while (prepared->ConstructedNodes() < 12) {
+        assert(!scene.AdvanceRegions(*prepared, 1, forever));
+    }
+    assert(!prepared->Ready() && prepared->validation_phase_ == Phase::Popup);
+    assert(!scene.CommitRegions(*prepared, {}));
+    bool rejected = false;
+    try {
+        (void)prepared->RegionId("payload");
+    } catch (const std::logic_error &) {
+        rejected = true;
+    }
+    assert(rejected);
+    assert(!scene.AdvanceRegions(*prepared, 1, forever));
+    assert(prepared->validation_phase_ == Phase::Tooltip);
+    assert(!scene.AdvanceRegions(*prepared, 1, forever));
+    assert(prepared->validation_phase_ == Phase::Scroll);
+    std::size_t calls = 0;
+    while (!prepared->Ready()) {
+        const auto phase = prepared->validation_phase_;
+        const auto cursor = prepared->validation_cursor_;
+        const auto count = prepared->ConstructedNodes();
+        assert(!scene.AdvanceRegions(*prepared, 1, std::chrono::steady_clock::now()));
+        assert(prepared->validation_phase_ == phase && prepared->validation_cursor_ == cursor);
+        scene.AdvanceRegions(*prepared, 1, forever);
+        assert(prepared->ConstructedNodes() == count);
+        if (prepared->validation_phase_ == phase && !prepared->Ready()) {
+            assert(prepared->validation_cursor_ == cursor + 1);
+        }
+        assert(++calls < 100);
+    }
+    assert(calls == 6 * 13); // Six node passes, each with its own phase boundary.
+    assert(scene.CommitRegions(*prepared, {}));
+    CheckStorage(scene);
+}
+
+void CheckValidationFailureAndCancellation()
+{
+    Scene scene(Root(), Shape);
+    auto content = Box("payload");
+    Blueprint progress;
+    progress.kind = Kind::Progress;
+    content.children.push_back(std::move(progress));
+    const RegionUpdate update{"slot", std::move(content)};
+    auto prepared = scene.PrepareRegions(std::span(&update, 1), {}, true);
+    const auto forever = std::chrono::steady_clock::time_point::max();
+    using Phase = PreparedRegionTransaction::ValidationPhase;
+    while (prepared->validation_phase_ != Phase::Slider) {
+        assert(!scene.AdvanceRegions(*prepared, 1, forever));
+    }
+    const auto payload = prepared->candidate_->RegionId("payload");
+    const auto child =
+        prepared->candidate_->Children(*prepared->candidate_->Find(payload)).front()->id;
+    prepared->candidate_->EditNode(child)->EditContent().value = 2;
+    bool failed = false;
+    try {
+        tests::FinishRegionPreparation(scene, *prepared);
+    } catch (const std::invalid_argument &) {
+        failed = true;
+    }
+    assert(failed && prepared->State() == RegionPreparationState::Failed);
+    assert(!scene.CommitRegions(*prepared, {}) && !scene.RegionId("payload"));
+    std::weak_ptr<const NodeDescriptor> discarded =
+        prepared->candidate_->Find(child)->Content().descriptor;
+    prepared.reset();
+    assert(discarded.expired());
+    auto cancelled = scene.PrepareRegions(std::span(&update, 1), {}, true);
+    while (cancelled->validation_phase_ != Phase::Binding) {
+        assert(!scene.AdvanceRegions(*cancelled, 1, forever));
+    }
+    discarded = cancelled->candidate_->Find(cancelled->candidate_->RegionId("payload"))
+                    ->Content()
+                    .descriptor;
+    cancelled.reset();
+    assert(discarded.expired());
+    CheckStorage(scene);
+}
+
 void CheckTopologySnapshots()
 {
     NodeTopology frozen;
@@ -793,6 +878,8 @@ int main()
     CheckContentLifetime();
     CheckRecordTableIsolation();
     CheckDemandDrivenNodes();
+    CheckResumableRegionValidation();
+    CheckValidationFailureAndCancellation();
     CheckLayoutWritebackIsolation();
     CheckResolvedCandidateKeepsUnchangedNodes();
     CheckTextGeometryWriteback();
