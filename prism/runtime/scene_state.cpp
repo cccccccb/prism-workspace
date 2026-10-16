@@ -108,7 +108,7 @@ void Scene::ValidateInteractionTree(const Node &node, const Node *owner, bool de
         throw std::invalid_argument("Visual cannot contain an asynchronous region");
     }
 
-    for (const auto property : node.explicit_properties) {
+    for (const auto property : node.authored.Explicit()) {
         if ((decorative && ForbiddenDecorationProperty(property)) ||
             (property >= DslProperty::TranslateX && property <= DslProperty::Opacity &&
              node.kind != Kind::Visual)) {

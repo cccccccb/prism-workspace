@@ -14,7 +14,7 @@ template <typename Node> bool DynamicProperty(const Node &node, DslProperty id)
             return true;
         }
     }
-    for (const auto &reference : node.theme_refs) {
+    for (const auto &reference : node.authored.ThemeRefs()) {
         if (reference.target == id) {
             return true;
         }
@@ -27,7 +27,7 @@ void ValidateContents(const Node &node, std::size_t &text_bytes, bool tooltip_ro
 {
     if ((!tooltip_root && !IsTooltipContentKind(node.kind)) || !node.region.empty() ||
         node.gesture || node.contour_source || node.contour_recipe || !node.action.empty() ||
-        node.properties.contains(DslProperty::Action) ||
+        node.authored.Values().contains(DslProperty::Action) ||
         DynamicProperty(node, DslProperty::Action) || node.style.material == "window") {
         throw std::invalid_argument("Tooltip content must remain read-only and noninteractive");
     }
@@ -57,8 +57,9 @@ void Scene::ValidateTooltipTree() const
             continue;
         }
         if (node->kind != Kind::Tooltip) {
-            if (!node->tooltip_for.empty() || node->properties.contains(DslProperty::TooltipFor) ||
-                node->properties.contains(DslProperty::TooltipDelayMs) ||
+            if (!node->tooltip_for.empty() ||
+                node->authored.Values().contains(DslProperty::TooltipFor) ||
+                node->authored.Values().contains(DslProperty::TooltipDelayMs) ||
                 DynamicProperty(*node, DslProperty::TooltipFor) ||
                 DynamicProperty(*node, DslProperty::TooltipDelayMs)) {
                 throw std::invalid_argument("Tooltip properties belong to Tooltip");

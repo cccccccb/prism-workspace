@@ -35,7 +35,7 @@ void Scene::ValidatePopupTree() const
                 throw std::invalid_argument("Popup anchor identity must be literal");
             }
         }
-        for (const auto &ref : node->theme_refs) {
+        for (const auto &ref : node->authored.ThemeRefs()) {
             if (ref.target == DslProperty::PopupFor) {
                 throw std::invalid_argument("Popup anchor identity cannot be themed");
             }

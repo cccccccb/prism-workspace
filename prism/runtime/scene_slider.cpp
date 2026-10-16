@@ -39,7 +39,7 @@ void Scene::ValidateSliderTree(Node &node)
             throw std::invalid_argument("Slider domain/part cannot be bound");
         }
     }
-    for (const auto &ref : node.theme_refs) {
+    for (const auto &ref : node.authored.ThemeRefs()) {
         if (DomainProperty(ref.target)) {
             throw std::invalid_argument("Slider domain/part cannot come from a theme");
         }
@@ -54,7 +54,7 @@ void Scene::ValidateSliderTree(Node &node)
         if (domain.maximum <= domain.minimum || domain.step < 0) {
             throw std::invalid_argument("Slider requires minimum < maximum and step >= 0");
         }
-        if (!node.properties.contains(DslProperty::Value)) {
+        if (!node.authored.Values().contains(DslProperty::Value)) {
             node.value = domain.minimum; // A bound value may arrive after construction.
         }
         if (!ValidSliderAssignment(node, DslProperty::Value, node.value)) {

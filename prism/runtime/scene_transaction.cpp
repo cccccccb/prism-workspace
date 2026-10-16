@@ -226,9 +226,7 @@ void Scene::CommitValues(const std::vector<std::pair<Node *, Node *>> &pairs) no
         std::swap(live->style, candidate->style);
         std::swap(live->presentation, candidate->presentation);
         live->resolved_state_rules.swap(candidate->resolved_state_rules);
-        live->properties.swap(candidate->properties);
-        live->explicit_properties.swap(candidate->explicit_properties);
-        live->theme_refs.swap(candidate->theme_refs);
+        live->authored.Swap(candidate->authored);
         live->text.swap(candidate->text);
         live->action.swap(candidate->action);
         live->icon.swap(candidate->icon);

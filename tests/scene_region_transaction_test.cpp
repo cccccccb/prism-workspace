@@ -1,3 +1,4 @@
+#include "../prism/runtime/scene_node_properties_p.hpp"
 #include "prism/runtime/region_transaction.hpp"
 #include "prism/runtime/scene_construction.hpp"
 #include "support/paint_commands.hpp"
@@ -214,6 +215,31 @@ void CheckStableMount()
 // Retained nodes have different addresses in a candidate. Published indices must
 // resolve them in the live scene, and must stop resolving a removed generation
 // when its slot is reused by another region subtree.
+void CheckAuthoredStateIsolation()
+{
+    NodeProperties live;
+    live.SetResolved(DslProperty::Width, 40.0);
+    live.MarkExplicit(DslProperty::Width);
+    live.AddThemeRef({"surface", DslProperty::Background});
+    auto first = live;
+    auto second = live;
+    assert(&first.Values() == &live.Values());
+    assert(&second.Explicit() == &live.Explicit());
+    first.SetAuthored(DslProperty::Background, contracts::Color{1, 2, 3, 255});
+    assert(first.ThemeRefs().empty());
+    assert(live.ThemeRefs().size() == 1 && second.ThemeRefs().size() == 1);
+    assert(!live.Values().contains(DslProperty::Background));
+    assert(!second.Explicit().contains(DslProperty::Background));
+    live.SetResolved(DslProperty::Width, 80.0);
+    assert(std::get<double>(second.Values().at(DslProperty::Width)) == 40.0);
+    assert(std::get<double>(first.Values().at(DslProperty::Width)) == 40.0);
+    live.Swap(first);
+    assert(live.ThemeRefs().empty());
+    assert(std::get<double>(first.Values().at(DslProperty::Width)) == 80.0);
+    second.MarkExplicit(DslProperty::Height);
+    assert(!live.Explicit().contains(DslProperty::Height));
+}
+
 void CheckPublishedIdentityIndices()
 {
     auto layout = Layout();
@@ -700,6 +726,7 @@ int main()
     CheckConstruction();
     CheckStableMount();
     CheckPublishedIdentityIndices();
+    CheckAuthoredStateIsolation();
     CheckRollback();
     CheckLatestStateAndTheme();
     CheckBatchOrderAndDetached();

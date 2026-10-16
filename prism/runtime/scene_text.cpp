@@ -104,7 +104,7 @@ bool Scene::HandleTextInput(const contracts::WindowEvent &event, InteractionResu
 
     if (editor.Text() != before) {
         node->text = editor.Text();
-        node->properties[DslProperty::Text] = node->text;
+        node->authored.SetResolved(DslProperty::Text, node->text);
         ++transaction_revision_;
         result.text_edit = TextEdit{node->action, node->text};
     }

@@ -148,7 +148,7 @@ std::unique_ptr<Scene::Node> Scene::MakeShallowNode(Blueprint blueprint, std::si
                     !ValidNodeProperty(*node, value.id, value.value)) {
                     throw std::invalid_argument("Material is not supported by this component");
                 }
-                node->properties[value.id] = value.value;
+                node->authored.SetResolved(value.id, value.value);
                 ApplyCachedProperty(*node, value.id, value.value);
             }
         }
@@ -158,8 +158,8 @@ std::unique_ptr<Scene::Node> Scene::MakeShallowNode(Blueprint blueprint, std::si
             !(node->descriptor->allowed_properties & PropertyBit(property.id))) {
             throw std::invalid_argument("Invalid Blueprint property");
         }
-        node->properties[property.id] = property.value;
-        node->explicit_properties.insert(property.id);
+        node->authored.SetResolved(property.id, property.value);
+        node->authored.MarkExplicit(property.id);
         ApplyCachedProperty(*node, property.id, property.value);
     }
     for (const auto &ref : blueprint.theme_refs) {
@@ -173,10 +173,10 @@ std::unique_ptr<Scene::Node> Scene::MakeShallowNode(Blueprint blueprint, std::si
             !(node->descriptor->allowed_properties & PropertyBit(ref.target))) {
             throw std::invalid_argument("Invalid theme token for property: " + ref.name);
         }
-        node->properties[ref.target] = *value;
-        node->explicit_properties.insert(ref.target);
+        node->authored.SetResolved(ref.target, *value);
+        node->authored.MarkExplicit(ref.target);
         ApplyCachedProperty(*node, ref.target, *value);
-        node->theme_refs.push_back(ref);
+        node->authored.AddThemeRef(ref);
     }
     for (auto &binding : blueprint.bindings) {
         const auto *descriptor = NodeProperty(*node, binding.target);
@@ -186,7 +186,7 @@ std::unique_ptr<Scene::Node> Scene::MakeShallowNode(Blueprint blueprint, std::si
             throw std::invalid_argument("Invalid Blueprint binding");
         }
         bindings_[binding.name].push_back({node->id, binding.target});
-        node->explicit_properties.insert(binding.target);
+        node->authored.MarkExplicit(binding.target);
     }
     descriptor->bindings = std::move(blueprint.bindings);
     if (blueprint.gesture &&
@@ -227,9 +227,9 @@ Blueprint Scene::CurrentBlueprint(const Node &node) const
     result.model_contract = node.descriptor->model_contract;
     result.component_trace = node.descriptor->component_trace;
     result.origin = node.descriptor->origin;
-    result.theme_refs = node.theme_refs;
-    for (const auto id : node.explicit_properties) {
-        if (std::any_of(node.theme_refs.begin(), node.theme_refs.end(),
+    result.theme_refs = node.authored.ThemeRefs();
+    for (const auto id : node.authored.Explicit()) {
+        if (std::any_of(node.authored.ThemeRefs().begin(), node.authored.ThemeRefs().end(),
                         [id](const ThemeRef &ref) { return ref.target == id; })) {
             continue;
         }

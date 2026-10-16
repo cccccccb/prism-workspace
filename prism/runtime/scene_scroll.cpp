@@ -17,7 +17,7 @@ void Scene::ValidateScrollTree(const Node &node) const
             throw std::invalid_argument("Scroll part identity cannot be bound");
         }
     }
-    for (const auto &ref : node.theme_refs) {
+    for (const auto &ref : node.authored.ThemeRefs()) {
         if (ref.target == DslProperty::ScrollPart) {
             throw std::invalid_argument("Scroll part identity cannot come from a theme");
         }

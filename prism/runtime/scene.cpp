@@ -179,10 +179,7 @@ bool Scene::SetPropertyAt(contracts::NodeId id, DslProperty property, PropertyVa
     const bool state_property = IsStateProperty(*node, property);
     const bool animated =
         !state_property && RetargetPresentation(*node, property, previous, value, now);
-    node->properties[property] = value;
-    node->explicit_properties.insert(property);
-    std::erase_if(node->theme_refs,
-                  [property](const ThemeRef &ref) { return ref.target == property; });
+    node->authored.SetAuthored(property, value);
     ApplyCachedProperty(*node, property, value);
     ReconcileOwnerModal();
     if (property == DslProperty::SelectedKey || property == DslProperty::Checked) {

@@ -331,8 +331,8 @@ PropertyValue Scene::CurrentProperty(const Node &node, DslProperty id) const
                            : node.style.image_fit == contracts::ImageFit::Contain ? "contain"
                                                                                   : "fill");
     default: {
-        const auto found = node.properties.find(id);
-        if (found != node.properties.end()) {
+        const auto found = node.authored.Values().find(id);
+        if (found != node.authored.Values().end()) {
             return found->second;
         }
         const auto *spec = FindProperty(id);

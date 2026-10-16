@@ -6,6 +6,7 @@
 #include "prism/runtime/presentation.hpp"
 #include "prism/runtime/scene.hpp"
 #include "prism/runtime/text_buffer.hpp"
+#include "scene_node_properties_p.hpp"
 #include <algorithm>
 #include <cmath>
 #include <set>
@@ -45,9 +46,7 @@ struct Scene::NodeValues {
     std::optional<contracts::PanelContourRequest> contour_request;
     std::shared_ptr<const contracts::Contour> contour_prepared;
     std::optional<PopupPlacement> popup_placement;
-    std::map<DslProperty, PropertyValue> properties;
-    std::set<DslProperty> explicit_properties;
-    std::vector<ThemeRef> theme_refs;
+    NodeProperties authored;
     TextBuffer editor;
     std::vector<std::pair<std::size_t, contracts::LogicalRect>> text_cells;
     std::string text;

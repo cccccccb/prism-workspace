@@ -62,10 +62,7 @@ bool Scene::SetEnabled(contracts::NodeId id, bool enabled)
         return false;
     }
     PrepareInputGeometry();
-    node->properties[DslProperty::Enabled] = enabled;
-    node->explicit_properties.insert(DslProperty::Enabled);
-    std::erase_if(node->theme_refs,
-                  [](const ThemeRef &ref) { return ref.target == DslProperty::Enabled; });
+    node->authored.SetAuthored(DslProperty::Enabled, enabled);
     node->enabled = enabled;
     ++node->revision;
     input_snapshot_dirty_ = true;

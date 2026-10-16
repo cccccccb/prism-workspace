@@ -97,7 +97,7 @@ void Scene::ValidateChoiceTree(const Node &node) const
                 throw std::invalid_argument("Choice identity/action cannot be bound on an option");
             }
         }
-        for (const auto &ref : node.theme_refs) {
+        for (const auto &ref : node.authored.ThemeRefs()) {
             if (ref.target == DslProperty::OptionKey || ref.target == DslProperty::Action) {
                 throw std::invalid_argument("Choice identity/action cannot come from a theme");
             }
