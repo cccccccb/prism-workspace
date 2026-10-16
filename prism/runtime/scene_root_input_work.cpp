@@ -1,5 +1,6 @@
 #include "scene_input_work_p.hpp"
 #include "scene_p.hpp"
+#include <algorithm>
 #include <limits>
 #include <stdexcept>
 
@@ -7,7 +8,7 @@ namespace prism::runtime {
 Scene::RootInputSnapshotWork::RootInputSnapshotWork(Scene &owner, bool force,
                                                     std::shared_ptr<const InputSnapshot> pending)
     : scene(owner), source(pending ? std::move(pending) : owner.input_snapshot_),
-      detached(owner.HasPopupSurfacePresentation())
+      detached(owner.HasPopupSurfacePresentation()), source_version(owner.input_snapshot_version_)
 {
     if (!source) {
         done = true;
@@ -19,7 +20,7 @@ Scene::RootInputSnapshotWork::RootInputSnapshotWork(Scene &owner, bool force,
         passthrough = true;
         return;
     }
-    if (scene.input_snapshot_version_ == std::numeric_limits<std::uint64_t>::max()) {
+    if (std::max(source_version, source->version) == std::numeric_limits<std::uint64_t>::max()) {
         throw std::overflow_error("Scene input snapshot version exhausted");
     }
     snapshot.scene = source->scene;
@@ -36,25 +37,38 @@ Scene::RootInputSnapshotWork::RootInputSnapshotWork(Scene &owner, bool force,
 bool Scene::RootInputSnapshotWork::Advance(std::size_t budget,
                                            std::chrono::steady_clock::time_point deadline)
 {
-    while (!done && budget && std::chrono::steady_clock::now() < deadline) {
-        Step();
-        --budget;
-        ++completed;
+    if (failed) {
+        throw std::logic_error("Failed input snapshot preparation cannot resume");
+    }
+    try {
+        while (!done && budget && std::chrono::steady_clock::now() < deadline) {
+            Step();
+            --budget;
+            ++completed;
+        }
+    } catch (...) {
+        failed = true;
+        throw;
     }
     return done;
 }
 
 void Scene::RootInputSnapshotWork::Step()
 {
+    if (scene.input_snapshot_version_ != source_version) {
+        throw std::logic_error("Input snapshot source changed during projection");
+    }
     if (passthrough) {
         scene.input_snapshot_ = source;
+        scene.input_snapshot_version_ = std::max(source_version, source->version);
         scene.root_surface_input_source_ = source;
         done = true;
         return;
     }
     if (cursor == source->nodes.size()) {
-        snapshot.version = ++scene.input_snapshot_version_;
+        snapshot.version = std::max(source_version, source->version) + 1;
         auto ready = std::make_shared<const InputSnapshot>(std::move(snapshot));
+        scene.input_snapshot_version_ = ready->version;
         scene.input_snapshot_ = source;
         if (detached) {
             scene.root_surface_input_snapshot_ = std::move(ready);

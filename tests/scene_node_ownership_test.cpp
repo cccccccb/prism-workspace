@@ -9,6 +9,7 @@
 #include <cassert>
 #include <chrono>
 #include <iostream>
+#include <limits>
 #include <set>
 #include <type_traits>
 #include <utility>
@@ -1159,6 +1160,65 @@ void CheckBudgetedInputSnapshot()
     assert(scene.InputGeometry()->version > old->version);
 }
 
+void CheckInputPublicationFailure()
+{
+    Scene scene(Root(), Shape);
+    scene.SetViewport({400, 300});
+    (void)scene.Build({1});
+    const auto old = scene.InputGeometry();
+    const auto version = scene.input_snapshot_version_;
+    const auto forever = std::chrono::steady_clock::time_point::max();
+    scene.EditNode(scene.RootId())->layout.bounds.width += 1;
+    scene.input_snapshot_dirty_ = true;
+    {
+        Scene::InputSnapshotWork cancelled(scene);
+        while (cancelled.phase != Scene::InputSnapshotWork::Phase::Root) {
+            assert(!cancelled.Advance(1, forever));
+            assert(scene.InputGeometry() == old && scene.input_snapshot_version_ == version);
+        }
+    }
+    assert(scene.InputGeometry() == old && scene.input_snapshot_version_ == version);
+    scene.input_snapshot_version_ = std::numeric_limits<std::uint64_t>::max();
+    Scene::InputSnapshotWork exhausted(scene);
+    bool failed = false;
+    try {
+        exhausted.Advance(100000, forever);
+    } catch (const std::overflow_error &) {
+        failed = true;
+    }
+    assert(failed && scene.InputGeometry() == old && scene.input_snapshot_dirty_);
+    scene.input_snapshot_version_ = version;
+    failed = false;
+    try {
+        exhausted.Advance(1, forever);
+    } catch (const std::logic_error &) {
+        failed = true;
+    }
+    assert(failed);
+
+    Scene::RootInputSnapshotWork root(scene, true);
+    assert(!root.Advance(0, forever));
+    assert(!root.Advance(1, std::chrono::steady_clock::now()));
+    assert(root.completed == 0 && scene.InputGeometry() == old);
+    assert(!root.Advance(1, forever));
+    scene.UpdateRootSurfaceInputSnapshot(true);
+    const auto latest = scene.InputGeometry();
+    failed = false;
+    try {
+        root.Advance(1, forever);
+    } catch (const std::logic_error &) {
+        failed = true;
+    }
+    assert(failed && scene.InputGeometry() == latest && latest != old);
+    failed = false;
+    try {
+        root.Advance(1, forever);
+    } catch (const std::logic_error &) {
+        failed = true;
+    }
+    assert(failed);
+}
+
 void CheckBudgetedSceneBuild()
 {
     Scene synchronous(Root(), Shape);
@@ -1272,6 +1332,7 @@ void CheckFailedPartialPreparation()
 int main()
 {
     CheckBudgetedInputSnapshot();
+    CheckInputPublicationFailure();
     std::cerr << "CheckBudgetedSceneBuild\n";
     CheckBudgetedSceneBuild();
     std::cerr << "CheckBudgetedRetirement\n";

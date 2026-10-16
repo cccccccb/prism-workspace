@@ -15,7 +15,8 @@ auto Fields(const InputSnapshotNode &node)
 } // namespace
 
 Scene::InputSnapshotWork::InputSnapshotWork(Scene &owner)
-    : scene(owner), previous(owner.input_snapshot_), dirty(owner.input_snapshot_dirty_)
+    : scene(owner), previous(owner.input_snapshot_), dirty(owner.input_snapshot_dirty_),
+      source_version(owner.input_snapshot_version_)
 {
     if (!dirty) {
         phase = Phase::Publish;
@@ -40,23 +41,34 @@ Scene::InputSnapshotWork::InputSnapshotWork(Scene &owner)
 bool Scene::InputSnapshotWork::Advance(std::size_t budget,
                                        std::chrono::steady_clock::time_point deadline)
 {
-    while (phase != Phase::Done && budget && std::chrono::steady_clock::now() < deadline) {
-        if (phase == Phase::Root) {
-            const auto before = root->completed;
-            const bool ready = root->Advance(budget, deadline);
-            const auto used = root->completed - before;
-            completed += used;
-            budget -= used;
-            if (!ready) {
-                return false;
+    if (failed) {
+        throw std::logic_error("Failed input snapshot preparation cannot resume");
+    }
+    try {
+        while (phase != Phase::Done && budget && std::chrono::steady_clock::now() < deadline) {
+            if (scene.input_snapshot_version_ != source_version) {
+                throw std::logic_error("Input snapshot source changed during preparation");
             }
-            scene.input_snapshot_dirty_ = false;
-            phase = Phase::Done;
-            continue;
+            if (phase == Phase::Root) {
+                const auto before = root->completed;
+                const bool ready = root->Advance(budget, deadline);
+                const auto used = root->completed - before;
+                completed += used;
+                budget -= used;
+                if (!ready) {
+                    return false;
+                }
+                scene.input_snapshot_dirty_ = false;
+                phase = Phase::Done;
+                continue;
+            }
+            Step();
+            --budget;
+            ++completed;
         }
-        Step();
-        --budget;
-        ++completed;
+    } catch (...) {
+        failed = true;
+        throw;
     }
     return phase == Phase::Done;
 }
@@ -142,7 +154,7 @@ void Scene::InputSnapshotWork::Step()
             if (scene.input_snapshot_version_ == std::numeric_limits<std::uint64_t>::max()) {
                 throw std::overflow_error("Scene input snapshot version exhausted");
             }
-            snapshot.version = ++scene.input_snapshot_version_;
+            snapshot.version = scene.input_snapshot_version_ + 1;
             pending = std::make_shared<const InputSnapshot>(std::move(snapshot));
         }
         root = std::make_unique<RootInputSnapshotWork>(scene, false, std::move(pending));
