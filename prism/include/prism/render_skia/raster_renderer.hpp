@@ -14,6 +14,7 @@ namespace detail {
 class ImageProvider;
 class PaintLayerProvider;
 class ResourceTable;
+struct PreparedPaint;
 } // namespace detail
 class GlesRenderer;
 
@@ -54,8 +55,8 @@ private:
     // via producer fragmentation/area policies after WSI SetDamage.
     static std::optional<contracts::DamageRegion> ClipRepair(const contracts::DamageRegion &,
                                                              int width, int height);
-    static bool Replay(const contracts::DisplayList &list, SkCanvas *canvas, int width, int height,
-                       const contracts::DamageRegion &repair,
+    static bool Replay(const detail::PreparedPaint &prepared, SkCanvas *canvas, int width,
+                       int height, const contracts::DamageRegion &repair,
                        const detail::ResourceTable &resources,
                        const detail::ImageProvider *images = nullptr,
                        detail::PaintLayerProvider *layers = nullptr);

@@ -211,7 +211,7 @@ bool ClientRenderOwner::CommitPopupPixels()
     }
     const auto identity = popup_target_.egl.TargetIdentity();
     if (popup_target_.egl.SetDamage(damage.repair_damage) == platform::DamageRegionResult::Failed ||
-        !renderer_->Render(*plan.display_list, identity, width, height, damage.repair_damage) ||
+        !renderer_->RenderFrame(plan.display_list, identity, width, height, damage.repair_damage) ||
         identity != popup_target_.egl.TargetIdentity() || !PopupFrameMatches(*frame) ||
         !popup_target_.egl.Swap(damage.content_damage)) {
         return false;

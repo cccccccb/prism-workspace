@@ -3,6 +3,7 @@
 #include "prism/contracts/damage.hpp"
 #include "prism/contracts/paint_content.hpp"
 #include "prism/render_skia/paint_cache.hpp"
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -20,6 +21,7 @@ struct PaintLayerCandidate {
 // Candidates are existing opacity isolation boundaries, never arbitrary paint
 // regrouping. Full ink ignores external clips, viewport and declared repair.
 std::vector<PaintLayerCandidate> PlanPaintLayers(const contracts::PaintCommandView &,
+                                                 std::span<const std::optional<SkRect>>,
                                                  const ResourceTable &, int width, int height,
                                                  const contracts::DamageRegion &,
                                                  const PaintCacheOptions &, PaintCacheStats &);

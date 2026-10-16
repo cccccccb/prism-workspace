@@ -288,9 +288,21 @@ GlesRenderer::Impl::SelectTarget(const contracts::GpuTargetIdentity *identity, i
     return existing;
 }
 
+bool GlesRenderer::RenderFrame(std::shared_ptr<const contracts::DisplayList> list,
+                               contracts::GpuTargetIdentity target, int width, int height,
+                               const contracts::DamageRegion &repair)
+{
+    if (!list) {
+        return false;
+    }
+    const auto &source = *list;
+    return RenderInternal(source, &target, width, height, repair, std::move(list));
+}
+
 bool GlesRenderer::RenderInternal(const contracts::DisplayList &list,
                                   const contracts::GpuTargetIdentity *target, int width, int height,
-                                  const contracts::DamageRegion &repair)
+                                  const contracts::DamageRegion &repair,
+                                  std::shared_ptr<const contracts::DisplayList> owner)
 {
     if (!Ready() || !impl_->Current() || width <= 0 || height <= 0 || width > 4096 ||
         height > 4096) {
@@ -310,16 +322,37 @@ bool GlesRenderer::RenderInternal(const contracts::DisplayList &list,
     if (!selected) {
         return false;
     }
+    std::unique_ptr<detail::PreparedPaint> borrowed;
+    const detail::PreparedPaint *paint{};
+    const auto epoch = impl_->resources.ResourceEpoch();
+    if (owner && selected->paint_source == owner && selected->paint &&
+        selected->paint_resource_epoch == epoch) {
+        paint = selected->paint.get();
+        ++impl_->stats.paint_preparation_hits;
+    } else {
+        borrowed = detail::PreparePaint(list, impl_->resources);
+        if (!borrowed) {
+            return false;
+        }
+        ++impl_->stats.paint_preparations;
+        paint = borrowed.get();
+        if (owner) {
+            selected->paint = std::move(borrowed);
+            selected->paint_source = std::move(owner);
+            selected->paint_resource_epoch = epoch;
+        }
+    }
+
     const bool empty = !normalized->full && normalized->rects.empty();
-    if (!empty && !EnsureImages(list)) {
+    if (!empty && !EnsureImages(paint->commands)) {
         return false;
     }
     auto *layers = impl_->paint_cache.get();
     if (layers && !empty) {
-        layers->Prepare(list, impl_->resources, *impl_->context, selected->identity, width, height,
-                        selected->samples, *normalized);
+        layers->Prepare(*paint, impl_->resources, *impl_->context, selected->identity, width,
+                        height, selected->samples, *normalized);
     }
-    if (!RasterRenderer::Replay(list, selected->surface->getCanvas(), width, height, *normalized,
+    if (!RasterRenderer::Replay(*paint, selected->surface->getCanvas(), width, height, *normalized,
                                 impl_->resources, impl_.get(), empty ? nullptr : layers)) {
         if (layers) {
             layers->Finish(*impl_->context);

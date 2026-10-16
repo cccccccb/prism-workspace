@@ -127,11 +127,10 @@ void GlesRenderer::ReleaseImage(contracts::ResourceId id)
     }
 }
 
-bool GlesRenderer::EnsureImages(const contracts::DisplayList &list)
+bool GlesRenderer::EnsureImages(const contracts::PaintCommandView &commands)
 {
     impl_->PruneImages();
     try {
-        const contracts::PaintCommandView commands(list);
         for (const auto *entry : commands.Commands()) {
             const auto *image = std::get_if<contracts::DrawImage>(entry);
             if (image && !ImageUploaded(image->image) && !UploadImage(image->image)) {

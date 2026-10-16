@@ -1,4 +1,5 @@
 #include "opacity_layers_p.hpp"
+#include "prepared_paint_p.hpp"
 #include "prism/render_skia/raster_renderer.hpp"
 #include "resource_table_p.hpp"
 
@@ -443,6 +444,29 @@ void CheckFallbacksAndIndexing(Fixture &fixture)
                 "Unknown primitive/resource must safely invalidate inner and parent hints");
     }
 }
+
+void CheckReplayRanges(Fixture &fixture)
+{
+    using namespace prism::render_skia::detail;
+    const auto list =
+        List({PushOpacity{.5}, PushTransform{{1, 0, 100, 0, 1, 80}}, PushClipRect{{0, 0, 20, 20}},
+              FillRect{{2, 2, 8, 8}, red}, PopClip{}, PopTransform{}, PopOpacity{}, PushOpacity{.6},
+              FillRect{{2, 2, 8, 8}, blue}, PopOpacity{}});
+    const auto paint = PreparePaint(list, fixture.resources);
+    Require(bool(paint), "valid scoped list preparation failed");
+    DamageRegion repair;
+    repair.rects.push_back({0, 0, 20, 20});
+    Require(paint->ranges[0].end == 7 && paint->ranges[0].opacity_count == 1 &&
+                OutsideRepair(paint->ranges[0], repair),
+            "disjoint balanced transform/clip/opacity scope cannot be skipped");
+    Require(!OutsideRepair(paint->ranges[7], repair) && !OutsideRepair(paint->ranges[9], repair),
+            "visible scope or its closing command was culled");
+    Require(!OutsideRepair(paint->ranges[0], DamageRegion::Full()),
+            "full replay lost independent pixel oracle");
+    const auto invalid =
+        List({PushOpacity{.5}, DrawImage{{999}, {100, 80, 10, 10}, ImageFit::Fill}, PopOpacity{}});
+    Require(!PreparePaint(invalid, fixture.resources), "off-repair missing resource was hidden");
+}
 } // namespace
 
 int main(int argc, char **argv)
@@ -453,6 +477,7 @@ int main(int argc, char **argv)
             path = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf";
         }
         Fixture fixture(path);
+        CheckReplayRanges(fixture);
         CheckOuterPerspective(fixture);
         CheckNested(fixture);
         CheckClip(fixture);

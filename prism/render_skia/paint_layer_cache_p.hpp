@@ -1,6 +1,7 @@
 #pragma once
 #include "paint_layer_plan_p.hpp"
 #include "paint_replay_p.hpp"
+#include "prepared_paint_p.hpp"
 #include "prism/contracts/gpu_target.hpp"
 #include "src/core/SkSpecialImage.h"
 #include <atomic>
@@ -15,7 +16,7 @@ class PaintLayerCache final : public PaintLayerProvider {
 public:
     explicit PaintLayerCache(PaintCacheOptions options);
     bool Enabled() const noexcept;
-    void Prepare(const contracts::DisplayList &, const ResourceTable &, GrDirectContext &,
+    void Prepare(const PreparedPaint &, const ResourceTable &, GrDirectContext &,
                  contracts::GpuTargetIdentity, int width, int height, int samples,
                  const contracts::DamageRegion &repair);
     std::optional<PaintLayerReplay> Draw(std::size_t, SkCanvas &) override;

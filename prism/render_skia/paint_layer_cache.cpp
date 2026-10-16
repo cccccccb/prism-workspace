@@ -218,7 +218,7 @@ void PaintLayerCache::CancelPending() noexcept
     pending_.clear();
 }
 
-void PaintLayerCache::Prepare(const contracts::DisplayList &list, const ResourceTable &resources,
+void PaintLayerCache::Prepare(const PreparedPaint &paint, const ResourceTable &resources,
                               GrDirectContext &context, contracts::GpuTargetIdentity target,
                               int width, int height, int samples,
                               const contracts::DamageRegion &repair)
@@ -242,20 +242,8 @@ void PaintLayerCache::Prepare(const contracts::DisplayList &list, const Resource
             ++stats_.policy_bypasses;
             return;
         }
-        contracts::ValidateDisplayList(list);
-        const contracts::PaintCommandView view(list);
-        // Never let cached pixels hide a missing font or image registration.
-        for (const auto *command : view.Commands()) {
-            if (const auto *glyphs = std::get_if<contracts::DrawGlyphRun>(command);
-                glyphs && !resources.HasFont(glyphs->font)) {
-                return;
-            }
-            if (const auto *image = std::get_if<contracts::DrawImage>(command);
-                image && !resources.HasImage(image->image)) {
-                return;
-            }
-        }
-        auto candidates = PlanPaintLayers(view, resources, width, height, repair, options_, stats_);
+        auto candidates = PlanPaintLayers(paint.commands, paint.opacity_hints, resources, width,
+                                          height, repair, options_, stats_);
         std::size_t fills{};
         for (auto &candidate : candidates) {
             auto entry = Find(candidate, environment);

@@ -74,7 +74,8 @@ PlanPaintReplay(std::span<const contracts::DrawCommand *const> commands,
         }
 
         SkRect ink;
-        if (DeviceInkBounds(command, resources, matrix, &ink)) {
+        SkMatrix inverse;
+        if (matrix.invert(&inverse) && DeviceInkBounds(command, resources, matrix, &ink)) {
             if (!ink.isEmpty()) {
                 // Device-space AA and hinted glyph guard, also under downscale.
                 ink.outset(2, 2);

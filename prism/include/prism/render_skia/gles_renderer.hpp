@@ -8,6 +8,10 @@
 #include <memory>
 #include <string>
 
+namespace prism::contracts {
+class PaintCommandView;
+}
+
 namespace prism::render_skia {
 struct GlesRendererOptions {
     // Soft budget for Ganesh resources; EGL/driver and live allocations may exceed it.
@@ -17,6 +21,7 @@ struct GlesRendererOptions {
 
 struct GlesRenderStats {
     PaintCacheStats paint_cache;
+    std::uint64_t paint_preparations{}, paint_preparation_hits{};
     std::uint64_t full_renders{}, partial_renders{}, empty_renders{}, repair_pixels{};
     std::uint64_t image_upload_attempts{}, image_upload_successes{}, image_uploaded_bytes{};
     std::uint64_t target_wraps{}, target_cache_hits{}, target_switches{}, target_releases{};
@@ -42,7 +47,7 @@ public:
     bool UploadImage(contracts::ResourceId id);
     bool ImageUploaded(contracts::ResourceId id) const;
     void ReleaseImage(contracts::ResourceId id);
-    // Compatibility calls are restricted to the creation draw/read EGL surface.
+    // Borrowed synchronous calls are restricted to the creation draw/read EGL surface.
     // Raw callers may synchronously upload images; SDK owners preupload them.
     bool Render(const contracts::DisplayList &list, int width, int height);
     bool Render(const contracts::DisplayList &list, int width, int height,
@@ -55,6 +60,11 @@ public:
                 int height);
     bool Render(const contracts::DisplayList &list, contracts::GpuTargetIdentity target, int width,
                 int height, const contracts::DamageRegion &repair);
+    // Retain an immutable published frame and its resource-specific preparation
+    // in this target. Never pass a shared mutable alias to this entry point.
+    bool RenderFrame(std::shared_ptr<const contracts::DisplayList> list,
+                     contracts::GpuTargetIdentity target, int width, int height,
+                     const contracts::DamageRegion &repair);
     // Call with the creation context current before destroying the target WSI.
     // Released identities must not be registered again; a new lifetime gets a
     // new ID. A stale generation cannot release its live replacement.
@@ -69,8 +79,9 @@ public:
 private:
     bool RenderInternal(const contracts::DisplayList &list,
                         const contracts::GpuTargetIdentity *target, int width, int height,
-                        const contracts::DamageRegion &repair);
-    bool EnsureImages(const contracts::DisplayList &list);
+                        const contracts::DamageRegion &repair,
+                        std::shared_ptr<const contracts::DisplayList> owner = {});
+    bool EnsureImages(const contracts::PaintCommandView &commands);
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

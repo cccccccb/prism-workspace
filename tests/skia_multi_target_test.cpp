@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -428,6 +429,42 @@ void CheckStorageGenerations(EglFixture &fixture)
                  "stale generation cannot draw or release\n";
 }
 
+void CheckPreparedFrames(EglFixture &fixture)
+{
+    const auto target = fixture.Create();
+    fixture.Current(target);
+    GlesRenderer renderer(font_path, target.identity);
+    auto frame = std::make_shared<const DisplayList>(Solid(width, height, {30, 90, 150, 255}));
+    Require(renderer.RenderFrame(frame, target.identity, width, height, DamageRegion::Full()),
+            "owned frame preparation failed");
+    const auto before = renderer.GetRenderStats();
+    Require(renderer.RenderFrame(frame, target.identity, width, height, DamageRegion::Full()),
+            "owned frame replay failed");
+    auto after = renderer.GetRenderStats();
+    Require(after.paint_preparations == before.paint_preparations &&
+                after.paint_preparation_hits == before.paint_preparation_hits + 1,
+            "same immutable frame was prepared twice");
+    Expect(Read(), 2, 2, {30, 90, 150, 255}, "prepared frame pixels incorrect");
+
+    Require(renderer.RegisterImage(image_id, Image()), "resource registration failed");
+    Require(renderer.RenderFrame(frame, target.identity, width, height, DamageRegion::Full()),
+            "resource epoch change rejected");
+    Require(renderer.GetRenderStats().paint_preparations == after.paint_preparations + 1,
+            "resource epoch failed to invalidate preparation");
+    auto image_frame =
+        std::make_shared<const DisplayList>(Frame({20, 80, 120, 255}, {30, 90, 140, 255}));
+    Require(renderer.RenderFrame(image_frame, target.identity, width, height, DamageRegion::Full()),
+            "image frame preparation failed");
+    renderer.UnregisterImage(image_id);
+    const auto unchanged = Read();
+    Require(
+        !renderer.RenderFrame(image_frame, target.identity, width, height, DamageRegion::Full()) &&
+            Read() == unchanged,
+        "cached preparation concealed missing image registration");
+    Require(renderer.ReleaseTarget(target.identity), "prepared target release failed");
+    renderer.Close();
+}
+
 void CheckTargetBudget(EglFixture &fixture)
 {
     std::vector<Target> targets;
@@ -513,6 +550,7 @@ int main()
     CheckAlternatingTargets(fixture);
     CheckSameTargetBindingRestore(fixture);
     CheckStorageGenerations(fixture);
+    CheckPreparedFrames(fixture);
     CheckTargetBudget(fixture);
     CheckLegacyAndForeignContext(fixture);
     std::cout << "Skia multi-target gates passed (surfaceless/pbuffer; no Wayland WSI claim)\n";

@@ -158,8 +158,9 @@ platform::SubmitResult ClientRenderOwner::PrepareSubmit(const platform::SubmitRe
         const auto &repair = root_target_.prepared_damage->repair_damage;
         const auto area = runtime::DamageArea(repair, size);
         const auto started = std::chrono::steady_clock::now();
-        const bool rendered = renderer_->Render(*frame->display_list, root_target_.prepared_target,
-                                                request.width, request.height, repair);
+        const bool rendered =
+            renderer_->RenderFrame(frame->display_list, root_target_.prepared_target, request.width,
+                                   request.height, repair);
         if (!render_sampled_) {
             startup_stats_.first_render_us =
                 static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(

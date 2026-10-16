@@ -5,6 +5,7 @@
 #include "include/core/SkSurface.h"
 #include "include/gpu/GrDirectContext.h"
 #include "paint_layer_cache_p.hpp"
+#include "prepared_paint_p.hpp"
 #include "prism/render_skia/gles_renderer.hpp"
 #include "prism/render_skia/raster_renderer.hpp"
 #include "resource_table_p.hpp"
@@ -21,6 +22,9 @@ struct GlesRenderer::Impl final : detail::ImageProvider {
         EGLSurface read_surface{EGL_NO_SURFACE};
         int width{}, height{}, samples{}, stencil{};
         GLint framebuffer{-1};
+        std::shared_ptr<const contracts::DisplayList> paint_source;
+        std::unique_ptr<detail::PreparedPaint> paint;
+        std::uint64_t paint_resource_epoch{};
     };
 
     struct Image {

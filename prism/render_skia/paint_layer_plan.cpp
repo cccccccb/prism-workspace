@@ -196,13 +196,13 @@ std::map<std::size_t, PaintLayerCandidate> Boundaries(const contracts::PaintComm
 } // namespace
 
 std::vector<PaintLayerCandidate> PlanPaintLayers(const contracts::PaintCommandView &view,
+                                                 std::span<const std::optional<SkRect>> hints,
                                                  const ResourceTable &resources, int width,
                                                  int height, const contracts::DamageRegion &repair,
                                                  const PaintCacheOptions &options,
                                                  PaintCacheStats &stats)
 {
     const auto commands = view.Commands();
-    const auto hints = OpacityLayerHints(commands, resources, SkMatrix::I());
     SkRegion coverage;
     if (repair.full) {
         coverage.setRect(SkIRect::MakeWH(width, height));

@@ -6,6 +6,7 @@
 #include "include/core/SkSurface.h"
 #include "opacity_layers_p.hpp"
 #include "paint_replay_p.hpp"
+#include "prepared_paint_p.hpp"
 #include "prism/contracts/display_list_validation.hpp"
 #include "prism/contracts/paint_content.hpp"
 #include "render_geometry_p.hpp"
@@ -184,15 +185,17 @@ bool RasterRenderer::Render(const contracts::DisplayList &list, void *pixels, in
     if (!surface) {
         return false;
     }
-    return Replay(list, surface->getCanvas(), width, height, repair, impl_->resources);
+    const auto prepared = detail::PreparePaint(list, impl_->resources);
+    return prepared &&
+           Replay(*prepared, surface->getCanvas(), width, height, repair, impl_->resources);
 }
 
-bool RasterRenderer::Replay(const contracts::DisplayList &list, SkCanvas *canvas, int width,
+bool RasterRenderer::Replay(const detail::PreparedPaint &prepared, SkCanvas *canvas, int width,
                             int height, const contracts::DamageRegion &repair,
                             const detail::ResourceTable &resources,
                             const detail::ImageProvider *images, detail::PaintLayerProvider *layers)
 {
-    if (!resources.HasFont(contracts::ResourceId{1}) || !canvas || !Validate(list, resources)) {
+    if (!resources.HasFont(contracts::ResourceId{1}) || !canvas) {
         return false;
     }
     const auto clipped = ClipRepair(repair, width, height);
@@ -202,7 +205,7 @@ bool RasterRenderer::Replay(const contracts::DisplayList &list, SkCanvas *canvas
     if (!clipped->full && clipped->rects.empty()) {
         return true;
     }
-    const contracts::PaintCommandView commands(list);
+    const auto &commands = prepared.commands;
     if (images) {
         for (const auto *entry : commands.Commands()) {
             const auto &command = *entry;
@@ -223,10 +226,8 @@ bool RasterRenderer::Replay(const contracts::DisplayList &list, SkCanvas *canvas
     }
     // Src replacement erases old translucent pixels only in the repair clip.
     canvas->drawColor(SK_ColorTRANSPARENT, SkBlendMode::kSrc);
-    const auto layer_hints = detail::OpacityLayerHints(list, resources);
-    const auto ranges = detail::PlanPaintReplay(commands.Commands(), resources);
-    detail::ReplayPaintCommands(commands.Commands(), *canvas, layer_hints, resources, images,
-                                layers, ranges, *clipped);
+    detail::ReplayPaintCommands(commands.Commands(), *canvas, prepared.opacity_hints, resources,
+                                images, layers, prepared.ranges, *clipped);
     return true;
 }
 
