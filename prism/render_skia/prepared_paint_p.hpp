@@ -1,4 +1,5 @@
 #pragma once
+#include "paint_replay_p.hpp"
 #include "paint_replay_plan_p.hpp"
 #include "prism/contracts/paint_content.hpp"
 #include <memory>
@@ -16,6 +17,9 @@ struct PreparedPaint {
     contracts::PaintCommandView commands;
     std::vector<std::optional<SkRect>> opacity_hints;
     std::vector<PaintReplayRange> ranges;
+    // Repeated instances refer to the same immutable command. Keys borrow the
+    // source above; blobs own their Skia font and positioned glyph storage.
+    PreparedText text;
 };
 
 std::unique_ptr<PreparedPaint> PreparePaint(const contracts::DisplayList &, const ResourceTable &);

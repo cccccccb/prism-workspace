@@ -227,7 +227,7 @@ bool RasterRenderer::Replay(const detail::PreparedPaint &prepared, SkCanvas *can
     // Src replacement erases old translucent pixels only in the repair clip.
     canvas->drawColor(SK_ColorTRANSPARENT, SkBlendMode::kSrc);
     detail::ReplayPaintCommands(commands.Commands(), *canvas, prepared.opacity_hints, resources,
-                                images, layers, prepared.ranges, *clipped);
+                                images, prepared.text, layers, prepared.ranges, *clipped);
     return true;
 }
 

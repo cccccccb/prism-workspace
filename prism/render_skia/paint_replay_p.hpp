@@ -1,16 +1,20 @@
 #pragma once
 #include "include/core/SkRect.h"
+#include "include/core/SkTextBlob.h"
 #include "paint_replay_plan_p.hpp"
 #include "prism/contracts/display_list.hpp"
 #include <cstddef>
 #include <optional>
 #include <span>
+#include <unordered_map>
 
 class SkCanvas;
 
 namespace prism::render_skia::detail {
 class ResourceTable;
 class ImageProvider;
+
+using PreparedText = std::unordered_map<const contracts::DrawGlyphRun *, sk_sp<SkTextBlob>>;
 
 struct PaintLayerReplay {
     std::size_t last_command{};
@@ -28,7 +32,7 @@ public:
 // may retain an existing native layer immediately before its PopOpacity.
 void ReplayPaintCommands(std::span<const contracts::DrawCommand *const>, SkCanvas &,
                          std::span<const std::optional<SkRect>> opacity_hints,
-                         const ResourceTable &, const ImageProvider *,
+                         const ResourceTable &, const ImageProvider *, const PreparedText &,
                          PaintLayerProvider *layers = nullptr,
                          std::span<const PaintReplayRange> ranges = {},
                          const contracts::DamageRegion &repair = contracts::DamageRegion::Full());

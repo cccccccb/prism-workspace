@@ -616,6 +616,41 @@ transform/opacity 等 scope 仍检查，只有已由 PaintContentPool 发布校�
 证据：`/home/ss/build/prism/validation/host-command-validation-20261016`。冻结构建清单与
 CMakeCache 保持不变，无完整构建、目标运行或 Pi 部署。
 
+### 文字绘制复用：先消除回放转换，再评估调度
+
+基线 `host-skia-text-baseline-20261016` 保留 63fa482。当前文字由 HarfBuzz/FreeType 整形，
+Skia 绘制；命令图展开是 Prism 的资源/作用域/回放处理，并非文字渲染所必需。前序逐 glyph
+校验分步化只降低单次阻塞，不减少总工作，后续不再默认用更多调度状态替代重复工作审查。
+
+实际重复路径位于 paint_replay：每条 DrawGlyphRun 每次回放都新建 SkGlyphID/SkPoint
+vector 并逐元素转换。本阶段改为 PreparePaint 数值和字体资源检查通过后，使用固定 SDK
+的 SkTextBlobBuilder 按原 SkFont/尺寸/坐标构造 blob，回放直接 drawTextBlob。颜色继续
+来自每次回放命令，裁剪、变换、透明层和 damage 跳过仍使用原路径。空 glyph 命令保持
+不绘制，缺失字体仍拒绝；不改变整形、文本布局或协议表示，也不把 Skia 类型引入 contracts。
+
+PreparedPaint 用源 DrawGlyphRun 地址去重，同一不可变命令的重复实例共享 blob；不同
+命令即使内容相等也不做未经测量的全局去重。其持有与失效沿用原 PreparedPaint 规则：
+GLES 在持有同一 DisplayList owner 且 ResourceEpoch 相同时复用，源/资源变化重新准备；
+借用列表的同步 CPU 调用仍每次准备，不宣称获得跨帧复用。没有新增全局常驻缓存、字体
+白名单或 Pi 特例。Blob 持有相应 Skia 字体引用，源指针只作为同一准备生命周期内的键。
+
+数值校验审查结论：PaintContentPool 已在发布时校验，后续 ValidatePaintCommands 会跳过
+具有 PreparedView 的内容范围。PreparePaint 仍检查字体/图片注册，实例外围的变换与
+透明度仍需要数值校验。本阶段不删除这些不同职责的检查。图展开和资源遍历是否应改为
+共享结构遍历仍需单独分析，不能把换成 blob 描述为已解决展开成本。
+
+新增 CPU 对照直接使用原 drawGlyphs 绘制，同新 Replay blob 路径比较像素，覆盖分数坐标、
+透明颜色、裁剪、重复实例、重复回放对象复用、空 run 和缺失字体。既有 GLES 图回放、
+损伤和缓存像素回归仍须统一执行；本轮只完成语法/风格检查，像素结果尚未取得。
+
+收益边界：减少重复回放的数组分配/格式转换，新增一次 blob 准备和驻留成本；准备时可能
+处理本轮 damage 不需要的文字，图像资源 epoch 变化也会保守重建。统一验收须同时对照
+首次准备、重复回放、文字变更、资源变化、局部 damage 与内存峰值，不能仅计缓存命中。
+暂不迁移 SkShaper/SkParagraph；先验证确定的重复工作收益，再决定是否扩大文字架构变更。
+
+证据：`/home/ss/build/prism/validation/host-skia-text-20261016`。冻结构建保持不变，未进行
+完整链接、运行测试或 Pi 部署，不能据静态检查声称性能/像素验收通过。
+
 ## 为什么补这轮验证
 
 前两轮的真实Host诊断已经看到同步反馈约36ms，但单个固定负载不足以判断：

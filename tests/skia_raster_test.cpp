@@ -1,3 +1,9 @@
+#include "../prism/render_skia/prepared_paint_p.hpp"
+#include "../prism/render_skia/render_geometry_p.hpp"
+#include "../prism/render_skia/resource_table_p.hpp"
+#include "include/core/SkCanvas.h"
+#include "include/core/SkFont.h"
+#include "include/core/SkSurface.h"
 #include "prism/render_skia/raster_renderer.hpp"
 #include "prism/runtime/dsl_frontend.hpp"
 #include "prism/runtime/png_codec.hpp"
@@ -12,8 +18,79 @@
 #include <variant>
 #include <vector>
 
+namespace {
+void CheckPreparedText()
+{
+    using namespace prism;
+    using namespace contracts;
+    using namespace render_skia::detail;
+    constexpr auto path = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf";
+    ResourceTable resources;
+    assert(resources.RegisterFont({1}, path));
+    assert(resources.RegisterFont({37}, path));
+    runtime::TextShaper shaper(path);
+    const auto shaped = shaper.Shape("Prism", 21);
+    DrawGlyphRun run{{37}, shaped.glyphs, {30, 180, 90, 190}, 21};
+    for (auto &glyph : run.glyphs) {
+        glyph.origin.x += 3.25;
+        glyph.origin.y += 4.5;
+    }
+    PaintContentPool pool;
+    const auto content = pool.Publish(pool.Reserve(), {run});
+    DisplayList list{{1}, 1, {PaintInstance{content, {}}, PaintInstance{content, {}}}};
+    auto prepared = PreparePaint(list, resources);
+    assert(prepared && prepared->text.size() == 1);
+    const auto *source = std::get_if<DrawGlyphRun>(&content->commands.front());
+    const auto blob = prepared->text.at(source);
+    assert(blob);
+    const auto info = SkImageInfo::Make(128, 64, kBGRA_8888_SkColorType, kPremul_SkAlphaType);
+    std::vector<std::uint32_t> expected(128 * 64), actual(expected.size());
+    auto reference = SkSurfaces::WrapPixels(info, expected.data(), 128 * 4);
+    auto output = SkSurfaces::WrapPixels(info, actual.data(), 128 * 4);
+    assert(reference && output);
+    const SkFont font(resources.Font(run.font), static_cast<SkScalar>(run.font_size));
+    std::vector<SkGlyphID> glyphs;
+    std::vector<SkPoint> positions;
+    for (const auto &glyph : run.glyphs) {
+        glyphs.push_back(static_cast<SkGlyphID>(glyph.glyph_index));
+        positions.push_back(SkPoint::Make(static_cast<SkScalar>(glyph.origin.x),
+                                          static_cast<SkScalar>(glyph.origin.y)));
+    }
+    const auto paint = ColorPaint(run.color);
+    for (int pass = 0; pass < 3; ++pass) {
+        reference->getCanvas()->clear(SK_ColorTRANSPARENT);
+        output->getCanvas()->clear(SK_ColorTRANSPARENT);
+        reference->getCanvas()->save();
+        output->getCanvas()->save();
+        reference->getCanvas()->translate(pass * 0.25f, 1);
+        output->getCanvas()->translate(pass * 0.25f, 1);
+        reference->getCanvas()->clipRect(SkRect::MakeWH(100, 50));
+        output->getCanvas()->clipRect(SkRect::MakeWH(100, 50));
+        for (int instance = 0; instance < 2; ++instance) {
+            reference->getCanvas()->drawGlyphs(static_cast<int>(glyphs.size()), glyphs.data(),
+                                               positions.data(), {0, 0}, font, paint);
+        }
+        ReplayPaintCommands(prepared->commands.Commands(), *output->getCanvas(),
+                            prepared->opacity_hints, resources, nullptr, prepared->text);
+        reference->getCanvas()->restore();
+        output->getCanvas()->restore();
+        assert(actual == expected);
+        assert(prepared->text.at(source) == blob);
+    }
+    DrawGlyphRun empty{{1}, {}, {0, 0, 0, 255}, 16};
+    DisplayList empty_list{{1}, 2, {empty}};
+    auto empty_prepared = PreparePaint(empty_list, resources);
+    assert(empty_prepared && empty_prepared->text.size() == 1 &&
+           !empty_prepared->text.begin()->second);
+    run.font = {99};
+    DisplayList missing_font{{1}, 3, {run}};
+    assert(!PreparePaint(missing_font, resources));
+}
+} // namespace
+
 int main()
 {
+    CheckPreparedText();
     prism::render_skia::RasterRenderer renderer("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf");
     prism::runtime::TextShaper shaper("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf");
     assert(renderer.Ready() && shaper.Ready());

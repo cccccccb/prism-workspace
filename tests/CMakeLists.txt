@@ -225,6 +225,7 @@ if(TARGET prism_skia_raster)
     target_compile_options(projective_paint_test PRIVATE -UNDEBUG)
     add_test(NAME projective_paint_test COMMAND projective_paint_test)
     add_executable(skia_raster_test skia_raster_test.cpp)
+    target_include_directories(skia_raster_test PRIVATE "${PRISM_SKIA_ROOT}")
     target_link_libraries(skia_raster_test PRIVATE prism_skia_raster prism_text_shaper prism_png_codec prism_client_dsl prism_client_scene)
     target_compile_definitions(skia_raster_test PRIVATE
         PRISM_TEST_IMAGE="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/checker.png")

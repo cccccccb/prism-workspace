@@ -3,7 +3,6 @@
 #include "contour_renderer_p.hpp"
 #include "image_provider_p.hpp"
 #include "include/core/SkCanvas.h"
-#include "include/core/SkFont.h"
 #include "include/core/SkImage.h"
 #include "include/core/SkPaint.h"
 #include "include/core/SkPath.h"
@@ -20,7 +19,8 @@ namespace prism::render_skia::detail {
 void ReplayPaintCommands(std::span<const contracts::DrawCommand *const> commands, SkCanvas &canvas,
                          std::span<const std::optional<SkRect>> opacity_hints,
                          const ResourceTable &resources, const ImageProvider *images,
-                         PaintLayerProvider *layers, std::span<const PaintReplayRange> ranges,
+                         const PreparedText &text, PaintLayerProvider *layers,
+                         std::span<const PaintReplayRange> ranges,
                          const contracts::DamageRegion &repair)
 {
     std::size_t layer_index = 0;
@@ -88,20 +88,10 @@ void ReplayPaintCommands(std::span<const contracts::DrawCommand *const> commands
         } else if (auto *shadow = std::get_if<contracts::ContourShadow>(&command)) {
             detail::ReplayContour(&canvas, *shadow);
         } else if (auto *run = std::get_if<contracts::DrawGlyphRun>(&command)) {
-            SkFont font(resources.Font(run->font), static_cast<SkScalar>(run->font_size));
-            auto paint = ColorPaint(run->color);
-            std::vector<SkGlyphID> glyphs;
-            std::vector<SkPoint> points;
-            glyphs.reserve(run->glyphs.size());
-            points.reserve(run->glyphs.size());
-            for (const auto &glyph : run->glyphs) {
-                glyphs.push_back(static_cast<SkGlyphID>(glyph.glyph_index));
-                points.push_back(SkPoint::Make(static_cast<SkScalar>(glyph.origin.x),
-                                               static_cast<SkScalar>(glyph.origin.y)));
-            }
-            if (!glyphs.empty()) {
-                canvas.drawGlyphs(static_cast<int>(glyphs.size()), glyphs.data(), points.data(),
-                                  SkPoint::Make(0, 0), font, paint);
+            const auto &blob = text.at(run);
+            if (blob) {
+                auto paint = ColorPaint(run->color);
+                canvas.drawTextBlob(blob.get(), 0, 0, paint);
             }
         } else if (auto *image = std::get_if<contracts::DrawImage>(&command)) {
             const auto *resource =
