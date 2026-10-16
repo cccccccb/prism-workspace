@@ -33,6 +33,7 @@ class AnimationClock;
 }
 
 namespace prism::runtime {
+struct PreparedTextLayout;
 template <typename Record> class NodeRecordTable;
 struct RenderTree;
 class PaintBuilderState;
@@ -92,6 +93,8 @@ struct ShapedText {
     double height{0};
 };
 
+// Scene caches shaping results. For a Scene lifetime, equal text/size inputs
+// must use the same font service; replacing that service requires a new Scene.
 using ShapeText = std::function<ShapedText(std::string_view, double)>;
 
 // Per-scene work; isolated theme validation candidates have their own counters.
@@ -517,6 +520,7 @@ private:
                                              bool);
     bool HandleTextInput(const contracts::WindowEvent &, InteractionResult &,
                          const std::shared_ptr<const InputSnapshot> &, bool);
+    std::shared_ptr<const PreparedTextLayout> PrepareTextLayout(const Node &) const;
     void PrepareTextVisual(const Node &, SnapshotNode &);
     void HandleTouchDown(const contracts::TouchDownEvent &,
                          const std::shared_ptr<const InputSnapshot> &, bool);

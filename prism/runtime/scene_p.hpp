@@ -79,6 +79,9 @@ struct NodeRuntimeState {
     std::uint64_t popup_token{};
     contracts::NodeId popup_anchor;
     TextBuffer editor;
+    // Derived immutable memo, local to this node view. No callback or owner
+    // pointer is retained; it is never part of the published interaction state.
+    mutable std::shared_ptr<const PreparedTextLayout> text_preparation;
     std::vector<std::pair<std::size_t, contracts::LogicalRect>> text_cells;
     std::uint64_t control_revision{};
     InteractionState interaction{};

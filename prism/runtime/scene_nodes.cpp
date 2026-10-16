@@ -16,6 +16,7 @@ Scene::Node Scene::Node::Project(NodeRecords &records) const
     result.topology = topology;
     result.layout = layout;
     result.runtime.editor = runtime.editor.ProjectVisualState();
+    result.runtime.text_preparation = runtime.text_preparation;
     result.runtime.interaction = runtime.interaction;
     result.runtime.popup_token = runtime.popup_token;
     result.runtime.popup_anchor = runtime.popup_anchor;

@@ -1,5 +1,6 @@
 #include "../prism/runtime/scene_p.hpp"
 #include "../prism/runtime/scene_region_p.hpp"
+#include "../prism/runtime/scene_text_preparation_p.hpp"
 #include "prism/runtime/region_transaction.hpp"
 #include "prism/runtime/scene_snapshot.hpp"
 #include "support/region_transactions.hpp"
@@ -338,6 +339,109 @@ void CheckClippedTextGeometry()
     node->runtime.editor.scroll_y = 26;
     scene.PrepareTextVisual(*node, item);
     assert(cells.data() == storage && cells.front().second.y == -6);
+}
+
+struct ShapeCounter {
+    std::size_t calls{};
+    bool fail{};
+    double scale{1};
+};
+
+struct CountingShaper {
+    std::shared_ptr<ShapeCounter> counter;
+
+    ShapedText operator()(std::string_view text, double size) const
+    {
+        ++counter->calls;
+        if (counter->fail) {
+            throw std::runtime_error("injected shaping failure");
+        }
+        ShapedText result{{}, text.size() * size * counter->scale / 2, size};
+        if (!text.empty()) {
+            result.glyphs.push_back({static_cast<unsigned char>(text.front()), {0, size / 2}});
+        }
+        return result;
+    }
+};
+
+void CheckTextPreparationCache()
+{
+    auto blueprint = Root();
+    auto &field = blueprint.children.front();
+    field.kind = Kind::TextArea;
+    field.properties = {{DslProperty::Text, std::string("aba\né\tc")},
+                        {DslProperty::Action, std::string("edit")},
+                        {DslProperty::Font, 10.0},
+                        {DslProperty::Padding, 0.0}};
+    auto counter = std::make_shared<ShapeCounter>();
+    Scene scene(blueprint, CountingShaper{counter});
+    const auto id = scene.RegionId("retained");
+    auto *node = scene.EditNode(id);
+    node->layout.bounds = {0, 0, 120, 60};
+    SnapshotNode item;
+    scene.PrepareTextVisual(*node, item);
+    auto cached = node->runtime.text_preparation;
+    auto calls = counter->calls;
+    assert(calls > 0 && cached && cached->cells.size() == 8);
+    assert(cached->cells[5].offset == 6); // UTF-8 byte offset after é.
+    const auto glyphs = item.shaped;
+    scene.PrepareTextVisual(*node, item);
+    assert(counter->calls == calls && item.shaped == glyphs);
+    node->runtime.editor.Select(0);
+    node->runtime.editor.Select(2, true);
+    node->layout.bounds.width = 60;
+    node->EditContent().style.padding = 3;
+    scene.PrepareTextVisual(*node, item);
+    assert(counter->calls == calls && node->runtime.text_preparation == cached);
+    assert(!item.text_selection.empty());
+
+    const RegionUpdate update{"slot", Box("payload")};
+    auto prepared = tests::PrepareReadyForTest(scene, std::span(&update, 1), {}, true);
+    auto &candidate = *prepared->candidate_;
+    assert(candidate.Find(id)->runtime.text_preparation == cached);
+    {
+        const PreparedRegionTransaction::ShapingScope scope(*prepared, scene);
+        const auto local = candidate.PrepareTextLayout(*candidate.Find(id));
+        assert(local != cached && local->scene != cached->scene);
+        assert(candidate.PrepareTextLayout(*candidate.Find(id)) == local);
+        assert(!candidate.node_owners_[id.index]); // Derived memo does not promote the view.
+    }
+    assert(node->runtime.text_preparation == cached);
+
+    auto other_counter = std::make_shared<ShapeCounter>();
+    other_counter->scale = 2;
+    Scene other(blueprint, CountingShaper{other_counter});
+    auto *other_node = other.EditNode(other.RegionId("retained"));
+    other_node->runtime.text_preparation = cached;
+    const auto foreign = other.PrepareTextLayout(*other_node);
+    assert(other_counter->calls > 0 && foreign != cached);
+    assert(foreign->cells.front().bounds.width == cached->cells.front().bounds.width * 2);
+
+    node->EditContent().style.font_size = 12;
+    counter->fail = true;
+    const auto cells = node->runtime.text_cells;
+    bool failed = false;
+    try {
+        scene.PrepareTextVisual(*node, item);
+    } catch (const std::runtime_error &) {
+        failed = true;
+    }
+    assert(failed && node->runtime.text_preparation == cached && node->runtime.text_cells == cells);
+    counter->fail = false;
+    scene.PrepareTextVisual(*node, item);
+    assert(node->runtime.text_preparation != cached);
+    cached = node->runtime.text_preparation;
+    node->EditContent().style.line_height = 30;
+    assert(scene.PrepareTextLayout(*node) != cached);
+    cached = node->runtime.text_preparation;
+    node->runtime.editor.Assign("changed");
+    assert(scene.PrepareTextLayout(*node) != cached);
+    cached = node->runtime.text_preparation;
+    node->EditContent().kind = Kind::TextField;
+    assert(scene.PrepareTextLayout(*node) != cached);
+    cached = node->runtime.text_preparation;
+    scene.font_ = {42};
+    assert(scene.PrepareTextLayout(*node) != cached);
 }
 
 void CheckTopologySnapshots()
@@ -693,6 +797,7 @@ int main()
     CheckResolvedCandidateKeepsUnchangedNodes();
     CheckTextGeometryWriteback();
     CheckClippedTextGeometry();
+    CheckTextPreparationCache();
     CheckReadOnlyPublicationPlan();
     CheckPublicationRefreshesPromotedViews();
     CheckBindingPromotionDuringCommit();
