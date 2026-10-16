@@ -435,6 +435,7 @@ private:
     std::optional<HitResult> Hit(const Node &node, contracts::LogicalPoint point) const;
     std::optional<HitResult> Hit(const InputSnapshotNode &, contracts::LogicalPoint,
                                  const InputSnapshot &) const;
+    struct InputSnapshotWork;
     void UpdateInputSnapshot();
     void UpdateRootSurfaceInputSnapshot(bool force = false);
     bool IsPopupInputSnapshot(const InputSnapshot *) const noexcept;

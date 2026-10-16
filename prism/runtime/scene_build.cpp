@@ -37,7 +37,18 @@ std::size_t Scene::AdvanceBuild(std::size_t budget, std::chrono::steady_clock::t
     std::size_t completed{};
     try {
         while (!BuildReady() && completed < budget && std::chrono::steady_clock::now() < deadline) {
-            if (work.phase == Phase::Layout) {
+            if (work.phase == Phase::InputSnapshot) {
+                if (!work.input) {
+                    work.input = std::make_unique<InputSnapshotWork>(*this);
+                }
+                const auto before = work.input->completed;
+                const bool ready = work.input->Advance(budget - completed, deadline);
+                completed += work.input->completed - before;
+                if (!ready) {
+                    break;
+                }
+                work.Next(Phase::ScrollOffsets);
+            } else if (work.phase == Phase::Layout) {
                 const auto before = work.layout->CompletedWork();
                 const bool ready = work.layout->Advance(shaper_, budget - completed, deadline);
                 completed += work.layout->CompletedWork() - before;
@@ -217,10 +228,7 @@ void Scene::StepBuild()
             work.Next(Phase::InputSnapshot);
         }
         break;
-    case Phase::InputSnapshot:
-        UpdateInputSnapshot();
-        work.Next(Phase::ScrollOffsets);
-        break;
+
     case Phase::ScrollOffsets:
         ApplyPopupScrollOffsets(snapshot);
         work.Next(Phase::Scroll);
@@ -275,6 +283,7 @@ void Scene::StepBuild()
         dirty_ = Has(dirty_, Dirty::Composite) ? Dirty::Composite : Dirty::None;
         work.Next(Phase::Done);
         break;
+    case Phase::InputSnapshot:
     case Phase::Layout:
     case Phase::Render:
     case Phase::Paint:

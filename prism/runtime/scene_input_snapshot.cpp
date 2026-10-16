@@ -1,5 +1,6 @@
 #include "prism/contracts/rounded_region.hpp"
 #include "scene_contour_p.hpp"
+#include "scene_input_work_p.hpp"
 #include "scene_p.hpp"
 #include <atomic>
 #include <limits>
@@ -47,80 +48,9 @@ std::shared_ptr<const InputSnapshot> Scene::CaptureLayoutGeometrySnapshot()
 
 void Scene::UpdateInputSnapshot()
 {
-    if (!input_snapshot_dirty_) {
-        UpdateRootSurfaceInputSnapshot();
-        return;
+    InputSnapshotWork work(*this);
+    while (!work.Advance(1024, std::chrono::steady_clock::time_point::max())) {
     }
-
-    InputSnapshot snapshot;
-    snapshot.scene = input_scene_id_;
-    snapshot.popup_token = PopupToken();
-    snapshot.tooltip_node = active_tooltip_;
-    snapshot.tooltip_anchor = tooltip_anchor_;
-    snapshot.owner_modal_epoch = owner_modal_epoch_;
-    snapshot.root = root_->id;
-    snapshot.viewport = viewport_;
-    snapshot.nodes.resize(nodes_.size());
-    for (const auto *node : nodes_) {
-        if (!node || node->decorative || node->Content().kind == Kind::Visual) {
-            continue;
-        }
-        bool tooltip = false;
-        for (const auto *parent = node; parent; parent = Parent(*parent)) {
-            tooltip = tooltip || parent->Content().kind == Kind::Tooltip;
-        }
-        if (tooltip) {
-            continue;
-        }
-        auto &item = snapshot.nodes[node->id.index];
-        item.id = node->id;
-        item.parent = node->topology.Parent();
-        item.bounds = node->layout.bounds;
-        item.radius = node->Content().contour_source || node->Content().contour_recipe
-                          ? 0
-                          : node->Content().style.radius;
-        item.contour = node->Content().contour;
-        item.scroll_offset = node->layout.scroll_offset;
-        if (node->Content().kind == Kind::Slider) {
-            item.slider_track = SliderTrack(*node);
-        }
-        item.clip =
-            (IsPopupKind(node->Content().kind) || node->Content().kind == Kind::ScrollView) ||
-            node->Content().style.clip || node->Content().style.overflow == "clip";
-        item.visible = IsVisible(*node);
-        item.enabled = IsEnabled(*node);
-        item.interactive =
-            InOwnerModalScope(*node) &&
-            (!InputAction(*node).empty() ||
-             (node->Content().kind == Kind::InteractionTarget ||
-              (IsPopupKind(node->Content().kind) || node->Content().kind == Kind::ScrollView)));
-        item.action = InputAction(*node);
-        item.gesture = node->Content().gesture;
-        for (const auto &child : Children(*node)) {
-            if (!child->decorative && child->Content().kind != Kind::Visual &&
-                child->Content().kind != Kind::Tooltip) {
-                item.children.push_back(child->id);
-            }
-        }
-    }
-    if (input_snapshot_ && input_snapshot_->popup_token == snapshot.popup_token &&
-        input_snapshot_->tooltip_node == snapshot.tooltip_node &&
-        input_snapshot_->tooltip_anchor == snapshot.tooltip_anchor &&
-        input_snapshot_->owner_modal_epoch == snapshot.owner_modal_epoch &&
-        input_snapshot_->root == snapshot.root && input_snapshot_->viewport == snapshot.viewport &&
-        input_snapshot_->nodes == snapshot.nodes) {
-        input_snapshot_dirty_ = false;
-        UpdateRootSurfaceInputSnapshot();
-        return;
-    }
-
-    if (input_snapshot_version_ == std::numeric_limits<std::uint64_t>::max()) {
-        throw std::overflow_error("Scene input snapshot version exhausted");
-    }
-    snapshot.version = ++input_snapshot_version_;
-    input_snapshot_ = std::make_shared<const InputSnapshot>(std::move(snapshot));
-    input_snapshot_dirty_ = false;
-    UpdateRootSurfaceInputSnapshot();
 }
 
 bool Scene::ApplyInputSnapshot(const std::shared_ptr<const InputSnapshot> &snapshot)

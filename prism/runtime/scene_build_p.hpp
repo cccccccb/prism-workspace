@@ -1,6 +1,7 @@
 #pragma once
 #include "prism/runtime/display_list_builder.hpp"
 #include "prism/runtime/layout_engine.hpp"
+#include "scene_input_work_p.hpp"
 
 namespace prism::runtime {
 struct Scene::BuildPreparation {
@@ -33,6 +34,7 @@ struct Scene::BuildPreparation {
     bool layout_changed{}, separate_surface{}, native_visible{}, failed{};
     contracts::NodeId native_root;
     SceneSnapshot snapshot;
+    std::unique_ptr<InputSnapshotWork> input;
     std::unique_ptr<LayoutWork> layout;
     std::unique_ptr<RenderTreeBuildWork> render;
     std::unique_ptr<DisplayListBuildWork> paint;

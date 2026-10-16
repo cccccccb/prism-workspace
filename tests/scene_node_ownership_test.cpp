@@ -1130,6 +1130,35 @@ void CheckRecordTableIsolation()
     assert(rejected && live.Find(neighbour) == untouched);
 }
 
+void CheckBudgetedInputSnapshot()
+{
+    Scene scene(Root(), Shape);
+    scene.SetViewport({400, 300});
+    (void)scene.Build({1});
+    const auto old = scene.InputGeometry();
+    scene.input_snapshot_dirty_ = true;
+    Scene::InputSnapshotWork unchanged(scene);
+    const auto forever = std::chrono::steady_clock::time_point::max();
+    assert(!unchanged.Advance(0, forever));
+    while (!unchanged.Advance(1, forever)) {
+        assert(scene.InputGeometry() == old);
+    }
+    assert(scene.InputGeometry() == old);
+    scene.EditNode(scene.RootId())->layout.bounds.width += 1;
+    scene.input_snapshot_dirty_ = true;
+    {
+        Scene::InputSnapshotWork cancelled(scene);
+        assert(!cancelled.Advance(1, forever));
+    }
+    assert(scene.InputGeometry() == old && scene.input_snapshot_dirty_);
+    Scene::InputSnapshotWork changed(scene);
+    while (!changed.Advance(1, forever)) {
+        assert(scene.InputGeometry() == old);
+    }
+    assert(scene.InputGeometry() != old);
+    assert(scene.InputGeometry()->version > old->version);
+}
+
 void CheckBudgetedSceneBuild()
 {
     Scene synchronous(Root(), Shape);
@@ -1242,6 +1271,7 @@ void CheckFailedPartialPreparation()
 
 int main()
 {
+    CheckBudgetedInputSnapshot();
     std::cerr << "CheckBudgetedSceneBuild\n";
     CheckBudgetedSceneBuild();
     std::cerr << "CheckBudgetedRetirement\n";

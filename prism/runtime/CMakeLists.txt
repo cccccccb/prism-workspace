@@ -92,6 +92,7 @@ add_library(prism_client_scene STATIC
     scene_contour_recipe.cpp
     scene_input.cpp
     scene_input_snapshot.cpp
+    scene_input_work.cpp
     scene_input_touch.cpp
     scene_input_events.cpp
     scene_gesture.cpp
