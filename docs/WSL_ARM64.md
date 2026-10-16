@@ -6,6 +6,18 @@
 打包和验证副本，保留当前完整构建、SDK、最新验收及历史原始证据。先验证可恢复归档，
 再删重复或已归档的展开产物；维护不触及 Pi 和 Windows 备份。
 
+## 2026-10-16：Build 主链统一原生验证
+
+保留 `0064ba3` 基线；`5e52017`、`2ef897f` 完成可恢复 Paint 发布与 Scene/RenderTree/Painter
+主链接入，`c326475`、`15f2eef` 修正实际回归暴露的测试契约。GCC14 全量 270 ELF，
+Pi 最终 71 功能项 + 3 probe 全通过；首轮失败记录保留。六次最终边界供电均 0x0。
+两轮 2049 节点 Build 的 InputSnapshot 单步约 2.04–2.06ms，Paint 累计约 120ms。
+4096 保留节点对冻结版本的校验/提交 CPU 中位数约153→181ms，累计成本未改善，
+不能宣布性能验收通过或达到硬件瓶颈。下一步限定输入快照与 Paint 累计成本；本轮
+未运行物理呈现/真实输入延迟验证，既有 GPU/native 待办不清零。正式桌面与原冻结 dev
+未替换。详见[主链收尾](HOST_TRANSACTION_ARCHITECTURE.md#build-主链统一验证与收口判定2026-10-16)，
+证据 `/home/ss/build/prism/validation/host-build-closure-20261016`。
+
 ## 2026-10-16：Host事务规模实验与架构决策
 
 保留1846121基线，9c50237只新增CPU原生probe，完整268 ELF中原267 ELF字节不变。
