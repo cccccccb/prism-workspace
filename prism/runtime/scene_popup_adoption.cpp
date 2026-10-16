@@ -28,18 +28,6 @@ bool SamePreparedPlan(const PopupSurfacePlan &a, const PopupSurfacePlan &b)
            a.input_regions == b.input_regions && a.effect_regions == b.effect_regions;
 }
 
-void RemoveInputSubtree(InputSnapshot &snapshot, contracts::NodeId id)
-{
-    const auto *node = snapshot.Find(id);
-    if (!node) {
-        return;
-    }
-    const auto children = node->children;
-    for (auto child : children) {
-        RemoveInputSubtree(snapshot, child);
-    }
-    snapshot.nodes[id.index] = {};
-}
 } // namespace
 
 bool Scene::HasPopupSurfacePresentation() const noexcept
@@ -204,38 +192,4 @@ Scene::HandlePopupSurfaceInput(const contracts::WindowEvent &event,
     return DispatchInput(event, trusted, true);
 }
 
-void Scene::UpdateRootSurfaceInputSnapshot(bool force)
-{
-    if (!input_snapshot_) {
-        return;
-    }
-    const bool detached = HasPopupSurfacePresentation();
-    if (!force && !detached && !root_surface_input_snapshot_) {
-        root_surface_input_source_ = input_snapshot_;
-        return;
-    }
-    if (!force && root_surface_input_source_ == input_snapshot_ &&
-        static_cast<bool>(root_surface_input_snapshot_) == detached) {
-        return;
-    }
-    if (input_snapshot_version_ == std::numeric_limits<std::uint64_t>::max()) {
-        throw std::overflow_error("Scene input snapshot version exhausted");
-    }
-
-    auto snapshot = *input_snapshot_;
-    snapshot.version = ++input_snapshot_version_;
-    if (detached) {
-        const auto child_root = NativeSurfaceRoot();
-        const auto *child = snapshot.Find(child_root);
-        if (child && child->parent) {
-            std::erase(snapshot.nodes[child->parent.index].children, child_root);
-        }
-        RemoveInputSubtree(snapshot, child_root);
-        root_surface_input_snapshot_ = std::make_shared<const InputSnapshot>(std::move(snapshot));
-    } else {
-        input_snapshot_ = std::make_shared<const InputSnapshot>(std::move(snapshot));
-        root_surface_input_snapshot_.reset();
-    }
-    root_surface_input_source_ = input_snapshot_;
-}
 } // namespace prism::runtime

@@ -93,6 +93,7 @@ add_library(prism_client_scene STATIC
     scene_input.cpp
     scene_input_snapshot.cpp
     scene_input_work.cpp
+    scene_root_input_work.cpp
     scene_input_touch.cpp
     scene_input_events.cpp
     scene_gesture.cpp

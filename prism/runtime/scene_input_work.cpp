@@ -2,8 +2,18 @@
 #include "scene_p.hpp"
 #include <limits>
 #include <stdexcept>
+#include <tuple>
 
 namespace prism::runtime {
+namespace {
+auto Fields(const InputSnapshotNode &node)
+{
+    return std::tie(node.id, node.parent, node.bounds, node.radius, node.contour,
+                    node.scroll_offset, node.slider_track, node.clip, node.visible, node.enabled,
+                    node.interactive, node.action, node.gesture);
+}
+} // namespace
+
 Scene::InputSnapshotWork::InputSnapshotWork(Scene &owner)
     : scene(owner), previous(owner.input_snapshot_), dirty(owner.input_snapshot_dirty_)
 {
@@ -31,6 +41,19 @@ bool Scene::InputSnapshotWork::Advance(std::size_t budget,
                                        std::chrono::steady_clock::time_point deadline)
 {
     while (phase != Phase::Done && budget && std::chrono::steady_clock::now() < deadline) {
+        if (phase == Phase::Root) {
+            const auto before = root->completed;
+            const bool ready = root->Advance(budget, deadline);
+            const auto used = root->completed - before;
+            completed += used;
+            budget -= used;
+            if (!ready) {
+                return false;
+            }
+            scene.input_snapshot_dirty_ = false;
+            phase = Phase::Done;
+            continue;
+        }
         Step();
         --budget;
         ++completed;
@@ -89,13 +112,20 @@ void Scene::InputSnapshotWork::Step()
             const auto *child = children[child_cursor++];
             if (!child->decorative && child->Content().kind != Kind::Visual &&
                 child->Content().kind != Kind::Tooltip) {
-                snapshot.nodes.back().children.push_back(child->id);
+                auto &edges = snapshot.nodes.back().children;
+                if (!changed && (edges.size() >= previous->nodes[cursor].children.size() ||
+                                 previous->nodes[cursor].children[edges.size()] != child->id)) {
+                    changed = true;
+                }
+                edges.push_back(child->id);
             }
         } else {
             phase = Phase::Compare;
         }
     } else if (phase == Phase::Compare) {
-        if (!changed && snapshot.nodes.back() != previous->nodes[cursor]) {
+        if (!changed &&
+            (Fields(snapshot.nodes.back()) != Fields(previous->nodes[cursor]) ||
+             snapshot.nodes.back().children.size() != previous->nodes[cursor].children.size())) {
             changed = true;
         }
         ++cursor;
@@ -107,16 +137,16 @@ void Scene::InputSnapshotWork::Step()
             phase = Phase::Publish;
         }
     } else if (phase == Phase::Publish) {
+        std::shared_ptr<const InputSnapshot> pending;
         if (dirty && changed) {
             if (scene.input_snapshot_version_ == std::numeric_limits<std::uint64_t>::max()) {
                 throw std::overflow_error("Scene input snapshot version exhausted");
             }
             snapshot.version = ++scene.input_snapshot_version_;
-            scene.input_snapshot_ = std::make_shared<const InputSnapshot>(std::move(snapshot));
+            pending = std::make_shared<const InputSnapshot>(std::move(snapshot));
         }
-        scene.input_snapshot_dirty_ = false;
-        scene.UpdateRootSurfaceInputSnapshot();
-        phase = Phase::Done;
+        root = std::make_unique<RootInputSnapshotWork>(scene, false, std::move(pending));
+        phase = Phase::Root;
     }
 }
 } // namespace prism::runtime

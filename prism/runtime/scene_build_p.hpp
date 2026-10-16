@@ -31,7 +31,7 @@ struct Scene::BuildPreparation {
     Phase phase{Phase::Start};
     std::size_t cursor{};
     contracts::WindowId window;
-    bool layout_changed{}, separate_surface{}, native_visible{}, failed{};
+    bool input_only{}, layout_changed{}, separate_surface{}, native_visible{}, failed{};
     contracts::NodeId native_root;
     SceneSnapshot snapshot;
     std::unique_ptr<InputSnapshotWork> input;

@@ -47,7 +47,7 @@ std::size_t Scene::AdvanceBuild(std::size_t budget, std::chrono::steady_clock::t
                 if (!ready) {
                     break;
                 }
-                work.Next(Phase::ScrollOffsets);
+                work.Next(work.input_only ? Phase::Done : Phase::ScrollOffsets);
             } else if (work.phase == Phase::Layout) {
                 const auto before = work.layout->CompletedWork();
                 const bool ready = work.layout->Advance(shaper_, budget - completed, deadline);
@@ -104,8 +104,8 @@ void Scene::StepBuild()
         }
         input_snapshot_dirty_ = input_snapshot_dirty_ || hit_geometry_dirty_;
         if (!Has(dirty_, Dirty::Layout) && !Has(dirty_, Dirty::Paint)) {
-            UpdateInputSnapshot();
-            work.Next(Phase::Done);
+            work.input_only = true;
+            work.Next(Phase::InputSnapshot);
             break;
         }
         if (hit_geometry_dirty_) {
