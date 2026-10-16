@@ -44,6 +44,11 @@ public:
         }
     }
 
+    bool SharesRecordWith(const NodeTopology &other) const noexcept
+    {
+        return data_ == other.data_;
+    }
+
     void Swap(NodeTopology &other) noexcept
     {
         data_.swap(other.data_);

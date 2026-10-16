@@ -370,8 +370,10 @@ private:
     void PrepareContentPublication(const std::vector<std::pair<Node *, Node *>> &);
     void CommitValues(const std::vector<std::pair<Node *, Node *>> &) noexcept;
     void CollectNodes(const Node &, std::vector<const Node *> &) const;
-    void CollectMountPairs(Node &, Scene &, Node &, const std::set<std::string> &,
-                           std::vector<std::pair<Node *, Node *>> &);
+    using RegionPairs = std::vector<std::pair<Node *, const Node *>>;
+    void CollectMountPairs(Node &, const Scene &, const Node &, const std::set<std::string> &,
+                           RegionPairs &);
+    std::vector<std::pair<Node *, Node *>> PrepareRegionPublication(Scene &, RegionPairs &);
     Blueprint CurrentBlueprint(const Node &) const;
     Blueprint BuildRegionBlueprint(std::span<const RegionUpdate>, bool replacement) const;
     const Node *ProjectRegionNode(const Node &, Scene &, std::size_t depth, bool writable) const;

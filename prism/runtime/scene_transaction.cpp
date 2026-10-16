@@ -104,9 +104,8 @@ void Scene::CollectPairs(Node &live, Scene &target, Node &candidate,
     }
 }
 
-void Scene::CollectMountPairs(Node &live, Scene &target, Node &candidate,
-                              const std::set<std::string> &updates,
-                              std::vector<std::pair<Node *, Node *>> &pairs)
+void Scene::CollectMountPairs(Node &live, const Scene &target, const Node &candidate,
+                              const std::set<std::string> &updates, RegionPairs &pairs)
 {
     pairs.emplace_back(&live, &candidate);
     if (updates.contains(live.Content().region)) {
@@ -116,9 +115,42 @@ void Scene::CollectMountPairs(Node &live, Scene &target, Node &candidate,
         throw std::invalid_argument("Candidate topology differs outside region");
     }
     for (std::size_t i = 0; i < Children(live).size(); ++i) {
-        CollectMountPairs(*MutableChildren(live)[i], target, *target.MutableChildren(candidate)[i],
+        CollectMountPairs(*MutableChildren(live)[i], target, *target.Children(candidate)[i],
                           updates, pairs);
     }
+}
+
+std::vector<std::pair<Scene::Node *, Scene::Node *>>
+Scene::PrepareRegionPublication(Scene &candidate, RegionPairs &pairs)
+{
+    std::vector<std::pair<Node *, Node *>> changed;
+    for (auto &[live, projected] : pairs) {
+        // Binding/layout validation can promote a read projection. Resolve the
+        // current candidate by identity rather than retaining its old address.
+        projected = candidate.Find(projected->id);
+        if (!projected || live->id != projected->id ||
+            node_owners_.at(live->id.index).get() != live) {
+            throw std::logic_error("Retained region identity changed");
+        }
+        const auto *owned = candidate.node_owners_.at(projected->id.index).get();
+        const auto *stored = owned                   ? owned
+                             : candidate.node_views_ ? candidate.node_views_->Find(projected->id)
+                                                     : nullptr;
+        if (stored != projected) {
+            throw std::logic_error("Retained region storage changed");
+        }
+        if (&live->Content() == &projected->Content() && live->layout.SameAs(projected->layout) &&
+            live->topology.SharesRecordWith(projected->topology) &&
+            live->runtime.popup_token == projected->runtime.popup_token &&
+            live->runtime.popup_anchor == projected->runtime.popup_anchor) {
+            continue;
+        }
+        auto *editable = candidate.EditNode(projected->id);
+        changed.emplace_back(live, editable);
+        projected = editable;
+    }
+    PrepareContentPublication(changed);
+    return changed;
 }
 
 void Scene::CollectNodes(const Node &node, std::vector<const Node *> &nodes) const
@@ -329,7 +361,7 @@ bool Scene::CommitRegions(PreparedRegionTransaction &prepared, const BindingValu
         for (const auto &update : updates) {
             names.insert(update.region);
         }
-        std::vector<std::pair<Node *, Node *>> pairs;
+        RegionPairs pairs;
         CollectMountPairs(*root_, candidate, *candidate.root_, names, pairs);
         for (const auto &[live, prepared] : pairs) {
             // These live values can change without staling the transaction.
@@ -344,11 +376,12 @@ bool Scene::CommitRegions(PreparedRegionTransaction &prepared, const BindingValu
                 candidate.Invalidate(Dirty::Layout | Dirty::Paint);
                 candidate.hit_geometry_dirty_ = true;
                 candidate.input_dirty_ = true;
-                prepared->runtime.popup_token = live->runtime.popup_token;
-                prepared->runtime.popup_anchor = live->runtime.popup_anchor;
-                prepared->layout.scroll_offset = live->layout.scroll_offset;
+                auto *editable = candidate.EditNode(prepared->id);
+                editable->runtime.popup_token = live->runtime.popup_token;
+                editable->runtime.popup_anchor = live->runtime.popup_anchor;
+                editable->layout.scroll_offset = live->layout.scroll_offset;
                 if (image_changed) {
-                    auto &changed = prepared->EditContent();
+                    auto &changed = editable->EditContent();
                     changed.intrinsic_size = live->Content().intrinsic_size;
                     changed.image_ready = live->Content().image_ready;
                 }
@@ -357,12 +390,6 @@ bool Scene::CommitRegions(PreparedRegionTransaction &prepared, const BindingValu
         {
             const PreparedRegionTransaction::ShapingScope scope(prepared, *this);
             ValidateCandidate(candidate, values);
-        }
-        for (const auto &[live, projected] : pairs) {
-            if (live->id != projected->id || node_owners_.at(live->id.index).get() != live ||
-                candidate.node_owners_.at(projected->id.index).get() != projected) {
-                throw std::logic_error("Retained region identity changed");
-            }
         }
         std::vector<const Node *> added;
         std::vector<std::pair<Node *, Node *>> replacements;
@@ -382,7 +409,7 @@ bool Scene::CommitRegions(PreparedRegionTransaction &prepared, const BindingValu
                 candidate.CollectNodes(*child, added);
             }
         }
-        PrepareContentPublication(pairs);
+        const auto changed = PrepareRegionPublication(candidate, pairs);
         for (const auto *node : added) {
             node_records_->Reserve(node->id);
         }
@@ -396,10 +423,12 @@ bool Scene::CommitRegions(PreparedRegionTransaction &prepared, const BindingValu
         // Preparation already validated uniqueness and built the final identity
         // indices. Retained nodes keep their IDs when their live addresses win;
         // added nodes keep theirs when ownership moves out of the candidate.
+        // Unchanged read projections need no writable owner: swapping an empty
+        // candidate slot transfers the existing live owner just as directly.
         // Index publication needs no rebuilding or node-table allocation. The
         // subsequent interaction reconciliation still runs on the owner thread.
-        CommitValues(pairs);
-        ReconcileCommittedAnimations(pairs);
+        CommitValues(changed);
+        ReconcileCommittedAnimations(changed);
         for (const auto *node : added) {
             node_records_->PublishPrepared(node->id, *candidate.node_records_, node->id);
             candidate.EditNode(node->id)->RebindRecords(*node_records_);

@@ -125,6 +125,89 @@ void CheckDemandDrivenNodes()
     assert(view.Find(retained)->Content().region == "retained");
 }
 
+void CheckReadOnlyPublicationPlan()
+{
+    auto blueprint = Root();
+    blueprint.children.front().children.resize(96);
+    Scene scene(std::move(blueprint), Shape);
+    const auto retained = scene.RegionId("retained");
+    const auto *live = scene.Find(retained);
+    const auto revision = live->revision;
+    const RegionUpdate update{"slot", Box("payload")};
+    auto prepared = tests::PrepareReadyForTest(scene, std::span(&update, 1), {}, true);
+    auto &candidate = *prepared->candidate_;
+    Scene::RegionPairs pairs;
+    scene.CollectMountPairs(*scene.root_, candidate, *candidate.root_, {"slot"}, pairs);
+    assert(pairs.size() == 99 && WritableNodes(candidate) == 3);
+    const auto changes = scene.PrepareRegionPublication(candidate, pairs);
+    assert(changes.size() == 1 && changes.front().first->id == scene.RegionId("slot"));
+    assert(WritableNodes(candidate) == 3 && !candidate.node_owners_[retained.index]);
+
+    assert(scene.CommitRegions(*prepared, {}));
+    CheckStorage(scene);
+    assert(scene.Find(retained) == live && live->revision == revision);
+    assert(scene.RegionId("payload"));
+}
+
+void CheckPublicationRefreshesPromotedViews()
+{
+    auto blueprint = Root();
+    blueprint.children.front().children.resize(4);
+    Scene scene(std::move(blueprint), Shape);
+    const auto retained = scene.RegionId("retained");
+    const auto text = scene.Children(*scene.Find(retained))[0]->id;
+    const auto geometry = scene.Children(*scene.Find(retained))[1]->id;
+    const auto shaping = scene.Children(*scene.Find(retained))[2]->id;
+    const auto untouched = scene.Children(*scene.Find(retained))[3]->id;
+    const RegionUpdate update{"slot", Box("payload")};
+    auto prepared = tests::PrepareReadyForTest(scene, std::span(&update, 1), {}, true);
+    auto &candidate = *prepared->candidate_;
+    Scene::RegionPairs pairs;
+    scene.CollectMountPairs(*scene.root_, candidate, *candidate.root_, {"slot"}, pairs);
+    const auto *old_text = candidate.Find(text);
+    const auto *old_geometry = candidate.Find(geometry);
+    const auto revision = scene.Find(untouched)->revision;
+
+    // Model the writes performed by binding/layout validation after pairing.
+    auto *changed_text = candidate.EditNode(text);
+    changed_text->EditContent().style.width = 150;
+    auto *changed_geometry = candidate.EditNode(geometry);
+    changed_geometry->layout.bounds.width = 17;
+    candidate.EditNode(shaping)->layout.SetShape(Shape("prepared", 12));
+    assert(old_geometry->layout.bounds.width == 0);
+    assert(changed_text != old_text && changed_geometry != old_geometry);
+    const auto changes = scene.PrepareRegionPublication(candidate, pairs);
+    assert(changes.size() == 4 && WritableNodes(candidate) == 6);
+    assert(!candidate.node_owners_[untouched.index]);
+    for (const auto &[source, projected] : pairs) {
+        assert(projected == candidate.Find(source->id));
+    }
+
+    assert(scene.CommitRegions(*prepared, {}));
+    CheckStorage(scene);
+    assert(scene.Find(text)->Content().style.width == 150);
+    assert(scene.Find(geometry)->layout.bounds.width == 17);
+    assert(scene.Find(shaping)->layout.Shape().width == Shape("prepared", 12).width);
+    assert(scene.Find(untouched)->revision == revision);
+}
+
+void CheckBindingPromotionDuringCommit()
+{
+    auto blueprint = Root();
+    blueprint.children.front().bindings = {{"retained_width", DslProperty::Width}};
+    Scene scene(std::move(blueprint), Shape);
+    const auto retained = scene.RegionId("retained");
+    const auto *live = scene.Find(retained);
+    const auto revision = live->revision;
+    const RegionUpdate update{"slot", Box("payload")};
+    auto prepared = tests::PrepareReadyForTest(scene, std::span(&update, 1), {}, true);
+    assert(!prepared->candidate_->node_owners_[retained.index]);
+    assert(scene.CommitRegions(*prepared, {{"retained_width", 175.0}}));
+    CheckStorage(scene);
+    assert(scene.Find(retained) == live);
+    assert(live->Content().style.width == 175 && live->revision == revision + 1);
+}
+
 void CheckTopologySnapshots()
 {
     NodeTopology frozen;
@@ -474,6 +557,9 @@ int main()
     CheckContentLifetime();
     CheckRecordTableIsolation();
     CheckDemandDrivenNodes();
+    CheckReadOnlyPublicationPlan();
+    CheckPublicationRefreshesPromotedViews();
+    CheckBindingPromotionDuringCommit();
     CheckIndependentLifetime();
     CheckPublicationAndCancellation();
     CheckFailedPartialPreparation();
