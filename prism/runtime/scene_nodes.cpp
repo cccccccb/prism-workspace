@@ -106,7 +106,7 @@ std::unique_ptr<Scene::Node> Scene::MakeShallowNode(Blueprint blueprint, std::si
     node->region = std::move(blueprint.region);
     node->region_mounted = blueprint.region_mounted;
     if (!node->region.empty()) {
-        if (node->kind != Kind::Box || !regions_.emplace(node->region, raw).second) {
+        if (node->kind != Kind::Box || !regions_.emplace(node->region, node->id).second) {
             throw std::invalid_argument("Invalid or duplicate region wrapper");
         }
     }
@@ -185,7 +185,7 @@ std::unique_ptr<Scene::Node> Scene::MakeShallowNode(Blueprint blueprint, std::si
             !(node->descriptor->allowed_properties & PropertyBit(binding.target))) {
             throw std::invalid_argument("Invalid Blueprint binding");
         }
-        bindings_[binding.name].push_back({raw, binding.target});
+        bindings_[binding.name].push_back({node->id, binding.target});
         node->explicit_properties.insert(binding.target);
     }
     descriptor->bindings = std::move(blueprint.bindings);

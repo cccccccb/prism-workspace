@@ -556,10 +556,10 @@ private:
     std::size_t node_count_{};
     // One namespace for all candidates of this Scene. Aborts never return epochs.
     std::uint64_t next_region_generation_{2};
-    std::unordered_map<std::string, Node *> regions_;
+    std::unordered_map<std::string, contracts::NodeId> regions_;
 
     struct BindingTarget {
-        Node *node;
+        contracts::NodeId node;
         DslProperty property;
     };
 

@@ -393,7 +393,7 @@ std::optional<std::string> Scene::FocusedAction() const
 bool Scene::IsNodeInRegion(contracts::NodeId node, std::string_view region) const
 {
     const auto found = regions_.find(std::string(region));
-    return found != regions_.end() && DescendantOf(Find(node), *found->second);
+    return found != regions_.end() && DescendantOf(Find(node), *Find(found->second));
 }
 
 bool Scene::HasFocusInRegion(std::string_view region) const
@@ -403,7 +403,7 @@ bool Scene::HasFocusInRegion(std::string_view region) const
         return false;
     }
     for (const auto &focus : input_state_->focus) {
-        if (DescendantOf(Find(focus.node), *found->second)) {
+        if (DescendantOf(Find(focus.node), *Find(found->second))) {
             return true;
         }
     }

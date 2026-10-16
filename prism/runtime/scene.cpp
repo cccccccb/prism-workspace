@@ -113,9 +113,13 @@ bool Scene::AcceptsBinding(std::string_view name, const PropertyValue &value) co
         return HasModel(name);
     }
     for (const auto &target : it->second) {
-        const auto *property = NodeProperty(*target.node, target.property);
+        const auto *node = Find(target.node);
+        if (!node) {
+            return false;
+        }
+        const auto *property = NodeProperty(*node, target.property);
         if (!property || !(property->sources & SourceBit(ValueSource::Model)) ||
-            !CanSetNodeProperty(*target.node, target.property, value)) {
+            !CanSetNodeProperty(*node, target.property, value)) {
             return false;
         }
     }
@@ -142,7 +146,7 @@ bool Scene::SetBinding(std::string_view name, PropertyValue value)
     }
     const auto now = AnimationNowNs();
     for (const auto &target : it->second) {
-        changed = SetPropertyAt(target.node->id, target.property, value, now) || changed;
+        changed = SetPropertyAt(target.node, target.property, value, now) || changed;
     }
     return changed;
 }

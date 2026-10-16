@@ -34,11 +34,11 @@ std::unique_ptr<Scene::Node> Scene::CopyRegionNode(const Node &source, Scene &ca
     }
     candidate.nodes_[node->id.index] = node.get();
     ++candidate.node_count_;
-    if (!node->region.empty() && !candidate.regions_.emplace(node->region, node.get()).second) {
+    if (!node->region.empty() && !candidate.regions_.emplace(node->region, node->id).second) {
         throw std::invalid_argument("Duplicate region in preparation");
     }
     for (const auto &binding : node->descriptor->bindings) {
-        candidate.bindings_[binding.name].push_back({node.get(), binding.target});
+        candidate.bindings_[binding.name].push_back({node->id, binding.target});
     }
     Blueprint model;
     model.model_contract = node->descriptor->model_contract;
@@ -58,12 +58,13 @@ Scene::PrepareRegions(std::span<const RegionUpdate> updates, const BindingValues
     for (const auto &update : updates) {
         const auto found = regions_.find(update.region);
         if (update.region.empty() || !names.insert(update.region).second ||
-            found == regions_.end() || (found->second->region_mounted && !replacement)) {
+            found == regions_.end() || (Find(found->second)->region_mounted && !replacement)) {
             throw std::invalid_argument("Unknown, duplicate or mounted region");
         }
     }
     for (const auto &update : updates) {
-        for (const auto *node = regions_.at(update.region)->parent; node; node = node->parent) {
+        for (const auto *node = Find(regions_.at(update.region))->parent; node;
+             node = node->parent) {
             if (names.contains(node->region)) {
                 throw std::invalid_argument("Overlapping region transaction");
             }
@@ -90,7 +91,7 @@ Scene::PrepareRegions(std::span<const RegionUpdate> updates, const BindingValues
     }
     std::vector<Node *> removed;
     for (const auto &name : names) {
-        for (const auto &child : regions_.at(name)->children) {
+        for (const auto &child : Find(regions_.at(name))->children) {
             CollectNodes(*child, removed);
         }
     }

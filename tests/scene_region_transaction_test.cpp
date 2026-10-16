@@ -211,6 +211,59 @@ void CheckStableMount()
     assert(scene->Bounds(first_action).width == 39 && scene->RegionMounted("first"));
 }
 
+// Retained nodes have different addresses in a candidate. Published indices must
+// resolve them in the live scene, and must stop resolving a removed generation
+// when its slot is reused by another region subtree.
+void CheckPublishedIdentityIndices()
+{
+    auto layout = Layout();
+    layout.children.front().bindings.push_back({"shared_width", DslProperty::Width});
+    Scene scene(std::move(layout), Shape);
+    scene.SetViewport({300, 200});
+    const contracts::NodeId retained{1, 1};
+    contracts::NodeId previous;
+    for (int iteration = 0; iteration < 4; ++iteration) {
+        auto content = Slot("nested", "nested-action");
+        content.bindings.push_back({"shared_width", DslProperty::Width});
+        content.bindings.push_back(
+            {iteration % 2 ? "odd_width" : "even_width", DslProperty::Width});
+        const RegionUpdate update{"first", std::move(content)};
+        auto prepared = prism::tests::PrepareReadyForTest(scene, std::span(&update, 1), {}, true);
+        const auto nested = prepared->RegionId("nested");
+        assert(nested);
+        if (previous) {
+            assert(nested.index == previous.index && nested != previous);
+        }
+        // A rejected projection must leave both index sets usable for retry.
+        assert(!scene.CommitRegions(*prepared, {{"shared_width", std::string("invalid")}}));
+        assert(prepared->RegionId("nested") == nested);
+        assert(scene.RegionId("nested") == previous);
+        assert(scene.CommitRegions(*prepared, {}));
+        prepared.reset();
+
+        assert(scene.RegionId("nested") == nested);
+        assert(scene.IsNodeInRegion(nested, "first"));
+        assert(scene.SetBinding("shared_width", 61.0 + iteration));
+        assert(scene.AcceptsBinding(iteration % 2 ? "odd_width" : "even_width", 70.0));
+        assert(!scene.AcceptsBinding(iteration % 2 ? "even_width" : "odd_width", 70.0));
+        Build(scene);
+        assert(scene.Bounds(retained).width == 61.0 + iteration);
+        assert(scene.Bounds(nested).width == 61.0 + iteration);
+        if (previous) {
+            assert(!scene.IsNodeInRegion(previous, "first"));
+            assert(!scene.SetProperty(previous, DslProperty::Width, 99.0));
+        }
+        previous = nested;
+    }
+    const RegionUpdate remove{"first", Action("plain")};
+    assert(prism::tests::ReplaceRegionsForTest(scene, std::span(&remove, 1), {}));
+    assert(!scene.RegionId("nested"));
+    assert(!scene.AcceptsBinding("odd_width", 70.0));
+    assert(scene.SetBinding("shared_width", 80.0));
+    Build(scene);
+    assert(scene.Bounds(retained).width == 80.0);
+}
+
 void CheckRollback()
 {
     Scene scene(Layout(), Shape);
@@ -646,6 +699,7 @@ int main()
 {
     CheckConstruction();
     CheckStableMount();
+    CheckPublishedIdentityIndices();
     CheckRollback();
     CheckLatestStateAndTheme();
     CheckBatchOrderAndDetached();

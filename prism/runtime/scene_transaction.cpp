@@ -53,13 +53,13 @@ bool Failure(std::string *diagnostic, const std::exception &error)
 contracts::NodeId Scene::RegionId(std::string_view region) const
 {
     const auto found = regions_.find(std::string(region));
-    return found == regions_.end() ? contracts::NodeId{} : found->second->id;
+    return found == regions_.end() ? contracts::NodeId{} : found->second;
 }
 
 bool Scene::RegionMounted(std::string_view region) const
 {
     const auto found = regions_.find(std::string(region));
-    return found != regions_.end() && found->second->region_mounted;
+    return found != regions_.end() && Find(found->second)->region_mounted;
 }
 
 Blueprint Scene::RegionBlueprint(std::span<const RegionUpdate> updates) const
@@ -76,7 +76,7 @@ Blueprint Scene::BuildRegionBlueprint(std::span<const RegionUpdate> updates, boo
     for (const auto &update : updates) {
         const auto found = regions_.find(update.region);
         if (update.region.empty() || !names.insert(update.region).second ||
-            found == regions_.end() || (found->second->region_mounted && !replacement)) {
+            found == regions_.end() || (Find(found->second)->region_mounted && !replacement)) {
             throw std::invalid_argument("Unknown, duplicate or already mounted region");
         }
     }
@@ -365,23 +365,21 @@ bool Scene::CommitRegions(PreparedRegionTransaction &prepared, const BindingValu
             const PreparedRegionTransaction::ShapingScope scope(prepared, *this);
             ValidateCandidate(candidate, values);
         }
-        auto next_nodes = candidate.nodes_;
         for (const auto &[live, projected] : pairs) {
             if (live->id != projected->id) {
                 throw std::logic_error("Retained region identity changed");
             }
-            next_nodes[live->id.index] = live;
         }
         std::vector<Node *> added;
         std::vector<std::pair<Node *, Node *>> replacements;
         std::vector<Node *> removed;
         bool replaces_owner_modal = false;
         for (const auto &name : names) {
-            auto *live = regions_.at(name);
+            auto *live = Find(regions_.at(name));
             if (owner_modal_ && DescendantOf(Find(owner_modal_->root), *live)) {
                 replaces_owner_modal = true;
             }
-            auto *prepared = candidate.regions_.at(name);
+            auto *prepared = candidate.Find(candidate.regions_.at(name));
             replacements.emplace_back(live, prepared);
             for (auto &child : live->children) {
                 CollectNodes(*child, removed);
@@ -390,21 +388,11 @@ bool Scene::CommitRegions(PreparedRegionTransaction &prepared, const BindingValu
                 CollectNodes(*child, added);
             }
         }
-        std::unordered_map<std::string, std::vector<BindingTarget>> next_bindings;
-        std::unordered_map<std::string, Node *> next_regions;
-        for (auto *node : next_nodes) {
-            if (!node) {
-                continue;
-            }
-            for (const auto &binding : node->descriptor->bindings) {
-                next_bindings[binding.name].push_back({node, binding.target});
-            }
-            if (!node->region.empty() && !next_regions.emplace(node->region, node).second) {
-                throw std::invalid_argument("Duplicate mounted region");
-            }
-        }
-        // Every allocation, projection and whole-scene validation has completed.
-        // These moves preserve retained node addresses and cannot fail.
+        // Preparation already validated uniqueness and built the final identity
+        // indices. Retained nodes keep their IDs when their live addresses win;
+        // added nodes keep theirs when ownership moves out of the candidate.
+        // Index publication needs no rebuilding or node-table allocation. The
+        // subsequent interaction reconciliation still runs on the owner thread.
         CommitValues(pairs);
         ReconcileCommittedAnimations(pairs);
         for (auto &[live, prepared] : replacements) {
@@ -413,16 +401,19 @@ bool Scene::CommitRegions(PreparedRegionTransaction &prepared, const BindingValu
                 child->parent = live;
             }
         }
-        nodes_.swap(next_nodes);
+        for (const auto &[live, projected] : pairs) {
+            candidate.nodes_[live->id.index] = live;
+        }
+        nodes_.swap(candidate.nodes_);
         node_count_ = candidate.node_count_;
         BindInteractionTree(*root_, nullptr, false);
         DropAnimationsForNodes(removed);
         CancelHiddenAnimations();
-        bindings_.swap(next_bindings);
+        bindings_.swap(candidate.bindings_);
         model_contracts_.swap(candidate.model_contracts_);
         model_slots_.swap(candidate.model_slots_);
         model_values_.swap(candidate.model_values_);
-        regions_.swap(next_regions);
+        regions_.swap(candidate.regions_);
         if (replaces_owner_modal) {
             FinishOwnerModal(OwnerModalCloseReason::Unavailable);
         }
