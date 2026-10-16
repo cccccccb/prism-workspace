@@ -45,7 +45,7 @@ InteractionState Scene::State(contracts::NodeId id) const
 {
     const auto *node = Find(id);
     if (node) {
-        auto state = node->interaction;
+        auto state = node->runtime.interaction;
         state.enabled = IsEnabled(*node);
         state.selected = Selected(*node);
         return state;
@@ -70,10 +70,10 @@ bool Scene::SetEnabled(contracts::NodeId id, bool enabled)
     ++transaction_revision_;
 
     for (auto *current : nodes_) {
-        if (!current || current->interaction.enabled == IsEnabled(*current)) {
+        if (!current || current->runtime.interaction.enabled == IsEnabled(*current)) {
             continue;
         }
-        current->interaction.enabled = IsEnabled(*current);
+        current->runtime.interaction.enabled = IsEnabled(*current);
         ++current->revision;
     }
     RefreshInputGeometry();
@@ -174,15 +174,15 @@ bool Scene::RefreshInputStates() noexcept
             state.dragging = state.dragging || (touch.captured == id && IsDragging(touch.gesture));
             state.pressed = state.pressed || (touch.captured == id && touch.inside);
         }
-        if (node->interaction != state) {
-            node->interaction = state;
+        if (node->runtime.interaction != state) {
+            node->runtime.interaction = state;
             ++node->revision;
             changed = true;
         }
     }
     std::erase_if(targets, [this](contracts::NodeId id) {
         const auto *node = Find(id);
-        return !node || !HasState(node->interaction);
+        return !node || !HasState(node->runtime.interaction);
     });
     if (changed) {
         state_styles_dirty_ = true;

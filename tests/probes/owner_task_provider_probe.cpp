@@ -1153,8 +1153,9 @@ void FilenameDiagnostic(Owner &owner, prism::contracts::NodeId editor, std::stri
         std::cerr << " projection=\"" << app.owner_file_view->filename << '"';
     }
     if (node) {
-        std::cerr << " editor=\"" << node->editor.Text() << "\" node_text=\"" << node->text
-                  << "\" cursor=" << node->editor.Cursor() << " anchor=" << node->editor.Anchor()
+        std::cerr << " editor=\"" << node->runtime.editor.Text() << "\" node_text=\"" << node->text
+                  << "\" cursor=" << node->runtime.editor.Cursor()
+                  << " anchor=" << node->runtime.editor.Anchor()
                   << " focused=" << app.scene->State(editor).focused;
     }
     std::cerr << " processed_window_sequence=" << app.last_processed_window_sequence << '\n';
@@ -1205,8 +1206,9 @@ void NativeFilename(Group &group, Owner &owner, Input &input, std::string_view n
         if (active && active->identity == identity && owner.Ready() && node &&
             NativeEditorFocused(scene, editor, pointer_source) &&
             node->action == prism::runtime::kOwnerFileNameAction &&
-            std::min(node->editor.Cursor(), node->editor.Anchor()) == 0 &&
-            std::max(node->editor.Cursor(), node->editor.Anchor()) == node->editor.Text().size()) {
+            std::min(node->runtime.editor.Cursor(), node->runtime.editor.Anchor()) == 0 &&
+            std::max(node->runtime.editor.Cursor(), node->runtime.editor.Anchor()) ==
+                node->runtime.editor.Text().size()) {
             break;
         }
         group.CheckDeadline(selection_deadline, "Native Ctrl+A never selected the filename text");

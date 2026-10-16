@@ -5,6 +5,7 @@
 #include <memory>
 #include <set>
 #include <utility>
+#include <vector>
 
 namespace prism::runtime {
 // Copies share read-only authored values. Mutation is confined to these methods;

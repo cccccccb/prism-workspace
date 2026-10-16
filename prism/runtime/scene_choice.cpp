@@ -18,8 +18,8 @@ std::string_view Scene::InputAction(const Node &node) const
 
 std::uint64_t Scene::ControlRevision(const Node &node) const
 {
-    return IsChoiceOption(node.kind) && node.parent ? node.parent->control_revision
-                                                    : node.control_revision;
+    return IsChoiceOption(node.kind) && node.parent ? node.parent->runtime.control_revision
+                                                    : node.runtime.control_revision;
 }
 
 bool Scene::Selected(const Node &node) const

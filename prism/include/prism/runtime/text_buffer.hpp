@@ -33,6 +33,8 @@ public:
     }
 
     std::string Selection() const;
+    // Candidate rendering needs the current view, never the live undo/redo history.
+    TextBuffer ProjectVisualState() const;
     double scroll_x{}, scroll_y{};
     bool reveal{true};
 

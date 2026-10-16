@@ -75,22 +75,22 @@ std::optional<ControlEdit> Scene::CommitControl(const Activation &activation)
         }
         before = owner->selected_key;
         proposed = node->option_key;
-        if (!owner->control_session) {
+        if (!owner->runtime.control_session) {
             ChoiceDomain domain;
             for (const auto &option : owner->children) {
                 domain.keys.push_back(option->option_key);
             }
-            owner->control_session = std::make_unique<ControlValueSession>(
-                std::move(domain), before, owner->control_revision);
+            owner->runtime.control_session = std::make_unique<ControlValueSession>(
+                std::move(domain), before, owner->runtime.control_revision);
         }
-    } else if (!owner->control_session) {
-        owner->control_session =
-            std::make_unique<ControlValueSession>(BooleanDomain{}, before, owner->control_revision);
+    } else if (!owner->runtime.control_session) {
+        owner->runtime.control_session = std::make_unique<ControlValueSession>(
+            BooleanDomain{}, before, owner->runtime.control_revision);
     }
 
-    owner->control_session->Synchronize(before, owner->control_revision);
-    const auto interaction = owner->control_session->Begin();
-    auto event = owner->control_session->Commit(interaction, std::move(proposed));
+    owner->runtime.control_session->Synchronize(before, owner->runtime.control_revision);
+    const auto interaction = owner->runtime.control_session->Begin();
+    auto event = owner->runtime.control_session->Commit(interaction, std::move(proposed));
     return ControlEdit{node->id, std::string(InputAction(*node)), std::move(*event)};
 }
 } // namespace prism::runtime

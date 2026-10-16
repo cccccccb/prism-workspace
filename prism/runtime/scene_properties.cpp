@@ -33,7 +33,7 @@ void Scene::ApplyCachedProperty(Node &node, DslProperty id, const PropertyValue 
         break;
     case DslProperty::SelectedKey:
         if (node.selected_key != std::get<std::string>(value)) {
-            ++node.control_revision;
+            ++node.runtime.control_revision;
         }
         node.selected_key = std::get<std::string>(value);
         break;
@@ -111,7 +111,7 @@ void Scene::ApplyCachedProperty(Node &node, DslProperty id, const PropertyValue 
         break;
     case DslProperty::Text:
         if (node.kind == Kind::TextField || node.kind == Kind::TextArea) {
-            node.editor.Assign(std::get<std::string>(value));
+            node.runtime.editor.Assign(std::get<std::string>(value));
         }
         node.text = std::get<std::string>(value);
         break;
@@ -180,13 +180,13 @@ void Scene::ApplyCachedProperty(Node &node, DslProperty id, const PropertyValue 
         break;
     case DslProperty::Value:
         if (node.kind == Kind::Slider && node.value != std::get<double>(value)) {
-            ++node.control_revision;
+            ++node.runtime.control_revision;
         }
         node.value = std::get<double>(value);
         break;
     case DslProperty::Checked:
         if (node.checked != std::get<bool>(value)) {
-            ++node.control_revision;
+            ++node.runtime.control_revision;
         }
         node.checked = std::get<bool>(value);
         break;

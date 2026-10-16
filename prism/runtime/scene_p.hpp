@@ -34,10 +34,8 @@ struct Scene::NodeValues {
     std::optional<GestureSpec> gesture;
     std::shared_ptr<const std::vector<StateRule>> resolved_state_rules;
     std::vector<PropertyAssignment> state_values;
-    Node *state_owner{};
     bool decorative{};
     VisualPresentation presentation{};
-    Node *parent{};
     Style style{};
     std::shared_ptr<const contracts::Contour> contour_source;
     std::shared_ptr<const contracts::Contour> contour;
@@ -47,8 +45,6 @@ struct Scene::NodeValues {
     std::shared_ptr<const contracts::Contour> contour_prepared;
     std::optional<PopupPlacement> popup_placement;
     NodeProperties authored;
-    TextBuffer editor;
-    std::vector<std::pair<std::size_t, contracts::LogicalRect>> text_cells;
     std::string text;
     std::string action;
     std::string icon;
@@ -66,7 +62,6 @@ struct Scene::NodeValues {
     bool checked{false};
     std::string selected_key;
     std::string option_key;
-    std::uint64_t control_revision{};
     contracts::ResourceId image{};
     contracts::LogicalSize intrinsic_size{};
     bool image_ready{false};
@@ -74,11 +69,23 @@ struct Scene::NodeValues {
     ShapedText shaped{};
     std::uint64_t revision{1};
     bool enabled{true};
+};
+
+// Owner-local input state is deliberately excluded from NodeValues copying.
+// Candidates receive an explicit visual projection; sessions and hit cells stay
+// with their owner. Unchanged text preserves the live selection and history.
+struct NodeRuntimeState {
+    TextBuffer editor;
+    std::vector<std::pair<std::size_t, contracts::LogicalRect>> text_cells;
+    std::uint64_t control_revision{};
     InteractionState interaction{};
+    std::unique_ptr<ControlValueSession> control_session;
 };
 
 struct Scene::Node : NodeValues {
-    std::unique_ptr<ControlValueSession> control_session;
+    NodeRuntimeState runtime;
+    Node *parent{};
+    Node *state_owner{};
     std::vector<std::unique_ptr<Node>> children;
 };
 

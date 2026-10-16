@@ -1,6 +1,7 @@
 #include "../prism/runtime/scene_node_properties_p.hpp"
 #include "prism/runtime/region_transaction.hpp"
 #include "prism/runtime/scene_construction.hpp"
+#include "prism/runtime/text_buffer.hpp"
 #include "support/paint_commands.hpp"
 #include "support/region_transactions.hpp"
 #include <cassert>
@@ -212,9 +213,72 @@ void CheckStableMount()
     assert(scene->Bounds(first_action).width == 39 && scene->RegionMounted("first"));
 }
 
-// Retained nodes have different addresses in a candidate. Published indices must
-// resolve them in the live scene, and must stop resolving a removed generation
-// when its slot is reused by another region subtree.
+void CheckEditorProjection()
+{
+    TextBuffer live;
+    assert(live.Assign("abc"));
+    live.Select(3);
+    assert(live.Insert("d"));
+    live.Select(1);
+    live.Select(3, true);
+    live.scroll_x = 4;
+    live.scroll_y = 9;
+    live.reveal = false;
+    auto projected = live.ProjectVisualState();
+    assert(projected.Text() == "abcd" && projected.Selection() == "bc");
+    assert(projected.Cursor() == 3 && projected.Anchor() == 1);
+    assert(projected.scroll_x == 4 && projected.scroll_y == 9 && !projected.reveal);
+    assert(!projected.Key(0x1d, true, false, false)); // no live undo history
+    assert(projected.Insert("X"));
+    assert(live.Text() == "abcd" && live.Selection() == "bc");
+    assert(live.Key(0x1d, true, false, false));
+    assert(live.Text() == "abc");
+    auto redo_projection = live.ProjectVisualState();
+    assert(!redo_projection.Key(0x1c, true, false, false));
+    assert(live.Key(0x1c, true, false, false) && live.Text() == "abcd");
+}
+
+InteractionResult EditorKey(Scene &scene, unsigned key, bool control = false)
+{
+    return scene.HandleInput(contracts::KeyEvent{
+        {1}, key, contracts::ButtonState::Pressed, false, 0, {}, {false, control}});
+}
+
+void CheckRetainedEditorPublication()
+{
+    auto layout = Layout();
+    auto editor = Action("edit");
+    editor.kind = Kind::TextField;
+    editor.properties.push_back({DslProperty::Text, std::string("abc")});
+    editor.bindings.push_back({"document", DslProperty::Text});
+    layout.children.front() = std::move(editor);
+    Scene scene(std::move(layout), Shape);
+    scene.SetViewport({300, 200});
+    Build(scene);
+    scene.FocusNext();
+    assert(scene.FocusedAction() == "edit");
+    auto edited = scene.HandleInput(contracts::TextInputEvent{{1}, "X"});
+    assert(edited.text_edit && edited.text_edit->text == "Xabc");
+    const RegionUpdate update{"first", Action("new")};
+    auto prepared = prism::tests::PrepareReadyForTest(scene, std::span(&update, 1), {});
+    EditorKey(scene, 0x4d); // live cursor changes after candidate projection
+    assert(scene.CommitRegions(*prepared, {}));
+    edited = scene.HandleInput(contracts::TextInputEvent{{1}, "Y"});
+    assert(edited.text_edit && edited.text_edit->text == "XabcY");
+    edited = EditorKey(scene, 0x1d, true);
+    assert(edited.text_edit && edited.text_edit->text == "Xabc");
+    edited = EditorKey(scene, 0x1d, true);
+    assert(edited.text_edit && edited.text_edit->text == "abc");
+
+    auto replacement = prism::tests::PrepareReadyForTest(scene, std::span(&update, 1), {}, true);
+    assert(scene.CommitRegions(*replacement, {{"document", std::string("model")}}));
+    edited = scene.HandleInput(contracts::TextInputEvent{{1}, "Z"});
+    assert(edited.text_edit && edited.text_edit->text == "Zmodel");
+    edited = EditorKey(scene, 0x1d, true);
+    assert(edited.text_edit && edited.text_edit->text == "model");
+    assert(!EditorKey(scene, 0x1d, true).text_edit); // replaced text retired old history
+}
+
 void CheckAuthoredStateIsolation()
 {
     NodeProperties live;
@@ -240,6 +304,9 @@ void CheckAuthoredStateIsolation()
     assert(!live.Explicit().contains(DslProperty::Height));
 }
 
+// Retained nodes have different addresses in a candidate. Published indices must
+// resolve them in the live scene, and must stop resolving a removed generation
+// when its slot is reused by another region subtree.
 void CheckPublishedIdentityIndices()
 {
     auto layout = Layout();
@@ -727,6 +794,8 @@ int main()
     CheckStableMount();
     CheckPublishedIdentityIndices();
     CheckAuthoredStateIsolation();
+    CheckEditorProjection();
+    CheckRetainedEditorPublication();
     CheckRollback();
     CheckLatestStateAndTheme();
     CheckBatchOrderAndDetached();

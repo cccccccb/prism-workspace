@@ -34,7 +34,7 @@ bool Scene::HandleTextInput(const contracts::WindowEvent &event, InteractionResu
         !IsInteractive(node->id) || (submitted && !IsInteractive(node->id, snapshot.get()))) {
         return false;
     }
-    auto &editor = node->editor;
+    auto &editor = node->runtime.editor;
     const auto before = editor.Text();
     if (button || motion) {
         if (button && button->button != contracts::PointerButton::Primary) {
@@ -52,7 +52,7 @@ bool Scene::HandleTextInput(const contracts::WindowEvent &event, InteractionResu
         const double y = point.y - bounds.y;
         double best = std::numeric_limits<double>::max();
         std::size_t offset = editor.Cursor();
-        for (const auto &[index, cell] : node->text_cells) {
+        for (const auto &[index, cell] : node->runtime.text_cells) {
             const double dy = y < cell.y                 ? cell.y - y
                               : y > cell.y + cell.height ? y - cell.y - cell.height
                                                          : 0;

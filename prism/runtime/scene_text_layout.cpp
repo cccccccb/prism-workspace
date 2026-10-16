@@ -5,7 +5,7 @@
 namespace prism::runtime {
 void Scene::PrepareTextVisual(Node &node, SnapshotNode &item)
 {
-    auto &editor = node.editor;
+    auto &editor = node.runtime.editor;
     const auto &text = editor.Text();
     const double padding = node.style.padding;
     const double font_height = shaper_("Mg", node.style.font_size).height;
@@ -60,7 +60,7 @@ void Scene::PrepareTextVisual(Node &node, SnapshotNode &item)
     editor.scroll_x = std::clamp(editor.scroll_x, 0.0, std::max(0.0, maximum - width));
     editor.scroll_y = std::clamp(editor.scroll_y, 0.0, std::max(0.0, y + height - view_height));
     item.shaped = {};
-    node.text_cells.clear();
+    node.runtime.text_cells.clear();
     const auto start = std::min(editor.Cursor(), editor.Anchor());
     const auto end = std::max(editor.Cursor(), editor.Anchor());
     for (std::size_t j = 0; j < cells.size(); ++j) {
@@ -70,7 +70,7 @@ void Scene::PrepareTextVisual(Node &node, SnapshotNode &item)
         if (cell.y + height < 0 || cell.y > node.bounds.height) {
             continue;
         }
-        node.text_cells.emplace_back(offsets[j], cell);
+        node.runtime.text_cells.emplace_back(offsets[j], cell);
         if (offsets[j] >= start && offsets[j] < end) {
             item.text_selection.push_back(cell);
         }

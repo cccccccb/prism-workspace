@@ -25,7 +25,9 @@ std::unique_ptr<Scene::Node> Scene::CopyRegionNode(const Node &source, Scene &ca
     }
     auto node = std::make_unique<Node>();
     static_cast<NodeValues &>(*node) = static_cast<const NodeValues &>(source);
-    node->parent = node->state_owner = nullptr;
+    node->runtime.editor = source.runtime.editor.ProjectVisualState();
+    node->runtime.interaction = source.runtime.interaction;
+    node->runtime.control_revision = source.runtime.control_revision;
     if (candidate.nodes_.size() <= node->id.index) {
         candidate.nodes_.resize(node->id.index + 1);
     }

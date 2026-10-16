@@ -3,6 +3,18 @@
 #include <cstdint>
 
 namespace prism::runtime {
+TextBuffer TextBuffer::ProjectVisualState() const
+{
+    TextBuffer projected;
+    projected.text_ = text_;
+    projected.cursor_ = cursor_;
+    projected.anchor_ = anchor_;
+    projected.scroll_x = scroll_x;
+    projected.scroll_y = scroll_y;
+    projected.reveal = reveal;
+    return projected;
+}
+
 bool TextBuffer::Valid(std::string_view text)
 {
     if (text.size() > MaxBytes) {

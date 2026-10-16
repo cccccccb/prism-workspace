@@ -114,6 +114,31 @@ CopyRegionNode 先分配空容器记录再被覆盖。属性写入、文本输�
 当前只完成 ARM64 语法及静态检查；新增运行用例留待整轮统一执行。证据目录：
 `/home/ss/build/prism/validation/host-node-state-20261016`。
 
+### 节点数据分离：交互所有权与文本投影
+
+属性共享提交 f30983e 之后，将 editor、text_cells、control_revision、interaction 和
+control_session 放入不可隐式复制的 NodeRuntimeState（拥有 unique_ptr 会话）。parent
+和 state_owner 也移出 NodeValues，留在各自节点拓扑。候选复制 NodeValues 后显式投影
+当前交互标记、控件修订及编辑器视图；不复制会话、命中 cells 或 undo/redo 历史。
+TextBuffer::ProjectVisualState 仅复制当前文本、光标、选择、滚动与 reveal 状态。
+
+保留节点仍拥有原 live runtime：准备期间移动光标或选择不被旧候选覆盖，已有撤销历史
+也不因无关区域替换丢失。若事务确实改变文本内容，则在已完成准备后交换候选编辑器，
+使绘制文本和接下来接受输入的内容一致，并退休旧文本历史。原 CommitValues 只交换
+text 字符串、不更新 editor 的不一致路径已删除；提交交换不新建文本/历史副本。
+
+最终 50 个相关编译单元通过 GCC14 ARM64 语法检查，风格/diff 检查通过。扩展消费方
+检查曾发现 provider probe 使用旧 editor 字段，已迁移并重查通过，初次日志保留。
+当前 dev manifest/CMakeCache 哈希不变；没有链接新产物或联系 Pi。
+
+测试新增：投影视图完整性及无 undo/redo、双向编辑隔离、准备后移动光标、无关区域发布
+后的跨事务撤销、绑定替换文本后输入和历史边界。相关运行测试仍未执行，不能标记通过。
+
+成本边界：属性容器只在实际写入节点时分离；编辑历史不进入候选，候选命中 cells 在实际
+绘制时生成。当前文本本身、缓存 style/shaped/state_values 等仍可能复制，候选仍逐节点
+构造，也未获得不可变拓扑或增量布局。后续必须继续拆分布局/绘制缓存与 authored 内容，
+再将拓扑和依赖处理改为局部事务；不能凭本步减少复制对象就宣称整树复杂度已消除。
+
 ## 为什么补这轮验证
 
 前两轮的真实Host诊断已经看到同步反馈约36ms，但单个固定负载不足以判断：

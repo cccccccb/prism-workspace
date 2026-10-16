@@ -18,7 +18,7 @@ void Scene::StartSlider(Node &node, contracts::InputSource source, std::uint32_t
     stream.key = key;
     stream.track = track;
     stream.domain = node.number_domain;
-    stream.revision = node.control_revision;
+    stream.revision = node.runtime.control_revision;
     stream.interaction = ++input_state_->slider_sequence;
     // Business values are accepted anywhere inside the domain. Quantize user proposals,
     // not the authoritative before value (which may intentionally be off-grid).
@@ -84,7 +84,7 @@ void Scene::ReconcileSliders() noexcept
         const auto *node = Find(stream.node);
         if (!node || !IsInteractive(stream.node) || node->action != stream.action) {
             FinishSlider(i, ValueCancelReason::Unavailable);
-        } else if (node->control_revision != stream.revision) {
+        } else if (node->runtime.control_revision != stream.revision) {
             FinishSlider(i, ValueCancelReason::Superseded);
         }
     }

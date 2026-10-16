@@ -227,11 +227,18 @@ void Scene::CommitValues(const std::vector<std::pair<Node *, Node *>> &pairs) no
         std::swap(live->presentation, candidate->presentation);
         live->resolved_state_rules.swap(candidate->resolved_state_rules);
         live->authored.Swap(candidate->authored);
+        if (live->text != candidate->text) {
+            // The projected editor was already prepared for the new text. Keep
+            // live selection/history on unchanged text, but publish a changed
+            // model value together with the editor that will accept input.
+            std::swap(live->runtime.editor, candidate->runtime.editor);
+            live->runtime.text_cells.clear();
+        }
         live->text.swap(candidate->text);
         live->action.swap(candidate->action);
         live->icon.swap(candidate->icon);
         if (live->kind == Kind::Slider && live->value != candidate->value) {
-            ++live->control_revision;
+            ++live->runtime.control_revision;
         }
         live->popup_for.swap(candidate->popup_for);
         live->tooltip_for.swap(candidate->tooltip_for);
@@ -246,11 +253,11 @@ void Scene::CommitValues(const std::vector<std::pair<Node *, Node *>> &pairs) no
         live->number_domain = candidate->number_domain;
         live->slider_part.swap(candidate->slider_part);
         if (live->checked != candidate->checked) {
-            ++live->control_revision;
+            ++live->runtime.control_revision;
         }
         live->checked = candidate->checked;
         if (live->selected_key != candidate->selected_key) {
-            ++live->control_revision;
+            ++live->runtime.control_revision;
         }
         live->selected_key.swap(candidate->selected_key);
         live->option_key.swap(candidate->option_key);
