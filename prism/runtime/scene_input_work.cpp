@@ -116,6 +116,7 @@ void Scene::InputSnapshotWork::Step()
         item.action = scene.InputAction(*node);
         item.gesture = node->Content().gesture;
 
+        item.children.reserve(scene.Children(*node).size());
         child_cursor = 0;
         phase = Phase::Children;
     } else if (phase == Phase::Children) {

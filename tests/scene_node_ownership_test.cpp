@@ -1160,6 +1160,30 @@ void CheckBudgetedInputSnapshot()
     assert(scene.InputGeometry()->version > old->version);
 }
 
+void CheckWideInputProjection()
+{
+    auto blueprint = Root();
+    blueprint.children.front().children.resize(512);
+    Scene scene(std::move(blueprint), Shape);
+    scene.SetViewport({400, 300});
+    (void)scene.Build({1});
+    const auto old = scene.InputGeometry();
+    const auto forever = std::chrono::steady_clock::time_point::max();
+    scene.input_snapshot_dirty_ = true;
+    Scene::InputSnapshotWork work(scene);
+    while (!work.Advance(1, forever)) {
+        assert(scene.InputGeometry() == old);
+    }
+    assert(scene.InputGeometry() == old && work.completed > 512);
+    Scene::RootInputSnapshotWork projected(scene, true);
+    while (!projected.Advance(1, forever)) {
+        assert(scene.InputGeometry() == old);
+    }
+    assert(projected.completed > 512);
+    assert(scene.InputGeometry() != old && scene.InputGeometry()->nodes == old->nodes);
+    assert(scene.InputGeometry()->version > old->version);
+}
+
 void CheckInputPublicationFailure()
 {
     Scene scene(Root(), Shape);
@@ -1333,6 +1357,7 @@ int main()
 {
     CheckBudgetedInputSnapshot();
     CheckInputPublicationFailure();
+    CheckWideInputProjection();
     std::cerr << "CheckBudgetedSceneBuild\n";
     CheckBudgetedSceneBuild();
     std::cerr << "CheckBudgetedRetirement\n";

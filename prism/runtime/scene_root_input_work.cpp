@@ -116,6 +116,7 @@ void Scene::RootInputSnapshotWork::Step()
     next.interactive = item.interactive;
     next.action = item.action;
     next.gesture = item.gesture;
+    next.children.reserve(item.children.size());
     child_cursor = 0;
     copying_children = true;
 }
