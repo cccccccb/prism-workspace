@@ -212,6 +212,23 @@ void CheckAdmissionAndResults()
     assert(!app.TakeOwnerFeedbackResult());
 }
 
+void CheckActionBeforeSuccessorResult()
+{
+    Fixture fixture;
+    auto &app = fixture.app;
+    assert(SubmitAndComplete(app, Request()));
+    fixture.Submit(app.impl_->queued_frame);
+    assert(app.SubmitOwnerFeedback(Request(20)) == contracts::FeedbackAdmission::Accepted);
+    fixture.Click(fixture.FeedbackAction(1));
+    app.impl_->AdvanceOwnerFeedback();
+    assert(!app.TakeOwnerFeedbackResult());
+    assert(app.TakeOwnerFeedbackAction() == (contracts::OwnerFeedbackAction{19, 1}));
+    app.impl_->AdvanceOwnerFeedback();
+    const auto result = app.TakeOwnerFeedbackResult();
+    assert(result && result->request_id == 20 &&
+           result->status == contracts::FeedbackResultStatus::Committed);
+}
+
 void CheckRestorationBarrier()
 {
     Fixture fixture;
@@ -494,6 +511,7 @@ void CheckReservedAndPostCommitFailure()
 int main()
 {
     CheckAdmissionAndResults();
+    CheckActionBeforeSuccessorResult();
     CheckRestorationBarrier();
     CheckAdoptionAndNoFocusGrab();
     CheckReplacementAndBounds();

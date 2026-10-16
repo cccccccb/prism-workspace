@@ -219,13 +219,17 @@ ClientApplication::SubmitOwnerFeedback(const contracts::OwnerFeedbackRequest &re
     if (app.pending_feedback || app.owner_feedback_result || app.owner_feedback_action) {
         return contracts::FeedbackAdmission::Busy;
     }
-    app.pending_feedback.emplace(Impl::PendingFeedback{request, app.installed_ui});
-    return contracts::FeedbackAdmission::Accepted;
+    try {
+        app.pending_feedback.emplace(Impl::PendingFeedback{request, app.installed_ui});
+        return contracts::FeedbackAdmission::Accepted;
+    } catch (...) {
+        return contracts::FeedbackAdmission::Rejected;
+    }
 }
 
 void ClientApplication::Impl::AdvanceOwnerFeedback()
 {
-    if (!pending_feedback || owner_feedback_result || closed || failed) {
+    if (!pending_feedback || owner_feedback_result || owner_feedback_action || closed || failed) {
         return;
     }
     auto pending = std::move(*pending_feedback);

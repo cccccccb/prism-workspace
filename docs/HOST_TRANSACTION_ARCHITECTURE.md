@@ -15,6 +15,33 @@
 取消和旧状态释放进入有上限的分步回收。首版不直接共享当前TextShaper给工作线程。
 统一迁移当前契约和调用方，不保留旧同步接口作为兼容层，不增加内部版本号。
 
+## 重构实施状态（进行中，尚未统一验收）
+
+基线标签 `host-transaction-refactor-baseline-20261016` 保留 d2f9e08。
+第一阶段提交 `cd0e0ae` 迁移反馈请求/结果契约，生产内部版本值不变：
+
+- SDK `SubmitOwnerFeedback` 返回 Accepted/Rejected/Busy，复制并持有请求；模块 C ABI
+  返回 `PrismFeedbackAdmissionV1`，Accepted 携带请求 ID。
+- `on_feedback_result` 为反馈生产者必需的结果入口；AppHost 先交付结果，再交付同请求
+  动作。ModuleSession 区分 pending 与 visible；失败、取消不替换 visible。
+- 每 owner 一个 pending 槽位和一个预留结果槽位；未交付终态时返回 Busy。此实现不隐式
+  supersede pending；Superseded 是结果契约中的显式状态，尚无默认替换策略。
+- SDK 在 Pump 内推进反馈，接收调用不再构建 Scene。**当前推进仍调用旧的整树提交，
+  不能认为 CPU 尖峰已被消除；这只是接口迁移阶段。**
+- 旧请求动作等待交付时暂停新请求发布，避免结果更新 visible 后丢弃旧动作。pending、
+  结果或动作存在时禁止无限 poll 等待。结果 Committed 不替代原生 adoption/TTL 屏障。
+- 记事本及 fixture/probe 消费者已迁移；补 pending/visible 并存、Busy、取消、重复终态、
+  旧动作先于后继发布等用例。新增及迁移用例尚未运行，不能标记通过。
+
+剩余阶段仍是：不可变 generation/局部 overlay 和稳定 NodeId；完整可推进准备/校验与
+发布计划；有界取消/回收/关闭。当前 Scene 的借用 live 指针、隐式 Complete、整树复制、
+整树校验及同步析构仍在，不能把本阶段当作整个架构重构完成。
+
+实施证据目录：`/home/ss/build/prism/validation/host-transaction-refactor-20261016`。
+该目录目前只有开发盘点、GCC14 ARM64 `-fsyntax-only` 接口检查及风格检查，**没有新完整
+构建 manifest、Pi 回归或性能结果**。已有 dev 的完整基线产物未被本轮语法检查改写。
+遵循先实现后统一验收的要求，本阶段未部署到 Pi，正式桌面及系统依赖不变。
+
 ## 为什么补这轮验证
 
 前两轮的真实Host诊断已经看到同步反馈约36ms，但单个固定负载不足以判断：

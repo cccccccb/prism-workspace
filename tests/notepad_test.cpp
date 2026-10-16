@@ -187,6 +187,15 @@ struct Host {
         return PRISM_FEEDBACK_DISMISSED_V1;
     }
 
+    void PublishFeedback(notepad::Notepad &app)
+    {
+        if (feedback_id) {
+            const PrismFeedbackResultV1 result{sizeof(result), feedback_id, 1, 1,
+                                               PRISM_FEEDBACK_COMMITTED_V1};
+            prism_app_module_v1()->on_feedback_result(&app, &result);
+        }
+    }
+
     void FeedbackAction(notepad::Notepad &app, std::uint64_t id, std::uint32_t action)
     {
         if (id == feedback_id) {
@@ -231,6 +240,7 @@ struct Host {
         PrismWorkCompletionV1 completion{sizeof(completion),           id, status, 0,
                                          {bytes.data(), bytes.size()}, {}};
         app.Complete(completion);
+        PublishFeedback(app);
     }
 
     void Result(notepad::Notepad &app, std::uint32_t outcome, std::uint32_t choice = 0,
@@ -248,6 +258,7 @@ struct Host {
         result.overwrite_approved = overwrite;
         task_id = 0; // Host retires before the callback can request a successor.
         app.TaskComplete(result);
+        PublishFeedback(app);
     }
 
     void Choose(notepad::Notepad &app, std::uint32_t choice)

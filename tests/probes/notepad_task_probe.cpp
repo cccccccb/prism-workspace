@@ -758,7 +758,8 @@ void VerifySdkFeedbackFocus(Owner &owner, Input &input, const std::filesystem::p
         "Test feedback for native focus preservation. No file operation is represented.",
         {},
         4000};
-    Require(owner.ObserveFeedback(request), "Native SDK focus feedback was rejected");
+    Require(owner.ObserveFeedback(request) == prism::contracts::FeedbackAdmission::Accepted,
+            "Native SDK focus feedback was rejected");
     Require(owner.FocusSnapshot() == before,
             "SDK Show changed an existing native seat or live editor node");
     Require(FeedbackReady(owner, prism::contracts::OwnerFeedbackKind::Info) == request.request_id &&
