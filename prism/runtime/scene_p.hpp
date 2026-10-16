@@ -11,10 +11,15 @@
 #include "scene_node_records_p.hpp"
 #include "scene_node_topology_p.hpp"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <iterator>
+#include <optional>
 #include <set>
+#include <stdexcept>
 #include <type_traits>
+#include <utility>
+#include <vector>
 
 namespace prism::runtime {
 // Authored metadata is frozen when a node is constructed. Region candidates
@@ -91,6 +96,8 @@ struct Scene::Node {
         assert(records_->Find(id));
     }
 
+    Node Project(NodeRecords &records) const;
+
     // Short-lived edit references must not cross a table fork or publication.
     const NodeValues &Content() const noexcept
     {
@@ -128,6 +135,41 @@ public:
     NodeLayoutState layout;
     NodeTopology topology;
     contracts::NodeId state_owner;
+};
+
+// Candidate-local read projections use stable paged storage. They never borrow
+// source nodes and remain alive after promotion, so short-lived read references
+// are not invalidated by a write. New reads always resolve through Scene::Find.
+struct Scene::NodeViews {
+    static constexpr std::size_t PageSize = NodeRecords::PageSize;
+    using Page = std::array<std::optional<Node>, PageSize>;
+    std::vector<std::unique_ptr<Page>> pages;
+
+    const Node *Add(Node node)
+    {
+        const auto index = node.id.index / PageSize;
+        if (pages.size() <= index) {
+            pages.resize(index + 1);
+        }
+        if (!pages[index]) {
+            pages[index] = std::make_unique<Page>();
+        }
+        auto &slot = (*pages[index])[node.id.index % PageSize];
+        if (slot) {
+            throw std::logic_error("Duplicate node view identity");
+        }
+        return &slot.emplace(std::move(node));
+    }
+
+    const Node *Find(contracts::NodeId id) const noexcept
+    {
+        const auto index = id.index / PageSize;
+        if (!id || index >= pages.size() || !pages[index]) {
+            return nullptr;
+        }
+        const auto &slot = (*pages[index])[id.index % PageSize];
+        return slot && slot->id == id ? &*slot : nullptr;
+    }
 };
 
 // Short-lived ranges borrow topology IDs and an explicit resolution context.

@@ -72,11 +72,19 @@ const Scene::Node *Scene::Find(contracts::NodeId id) const
 
 Scene::Node *Scene::EditNode(contracts::NodeId id)
 {
-    if (!id || id.index >= nodes_.size()) {
+    const auto *view = Find(id);
+    if (!view) {
         return nullptr;
     }
-    Node *node = nodes_[id.index];
-    return node && node->id == id ? node : nullptr;
+    if (id.index < node_owners_.size() && node_owners_[id.index]) {
+        return node_owners_[id.index].get();
+    }
+
+    // Publish the writable pointer only after projection and ownership succeed.
+    auto node = std::make_unique<Node>(view->Project(*node_records_));
+    auto *result = AdoptNode(std::move(node));
+    nodes_[id.index] = result;
+    return result;
 }
 
 const Scene::Node *Scene::Parent(const Node &node) const
@@ -294,7 +302,7 @@ bool Scene::ImageReady(contracts::ResourceId image, contracts::LogicalSize intri
         return false;
     }
     bool changed = false;
-    for (Node *node : nodes_) {
+    for (const Node *node : nodes_) {
         if (!node || node->Content().kind != Kind::Image || node->Content().image != image) {
             continue;
         }
@@ -303,10 +311,11 @@ bool Scene::ImageReady(contracts::ResourceId image, contracts::LogicalSize intri
             node->Content().intrinsic_size.height != intrinsic_size.height) {
             const bool affects_layout =
                 node->Content().style.width <= 0 || node->Content().style.height <= 0;
-            node->EditContent().intrinsic_size = intrinsic_size;
-            node->EditContent().image_ready = true;
+            auto *editable = EditNode(node->id);
+            editable->EditContent().intrinsic_size = intrinsic_size;
+            editable->EditContent().image_ready = true;
             input_dirty_ = true;
-            ++node->revision;
+            ++editable->revision;
             if (node && IsVisible(*node)) {
                 Invalidate(Dirty::Paint | (affects_layout ? Dirty::Layout : Dirty::None));
             }
@@ -350,12 +359,12 @@ std::optional<contracts::DisplayList> Scene::Build(contracts::WindowId window)
         if (!item.id) {
             continue;
         }
-        Node *node = nodes_[item.id.index];
+        const Node *node = Find(item.id);
         const auto &content = node->Content();
         if (content.contour != item.contour || content.contour_request != item.contour_request ||
             content.contour_prepared != item.contour_prepared ||
             content.popup_placement != item.popup_placement) {
-            auto &changed = node->EditContent();
+            auto &changed = EditNode(node->id)->EditContent();
             changed.contour = item.contour;
             changed.contour_request = item.contour_request;
             changed.contour_prepared = item.contour_prepared;

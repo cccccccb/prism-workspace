@@ -76,8 +76,9 @@ bool Scene::SetEnabled(contracts::NodeId id, bool enabled)
         if (!current || current->runtime.interaction.enabled == IsEnabled(*current)) {
             continue;
         }
-        current->runtime.interaction.enabled = IsEnabled(*current);
-        ++current->revision;
+        auto *editable = EditNode(current->id);
+        editable->runtime.interaction.enabled = IsEnabled(*current);
+        ++editable->revision;
     }
     RefreshInputGeometry();
     ReconcilePopup();

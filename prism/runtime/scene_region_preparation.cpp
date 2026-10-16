@@ -17,29 +17,32 @@ struct PreparedRegionTransaction::Pending {
     std::size_t depth{1};
 };
 
-Scene::Node *Scene::CopyRegionNode(const Node &source, Scene &candidate, std::size_t depth) const
+const Scene::Node *Scene::ProjectRegionNode(const Node &source, Scene &candidate, std::size_t depth,
+                                            bool writable) const
 {
     if (candidate.node_count_ >= 8192 || depth > 64) {
         throw std::length_error("Combined scene node or depth limit");
     }
-    auto node = std::make_unique<Node>(source.id, *candidate.node_records_);
-    node->revision = source.revision;
-    node->state_values = source.state_values;
-    node->decorative = source.decorative;
-    node->topology = source.topology;
-    node->layout = source.layout;
-    node->runtime.editor = source.runtime.editor.ProjectVisualState();
-    node->runtime.interaction = source.runtime.interaction;
-    node->runtime.popup_token = source.runtime.popup_token;
-    node->runtime.popup_anchor = source.runtime.popup_anchor;
-    node->runtime.control_revision = source.runtime.control_revision;
+    const Node *node{};
+    if (writable) {
+        node =
+            candidate.AdoptNode(std::make_unique<Node>(source.Project(*candidate.node_records_)));
+    } else {
+        if (!candidate.node_views_) {
+            candidate.node_views_ = std::make_unique<NodeViews>();
+        }
+        node = candidate.node_views_->Add(source.Project(*candidate.node_records_));
+    }
     if (candidate.nodes_.size() <= node->id.index) {
         candidate.nodes_.resize(node->id.index + 1);
     }
     if (candidate.nodes_[node->id.index]) {
         throw std::logic_error("Duplicate retained node identity");
     }
-    candidate.nodes_[node->id.index] = node.get();
+    candidate.nodes_[node->id.index] = node;
+    if (candidate.node_owners_.size() <= node->id.index) {
+        candidate.node_owners_.resize(node->id.index + 1);
+    }
     ++candidate.node_count_;
     if (!node->Content().region.empty() &&
         !candidate.regions_.emplace(node->Content().region, node->id).second) {
@@ -52,7 +55,7 @@ Scene::Node *Scene::CopyRegionNode(const Node &source, Scene &candidate, std::si
     model.model_contract = node->Content().descriptor->model_contract;
     candidate.InitializeNodeModels(model);
 
-    return candidate.AdoptNode(std::move(node));
+    return node;
 }
 
 std::unique_ptr<PreparedRegionTransaction>
@@ -145,7 +148,7 @@ bool Scene::AdvanceRegions(PreparedRegionTransaction &transaction, std::size_t m
                std::chrono::steady_clock::now() < deadline) {
             auto work = std::move(pending_.back());
             pending_.pop_back();
-            Scene::Node *node{};
+            const Scene::Node *node{};
             std::vector<Blueprint> children;
             RegionUpdate *replacement = nullptr;
             const auto *source = work.source ? Find(work.source) : nullptr;
@@ -153,34 +156,40 @@ bool Scene::AdvanceRegions(PreparedRegionTransaction &transaction, std::size_t m
                 throw std::logic_error("Retained node identity expired");
             }
             if (source) {
-                node = CopyRegionNode(*source, *candidate_, work.depth);
                 const auto found =
                     std::find_if(updates_.begin(), updates_.end(), [source](const auto &u) {
                         return u.region == source->Content().region;
                     });
-                if (found != updates_.end()) {
-                    replacement = &*found;
-                    node->EditContent().region_mounted = true;
-                    node->topology.ClearChildren();
+                replacement = found != updates_.end() ? &*found : nullptr;
+                node = ProjectRegionNode(*source, *candidate_, work.depth,
+                                         !work.parent || replacement);
+                if (replacement) {
+                    auto *editable = candidate_->EditNode(node->id);
+                    editable->EditContent().region_mounted = true;
+                    editable->topology.ClearChildren();
+                    node = editable;
                 }
             } else {
                 children = std::move(work.blueprint->children);
                 node = candidate_->MakeShallowNode(std::move(*work.blueprint), work.depth,
                                                    transaction.AllocateNodeId());
             }
-            auto *raw = node;
-            auto *parent = work.parent ? candidate_->EditNode(work.parent) : nullptr;
-            if (work.parent && !parent) {
-                throw std::logic_error("Candidate parent identity expired");
-            }
-            raw->topology.SetParent(work.parent);
-            if (parent) {
-                if (!source) {
+            if (!source) {
+                auto *editable = candidate_->EditNode(node->id);
+                editable->topology.SetParent(work.parent);
+                if (work.parent) {
+                    auto *parent = candidate_->EditNode(work.parent);
+                    if (!parent) {
+                        throw std::logic_error("Candidate parent identity expired");
+                    }
                     parent->topology.AppendChild(node->id);
                 }
-            } else {
-                candidate_->root_ = node;
             }
+            if (!work.parent) {
+                candidate_->root_ = candidate_->EditNode(node->id);
+                node = candidate_->root_;
+            }
+            const auto *raw = node;
             if (replacement) {
                 // PrepareRegions already froze this owned subtree. Submission
                 // only needs the region name, so transfer it into construction.
@@ -191,7 +200,7 @@ bool Scene::AdvanceRegions(PreparedRegionTransaction &transaction, std::size_t m
                     pending_.push_back({*child, {}, raw->id, work.depth + 1});
                 }
             } else {
-                raw->topology.ReserveChildren(children.size());
+                candidate_->EditNode(raw->id)->topology.ReserveChildren(children.size());
                 for (auto child = children.rbegin(); child != children.rend(); ++child) {
                     pending_.push_back({{}, std::move(*child), raw->id, work.depth + 1});
                 }

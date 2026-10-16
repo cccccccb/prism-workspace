@@ -6,6 +6,23 @@
 #include <utility>
 
 namespace prism::runtime {
+Scene::Node Scene::Node::Project(NodeRecords &records) const
+{
+    Node result(id, records);
+    result.revision = revision;
+    result.state_values = state_values;
+    result.decorative = decorative;
+    result.state_owner = state_owner;
+    result.topology = topology;
+    result.layout = layout;
+    result.runtime.editor = runtime.editor.ProjectVisualState();
+    result.runtime.interaction = runtime.interaction;
+    result.runtime.popup_token = runtime.popup_token;
+    result.runtime.popup_anchor = runtime.popup_anchor;
+    result.runtime.control_revision = runtime.control_revision;
+    return result;
+}
+
 Scene::Node *Scene::AdoptNode(std::unique_ptr<Node> node)
 {
     const auto slot = node->id.index;

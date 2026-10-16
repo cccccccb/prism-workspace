@@ -127,15 +127,19 @@ void Scene::ValidateInteractionTree(const Node &node, const Node *owner, bool de
     }
 }
 
-void Scene::BindInteractionTree(Node &node, Node *owner, bool decorative) noexcept
+void Scene::BindInteractionTree(const Node &node, const Node *owner, bool decorative)
 {
     if (IsInteractionOwner(node.Content().kind)) {
         owner = &node;
     }
     decorative = decorative || node.Content().kind == Kind::Visual;
-    node.state_owner = owner ? owner->id : contracts::NodeId{};
-    node.decorative = decorative;
-    for (auto *child : MutableChildren(node)) {
+    const auto owner_id = owner ? owner->id : contracts::NodeId{};
+    if (node.state_owner != owner_id || node.decorative != decorative) {
+        auto *editable = EditNode(node.id);
+        editable->state_owner = owner_id;
+        editable->decorative = decorative;
+    }
+    for (const auto *child : Children(node)) {
         BindInteractionTree(*child, owner, decorative);
     }
 }
@@ -214,14 +218,14 @@ void Scene::ResolveNodeStateTargets(Node &node, std::uint64_t now, bool animate)
     }
 }
 
-void Scene::ResolveStateTargets(std::uint64_t now, bool animate) noexcept
+void Scene::ResolveStateTargets(std::uint64_t now, bool animate)
 {
     if (!state_styles_dirty_) {
         return;
     }
     for (auto *node : nodes_) {
         if (node && !node->state_values.empty()) {
-            ResolveNodeStateTargets(*node, now, animate);
+            ResolveNodeStateTargets(*EditNode(node->id), now, animate);
         }
     }
     state_styles_dirty_ = false;

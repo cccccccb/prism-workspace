@@ -164,7 +164,7 @@ void Scene::DropPopupSurfaceAdoption()
         if (index < nodes_.size() && nodes_[index] &&
             nodes_[index]->Content().kind == Kind::ScrollView) {
             if (popup_surface_adoption_->plan.input_snapshot->Find(nodes_[index]->id)) {
-                nodes_[index]->layout.scroll_offset = offset;
+                EditNode(nodes_[index]->id)->layout.scroll_offset = offset;
             }
         }
     }

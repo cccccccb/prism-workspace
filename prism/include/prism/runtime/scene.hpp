@@ -337,6 +337,7 @@ private:
     struct NodeValues;
     using NodeRecords = NodeRecordTable<NodeValues>;
     struct Node;
+    struct NodeViews;
     template <typename NodeType> struct NodeRange;
     enum class SnapshotMode { ForLayout, Resolved };
     SceneSnapshot CaptureSnapshot(SnapshotMode mode) const;
@@ -373,7 +374,7 @@ private:
                            std::vector<std::pair<Node *, Node *>> &);
     Blueprint CurrentBlueprint(const Node &) const;
     Blueprint BuildRegionBlueprint(std::span<const RegionUpdate>, bool replacement) const;
-    Node *CopyRegionNode(const Node &, Scene &, std::size_t depth) const;
+    const Node *ProjectRegionNode(const Node &, Scene &, std::size_t depth, bool writable) const;
     const Node *Find(contracts::NodeId id) const;
     Node *EditNode(contracts::NodeId id);
     const Node *Parent(const Node &) const;
@@ -393,10 +394,10 @@ private:
     void PrepareNodeStates(Node &);
     void PrepareInteractionTree();
     void ValidateInteractionTree(const Node &, const Node *, bool) const;
-    void BindInteractionTree(Node &, Node *, bool) noexcept;
+    void BindInteractionTree(const Node &, const Node *, bool);
     bool IsStateProperty(const Node &, DslProperty) const noexcept;
     PropertyValue EffectiveProperty(const Node &, DslProperty) const;
-    void ResolveStateTargets(std::uint64_t now, bool animate) noexcept;
+    void ResolveStateTargets(std::uint64_t now, bool animate);
     void ResolveNodeStateTargets(Node &, std::uint64_t now, bool animate) noexcept;
     void ApplySnapshotProperty(SnapshotNode &, DslProperty, const PropertyValue &) const;
     void RecordAnimationSample(std::uint64_t now) noexcept;
@@ -561,12 +562,13 @@ private:
     std::optional<contracts::InputSource> popup_escape_;
     Node *root_{};
     std::unique_ptr<NodeRecords> node_records_;
+    std::unique_ptr<NodeViews> node_views_;
     // Node lifetime is independent of parent/child topology.
     std::vector<std::unique_ptr<Node>> node_owners_;
     ShapeText shaper_;
     contracts::ResourceId font_{};
     contracts::LogicalSize viewport_{};
-    std::vector<Node *> nodes_;
+    std::vector<const Node *> nodes_;
     std::size_t node_count_{};
     // One namespace for all candidates of this Scene. Aborts never return epochs.
     std::uint64_t next_region_generation_{2};

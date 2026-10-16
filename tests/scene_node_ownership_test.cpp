@@ -48,7 +48,8 @@ void CheckSubtree(const Scene &scene, const Scene::Node &node, std::set<std::uin
 {
     assert(seen.insert(node.id.index).second);
     assert(scene.nodes_.at(node.id.index) == &node);
-    assert(scene.node_owners_.at(node.id.index).get() == &node);
+    const auto *owned = scene.node_owners_.at(node.id.index).get();
+    assert(owned ? owned == &node : scene.node_views_ && scene.node_views_->Find(node.id) == &node);
     for (const auto *child : scene.Children(node)) {
         assert(scene.Parent(*child) == &node);
         CheckSubtree(scene, *child, seen);
@@ -62,9 +63,66 @@ void CheckStorage(const Scene &scene)
     assert(seen.size() == scene.node_count_);
     assert(scene.nodes_.size() == scene.node_owners_.size());
     for (std::size_t slot = 0; slot < scene.nodes_.size(); ++slot) {
-        assert(scene.nodes_[slot] == scene.node_owners_[slot].get());
+        if (scene.node_owners_[slot]) {
+            assert(scene.nodes_[slot] == scene.node_owners_[slot].get());
+        }
         assert(bool(scene.nodes_[slot]) == seen.contains(slot));
     }
+}
+
+std::size_t WritableNodes(const Scene &scene)
+{
+    return std::count_if(scene.node_owners_.begin(), scene.node_owners_.end(),
+                         [](const auto &node) { return bool(node); });
+}
+
+void CheckDemandDrivenNodes()
+{
+    auto blueprint = Root();
+    blueprint.children.front().children.resize(96);
+    auto source = std::make_unique<Scene>(std::move(blueprint), Shape);
+    const auto retained = source->RegionId("retained");
+    const auto child = source->Children(*source->Find(retained))[40]->id;
+    const auto sibling = source->Children(*source->Find(retained))[41]->id;
+    const RegionUpdate update{"slot", Box("payload")};
+    auto first = tests::PrepareReadyForTest(*source, std::span(&update, 1), {}, true);
+    auto second = tests::PrepareReadyForTest(*source, std::span(&update, 1), {}, true);
+    auto &view = *first->candidate_;
+    CheckStorage(view);
+    // Root, replaced boundary and newly constructed payload are writable.
+    // Read-only validation and traversal must not promote unrelated nodes.
+    assert(WritableNodes(view) == 3);
+    assert(view.node_count_ == 100);
+    const auto *read = view.Find(child);
+    const auto *other = view.Find(sibling);
+    assert(read == view.node_views_->Find(child));
+    assert(read != source->Find(child) && read != second->candidate_->Find(child));
+    assert(view.Parent(*read)->id == retained);
+    assert(view.Children(*view.Find(retained))[40] == read);
+    (void)first->ReferencedImages();
+    assert(!view.SetProperty(retained, DslProperty::Width, 100.0));
+    assert(!view.SetEnabled(retained, true));
+    assert(WritableNodes(view) == 3);
+
+    auto *write = view.EditNode(child);
+    assert(write != read && view.Find(child) == write);
+    assert(view.EditNode(child) == write && WritableNodes(view) == 4);
+    write->layout.scroll_offset = 12;
+    ++write->revision;
+    assert(read->layout.scroll_offset == 0 && read->revision == 1);
+    assert(second->candidate_->Find(child)->layout.scroll_offset == 0);
+    assert(source->Find(child)->layout.scroll_offset == 0);
+    assert(view.Find(sibling) == other && !view.node_owners_[sibling.index]);
+    assert(!view.EditNode({child.index, child.generation + 1}));
+    assert(WritableNodes(view) == 4);
+
+    // Neither projection owns or borrows the source Scene or its live sessions.
+    source.reset();
+    second.reset();
+    CheckStorage(view);
+    assert(view.Find(child)->layout.scroll_offset == 12);
+    assert(view.Find(sibling) == other);
+    assert(view.Find(retained)->Content().region == "retained");
 }
 
 void CheckTopologySnapshots()
@@ -175,6 +233,11 @@ void CheckReadOnlySliderValidation()
     const RegionUpdate update{"slot", Box("payload")};
     auto prepared = tests::PrepareReadyForTest(scene, std::span(&update, 1), {}, true);
     const Scene &view = *prepared->candidate_;
+    assert(!view.node_owners_[id.index]);
+    for (const auto *part : view.Children(*view.Find(id))) {
+        assert(!view.node_owners_[part->id.index]);
+        assert(part->state_owner == id && part->decorative);
+    }
     assert(&view.Find(id)->Content() == content);
     view.ValidateSliderTree(*view.root_);
     assert(&view.Find(id)->Content() == content);
@@ -410,6 +473,7 @@ int main()
     CheckContentIsolation();
     CheckContentLifetime();
     CheckRecordTableIsolation();
+    CheckDemandDrivenNodes();
     CheckIndependentLifetime();
     CheckPublicationAndCancellation();
     CheckFailedPartialPreparation();

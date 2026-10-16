@@ -137,7 +137,7 @@ bool Scene::ScrollTo(contracts::NodeId id, double offset)
         // Failure leaves the current input regions and scroll position intact.
         for (const auto &[index, contour] : placement.contours) {
             (void)contour;
-            (void)nodes_[index]->EditContent();
+            (void)EditNode(nodes_[index]->id)->EditContent();
         }
         PrepareInputGeometry();
         if (placement.close_popup) {
@@ -163,7 +163,7 @@ bool Scene::ScrollTo(contracts::NodeId id, double offset)
         }
     }
     for (auto &[index, contour] : placement.contours) {
-        nodes_[index]->EditContent().contour = std::move(contour);
+        EditNode(nodes_[index]->id)->EditContent().contour = std::move(contour);
     }
     node->layout.scroll_offset = next;
     ++node->revision;
