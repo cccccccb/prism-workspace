@@ -6,6 +6,7 @@
 #include "prism/runtime/region_transaction.hpp"
 #include "prism/runtime/scene.hpp"
 #include "support/paint_commands.hpp"
+#include "support/region_transactions.hpp"
 
 #include <cassert>
 #include <cstdint>
@@ -608,7 +609,7 @@ void CheckRegionProvenance()
         }
         Scene candidate(std::move(blueprint), Shape);
         auto prepared = candidate.PrepareRegions(std::span(&update, 1), {}, true);
-        assert(!scene.CommitRegions(*prepared, {}, &diagnostic));
+        assert(!prism::tests::CommitRegionsForTest(scene, *prepared, {}, &diagnostic));
         assert(!diagnostic.empty() && candidate.RootId());
         original.Check(scene, retained);
         assert(scene.RootId() == root_id && scene.RegionId("first") == region_id);
@@ -618,7 +619,7 @@ void CheckRegionProvenance()
     }
 
     auto candidate = scene.PrepareRegions(std::span(&update, 1), {});
-    assert(scene.CommitRegions(*candidate, {}));
+    assert(prism::tests::CommitRegionsForTest(scene, *candidate, {}));
     assert(candidate->Consumed() && scene.RegionMounted("first"));
     assert(scene.RootId() == root_id && scene.RegionId("first") == region_id);
     const auto list = Build(scene);

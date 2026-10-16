@@ -651,6 +651,48 @@ GLES 在持有同一 DisplayList owner 且 ResourceEpoch 相同时复用，源/�
 证据：`/home/ss/build/prism/validation/host-skia-text-20261016`。冻结构建保持不变，未进行
 完整链接、运行测试或 Pi 部署，不能据静态检查声称性能/像素验收通过。
 
+### 区域事务：显式校验接入生产提交链
+
+基线 `host-publication-validation-baseline-20261016` 保留 6920360。本阶段完成一个调用链
+闭环：反馈和区域安装都必须先 BeginValidation/AdvanceValidation，CommitRegions 只接受
+相同 binding 集合、当前 owner 身份、完成校验且未失效的候选。删除 CommitRegions 内部
+同步 ValidateCandidate 与 live 资源同步；直接提交未校验候选不会隐式排空准备。
+测试旧同步便利调用迁移到 tests/support/CommitRegionsForTest，不放回生产兼容入口。
+
+BeginValidation 捕获保留节点的 live 动态状态、按既有规则同步 Popup/滚动/图片状态并
+投影最终 bindings；候选随后封存，公开 SetBinding/ImageReady/BeginLayout 拒绝变更。
+Advance 分为 Build、Expand、Commands、Metrics、Effects、Input、Done。命令数值阶段
+直接接入 PaintValidationWork，glyph 计入实际工作额度；几何按节点检查，普通同步
+ValidateCandidate 与本链共用几何规则。无有效 viewport 时保留原效果数量检查。
+候选持有 DisplayList、展开视图和数值工作状态，销毁顺序保证借用关系有效。
+
+最终提交除 scene/revision/theme/font 外，还检查记录的 live Popup token/anchor、滚动
+偏移和图片状态，以及候选 revision。相关动态状态即使没有增加事务 revision 也不能
+绕过失效检查。区域安装发现动态状态失效后重建候选；反馈提交失败保留旧可见请求，
+不把过期结果发布。校验失败可重新启动显式校验，保留原事务失败后修正重试能力，但
+没有自动继续或跳过坏命令。绑定集合变化必须重新准备，不接受校验后替换参数。
+
+生产接入：反馈增加 ValidationStart/Validation 阶段，在 owner 额度内推进完成后才进入
+CommitOwnerFeedback。区域安装在 CommitInstall 调用链内推进并返回 Pending，使用同一
+owner 时间/工作额度，当前 binding 集合改变则重新校验；完整 Scene 安装/Preflight 仍是
+另外的同步路径，不在本阶段冒称全部迁移。构造数与工作计数继续分离。
+
+新增显式契约测试覆盖直接提交拒绝、封存后变更拒绝、逐步骤/过期额度、binding 不匹配、
+不增加 revision 的图片状态变化拒绝、重新准备后发布；反馈阶段用例同步扩展。既有区域
+事务、状态、过渡、轮廓和 scaling probe 迁移到显式测试驱动。所有新增/迁移测试尚未运行，
+只做静态检查，统一功能和 Pi 验收仍待主链收口。
+
+**剩余大步骤没有隐藏。** BeginValidation 的保留节点收集/同步、binding 投影仍同步，
+Build 仍包含渲染树/绘制命令生成及必要的布局，Expand 仍同步展开命令图，Effects/Input
+仍同步计算区域；这些是显式可观测边界，不能把每个边界算一单位就宣称 deadline 全覆盖。
+最终提交仍遍历保留节点、准备写入/索引、处理动画和输入、销毁旧状态，尚非短发布。
+本阶段实际完成“准备与提交分离且两个生产消费者接入”，下一阶段需要缩减/拆开这些
+大步骤并把发布所需分配前移，再完成预算回收。保留快照和命令载荷增加的驻留内存也需
+纳入统一回归；本轮不声称已经解决全部鼠标延迟或达到硬件瓶颈。
+
+证据：`/home/ss/build/prism/validation/host-publication-validation-20261016`。冻结 dev 构建
+和原始证据保持不变，无完整链接、运行测试、Pi 部署或正式桌面替换。
+
 ## 为什么补这轮验证
 
 前两轮的真实Host诊断已经看到同步反馈约36ms，但单个固定负载不足以判断：

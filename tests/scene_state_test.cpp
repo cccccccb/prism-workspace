@@ -485,7 +485,7 @@ void CheckRegionStateLifetimes()
     const auto pixels = scene.PixelsRevision();
     std::string diagnostic;
     auto prepared = forged.PrepareRegions(std::span(&update, 1), {}, true);
-    assert(!scene.CommitRegions(*prepared, {}, &diagnostic));
+    assert(!prism::tests::CommitRegionsForTest(scene, *prepared, {}, &diagnostic));
     assert(!diagnostic.empty() && !scene.RegionMounted("body"));
     assert(scene.TransactionRevision() == transaction && scene.PixelsRevision() == pixels);
 

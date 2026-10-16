@@ -102,6 +102,29 @@ bool ClientApplication::Impl::CommitInstall(const runtime::BindingValues &bindin
     }
 
     if (stage.regions) {
+        auto &prepared = *stage.region_preparation;
+        if (owner_turn_nodes >= config.install_limits.nodes_per_turn ||
+            std::chrono::steady_clock::now() >= owner_turn_deadline) {
+            ++install_stats.budget_yields;
+            return true;
+        }
+        if (!prepared.ValidationStarted(current)) {
+            prepared.BeginValidation(*scene, current);
+            ++owner_turn_nodes;
+        }
+        const auto before = prepared.CompletedWork();
+        const bool ready = prepared.AdvanceValidation(
+            *scene, config.install_limits.nodes_per_turn - owner_turn_nodes, owner_turn_deadline);
+        owner_turn_nodes += prepared.CompletedWork() - before;
+        if (!ready || std::chrono::steady_clock::now() >= owner_turn_deadline) {
+            ++install_stats.budget_yields;
+            return true;
+        }
+        if (!prepared.ValidationReady(*scene, current)) {
+            stage.ResetCandidate();
+            ++install_stats.budget_yields;
+            return true;
+        }
         auto next_images = stage.result_images;
         const auto old_images = scene_images;
         if (!scene->CommitRegions(*stage.region_preparation, current, &failure)) {

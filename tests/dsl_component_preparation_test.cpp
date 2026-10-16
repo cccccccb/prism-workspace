@@ -231,7 +231,7 @@ export document Main(width:C.Number=10) { Limit($width) })",
     assert(prism::tests::ReplaceRegionsForTest(scene, std::span(&update, 1), {{"width", 25.0}}));
     auto prepared = scene.PrepareRegions(std::span(&update, 1), {}, true);
     assert(scene.SetBinding("width", 20.0));
-    assert(!scene.CommitRegions(*prepared, {}));
+    assert(!prism::tests::CommitRegionsForTest(scene, *prepared, {}));
 }
 
 void CheckCriticalComposition()

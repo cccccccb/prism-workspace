@@ -207,6 +207,7 @@ public:
     // Deadlines are checked between work units, not within a validator.
     bool AdvanceRegions(PreparedRegionTransaction &, std::size_t max_work,
                         std::chrono::steady_clock::time_point deadline);
+    // Requires explicit completed validation with these bindings; never drains preparation.
     bool CommitRegions(PreparedRegionTransaction &, const BindingValues &,
                        std::string *diagnostic = nullptr);
     bool RegionMounted(std::string_view region) const;
@@ -370,6 +371,7 @@ private:
     std::vector<std::shared_ptr<const ComponentModelContract>> model_contracts_;
     void ProjectCandidateBindings(Scene &, const BindingValues &) const;
     void ValidateCandidate(Scene &, const BindingValues &) const;
+    void ValidateCandidateGeometry(const Node &) const;
 
     void CopyResources(const Node &, Scene &, Node &) const;
     void CollectPairs(Node &, Scene &, Node &, std::vector<std::pair<Node *, Node *>> &);

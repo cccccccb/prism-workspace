@@ -24,6 +24,11 @@ public:
     bool Ready() const noexcept;
     // Construction count can stay constant while validation is advancing.
     std::size_t ConstructedNodes() const noexcept;
+    void BeginValidation(Scene &owner, const BindingValues &);
+    bool AdvanceValidation(const Scene &owner, std::size_t max_work,
+                           std::chrono::steady_clock::time_point deadline);
+    bool ValidationStarted(const BindingValues &) const noexcept;
+    bool ValidationReady(const Scene &owner, const BindingValues &) const;
     void BeginLayout(const Scene &owner, const BindingValues &);
     bool AdvanceLayout(const Scene &owner, std::size_t max_work,
                        std::chrono::steady_clock::time_point deadline);
@@ -45,6 +50,8 @@ private:
     PreparedRegionTransaction();
     struct Pending;
     struct LayoutPreparation;
+    struct PublicationValidation;
+    void RequireMutable() const;
     class ShapingScope;
     const Scene &PreparedScene() const;
     void RequireOwner(const Scene &) const;
@@ -56,6 +63,7 @@ private:
     std::uint64_t validation_time_{};
     std::unique_ptr<Scene::GlobalValidation> global_validation_;
     std::unique_ptr<LayoutPreparation> layout_preparation_;
+    std::unique_ptr<PublicationValidation> publication_validation_;
     std::size_t completed_work_{};
     std::vector<Pending> pending_;
     std::vector<std::uint32_t> available_slots_;

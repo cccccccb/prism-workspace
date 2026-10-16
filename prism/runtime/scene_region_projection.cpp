@@ -50,6 +50,7 @@ std::size_t PreparedRegionTransaction::CompletedWork() const noexcept
 
 void PreparedRegionTransaction::BeginLayout(const Scene &owner, const BindingValues &values)
 {
+    RequireMutable();
     const ShapingScope scope(*this, owner);
     candidate_->ProjectCandidateBindings(*candidate_, values);
     candidate_->ReconcileOwnerModal();
@@ -136,6 +137,7 @@ bool PreparedRegionTransaction::AdvanceLayout(const Scene &owner, std::size_t ma
 bool PreparedRegionTransaction::SetBinding(const Scene &owner, std::string_view name,
                                            const PropertyValue &value)
 {
+    RequireMutable();
     const ShapingScope scope(*this, owner);
     return candidate_->SetBinding(name, value);
 }
@@ -171,6 +173,7 @@ PreparedRegionTransaction::CaptureInputSnapshot(const Scene &owner)
 void PreparedRegionTransaction::ImageReady(const Scene &owner, contracts::ResourceId id,
                                            contracts::LogicalSize size)
 {
+    RequireMutable();
     const ShapingScope scope(*this, owner);
     candidate_->ImageReady(id, size);
 }

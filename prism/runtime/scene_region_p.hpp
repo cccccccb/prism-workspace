@@ -1,4 +1,6 @@
 #pragma once
+#include "prism/contracts/display_list_validation.hpp"
+#include "prism/contracts/paint_content.hpp"
 #include "prism/runtime/layout_engine.hpp"
 #include "prism/runtime/region_transaction.hpp"
 
@@ -9,6 +11,30 @@ struct PreparedRegionTransaction::LayoutPreparation {
     std::size_t cursor{};
     SceneSnapshot snapshot;
     std::unique_ptr<LayoutWork> work;
+};
+
+struct PreparedRegionTransaction::PublicationValidation {
+    enum class Phase { Build, Expand, Commands, Metrics, Effects, Input, Done };
+
+    struct LiveState {
+        contracts::NodeId id, popup_anchor;
+        std::uint64_t popup_token{};
+        double scroll_offset{};
+        contracts::ResourceId image;
+        contracts::LogicalSize intrinsic_size;
+        bool image_ready{};
+        bool operator==(const LiveState &) const = default;
+    };
+
+    Phase phase{Phase::Build};
+    BindingValues values;
+    std::vector<LiveState> live;
+    std::size_t cursor{}, effects{};
+    bool viewport_valid{};
+    std::uint64_t candidate_revision{};
+    std::optional<contracts::DisplayList> list;
+    std::unique_ptr<contracts::PaintCommandView> commands;
+    std::unique_ptr<contracts::PaintValidationWork> numeric;
 };
 
 // A shaping callback may reference an SDK owner. Borrow it only for a checked,

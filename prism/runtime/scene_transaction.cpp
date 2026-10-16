@@ -209,6 +209,18 @@ void Scene::ProjectCandidateBindings(Scene &candidate, const BindingValues &valu
     candidate.ValidateTooltipTree();
 }
 
+void Scene::ValidateCandidateGeometry(const Node &node) const
+{
+    const auto &shape = node.layout.Shape();
+    const auto &bounds = node.layout.bounds;
+    if (!std::isfinite(shape.width) || !std::isfinite(shape.height) || shape.width < 0 ||
+        shape.height < 0 || !std::isfinite(bounds.x) || !std::isfinite(bounds.y) ||
+        !std::isfinite(bounds.width) || !std::isfinite(bounds.height) || bounds.width < 0 ||
+        bounds.height < 0) {
+        throw std::invalid_argument("Invalid candidate shaping or layout metrics");
+    }
+}
+
 void Scene::ValidateCandidate(Scene &candidate, const BindingValues &values) const
 {
     ProjectCandidateBindings(candidate, values);
@@ -226,14 +238,7 @@ void Scene::ValidateCandidate(Scene &candidate, const BindingValues &values) con
             if (!node) {
                 continue;
             }
-            const auto &shape = node->layout.Shape();
-            const auto &bounds = node->layout.bounds;
-            if (!std::isfinite(shape.width) || !std::isfinite(shape.height) || shape.width < 0 ||
-                shape.height < 0 || !std::isfinite(bounds.x) || !std::isfinite(bounds.y) ||
-                !std::isfinite(bounds.width) || !std::isfinite(bounds.height) || bounds.width < 0 ||
-                bounds.height < 0) {
-                throw std::invalid_argument("Invalid candidate shaping or layout metrics");
-            }
+            candidate.ValidateCandidateGeometry(*node);
         }
         (void)candidate.SurfaceEffects();
         (void)candidate.InputRegions();
@@ -344,6 +349,9 @@ bool Scene::CommitRegions(PreparedRegionTransaction &prepared, const BindingValu
             prepared.candidate_->font_ != font_) {
             throw std::invalid_argument("Stale or consumed region preparation");
         }
+        if (!prepared.ValidationReady(*this, values)) {
+            throw std::invalid_argument("Region publication requires current completed validation");
+        }
         auto &candidate = *prepared.candidate_;
         const auto &updates = prepared.updates_;
         std::set<std::string> names;
@@ -352,34 +360,6 @@ bool Scene::CommitRegions(PreparedRegionTransaction &prepared, const BindingValu
         }
         RegionPairs pairs;
         CollectMountPairs(*root_, candidate, *candidate.root_, names, pairs);
-        for (const auto &[live, prepared] : pairs) {
-            // These live values can change without staling the transaction.
-            // Conservatively rebuild geometry when synchronizing a difference.
-            const bool image_changed =
-                live->Content().image == prepared->Content().image &&
-                (live->Content().intrinsic_size != prepared->Content().intrinsic_size ||
-                 live->Content().image_ready != prepared->Content().image_ready);
-            if (live->runtime.popup_token != prepared->runtime.popup_token ||
-                live->runtime.popup_anchor != prepared->runtime.popup_anchor ||
-                live->layout.scroll_offset != prepared->layout.scroll_offset || image_changed) {
-                candidate.Invalidate(Dirty::Layout | Dirty::Paint);
-                candidate.hit_geometry_dirty_ = true;
-                candidate.input_dirty_ = true;
-                auto *editable = candidate.EditNode(prepared->id);
-                editable->runtime.popup_token = live->runtime.popup_token;
-                editable->runtime.popup_anchor = live->runtime.popup_anchor;
-                editable->layout.scroll_offset = live->layout.scroll_offset;
-                if (image_changed) {
-                    auto &changed = editable->EditContent();
-                    changed.intrinsic_size = live->Content().intrinsic_size;
-                    changed.image_ready = live->Content().image_ready;
-                }
-            }
-        }
-        {
-            const PreparedRegionTransaction::ShapingScope scope(prepared, *this);
-            ValidateCandidate(candidate, values);
-        }
         std::vector<const Node *> added;
         std::vector<std::pair<Node *, Node *>> replacements;
         std::vector<const Node *> removed;

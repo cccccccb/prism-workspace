@@ -265,6 +265,8 @@ struct ClientApplication::Impl {
             FinalLayout,
             Input,
             Controls,
+            ValidationStart,
+            Validation,
             Ready
         };
         ProjectionPhase projection_phase{ProjectionPhase::InitialStart};

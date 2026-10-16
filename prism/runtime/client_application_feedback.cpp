@@ -373,9 +373,30 @@ bool ClientApplication::Impl::AdvanceFeedbackProjection(PendingFeedback &pending
                                     pending.generation, pending.request.request_id, action));
                 ++pending.projection_cursor;
             } else {
-                pending.projection_phase = Phase::Ready;
+                pending.projection_phase = Phase::ValidationStart;
             }
             break;
+        case Phase::ValidationStart:
+            pending.feedback.insert_or_assign("__prism_feedback_visible",
+                                              !owner_task_scope.has_value());
+            for (const auto &[key, value] : pending.feedback) {
+                pending.values.insert_or_assign(key, value);
+            }
+            candidate.BeginValidation(*scene, pending.values);
+            pending.projection_phase = Phase::Validation;
+            break;
+        case Phase::Validation: {
+            const auto before = candidate.CompletedWork();
+            const bool ready = candidate.AdvanceValidation(
+                *scene, config.install_limits.nodes_per_turn - owner_turn_nodes,
+                owner_turn_deadline);
+            owner_turn_nodes += candidate.CompletedWork() - before;
+            if (!ready) {
+                return false;
+            }
+            pending.projection_phase = Phase::Ready;
+            continue;
+        }
         case Phase::Ready:
             return true;
         }

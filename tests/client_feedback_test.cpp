@@ -231,7 +231,8 @@ void CheckProjectionBudgetAndCancellation()
         assert(!impl.owner_feedback_result);
         assert(++turns < 65536);
     }
-    assert(phases.size() == 8 && pending.preparation->LayoutReady());
+    phases.insert(pending.projection_phase);
+    assert(phases.size() == 10 && pending.preparation->LayoutReady());
     assert(pending.projection_input);
     assert(app.DismissOwnerFeedback(20));
     assert(!impl.pending_feedback && impl.owner_feedback->request_id == 19);

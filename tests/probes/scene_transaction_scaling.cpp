@@ -273,7 +273,7 @@ Row Run(std::size_t retained, std::size_t replacement, std::size_t batch, bool r
     }
     {
         Measurement measurement;
-        if (!scene.CommitRegions(*prepared, {})) {
+        if (!prism::tests::CommitRegionsForTest(scene, *prepared, {})) {
             throw std::runtime_error("Candidate commit failed");
         }
         row.commit = measurement.Finish();

@@ -147,7 +147,7 @@ void CheckReadOnlyPublicationPlan()
     assert(changes.size() == 1 && changes.front().first->id == scene.RegionId("slot"));
     assert(WritableNodes(candidate) == 3 && !candidate.node_owners_[retained.index]);
 
-    assert(scene.CommitRegions(*prepared, {}));
+    assert(prism::tests::CommitRegionsForTest(scene, *prepared, {}));
     CheckStorage(scene);
     assert(scene.Find(retained) == live && live->revision == revision);
     assert(scene.RegionId("payload"));
@@ -187,7 +187,7 @@ void CheckPublicationRefreshesPromotedViews()
         assert(projected == candidate.Find(source->id));
     }
 
-    assert(scene.CommitRegions(*prepared, {}));
+    assert(prism::tests::CommitRegionsForTest(scene, *prepared, {}));
     CheckStorage(scene);
     assert(scene.Find(text)->Content().style.width == 150);
     assert(scene.Find(geometry)->layout.bounds.width == 17);
@@ -206,7 +206,7 @@ void CheckBindingPromotionDuringCommit()
     const RegionUpdate update{"slot", Box("payload")};
     auto prepared = tests::PrepareReadyForTest(scene, std::span(&update, 1), {}, true);
     assert(!prepared->candidate_->node_owners_[retained.index]);
-    assert(scene.CommitRegions(*prepared, {{"retained_width", 175.0}}));
+    assert(prism::tests::CommitRegionsForTest(scene, *prepared, {{"retained_width", 175.0}}));
     CheckStorage(scene);
     assert(scene.Find(retained) == live);
     assert(live->Content().style.width == 175 && live->revision == revision + 1);
@@ -266,7 +266,7 @@ void CheckBudgetedCandidateLayout()
     auto prepared = tests::PrepareReadyForTest(scene, std::span(&update, 1), {}, true);
     prepared->BeginLayout(scene, {});
     assert(prepared->LayoutPending() && !prepared->LayoutReady());
-    assert(!scene.CommitRegions(*prepared, {}));
+    assert(!prism::tests::CommitRegionsForTest(scene, *prepared, {}));
     bool rejected = false;
     try {
         (void)prepared->RegionId("payload");
@@ -299,7 +299,7 @@ void CheckBudgetedCandidateLayout()
     assert(phases.size() == 3 && !prepared->LayoutPending());
     assert(prepared->candidate_->Bounds(retained) == bounds);
     assert(!prepared->candidate_->shaper_);
-    assert(scene.CommitRegions(*prepared, {}));
+    assert(prism::tests::CommitRegionsForTest(scene, *prepared, {}));
     CheckStorage(scene);
 
     auto cancelled = tests::PrepareReadyForTest(scene, std::span(&update, 1), {}, true);
@@ -310,6 +310,58 @@ void CheckBudgetedCandidateLayout()
     const auto visible_payload = scene.RegionId("payload");
     cancelled.reset();
     assert(scene.RegionId("payload") == visible_payload);
+    CheckStorage(scene);
+}
+
+void CheckExplicitPublicationValidation()
+{
+    Scene scene(Root(), Shape);
+    scene.SetViewport({400, 300});
+    const RegionUpdate update{"slot", Box("payload", 8)};
+    auto prepared = tests::PrepareReadyForTest(scene, std::span(&update, 1), {}, true);
+    const auto revision = scene.TransactionRevision();
+    assert(!scene.CommitRegions(*prepared, {}));
+    prepared->BeginValidation(scene, {});
+    assert(!prepared->ValidationReady(scene, {}));
+    bool rejected = false;
+    try {
+        prepared->SetBinding(scene, "unused", true);
+    } catch (const std::logic_error &) {
+        rejected = true;
+    }
+    assert(rejected);
+    using Phase = PreparedRegionTransaction::PublicationValidation::Phase;
+    std::set<Phase> phases;
+    const auto forever = std::chrono::steady_clock::time_point::max();
+    bool complete = false;
+    std::size_t turns{};
+    while (!complete) {
+        phases.insert(prepared->publication_validation_->phase);
+        const auto before = prepared->CompletedWork();
+        assert(!prepared->AdvanceValidation(scene, 0, forever));
+        assert(!prepared->AdvanceValidation(scene, 1, std::chrono::steady_clock::now()));
+        assert(prepared->CompletedWork() == before);
+        assert(!scene.CommitRegions(*prepared, {}));
+        complete = prepared->AdvanceValidation(scene, 1, forever);
+        assert(prepared->CompletedWork() == before + 1);
+        assert(scene.TransactionRevision() == revision && !scene.RegionId("payload"));
+        assert(++turns < 2000);
+    }
+    assert(phases.size() == 6 && prepared->ValidationReady(scene, {}));
+    assert(!prepared->ValidationReady(scene, {{"different", true}}));
+    assert(!scene.CommitRegions(*prepared, {{"different", true}}));
+    // Image readiness can change independently of transaction revision. Even a
+    // private fixture update must invalidate validation before publication.
+    const auto retained = scene.RegionId("retained");
+    scene.EditNode(retained)->EditContent().image_ready = true;
+    assert(scene.TransactionRevision() == revision);
+    assert(!prepared->ValidationReady(scene, {}) && !scene.CommitRegions(*prepared, {}));
+    prepared->BeginValidation(scene, {});
+    while (!prepared->AdvanceValidation(scene, 8, forever)) {
+    }
+    assert(prepared->ValidationReady(scene, {}));
+    assert(scene.CommitRegions(*prepared, {}));
+    assert(scene.RegionId("payload"));
     CheckStorage(scene);
 }
 
@@ -328,7 +380,7 @@ void CheckResolvedCandidateKeepsUnchangedNodes()
     const auto input = prepared->CaptureInputSnapshot(scene);
     assert(prepared->CaptureInputSnapshot(scene) == input);
     assert(!prepared->candidate_->node_owners_[retained.index]);
-    assert(scene.CommitRegions(*prepared, {}));
+    assert(prism::tests::CommitRegionsForTest(scene, *prepared, {}));
     CheckStorage(scene);
 }
 
@@ -515,7 +567,7 @@ void CheckResumableRegionValidation()
         assert(!scene.AdvanceRegions(*prepared, 1, forever));
     }
     assert(!prepared->Ready() && prepared->validation_phase_ == Phase::Global);
-    assert(!scene.CommitRegions(*prepared, {}));
+    assert(!prism::tests::CommitRegionsForTest(scene, *prepared, {}));
     bool rejected = false;
     try {
         (void)prepared->RegionId("payload");
@@ -547,7 +599,7 @@ void CheckResumableRegionValidation()
         assert(++calls < 100);
     }
     assert(calls == 6 * 13); // Six node passes, each with its own phase boundary.
-    assert(scene.CommitRegions(*prepared, {}));
+    assert(prism::tests::CommitRegionsForTest(scene, *prepared, {}));
     CheckStorage(scene);
 }
 
@@ -619,7 +671,7 @@ void CheckGlobalValidationBudgets()
         assert(++steps < 2000);
     }
     assert(visited.size() == 8);
-    assert(scene.CommitRegions(*prepared, {}));
+    assert(prism::tests::CommitRegionsForTest(scene, *prepared, {}));
     CheckStorage(scene);
 
     auto cancelled = scene.PrepareRegions(std::span(&update, 1), {}, true);
@@ -684,7 +736,8 @@ void CheckGlobalValidationFailures()
             staged_failed = true;
         }
         assert(staged_failed && prepared->State() == RegionPreparationState::Failed);
-        assert(!scene.CommitRegions(*prepared, {}) && !scene.RegionId("payload"));
+        assert(!prism::tests::CommitRegionsForTest(scene, *prepared, {}) &&
+               !scene.RegionId("payload"));
     }
 }
 
@@ -713,7 +766,7 @@ void CheckValidationFailureAndCancellation()
         failed = true;
     }
     assert(failed && prepared->State() == RegionPreparationState::Failed);
-    assert(!scene.CommitRegions(*prepared, {}) && !scene.RegionId("payload"));
+    assert(!prism::tests::CommitRegionsForTest(scene, *prepared, {}) && !scene.RegionId("payload"));
     std::weak_ptr<const NodeDescriptor> discarded =
         prepared->candidate_->Find(child)->Content().descriptor;
     prepared.reset();
@@ -799,7 +852,7 @@ void CheckPublicationAndCancellation()
         const auto *next_address = winner->candidate_->Find(next);
         std::weak_ptr<const NodeDescriptor> cancelled =
             loser->candidate_->Find(losing)->Content().descriptor;
-        assert(scene.CommitRegions(*winner, {}));
+        assert(prism::tests::CommitRegionsForTest(scene, *winner, {}));
         CheckStorage(scene);
         assert(scene.Find(retained) == retained_address);
         assert(scene.Find(next) == next_address);
@@ -807,7 +860,7 @@ void CheckPublicationAndCancellation()
         for (const auto id : old_topology.Children()) {
             assert(!scene.Find(id));
         }
-        assert(!scene.CommitRegions(*loser, {}));
+        assert(!prism::tests::CommitRegionsForTest(scene, *loser, {}));
         loser.reset();
         assert(cancelled.expired());
         assert(scene.Find(next) == next_address);
@@ -886,7 +939,7 @@ void CheckViewResolution()
     assert(view.SetProperty(view.EditNode(retained)->id, DslProperty::Width, 125.0));
     assert(base->Content().style.width == 100);
     assert(view.Find(retained)->Content().style.width == 125);
-    assert(scene.CommitRegions(*prepared, {}));
+    assert(prism::tests::CommitRegionsForTest(scene, *prepared, {}));
     assert(scene.Find(retained) == base);
     assert(scene.Parent(*scene.Find(scene.RegionId("payload"))) == scene.Find(slot));
 }
@@ -915,7 +968,7 @@ void CheckContentIsolation()
     first.reset();
     assert(&scene.Find(retained)->Content() == base);
     assert(prism::tests::PrepareLayoutForTest(*second, scene, {}));
-    assert(scene.CommitRegions(*second, {}));
+    assert(prism::tests::CommitRegionsForTest(scene, *second, {}));
     // Layout projection, validation Build and publication must not write an
     // unchanged retained record just to copy the same values back into it.
     assert(&scene.Find(retained)->Content() == base);
@@ -924,7 +977,7 @@ void CheckContentIsolation()
     assert(scene.SetProperty(retained, DslProperty::Width, 140.0));
     assert(&scene.Find(retained)->Content() != base);
     assert(stale->candidate_->Find(retained)->Content().style.width == 100);
-    assert(!scene.CommitRegions(*stale, {}));
+    assert(!prism::tests::CommitRegionsForTest(scene, *stale, {}));
     stale.reset();
     assert(scene.Find(retained)->Content().style.width == 140);
 }
@@ -1086,6 +1139,7 @@ int main()
     CheckLayoutWritebackIsolation();
     CheckResolvedCandidateKeepsUnchangedNodes();
     CheckBudgetedCandidateLayout();
+    CheckExplicitPublicationValidation();
     CheckTextGeometryWriteback();
     CheckClippedTextGeometry();
     CheckTextPreparationCache();

@@ -557,7 +557,7 @@ void CheckProjectionAndProvenance()
     const auto snapshot = scene.InputGeometry();
     std::string diagnostic;
     auto prepared = candidate.PrepareRegions(std::span(&update, 1), {}, true);
-    assert(!scene.CommitRegions(*prepared, {}, &diagnostic));
+    assert(!prism::tests::CommitRegionsForTest(scene, *prepared, {}, &diagnostic));
     assert(!diagnostic.empty() && candidate.RootId());
     assert(scene.TransactionRevision() == revision && scene.PixelsRevision() == pixels);
     assert(scene.InputGeometry() == snapshot && !scene.RegionMounted("future"));
@@ -584,7 +584,7 @@ void CheckShapeProvenance()
     const auto token = scene.PopupToken();
     std::string diagnostic;
     auto prepared = candidate.PrepareRegions(std::span(&update, 1), {}, true);
-    assert(!scene.CommitRegions(*prepared, {}, &diagnostic));
+    assert(!prism::tests::CommitRegionsForTest(scene, *prepared, {}, &diagnostic));
     assert(!diagnostic.empty() && candidate.RootId());
     assert(scene.TransactionRevision() == revision && scene.PixelsRevision() == pixels);
     assert(scene.InputGeometry() == snapshot && scene.PopupToken() == token);

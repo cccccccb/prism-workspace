@@ -3,6 +3,7 @@
 #include "prism/runtime/region_transaction.hpp"
 #include "prism/runtime/scene.hpp"
 #include "support/paint_commands.hpp"
+#include "support/region_transactions.hpp"
 #include <cassert>
 #include <cmath>
 #include <cstddef>
@@ -202,7 +203,7 @@ void CheckDetachedTransitionProvenance()
     const auto pixels = scene.PixelsRevision();
     std::string diagnostic;
     auto prepared = forged.PrepareRegions(std::span(&update, 1), {}, true);
-    assert(!scene.CommitRegions(*prepared, {}, &diagnostic));
+    assert(!prism::tests::CommitRegionsForTest(scene, *prepared, {}, &diagnostic));
     assert(!diagnostic.empty());
     assert(scene.TransactionRevision() == transaction);
     assert(scene.PixelsRevision() == pixels);

@@ -47,6 +47,28 @@ PrepareReadyForTest(runtime::Scene &scene, std::span<const runtime::RegionUpdate
     return prepared;
 }
 
+inline bool CommitRegionsForTest(runtime::Scene &scene,
+                                 runtime::PreparedRegionTransaction &prepared,
+                                 const runtime::BindingValues &values,
+                                 std::string *diagnostic = nullptr)
+{
+    try {
+        prepared.BeginValidation(scene, values);
+        for (std::size_t turn = 0; turn < 65536; ++turn) {
+            if (prepared.AdvanceValidation(scene, 128,
+                                           std::chrono::steady_clock::time_point::max())) {
+                return scene.CommitRegions(prepared, values, diagnostic);
+            }
+        }
+        throw std::runtime_error("Publication validation fixture did not finish");
+    } catch (const std::exception &error) {
+        if (diagnostic) {
+            *diagnostic = error.what();
+        }
+        return false;
+    }
+}
+
 inline bool ApplyRegionsForTest(runtime::Scene &scene,
                                 std::span<const runtime::RegionUpdate> updates,
                                 const runtime::BindingValues &values, bool replacement,
@@ -54,7 +76,7 @@ inline bool ApplyRegionsForTest(runtime::Scene &scene,
 {
     try {
         auto prepared = PrepareReadyForTest(scene, updates, values, replacement);
-        return scene.CommitRegions(*prepared, values, diagnostic);
+        return CommitRegionsForTest(scene, *prepared, values, diagnostic);
     } catch (const std::exception &error) {
         if (diagnostic) {
             *diagnostic = error.what();
