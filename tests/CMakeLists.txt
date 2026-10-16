@@ -648,6 +648,10 @@ target_compile_options(image_scheduler_test PRIVATE -UNDEBUG)
 add_test(NAME image_scheduler_test COMMAND image_scheduler_test)
 set_tests_properties(image_scheduler_test PROPERTIES TIMEOUT 25)
 
+# Explicit bounded native performance probe; not a CTest timing gate or installed product.
+add_executable(scene_transaction_scaling_probe probes/scene_transaction_scaling.cpp)
+target_link_libraries(scene_transaction_scaling_probe PRIVATE prism_client_scene nlohmann_json::nlohmann_json)
+
 add_executable(scene_region_transaction_test scene_region_transaction_test.cpp)
 target_link_libraries(scene_region_transaction_test PRIVATE prism_client_scene)
 target_compile_options(scene_region_transaction_test PRIVATE -UNDEBUG)
