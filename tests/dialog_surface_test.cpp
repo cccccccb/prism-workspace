@@ -148,6 +148,11 @@ struct Fixture {
             request,
             {4, 9, {0, 0, request.desired_geometry.width, request.desired_geometry.height}});
         assert(prepared);
+        assert(prepared->prepared->layout == request.source->snapshot);
+        const auto &source = request.source->snapshot->Get(request.active_node);
+        assert(source.style.visible);
+        assert(source.parent);
+        assert(source.bounds == prepared->prepared->layout->Get(request.active_node).bounds);
         return *prepared;
     }
 };

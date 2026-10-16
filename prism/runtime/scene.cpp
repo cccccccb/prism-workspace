@@ -362,22 +362,26 @@ std::optional<contracts::DisplayList> Scene::Build(contracts::WindowId window)
     ApplyScrollVisuals(snapshot);
     ApplySliderVisuals(snapshot);
 
-    auto popup_snapshot = HasPopupSurfacePresentation()
-                              ? std::make_shared<const SceneSnapshot>(snapshot)
-                              : std::shared_ptr<const SceneSnapshot>{};
-    if (HasPopupSurfacePresentation()) {
-        snapshot.Get(NativeSurfaceRoot()).style.visible = false;
+    const auto native_root = NativeSurfaceRoot();
+    const bool separate_surface = HasPopupSurfacePresentation();
+    const bool native_visible = native_root ? snapshot.Get(native_root).style.visible : false;
+    if (separate_surface) {
+        snapshot.Get(native_root).style.visible = false;
     }
     auto next = RenderTreeBuilder::Build(snapshot, render_tree_.get());
+    if (separate_surface) {
+        snapshot.Get(native_root).style.visible = native_visible;
+    }
     if (!paint_state_) {
         paint_state_ = MakePaintBuilderState();
     }
     next.paint_state = paint_state_;
 
     auto list = DisplayListBuilder::Build(next, window, font_, generation_ + 1);
-    if (NativeSurfaceRoot() && !popup_snapshot) {
-        popup_snapshot = std::make_shared<const SceneSnapshot>(std::move(snapshot));
-    }
+    // The root render tree owns its values. Transfer the resolved parent-space
+    // snapshot to the child after root exclusion, without copying the Scene.
+    auto popup_snapshot = native_root ? std::make_shared<const SceneSnapshot>(std::move(snapshot))
+                                      : std::shared_ptr<const SceneSnapshot>{};
     render_tree_ = std::make_unique<RenderTree>(std::move(next));
     popup_snapshot_ = std::move(popup_snapshot);
     popup_surface_source_.reset();

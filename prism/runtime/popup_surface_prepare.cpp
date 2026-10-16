@@ -242,7 +242,10 @@ PopupSurfacePlan PreparePopupSurfaceValues(const PopupSurfaceRequest &request,
         throw std::invalid_argument("Popup native window geometry exceeds paint buffer");
     }
     plan.font = font;
-    auto resolved_layout = std::make_shared<const SceneSnapshot>(snapshot);
+    // Dialog geometry is already resolved and has not been modified here.
+    // Keep that immutable parent-space value while translating the local copy.
+    auto resolved_layout =
+        dialog ? request.source->snapshot : std::make_shared<const SceneSnapshot>(snapshot);
     TranslateSubtree(snapshot, request.active_node, plan.surface_origin);
     snapshot.root = request.active_node;
     popup.parent = {};
