@@ -147,7 +147,7 @@ struct Host {
         return self.feedback_capabilities;
     }
 
-    static std::uint64_t Feedback(void *context, const PrismFeedbackRequestV1 *request)
+    static PrismFeedbackAdmissionV1 Feedback(void *context, const PrismFeedbackRequestV1 *request)
     {
         auto &self = *static_cast<Host *>(context);
         if (self.throw_feedback) {
@@ -155,7 +155,7 @@ struct Host {
             throw std::runtime_error("Optional feedback publication failed");
         }
         if (self.reject_feedback) {
-            return 0;
+            return {0, PRISM_FEEDBACK_REJECTED_V1};
         }
         assert(request && request->struct_size == sizeof(*request));
         assert(request->title.size && request->title.size <= 256 && request->message.size <= 2048);
@@ -173,7 +173,7 @@ struct Host {
         }
         ++self.feedback_shown;
         self.feedback_id = ++self.feedback_sequence;
-        return self.feedback_id;
+        return {self.feedback_id, PRISM_FEEDBACK_ACCEPTED_V1};
     }
 
     static int32_t DismissFeedback(void *context, std::uint64_t id)
@@ -192,6 +192,8 @@ struct Host {
         if (id == feedback_id) {
             feedback_id = 0; // Host retires explicit action before business callback.
         }
+        const PrismFeedbackResultV1 result{sizeof(result), id, 1, 1, PRISM_FEEDBACK_COMMITTED_V1};
+        prism_app_module_v1()->on_feedback_result(&app, &result);
         const PrismFeedbackActionEventV1 event{sizeof(event), id, action};
         const auto *module = prism_app_module_v1();
         assert(module->on_feedback_action);

@@ -19,6 +19,7 @@ struct ModuleFeedbackState {
     ModuleSession::FeedbackDismissSink dismiss;
     ModuleSession::FeedbackCapabilitySink capabilities;
     std::optional<contracts::OwnerFeedbackRequest> pending;
+    std::optional<contracts::OwnerFeedbackRequest> visible;
     std::uint64_t last_request{};
     bool submitting{}, querying{};
 };

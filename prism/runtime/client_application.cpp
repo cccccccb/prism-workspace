@@ -269,6 +269,7 @@ bool ClientApplication::Pump(int timeout_ms, std::span<pollfd> wake_fds)
             return false;
         }
         app.AdvanceAnimationDeadline();
+        app.AdvanceOwnerFeedback();
         app.ReconcileOwnerFeedback();
         app.ReconcileTooltip();
         app.PublishFramePacket();

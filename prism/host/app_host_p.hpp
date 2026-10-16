@@ -143,7 +143,8 @@ struct AppHost::Impl {
     bool HandleCloseRequested();
     void AdvanceCloseDecision();
     std::uint32_t OwnerFeedbackCapabilities() const;
-    bool ShowOwnerFeedback(const contracts::OwnerFeedbackRequest &request);
+    contracts::FeedbackAdmission
+    SubmitOwnerFeedback(const contracts::OwnerFeedbackRequest &request);
     bool DismissOwnerFeedback(std::uint64_t request_id);
     void AdvanceOwnerFeedback();
     void HandleControlValue(const runtime::ControlEdit &edit);

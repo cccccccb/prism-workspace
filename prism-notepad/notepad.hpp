@@ -28,6 +28,7 @@ public:
     int32_t RequestClose(const PrismCloseRequestV1 &);
     bool RequestLegacyClose();
     void Recover() noexcept;
+    void FeedbackResult(const PrismFeedbackResultV1 &);
     void FeedbackAction(const PrismFeedbackActionEventV1 &);
 
 private:
@@ -74,6 +75,7 @@ private:
     unsigned untitled_{};
     std::uint64_t work_id_{}, request_id_{}, close_id_{}, document_id_{};
     FeedbackState feedback_;
+    FeedbackState pending_feedback_;
     TaskPurpose task_purpose_{TaskPurpose::None};
     bool busy_{}, saving_{}, list_{};
     std::string message_, submitted_text_, submitted_path_;

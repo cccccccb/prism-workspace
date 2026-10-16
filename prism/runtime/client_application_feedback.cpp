@@ -206,11 +206,52 @@ bool ClientApplication::SupportsOwnerFeedback() const noexcept
     }
 }
 
-bool ClientApplication::ShowOwnerFeedback(const contracts::OwnerFeedbackRequest &request)
+contracts::FeedbackAdmission
+ClientApplication::SubmitOwnerFeedback(const contracts::OwnerFeedbackRequest &request)
 {
     auto &app = *impl_;
     if (!SupportsOwnerFeedback() || !contracts::ValidateOwnerFeedbackRequest(request) ||
-        app.owner_feedback_action || app.owner_feedback_generation == UINT64_MAX) {
+        app.owner_feedback_generation == UINT64_MAX) {
+        return contracts::FeedbackAdmission::Rejected;
+    }
+    // One preparation and one reserved completion slot. Backpressure is explicit;
+    // an unread terminal result cannot be overwritten by a subsequent admission.
+    if (app.pending_feedback || app.owner_feedback_result || app.owner_feedback_action) {
+        return contracts::FeedbackAdmission::Busy;
+    }
+    app.pending_feedback.emplace(Impl::PendingFeedback{request, app.installed_ui});
+    return contracts::FeedbackAdmission::Accepted;
+}
+
+void ClientApplication::Impl::AdvanceOwnerFeedback()
+{
+    if (!pending_feedback || owner_feedback_result || closed || failed) {
+        return;
+    }
+    auto pending = std::move(*pending_feedback);
+    pending_feedback.reset();
+    auto status = contracts::FeedbackResultStatus::Failed;
+    if (pending.ui != installed_ui || owner_feedback_retired) {
+        status = contracts::FeedbackResultStatus::Cancelled;
+    } else if (CommitOwnerFeedback(pending.request)) {
+        status = contracts::FeedbackResultStatus::Committed;
+    }
+    owner_feedback_result = {pending.request.request_id, pending.ui.owner, pending.ui.generation,
+                             status};
+}
+
+std::optional<contracts::OwnerFeedbackResult> ClientApplication::TakeOwnerFeedbackResult()
+{
+    auto result = impl_->owner_feedback_result;
+    impl_->owner_feedback_result.reset();
+    return result;
+}
+
+bool ClientApplication::Impl::CommitOwnerFeedback(const contracts::OwnerFeedbackRequest &request)
+{
+    auto &app = *this;
+    if (!scene || !contracts::ValidateOwnerFeedbackRequest(request) || app.owner_feedback_action ||
+        app.owner_feedback_generation == UINT64_MAX) {
         return false;
     }
     const auto generation = app.owner_feedback_generation + 1;
@@ -299,6 +340,12 @@ void ClientApplication::Impl::ClearOwnerFeedback(bool clear_pending)
 void ClientApplication::Impl::RetireOwnerFeedback()
 {
     owner_feedback_retired = true;
+    if (pending_feedback) {
+        const auto &pending = *pending_feedback;
+        owner_feedback_result = {pending.request.request_id, pending.ui.owner,
+                                 pending.ui.generation, contracts::FeedbackResultStatus::Cancelled};
+        pending_feedback.reset();
+    }
     ClearOwnerFeedback(true);
     owner_feedback_pointers.clear();
 }
@@ -311,6 +358,13 @@ void ClientApplication::RetireOwnerFeedback()
 bool ClientApplication::DismissOwnerFeedback(std::uint64_t request_id)
 {
     auto &app = *impl_;
+    if (app.pending_feedback && app.pending_feedback->request.request_id == request_id) {
+        const auto &pending = *app.pending_feedback;
+        app.owner_feedback_result = {request_id, pending.ui.owner, pending.ui.generation,
+                                     contracts::FeedbackResultStatus::Cancelled};
+        app.pending_feedback.reset();
+        return true;
+    }
     if (!app.owner_feedback || app.owner_feedback->request_id != request_id) {
         return false;
     }

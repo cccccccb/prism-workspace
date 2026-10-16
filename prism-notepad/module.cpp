@@ -100,6 +100,13 @@ void FeedbackAction(void *instance, const PrismFeedbackActionEventV1 *event) noe
     }
 }
 
+void FeedbackResult(void *instance, const PrismFeedbackResultV1 *result) noexcept
+{
+    if (result && result->struct_size >= sizeof(*result)) {
+        static_cast<prism::notepad::Notepad *>(instance)->FeedbackResult(*result);
+    }
+}
+
 const PrismAppModuleV1 Module{.struct_size = sizeof(PrismAppModuleV1),
                               .abi_version = PRISM_APP_ABI_V1,
                               .create = Create,
@@ -110,7 +117,8 @@ const PrismAppModuleV1 Module{.struct_size = sizeof(PrismAppModuleV1),
                               .on_close_requested = RequestClose,
                               .on_task_completed = TaskComplete,
                               .on_close_request = CloseRequest,
-                              .on_feedback_action = FeedbackAction};
+                              .on_feedback_action = FeedbackAction,
+                              .on_feedback_result = FeedbackResult};
 } // namespace
 
 extern "C" PRISM_APP_EXPORT const PrismAppModuleV1 *prism_app_module_v1()

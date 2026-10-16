@@ -38,6 +38,8 @@ public:
         assert(dlclose(handle_) == 0);
     }
 
+    sdk::ModuleSession *session{};
+
     const PrismHostApiV1 *Host() const
     {
         return host_();
@@ -131,7 +133,12 @@ struct Request {
 
     std::uint64_t Show(const Fixture &fixture) const
     {
-        return fixture.Host()->show_feedback(fixture.Host()->context, &value);
+        const auto admission = fixture.Host()->show_feedback(fixture.Host()->context, &value);
+        if (admission.request_id && fixture.session) {
+            assert(fixture.session->DeliverFeedbackResult(
+                {admission.request_id, 1, 1, contracts::FeedbackResultStatus::Committed}));
+        }
+        return admission.request_id;
     }
 
     void Plain()
@@ -156,7 +163,7 @@ struct Provider {
         return true;
     }
 
-    bool Stage(const contracts::OwnerFeedbackRequest &request)
+    contracts::FeedbackAdmission Stage(const contracts::OwnerFeedbackRequest &request)
     {
         attempts.push_back(request);
         if (borrowed) {
@@ -166,7 +173,7 @@ struct Provider {
         }
         if (reenter) {
             Request nested;
-            assert(!api->show_feedback(api->context, &nested.value));
+            assert(!api->show_feedback(api->context, &nested.value).request_id);
             assert(api->dismiss_feedback(api->context, request.request_id) ==
                    PRISM_FEEDBACK_INVALID_V1);
             assert(!session->DeliverFeedbackAction({request.request_id, 7}));
@@ -177,7 +184,8 @@ struct Provider {
         if (throwing) {
             throw std::runtime_error("Provider failed after staging");
         }
-        return !reject;
+        return reject ? contracts::FeedbackAdmission::Rejected
+                      : contracts::FeedbackAdmission::Accepted;
     }
 
     bool Dismiss(std::uint64_t id)
@@ -200,7 +208,7 @@ struct Provider {
         if (query_reentry && api) {
             Request nested;
             assert(api->feedback_capabilities(api->context) == 0);
-            assert(!api->show_feedback(api->context, &nested.value));
+            assert(!api->show_feedback(api->context, &nested.value).request_id);
             assert(!session->DeliverFeedbackAction({1, 7}));
         }
         return capabilities;
@@ -223,6 +231,7 @@ std::unique_ptr<sdk::ModuleSession> Session(const char *path, Provider &provider
         std::bind_front(&Provider::Dismiss, &provider),
         std::bind_front(&Provider::Capabilities, &provider));
     provider.session = session.get();
+    const_cast<Fixture &>(fixture).session = session.get();
     assert(session->SupportsFeedback());
     assert(session->Start());
     provider.api = fixture.Host();
@@ -257,6 +266,8 @@ void Lifecycle(const char *path)
     const auto next = fixture.Next();
     assert(next > second);
     assert(!session->DeliverFeedbackAction({second, 9}));
+    assert(
+        session->DeliverFeedbackResult({next, 1, 1, contracts::FeedbackResultStatus::Committed}));
     assert(fixture.Host()->dismiss_feedback(fixture.Host()->context, next) ==
            PRISM_FEEDBACK_DISMISSED_V1);
     assert(!session->DeliverFeedbackAction({next, 7}));
@@ -344,7 +355,7 @@ void Failure(const char *path)
     provider.reject = false;
     provider.throwing = provider.reenter = true;
     assert(!request.Show(fixture));
-    assert(provider.dismissals.size() == 1 && provider.dismissals.back() > active);
+    assert(provider.dismissals.empty());
     provider.throwing = provider.reenter = false;
     provider.query_reentry = true;
     assert(fixture.Host()->feedback_capabilities(fixture.Host()->context) ==
@@ -366,7 +377,7 @@ void Failure(const char *path)
     provider.reject_dismiss = false;
     assert(session->DeliverFeedbackAction({active, 7}));
     const auto next = request.Show(fixture);
-    assert(next > provider.dismissals.front());
+    assert(next > active);
     provider.stop = true;
     assert(!request.Show(fixture));
     assert(!session->DeliverFeedbackAction({next, 7}));
@@ -434,10 +445,42 @@ void AbsentAction(const char *path)
     assert(!request.Show(fixture));
     request.Plain();
     const auto id = request.Show(fixture);
+    if (!loader.Api().on_feedback_result) {
+        assert(!id);
+        return;
+    }
     assert(id && !session->DeliverFeedbackAction({id, 7}));
     assert(fixture.Host()->dismiss_feedback(fixture.Host()->context, id) ==
            PRISM_FEEDBACK_DISMISSED_V1);
     assert(fixture.Count() == 0);
+}
+
+void PendingAndVisible(const char *path)
+{
+    Fixture fixture(path);
+    Provider provider;
+    auto session = Session(path, provider, fixture);
+    Request request;
+    const auto visible = request.Show(fixture);
+    const auto pending = fixture.Host()->show_feedback(fixture.Host()->context, &request.value);
+    assert(pending.status == PRISM_FEEDBACK_ACCEPTED_V1 && pending.request_id > visible);
+    const auto busy = fixture.Host()->show_feedback(fixture.Host()->context, &request.value);
+    assert(!busy.request_id && busy.status == PRISM_FEEDBACK_BUSY_V1);
+    assert(!session->DeliverFeedbackAction({pending.request_id, 7}));
+    assert(session->DeliverFeedbackAction({visible, 7}));
+    assert(session->DeliverFeedbackResult(
+        {pending.request_id, 1, 1, contracts::FeedbackResultStatus::Failed}));
+    assert(!session->DeliverFeedbackResult(
+        {pending.request_id, 1, 1, contracts::FeedbackResultStatus::Committed}));
+    assert(!session->DeliverFeedbackAction({pending.request_id, 7}));
+
+    const auto old = request.Show(fixture);
+    const auto cancelled = fixture.Host()->show_feedback(fixture.Host()->context, &request.value);
+    assert(fixture.Host()->dismiss_feedback(fixture.Host()->context, cancelled.request_id) ==
+           PRISM_FEEDBACK_DISMISSED_V1);
+    assert(session->DeliverFeedbackResult(
+        {cancelled.request_id, 1, 1, contracts::FeedbackResultStatus::Cancelled}));
+    assert(session->DeliverFeedbackAction({old, 9}));
 }
 
 void AbsentProvider(const char *path)
@@ -461,6 +504,7 @@ void AbsentProvider(const char *path)
 int main(int argc, char **argv)
 {
     assert(argc == 5);
+    PendingAndVisible(argv[1]);
     Lifecycle(argv[1]);
     Invalid(argv[1]);
     Failure(argv[1]);

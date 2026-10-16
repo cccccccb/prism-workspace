@@ -134,6 +134,7 @@ void ModuleSession::StopWork() noexcept
     closed_ = true;
     tasks_->pending.reset();
     feedback_->pending.reset();
+    feedback_->visible.reset();
     pending_close_.reset();
     close_decision_.reset();
     ready_ = false;

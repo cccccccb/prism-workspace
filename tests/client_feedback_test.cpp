@@ -178,11 +178,45 @@ struct Fixture {
     }
 };
 
+bool SubmitAndComplete(sdk::ClientApplication &app, const contracts::OwnerFeedbackRequest &request)
+{
+    if (app.SubmitOwnerFeedback(request) != contracts::FeedbackAdmission::Accepted) {
+        return false;
+    }
+    app.impl_->AdvanceOwnerFeedback();
+    const auto result = app.TakeOwnerFeedbackResult();
+    return result && result->request_id == request.request_id &&
+           result->status == contracts::FeedbackResultStatus::Committed;
+}
+
+void CheckAdmissionAndResults()
+{
+    Fixture fixture;
+    auto &app = fixture.app;
+    const auto request = Request();
+    assert(app.SubmitOwnerFeedback(request) == contracts::FeedbackAdmission::Accepted);
+    assert(!app.impl_->owner_feedback && !app.TakeOwnerFeedbackResult());
+    assert(app.SubmitOwnerFeedback(Request(20)) == contracts::FeedbackAdmission::Busy);
+    app.impl_->AdvanceOwnerFeedback();
+    assert(app.impl_->owner_feedback->request_id == request.request_id);
+    assert(app.SubmitOwnerFeedback(Request(20)) == contracts::FeedbackAdmission::Busy);
+    const auto committed = app.TakeOwnerFeedbackResult();
+    assert(committed && committed->status == contracts::FeedbackResultStatus::Committed);
+    assert(!app.TakeOwnerFeedbackResult());
+    assert(app.SubmitOwnerFeedback(Request(20)) == contracts::FeedbackAdmission::Accepted);
+    assert(app.DismissOwnerFeedback(20));
+    assert(app.impl_->owner_feedback->request_id == request.request_id);
+    const auto cancelled = app.TakeOwnerFeedbackResult();
+    assert(cancelled && cancelled->request_id == 20 &&
+           cancelled->status == contracts::FeedbackResultStatus::Cancelled);
+    assert(!app.TakeOwnerFeedbackResult());
+}
+
 void CheckRestorationBarrier()
 {
     Fixture fixture;
     auto &impl = *fixture.app.impl_;
-    assert(fixture.app.ShowOwnerFeedback(Request()));
+    assert(SubmitAndComplete(fixture.app, Request()));
     // Simulate a restoration barrier after queuing pixels, before input adoption.
     fixture.Scene().SetOwnerPresentationInputBlocked(true);
     fixture.Submit(impl.queued_frame);
@@ -206,7 +240,7 @@ void CheckAdoptionAndNoFocusGrab()
     fixture.Scene().FocusNext();
     assert(fixture.Scene().FocusedAction() == "edit");
     const auto epoch = fixture.Scene().OwnerModalEpoch();
-    assert(app.ShowOwnerFeedback(Request()));
+    assert(SubmitAndComplete(app, Request()));
     assert(fixture.Scene().FocusedAction() == "edit");
     assert(fixture.Scene().OwnerModalEpoch() == epoch);
     assert(!impl.owner_feedback_session.Adopted() && !impl.owner_feedback_session.Deadline());
@@ -263,7 +297,7 @@ void CheckReplacementAndBounds()
 {
     Fixture fixture;
     auto &impl = *fixture.app.impl_;
-    assert(fixture.app.ShowOwnerFeedback(Request()));
+    assert(SubmitAndComplete(fixture.app, Request()));
     fixture.Submit(impl.queued_frame);
     const auto old = fixture.shown;
     const auto old_action = fixture.FeedbackAction(1);
@@ -273,7 +307,7 @@ void CheckReplacementAndBounds()
         window,  point, contracts::PointerButton::Primary, contracts::ButtonState::Pressed, 0, 1,
         pointer, 79};
     impl.HandleWindowEvent(down, old->input_snapshot);
-    assert(fixture.app.ShowOwnerFeedback(Request(20)));
+    assert(SubmitAndComplete(fixture.app, Request(20)));
     fixture.Submit(impl.queued_frame);
     auto up = down;
     up.state = contracts::ButtonState::Released;
@@ -286,7 +320,7 @@ void CheckReplacementAndBounds()
     assert(impl.owner_feedback->request_id == 20);
     const auto count = impl.scene->nodes_.size();
     for (std::uint64_t id = 21; id < 1021; ++id) {
-        assert(fixture.app.ShowOwnerFeedback(Request(id)));
+        assert(SubmitAndComplete(fixture.app, Request(id)));
         // The fixture drains the queue; a native render worker owns this in production.
         while (impl.bridge->render_commands.TryPop()) {
         }
@@ -296,7 +330,7 @@ void CheckReplacementAndBounds()
     impl.scene->node_generations_[retired.index] = UINT32_MAX;
     impl.scene->nodes_[retired.index]->id.generation = UINT32_MAX;
     const contracts::NodeId exhausted{retired.index, UINT32_MAX};
-    assert(fixture.app.ShowOwnerFeedback(Request(1021)));
+    assert(SubmitAndComplete(fixture.app, Request(1021)));
     assert(!impl.scene->Find(exhausted));
     assert(!impl.scene->nodes_[retired.index]);
     assert(impl.scene->node_generations_[retired.index] == UINT32_MAX);
@@ -311,7 +345,7 @@ void CheckReplacementAndBounds()
     invalid.actions[0].label = std::string(48, 'W');
     const auto previous = impl.owner_feedback;
     const auto previous_id = impl.scene->RegionId(runtime::kOwnerFeedbackCardRegion);
-    assert(!fixture.app.ShowOwnerFeedback(invalid));
+    assert(!SubmitAndComplete(fixture.app, invalid));
     assert(impl.owner_feedback == previous &&
            impl.scene->RegionId(runtime::kOwnerFeedbackCardRegion) == previous_id);
     assert(!fixture.app.DismissOwnerFeedback(1));
@@ -323,7 +357,7 @@ void CheckModalAndLifecycle()
 {
     Fixture fixture;
     auto &impl = *fixture.app.impl_;
-    assert(fixture.app.ShowOwnerFeedback(Request()));
+    assert(SubmitAndComplete(fixture.app, Request()));
     fixture.Submit(impl.queued_frame);
     contracts::OwnerTaskRequest confirmation;
     confirmation.request_id = 89;
@@ -342,16 +376,16 @@ void CheckModalAndLifecycle()
     assert(impl.owner_feedback_session.Deadline());
     auto error = Request(20);
     error.kind = contracts::OwnerFeedbackKind::Error;
-    assert(fixture.app.ShowOwnerFeedback(error));
+    assert(SubmitAndComplete(fixture.app, error));
     fixture.Submit(impl.queued_frame);
     assert(impl.owner_feedback_session.Adopted() && !impl.owner_feedback_session.Deadline());
     fixture.Click(fixture.FeedbackAction(0));
     assert(!impl.owner_feedback && !fixture.app.TakeOwnerFeedbackAction());
-    assert(fixture.app.ShowOwnerFeedback(Request(21)));
+    assert(SubmitAndComplete(fixture.app, Request(21)));
     assert(impl.InstallScene(fixture.app.BeginUiLoad(), Master(), nullptr));
     assert(!impl.owner_feedback && !fixture.app.TakeOwnerFeedbackAction());
     fixture.app.RetireOwnerFeedback();
-    assert(!fixture.app.ShowOwnerFeedback(Request(22)) && !fixture.app.SupportsOwnerFeedback());
+    assert(!SubmitAndComplete(fixture.app, Request(22)) && !fixture.app.SupportsOwnerFeedback());
 }
 
 void CheckTextResizeAndTheme()
@@ -364,7 +398,7 @@ void CheckTextResizeAndTheme()
     while (request.message.size() < 1800) {
         request.message += "More content with details. ";
     }
-    assert(fixture.app.ShowOwnerFeedback(request));
+    assert(SubmitAndComplete(fixture.app, request));
     fixture.Submit(impl.queued_frame);
     const auto request_id = impl.owner_feedback->request_id;
     fixture.Resize(240, 180);
@@ -400,7 +434,7 @@ void CheckExpiryAndFocusPause()
 {
     Fixture fixture;
     auto &impl = *fixture.app.impl_;
-    assert(fixture.app.ShowOwnerFeedback(Request()));
+    assert(SubmitAndComplete(fixture.app, Request()));
     fixture.Submit(impl.queued_frame);
     contracts::KeyEvent tab{window, 0x2b, contracts::ButtonState::Pressed, false, 1, {0, 2, 1}};
     auto released = tab;
@@ -446,19 +480,20 @@ void CheckReservedAndPostCommitFailure()
         runtime::PrepareComponent("Card { Button(\"Bad\",action:\"__prism_feedback_dismiss\") }"),
         nullptr));
     assert(impl.scene.get() == previous);
-    assert(fixture.app.ShowOwnerFeedback(Request()));
+    assert(SubmitAndComplete(fixture.app, Request()));
     fixture.Submit(impl.queued_frame);
     impl.bridge->render_commands.TryPop();
     while (impl.bridge->render_commands.TryPush(runtime::RenderCommand(
                runtime::RequestRenderCommand{})) == runtime::QueuePushResult::Accepted) {
     }
-    assert(!fixture.app.ShowOwnerFeedback(Request(20)));
+    assert(!SubmitAndComplete(fixture.app, Request(20)));
     assert(impl.failed && !impl.owner_feedback && !fixture.app.SupportsOwnerFeedback());
 }
 } // namespace
 
 int main()
 {
+    CheckAdmissionAndResults();
     CheckRestorationBarrier();
     CheckAdoptionAndNoFocusGrab();
     CheckReplacementAndBounds();

@@ -170,6 +170,8 @@ struct ClientApplication::Impl {
     void ClearOwnerConfirmation();
     void ClearOwnerFilePanel();
     void UpdateOwnerFilePanelText();
+    bool CommitOwnerFeedback(const contracts::OwnerFeedbackRequest &request);
+    void AdvanceOwnerFeedback();
     void ClearOwnerFeedback(bool clear_pending = false);
     void RetireOwnerFeedback();
     void UpdateOwnerFeedbackText();
@@ -241,6 +243,14 @@ struct ClientApplication::Impl {
     std::uint64_t owner_confirmation_generation{};
     runtime::UiLoadId owner_confirmation_ui{};
     std::optional<runtime::PreparedComponent> owner_feedback_panel_template;
+
+    struct PendingFeedback {
+        contracts::OwnerFeedbackRequest request;
+        runtime::UiLoadId ui;
+    };
+
+    std::optional<PendingFeedback> pending_feedback;
+    std::optional<contracts::OwnerFeedbackResult> owner_feedback_result;
     std::optional<contracts::OwnerFeedbackRequest> owner_feedback;
     runtime::BindingValues owner_feedback_bindings;
     runtime::UiLoadId owner_feedback_ui{};

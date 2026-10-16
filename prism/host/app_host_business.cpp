@@ -137,7 +137,7 @@ void AppHost::Impl::PrepareBusiness()
         std::bind_front(&Impl::RequestOwnerTask, this),
         std::bind_front(&Impl::CancelOwnerTaskRequest, this),
         std::bind_front(&Impl::OwnerTaskCapabilities, this),
-        std::bind_front(&Impl::ShowOwnerFeedback, this),
+        std::bind_front(&Impl::SubmitOwnerFeedback, this),
         std::bind_front(&Impl::DismissOwnerFeedback, this),
         std::bind_front(&Impl::OwnerFeedbackCapabilities, this));
 }

@@ -95,52 +95,70 @@ std::uint32_t ModuleSession::FeedbackCapabilities(void *context) noexcept
     }
 }
 
-std::uint64_t ModuleSession::ShowFeedback(void *context,
-                                          const PrismFeedbackRequestV1 *request) noexcept
+PrismFeedbackAdmissionV1 ModuleSession::ShowFeedback(void *context,
+                                                     const PrismFeedbackRequestV1 *request) noexcept
 {
+    const PrismFeedbackAdmissionV1 rejected{0, PRISM_FEEDBACK_REJECTED_V1};
     if (!context || !static_cast<ModuleSession *>(context)->OnOwnerThread()) {
-        return 0;
+        return rejected;
     }
     auto &self = *static_cast<ModuleSession *>(context);
     auto &state = *self.feedback_;
     if (self.closed_ || !self.started_ || !self.instance_ || state.submitting || state.querying ||
+        !self.module_.Api().on_feedback_result ||
         state.last_request == std::numeric_limits<std::uint64_t>::max()) {
-        return 0;
+        return rejected;
+    }
+    if (state.pending) {
+        return {0, PRISM_FEEDBACK_BUSY_V1};
     }
 
-    std::uint64_t id{};
-    std::optional<contracts::OwnerFeedbackRequest> previous;
     try {
         const FeedbackCall submitting(state.submitting);
         auto owned = CopyRequest(request);
         if (!owned || (!owned->actions.empty() && !self.module_.Api().on_feedback_action) ||
             !(FeedbackCapabilities(context) & contracts::kOwnerFeedbackCapability)) {
-            return 0;
+            return rejected;
         }
-        owned->request_id = state.last_request + 1;
-        auto prepared_pending = *owned;
-        id = owned->request_id;
-        previous = std::move(state.pending);
-        state.pending = std::move(prepared_pending);
-        state.last_request = id;
-        if (!state.submit(*owned) || self.closed_ || !state.pending ||
-            state.pending->request_id != id) {
-            if (!self.closed_) {
-                state.pending = std::move(previous);
-            }
-            return 0;
+        owned->request_id = ++state.last_request;
+        const auto id = owned->request_id;
+        state.pending = *owned;
+        const auto admission = state.submit(*owned);
+        if (self.closed_ || admission != contracts::FeedbackAdmission::Accepted) {
+            state.pending.reset();
+            return {0, admission == contracts::FeedbackAdmission::Busy
+                           ? PRISM_FEEDBACK_BUSY_V1
+                           : PRISM_FEEDBACK_REJECTED_V1};
         }
-        return id;
+        return {id, PRISM_FEEDBACK_ACCEPTED_V1};
     } catch (...) {
-        if (id && !self.closed_) {
-            try {
-                const FeedbackCall submitting(state.submitting);
-                state.dismiss(id);
-            } catch (...) {
-            }
-            state.pending = std::move(previous);
-        }
-        return 0;
+        state.pending.reset();
+        return rejected;
+    }
+}
+
+bool ModuleSession::DeliverFeedbackResult(const contracts::OwnerFeedbackResult &result)
+{
+    auto &state = *feedback_;
+    if (!OnOwnerThread() || closed_ || !instance_ || state.submitting || state.querying ||
+        !state.pending || state.pending->request_id != result.request_id ||
+        !module_.Api().on_feedback_result || !result.ui_owner || !result.ui_generation ||
+        static_cast<unsigned>(result.status) >
+            static_cast<unsigned>(contracts::FeedbackResultStatus::Superseded)) {
+        return false;
+    }
+    if (result.status == contracts::FeedbackResultStatus::Committed) {
+        state.visible = std::move(state.pending);
+    }
+    state.pending.reset();
+    const PrismFeedbackResultV1 projected{sizeof(projected), result.request_id, result.ui_owner,
+                                          result.ui_generation,
+                                          static_cast<std::uint32_t>(result.status)};
+    try {
+        module_.Api().on_feedback_result(instance_, &projected);
+        return true;
+    } catch (...) {
+        return false;
     }
 }
 
@@ -154,8 +172,9 @@ std::int32_t ModuleSession::DismissFeedback(void *context, std::uint64_t id) noe
     if (self.closed_) {
         return PRISM_FEEDBACK_CLOSED_V1;
     }
-    if (!self.instance_ || state.submitting || state.querying || !state.dismiss || !state.pending ||
-        !id || state.pending->request_id != id) {
+    if (!self.instance_ || state.submitting || state.querying || !state.dismiss || !id ||
+        ((!state.pending || state.pending->request_id != id) &&
+         (!state.visible || state.visible->request_id != id))) {
         return PRISM_FEEDBACK_INVALID_V1;
     }
 
@@ -164,7 +183,10 @@ std::int32_t ModuleSession::DismissFeedback(void *context, std::uint64_t id) noe
         if (!state.dismiss(id) || self.closed_) {
             return self.closed_ ? PRISM_FEEDBACK_CLOSED_V1 : PRISM_FEEDBACK_INVALID_V1;
         }
-        state.pending.reset();
+        // Pending cancellation keeps its slot until the terminal result arrives.
+        if (state.visible && state.visible->request_id == id) {
+            state.visible.reset();
+        }
         return PRISM_FEEDBACK_DISMISSED_V1;
     } catch (...) {
         return PRISM_FEEDBACK_INVALID_V1;
@@ -174,13 +196,13 @@ std::int32_t ModuleSession::DismissFeedback(void *context, std::uint64_t id) noe
 bool ModuleSession::DeliverFeedbackAction(const contracts::OwnerFeedbackAction &action)
 {
     if (!OnOwnerThread() || closed_ || !instance_ || !module_.Api().on_feedback_action ||
-        feedback_->submitting || feedback_->querying || !feedback_->pending ||
-        !contracts::ValidateOwnerFeedbackAction(action, *feedback_->pending)) {
+        feedback_->submitting || feedback_->querying || !feedback_->visible ||
+        !contracts::ValidateOwnerFeedbackAction(action, *feedback_->visible)) {
         return false;
     }
 
     const auto owned = action;
-    feedback_->pending.reset();
+    feedback_->visible.reset();
     const PrismFeedbackActionEventV1 projected{sizeof(projected), owned.request_id,
                                                owned.action_id};
     try {

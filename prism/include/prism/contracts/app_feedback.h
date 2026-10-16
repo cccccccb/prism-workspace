@@ -16,6 +16,35 @@ enum PrismFeedbackKindV1 {
     PRISM_FEEDBACK_ERROR_V1 = 2
 };
 
+enum PrismFeedbackAdmissionStatusV1 {
+    PRISM_FEEDBACK_ACCEPTED_V1 = 0,
+    PRISM_FEEDBACK_REJECTED_V1 = 1,
+    PRISM_FEEDBACK_BUSY_V1 = 2
+};
+
+typedef struct PrismFeedbackAdmissionV1 {
+    uint64_t request_id;
+    uint32_t status;
+} PrismFeedbackAdmissionV1;
+
+enum PrismFeedbackResultStatusV1 {
+    PRISM_FEEDBACK_COMMITTED_V1 = 0,
+    PRISM_FEEDBACK_FAILED_V1 = 1,
+    PRISM_FEEDBACK_CANCELLED_V1 = 2,
+    PRISM_FEEDBACK_SUPERSEDED_V1 = 3
+};
+
+/* Accepted is not visible. Exactly one terminal result is delivered while the
+ * owner is alive, after admission returns and before any action for that ID.
+ * Committed is publication, not native presentation or input adoption. */
+typedef struct PrismFeedbackResultV1 {
+    uint32_t struct_size;
+    uint64_t request_id;
+    uint64_t ui_owner;
+    uint64_t ui_generation;
+    uint32_t status;
+} PrismFeedbackResultV1;
+
 enum PrismFeedbackDismissResultV1 {
     PRISM_FEEDBACK_DISMISSED_V1 = 0,
     PRISM_FEEDBACK_INVALID_V1 = -1,

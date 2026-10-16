@@ -145,11 +145,12 @@ typedef struct PrismHostApiV1 {
     int32_t (*complete_close)(void *, uint64_t request_id, uint32_t decision);
     /* Optional nonmodal owner feedback tail. Inspect struct_size before access.
      * Capability queries do not require an action callback. show_feedback copies
-     * input and returns a nonzero Host correlation only when accepted. create
-     * cannot submit. No action callback runs before show_feedback returns.
-     * Dismissal, expiry and replacement do not notify the business module. */
+     * input and returns Accepted/Rejected/Busy with a correlation for Accepted.
+     * create cannot submit. No callback runs before show_feedback returns.
+     * Accepted is not publication; on_feedback_result is required. Dismissing
+     * a pending request yields Cancelled. Visible dismissal and expiry are silent. */
     uint32_t (*feedback_capabilities)(void *);
-    uint64_t (*show_feedback)(void *, const PrismFeedbackRequestV1 *);
+    PrismFeedbackAdmissionV1 (*show_feedback)(void *, const PrismFeedbackRequestV1 *);
     int32_t (*dismiss_feedback)(void *, uint64_t request_id);
 } PrismHostApiV1;
 
@@ -269,6 +270,9 @@ typedef struct PrismAppModuleV1 {
     /* Optional explicit feedback action only; the matching request is retired
      * before this owner-thread callback. No file/session authority is granted. */
     void (*on_feedback_action)(void *, const PrismFeedbackActionEventV1 *);
+    /* Required for feedback submission. Admission and publication are distinct;
+     * a failed successor leaves the previous visible request actionable. */
+    void (*on_feedback_result)(void *, const PrismFeedbackResultV1 *);
 } PrismAppModuleV1;
 
 typedef const PrismAppModuleV1 *(*PrismAppEntryV1)(void);

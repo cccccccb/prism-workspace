@@ -178,7 +178,9 @@ public:
                              const runtime::OwnerFilePanelView &view);
     bool ConfigureOwnerFeedbackPanel(const runtime::PreparedComponent &prepared);
     bool SupportsOwnerFeedback() const noexcept;
-    bool ShowOwnerFeedback(const contracts::OwnerFeedbackRequest &request);
+    contracts::FeedbackAdmission
+    SubmitOwnerFeedback(const contracts::OwnerFeedbackRequest &request);
+    std::optional<contracts::OwnerFeedbackResult> TakeOwnerFeedbackResult();
     bool DismissOwnerFeedback(std::uint64_t request_id);
     std::optional<contracts::OwnerFeedbackAction> TakeOwnerFeedbackAction();
     void RetireOwnerFeedback();

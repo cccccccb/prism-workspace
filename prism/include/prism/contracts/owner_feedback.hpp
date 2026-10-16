@@ -15,6 +15,14 @@ inline constexpr std::uint32_t kDefaultOwnerFeedbackDurationMs = 4000;
 
 enum class OwnerFeedbackKind : std::uint32_t { Info = 0, Success = 1, Error = 2 };
 
+enum class FeedbackAdmission { Accepted, Rejected, Busy };
+enum class FeedbackResultStatus { Committed, Failed, Cancelled, Superseded };
+
+struct OwnerFeedbackResult {
+    std::uint64_t request_id{}, ui_owner{}, ui_generation{};
+    FeedbackResultStatus status{FeedbackResultStatus::Failed};
+};
+
 struct OwnerFeedbackChoice {
     std::uint32_t id{};
     std::string label;

@@ -28,8 +28,9 @@
 定义见 `prism/contracts/app_feedback.h`。Host可选尾字段为：
 
 - `feedback_capabilities(context)`：当前owner的反馈能力，bit `PRISM_FEEDBACK_CAP_OWNER_V1`。
-- `show_feedback(context, request)`：完整验证并复制输入，接受时返回非零关联ID。
+- `show_feedback(context, request)`：验证并复制输入，返回 `PrismFeedbackAdmissionV1`：Accepted/Rejected/Busy；只有 Accepted 携带非零关联 ID。
 - `dismiss_feedback(context, request_id)`：撤下匹配请求；过期或错误ID不撤下新请求。
+- 模块提交反馈必须实现 `on_feedback_result`，接收带请求 ID、UI owner/generation 的 Committed/Failed/Cancelled/Superseded 终态。
 - 模块可选 `on_feedback_action(context, event)`：只有用户选择具名业务操作时调用。
 
 必须先按 `offsetof + sizeof(field)` 检查Host尾字段，再检查函数指针。调用限所有者
@@ -51,9 +52,11 @@ PrismFeedbackRequestV1 request = {
     {"Unable to load", 14}, {"Choose another file or retry.", 29},
     &retry, 1, 0
 };
-uint64_t id = host->show_feedback(host->context, &request);
-/* id只表示接受，业务复制并记录id；不代表已经呈现或操作成功。 */
+PrismFeedbackAdmissionV1 admission = host->show_feedback(host->context, &request);
+/* Accepted 时保存 admission.request_id，等待 on_feedback_result。 */
 ```
+
+结果与动作回调均不早于 show 返回；Committed 结果先于该请求动作。每 owner 仅有一个准备槽位及一个预留结果槽位，未读取结果期间返回 Busy。新请求准备期间旧请求仍可见、可操作；失败保留旧请求。取消 pending 产生 Cancelled，owner 关闭后不回调。
 
 动作回调不早于show返回；匹配请求在进入回调前退休，回调可以显示新反馈或启动文件
 任务。过期、替换、用户关闭、UI替换和owner退出静默撤销；旧请求的动作不能操作新

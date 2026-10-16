@@ -47,7 +47,8 @@ public:
     using TaskSink = std::function<bool(const contracts::OwnerTaskRequest &)>;
     using TaskCancelSink = std::function<bool(std::uint64_t)>;
     using TaskCapabilitySink = std::function<std::uint32_t()>;
-    using FeedbackSink = std::function<bool(const contracts::OwnerFeedbackRequest &)>;
+    using FeedbackSink =
+        std::function<contracts::FeedbackAdmission(const contracts::OwnerFeedbackRequest &)>;
     using FeedbackDismissSink = std::function<bool(std::uint64_t)>;
     using FeedbackCapabilitySink = std::function<std::uint32_t()>;
     ModuleSession(const std::filesystem::path &module, std::string app_id, std::uint64_t instance,
@@ -85,6 +86,7 @@ public:
     // Removes the matching pending request before invoking the business module.
     bool DeliverTaskResult(const contracts::OwnerTaskResult &result);
     bool SupportsFeedback() const noexcept;
+    bool DeliverFeedbackResult(const contracts::OwnerFeedbackResult &);
     bool DeliverFeedbackAction(const contracts::OwnerFeedbackAction &action);
     void Disconnected();
     int WorkCompletionFd() const noexcept;
@@ -119,7 +121,7 @@ private:
     static int32_t CancelTask(void *, uint64_t request_id) noexcept;
     static int32_t CompleteClose(void *, uint64_t request_id, uint32_t decision) noexcept;
     static uint32_t FeedbackCapabilities(void *) noexcept;
-    static uint64_t ShowFeedback(void *, const PrismFeedbackRequestV1 *) noexcept;
+    static PrismFeedbackAdmissionV1 ShowFeedback(void *, const PrismFeedbackRequestV1 *) noexcept;
     static int32_t DismissFeedback(void *, uint64_t request_id) noexcept;
     void DispatchControlResults();
     void DisconnectControl();

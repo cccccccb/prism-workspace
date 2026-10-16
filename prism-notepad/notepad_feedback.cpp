@@ -65,6 +65,14 @@ bool Notepad::SupportsFeedback() const noexcept
 
 void Notepad::ClearFeedback() noexcept
 {
+    const auto pending_id = pending_feedback_.id;
+    pending_feedback_ = {};
+    if (pending_id && host_ && host_->dismiss_feedback) {
+        try {
+            host_->dismiss_feedback(host_->context, pending_id);
+        } catch (...) {
+        }
+    }
     const auto id = feedback_.id;
     feedback_.id = 0;
     feedback_.generation = 0;
@@ -88,8 +96,7 @@ void Notepad::ClearFeedback() noexcept
 void Notepad::ShowFeedback(std::uint32_t kind, std::string_view title, std::string_view message,
                            FeedbackPurpose purpose, std::string_view operation_path) noexcept
 {
-    ClearFeedback();
-    if (!SupportsFeedback()) {
+    if (pending_feedback_.id || !SupportsFeedback()) {
         return;
     }
 
@@ -115,13 +122,13 @@ void Notepad::ShowFeedback(std::uint32_t kind, std::string_view title, std::stri
                                              count ? actions : nullptr,
                                              count,
                                              kind == PRISM_FEEDBACK_ERROR_V1 ? 0u : 4000u};
-        const auto id = host_->show_feedback(host_->context, &request);
-        if (!id) {
+        const auto admission = host_->show_feedback(host_->context, &request);
+        if (admission.status != PRISM_FEEDBACK_ACCEPTED_V1 || !admission.request_id) {
             return;
         }
 
-        prepared.id = id;
-        feedback_ = std::move(prepared);
+        prepared.id = admission.request_id;
+        pending_feedback_ = std::move(prepared);
     } catch (...) {
         // Feedback is optional; its failure cannot roll back saved state or
         // reinterpret an existing close/file operation as business failure.
@@ -148,6 +155,18 @@ void Notepad::ShowSavedFeedback() noexcept
                      receipt);
     } catch (...) {
     }
+}
+
+void Notepad::FeedbackResult(const PrismFeedbackResultV1 &result)
+{
+    if (result.struct_size < sizeof(result) || !pending_feedback_.id ||
+        result.request_id != pending_feedback_.id) {
+        return;
+    }
+    if (result.status == PRISM_FEEDBACK_COMMITTED_V1) {
+        feedback_ = std::move(pending_feedback_);
+    }
+    pending_feedback_ = {};
 }
 
 void Notepad::FeedbackAction(const PrismFeedbackActionEventV1 &event)

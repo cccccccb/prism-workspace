@@ -433,12 +433,14 @@ public:
         return result;
     }
 
-    bool ObserveFeedback(const prism::contracts::OwnerFeedbackRequest &request)
+    prism::contracts::FeedbackAdmission
+    ObserveFeedback(const prism::contracts::OwnerFeedbackRequest &request)
     {
         // Observe the real sink boundary, after pointer-driven focus changes
         // and before SDK presentation. This leaves all ABI and Host routing live.
         const auto before = FocusSnapshot();
-        const bool accepted = host.impl_->ShowOwnerFeedback(request);
+        const auto admission = host.impl_->SubmitOwnerFeedback(request);
+        const bool accepted = admission == prism::contracts::FeedbackAdmission::Accepted;
         std::cerr << "Notepad feedback request=" << request.request_id
                   << " kind=" << int(request.kind) << " accepted=" << accepted << "\n";
         if (accepted) {
@@ -446,7 +448,7 @@ public:
             feedback_focus_samples += !before.empty();
             feedback_focus_changes += before != FocusSnapshot();
         }
-        return accepted;
+        return admission;
     }
 
     bool ObserveClose()

@@ -35,7 +35,7 @@ static uint64_t Show(void)
                                             NULL,
                                             0,
                                             4000};
-    return host->show_feedback(host->context, &request);
+    return host->show_feedback(host->context, &request).request_id;
 }
 
 static void *Create(const PrismAppInitV1 *init)
@@ -80,14 +80,22 @@ static void Action(void *instance, const PrismFeedbackActionEventV1 *event)
 }
 #endif
 
+static void Result(void *instance, const PrismFeedbackResultV1 *result)
+{
+    (void)instance;
+    if (!result || result->struct_size < sizeof(*result) || !result->request_id) {
+        abort();
+    }
+}
+
 static const PrismAppModuleV1 module = {.struct_size = sizeof(module),
                                         .abi_version = PRISM_APP_ABI_V1,
                                         .create = Create,
                                         .destroy = Destroy,
 #ifndef TEST_FEEDBACK_NO_ACTION
-                                        .on_feedback_action = Action
+                                        .on_feedback_action = Action,
 #endif
-};
+                                        .on_feedback_result = Result};
 
 PRISM_APP_EXPORT const PrismAppModuleV1 *prism_app_module_v1(void)
 {
