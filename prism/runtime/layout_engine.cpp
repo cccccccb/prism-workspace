@@ -3,6 +3,8 @@
 #include "prism/runtime/popup.hpp"
 #include <algorithm>
 #include <cmath>
+#include <deque>
+#include <limits>
 #include <stdexcept>
 #include <vector>
 
@@ -61,13 +63,13 @@ ShapedText ShapeLines(std::string_view text, const Style &style, const ShapeText
     return result;
 }
 
-Size Measure(SceneSnapshot &snapshot, contracts::NodeId id, const ShapeText &shaper)
+Size MeasureNode(SceneSnapshot &snapshot, contracts::NodeId id, const ShapeText &shaper,
+                 Size natural, std::size_t visible_count)
 {
     auto &node = snapshot.Get(id);
     if (!node.style.visible) {
         return {};
     }
-    Size natural{};
     if (node.kind == Kind::Text) {
         node.shaped = ShapeLines(node.text, node.style, shaper);
         natural = {node.shaped.width, node.shaped.height};
@@ -82,28 +84,6 @@ Size Measure(SceneSnapshot &snapshot, contracts::NodeId id, const ShapeText &sha
     } else if (node.kind == Kind::Separator) {
         natural = {1, 24};
     } else {
-        std::size_t visible_count = 0;
-        for (auto child_id : node.children) {
-            if (!snapshot.Get(child_id).style.visible ||
-                IsFloatingKind(snapshot.Get(child_id).kind)) {
-                continue;
-            }
-            ++visible_count;
-            auto child = Measure(snapshot, child_id, shaper);
-            const auto inset = snapshot.Get(child_id).style.inset * 2;
-            child.width += inset;
-            child.height += inset;
-            if ((node.kind == Kind::Row || node.kind == Kind::SegmentGroup)) {
-                natural.width += child.width;
-                natural.height = std::max(natural.height, child.height);
-            } else if ((node.kind == Kind::Column || node.kind == Kind::RadioGroup)) {
-                natural.height += child.height;
-                natural.width = std::max(natural.width, child.width);
-            } else {
-                natural.width = std::max(natural.width, child.width);
-                natural.height = std::max(natural.height, child.height);
-            }
-        }
         if (visible_count) {
             const auto gaps = node.style.spacing * (visible_count - 1);
             if ((node.kind == Kind::Row || node.kind == Kind::SegmentGroup)) {
@@ -126,6 +106,60 @@ Size Measure(SceneSnapshot &snapshot, contracts::NodeId id, const ShapeText &sha
     return natural;
 }
 
+bool MeasureLeaf(const SnapshotNode &node)
+{
+    return node.kind == Kind::Text || (node.kind == Kind::Image && node.image_ready) ||
+           node.kind == Kind::Icon || node.kind == Kind::IconButton || node.kind == Kind::Toggle ||
+           node.kind == Kind::Progress || node.kind == Kind::Separator;
+}
+
+struct MeasureFrame {
+    contracts::NodeId id;
+    std::size_t cursor{}, visible_count{};
+    Size natural{};
+};
+
+bool MeasureStep(SceneSnapshot &snapshot, std::deque<MeasureFrame> &stack, const ShapeText &shaper)
+{
+    auto &frame = stack.back();
+    const auto &node = snapshot.Get(frame.id);
+    if (node.style.visible && !MeasureLeaf(node) && frame.cursor < node.children.size()) {
+        const auto child = node.children[frame.cursor++];
+        if (snapshot.Get(child).style.visible && !IsFloatingKind(snapshot.Get(child).kind)) {
+            stack.push_back({child});
+        }
+        return false;
+    }
+
+    auto size = MeasureNode(snapshot, frame.id, shaper, frame.natural, frame.visible_count);
+    const auto inset = node.style.inset * 2;
+    stack.pop_back();
+    if (stack.empty()) {
+        return true;
+    }
+    size.width += inset;
+    size.height += inset;
+    auto &parent = stack.back();
+    const auto kind = snapshot.Get(parent.id).kind;
+    ++parent.visible_count;
+    if (kind == Kind::Row || kind == Kind::SegmentGroup) {
+        parent.natural.width += size.width;
+        parent.natural.height = std::max(parent.natural.height, size.height);
+    } else if (kind == Kind::Column || kind == Kind::RadioGroup) {
+        parent.natural.height += size.height;
+        parent.natural.width = std::max(parent.natural.width, size.width);
+    } else {
+        parent.natural.width = std::max(parent.natural.width, size.width);
+        parent.natural.height = std::max(parent.natural.height, size.height);
+    }
+    return false;
+}
+
+struct PlaceJob {
+    contracts::NodeId id;
+    Rect bounds;
+};
+
 double Offset(std::string_view align, double available, double length)
 {
     if (align == "center") {
@@ -137,7 +171,8 @@ double Offset(std::string_view align, double available, double length)
     return 0;
 }
 
-void Place(SceneSnapshot &snapshot, contracts::NodeId id, Rect bounds)
+void PlaceNode(SceneSnapshot &snapshot, contracts::NodeId id, Rect bounds,
+               std::deque<PlaceJob> &pending)
 {
     auto &node = snapshot.Get(id);
     if (!node.style.visible) {
@@ -169,15 +204,15 @@ void Place(SceneSnapshot &snapshot, contracts::NodeId id, Rect bounds)
         for (const auto child_id : children) {
             const auto &child = snapshot.Get(child_id);
             if (child.kind == Kind::Visual) {
-                Place(snapshot, child_id, bounds);
+                pending.push_back({child_id, bounds});
                 continue;
             }
             const double margin = child.style.inset;
             const double width = std::max(0.0, bounds.width - 2 * margin);
-            Place(snapshot, child_id,
-                  {bounds.x + margin, bounds.y + margin - node.scroll_offset,
-                   child.style.width > 0 ? std::min(width, child.style.width) : width,
-                   child.intrinsic_size.height});
+            pending.push_back({child_id,
+                               {bounds.x + margin, bounds.y + margin - node.scroll_offset,
+                                child.style.width > 0 ? std::min(width, child.style.width) : width,
+                                child.intrinsic_size.height}});
         }
         return;
     }
@@ -214,9 +249,10 @@ void Place(SceneSnapshot &snapshot, contracts::NodeId id, Rect bounds)
                                     : style.anchor == "center" ? "center"
                                     : style.anchor == "right"  ? "end"
                                                                : node.style.align.c_str();
-            Place(snapshot, child_id,
-                  {inner.x + margin + Offset(horizontal, available_w, w),
-                   inner.y + margin + Offset(node.style.justify, available_h, h), w, h});
+            pending.push_back(
+                {child_id,
+                 {inner.x + margin + Offset(horizontal, available_w, w),
+                  inner.y + margin + Offset(node.style.justify, available_h, h), w, h}});
         }
         return;
     }
@@ -268,9 +304,8 @@ void Place(SceneSnapshot &snapshot, contracts::NodeId id, Rect bounds)
                                           : natural_cross);
         const double start =
             (row ? inner.y : inner.x) + margin + Offset(node.style.align, available_cross, other);
-        Place(snapshot, child_id,
-              row ? Rect{cursor + margin, start, lengths[i], other}
-                  : Rect{start, cursor + margin, other, lengths[i]});
+        pending.push_back({child_id, row ? Rect{cursor + margin, start, lengths[i], other}
+                                         : Rect{start, cursor + margin, other, lengths[i]}});
         cursor += lengths[i] + 2 * margin + gap;
     }
 }
@@ -308,8 +343,8 @@ Rect TransformBounds(Rect bounds, const TooltipTransform &transform)
             bounds.height * transform.scale_y};
 }
 
-bool TooltipContentsFit(const SceneSnapshot &snapshot, contracts::NodeId id,
-                        const SnapshotNode *parent = nullptr, TooltipTransform transform = {})
+bool TooltipNodeFits(const SceneSnapshot &snapshot, contracts::NodeId id,
+                     const SnapshotNode *parent, TooltipTransform &transform)
 {
     const auto &node = snapshot.Get(id);
     if (!node.style.visible) {
@@ -362,11 +397,6 @@ bool TooltipContentsFit(const SceneSnapshot &snapshot, contracts::NodeId id,
          (!node.text.empty() && (node.shaped.width <= 0 || node.shaped.height <= 0)))) {
         return false;
     }
-    for (const auto child : node.children) {
-        if (!TooltipContentsFit(snapshot, child, &node, transform)) {
-            return false;
-        }
-    }
     return true;
 }
 
@@ -393,84 +423,228 @@ bool TooltipFitsRootClip(const SnapshotNode &root, Rect bounds)
     return true;
 }
 
-void PlaceTooltip(SceneSnapshot &snapshot, contracts::NodeId id, const ShapeText &shaper)
-{
-    auto &tooltip = snapshot.Get(id);
-    if (!tooltip.tooltip_anchor) {
-        tooltip.style.visible = false;
-        return;
-    }
-    const auto size = Measure(snapshot, id, shaper);
-    PopupPlacementRequest request{snapshot.Get(snapshot.root).bounds,
-                                  ClippedAnchor(snapshot, tooltip.tooltip_anchor), size, size.width,
-                                  size.height};
-    request.horizontal_alignment = PopupHorizontalAlignment::Center;
-    const auto placement = PlacePopup(request);
-    if (!placement || placement->side == PopupSide::EdgePanel || placement->width_constrained ||
-        placement->height_constrained ||
-        !TooltipFitsRootClip(snapshot.Get(snapshot.root), placement->bounds)) {
-        tooltip.style.visible = false;
-        return;
+} // namespace
+
+struct LayoutWork::Impl {
+    enum class Phase { Reset, Measure, Place, Floating, Tooltip, Done };
+
+    struct FitFrame {
+        contracts::NodeId id, parent;
+        TooltipTransform transform;
+        std::size_t cursor{};
+        bool entered{};
+    };
+
+    SceneSnapshot &snapshot;
+    contracts::NodeId root, current;
+    Rect bounds;
+    bool subtree{}, failed{};
+    Phase phase{Phase::Reset};
+    std::size_t cursor{}, floating_cursor{}, completed{};
+    std::deque<MeasureFrame> measure;
+    std::deque<PlaceJob> place;
+    std::deque<FitFrame> fit;
+
+    Impl(SceneSnapshot &value, contracts::NodeId identity, Rect rectangle, bool local)
+        : snapshot(value), root(identity), current(identity), bounds(rectangle), subtree(local),
+          phase(local ? Phase::Measure : Phase::Reset)
+    {
+        measure.push_back({root});
     }
 
-    Place(snapshot, id, placement->bounds);
-    if (!TooltipContentsFit(snapshot, id)) {
-        tooltip.bounds = {};
-        tooltip.style.visible = false;
+    void FinishMeasurement()
+    {
+        phase = Phase::Place;
+        if (current == root) {
+            place.push_back({root, bounds});
+            return;
+        }
+        auto &node = snapshot.Get(current);
+        const bool tooltip = node.kind == Kind::Tooltip;
+        const auto size = node.intrinsic_size;
+        PopupPlacementRequest request{
+            snapshot.Get(root).bounds,
+            ClippedAnchor(snapshot, tooltip ? node.tooltip_anchor : node.popup_anchor), size,
+            tooltip ? size.width : std::min(160.0, size.width),
+            tooltip ? size.height : std::min(80.0, size.height)};
+        if (tooltip) {
+            request.horizontal_alignment = PopupHorizontalAlignment::Center;
+        } else if (node.contour_spec) {
+            request.gap += contracts::PanelNeckHeight(*node.contour_spec);
+            request.horizontal_alignment = PopupHorizontalAlignment::Center;
+        }
+        const auto placement = PlacePopup(request);
+        if (tooltip && (!placement || placement->side == PopupSide::EdgePanel ||
+                        placement->width_constrained || placement->height_constrained ||
+                        !TooltipFitsRootClip(snapshot.Get(root), placement->bounds))) {
+            node.style.visible = false;
+            phase = Phase::Floating;
+            return;
+        }
+        if (placement) {
+            if (!tooltip) {
+                node.popup_placement = *placement;
+            }
+            place.push_back({current, placement->bounds});
+        }
     }
+
+    void CheckTooltip()
+    {
+        auto &frame = fit.back();
+        const auto &node = snapshot.Get(frame.id);
+        if (!node.style.visible) {
+            fit.pop_back();
+        } else if (!frame.entered) {
+            frame.entered = true;
+            if (!TooltipNodeFits(snapshot, frame.id,
+                                 frame.parent ? &snapshot.Get(frame.parent) : nullptr,
+                                 frame.transform)) {
+                auto &tooltip = snapshot.Get(current);
+                tooltip.bounds = {};
+                tooltip.style.visible = false;
+                fit.clear();
+            }
+        } else if (frame.cursor < node.children.size()) {
+            const auto child = node.children[frame.cursor++];
+            fit.push_back({child, frame.id, frame.transform});
+        } else {
+            fit.pop_back();
+        }
+        if (fit.empty()) {
+            phase = Phase::Floating;
+        }
+    }
+
+    void Step(const ShapeText &shaper)
+    {
+        switch (phase) {
+        case Phase::Reset:
+            if (cursor < snapshot.nodes.size()) {
+                auto &node = snapshot.nodes[cursor++];
+                node.bounds = {};
+                node.popup_placement.reset();
+            } else {
+                phase = Phase::Measure;
+            }
+            break;
+        case Phase::Measure:
+            if (MeasureStep(snapshot, measure, shaper)) {
+                FinishMeasurement();
+            }
+            break;
+        case Phase::Place:
+            if (!place.empty()) {
+                const auto job = place.front();
+                place.pop_front();
+                PlaceNode(snapshot, job.id, job.bounds, place);
+            } else if (subtree) {
+                phase = Phase::Done;
+            } else if (snapshot.Get(current).kind == Kind::Tooltip && current != root) {
+                fit.push_back({current, {}, {}});
+                phase = Phase::Tooltip;
+            } else {
+                phase = Phase::Floating;
+            }
+            break;
+        case Phase::Floating: {
+            const auto &children = snapshot.Get(root).children;
+            if (floating_cursor == children.size()) {
+                phase = Phase::Done;
+                break;
+            }
+            current = children[floating_cursor++];
+            auto &node = snapshot.Get(current);
+            if (!IsFloatingKind(node.kind) || !node.style.visible) {
+                break;
+            }
+            if (node.kind == Kind::Tooltip && !node.tooltip_anchor) {
+                node.style.visible = false;
+                break;
+            }
+            measure.push_back({current});
+            phase = Phase::Measure;
+            break;
+        }
+        case Phase::Tooltip:
+            CheckTooltip();
+            break;
+        case Phase::Done:
+            break;
+        }
+    }
+};
+
+LayoutWork::LayoutWork(SceneSnapshot &snapshot, contracts::LogicalSize viewport)
+{
+    if (!snapshot.root) {
+        throw std::invalid_argument("Layout needs a root");
+    }
+    const auto inset = snapshot.Get(snapshot.root).style.inset;
+    impl_ = std::make_unique<Impl>(snapshot, snapshot.root,
+                                   Rect{inset, inset, std::max(0.0, viewport.width - 2 * inset),
+                                        std::max(0.0, viewport.height - 2 * inset)},
+                                   false);
 }
-} // namespace
+
+LayoutWork::LayoutWork(SceneSnapshot &snapshot, contracts::NodeId root, Rect bounds)
+{
+    if (!root || !std::isfinite(bounds.x) || !std::isfinite(bounds.y) ||
+        !std::isfinite(bounds.width) || !std::isfinite(bounds.height) || bounds.width <= 0 ||
+        bounds.height <= 0) {
+        throw std::invalid_argument("Popup local layout requires finite positive bounds");
+    }
+    impl_ = std::make_unique<Impl>(snapshot, root, bounds, true);
+}
+
+LayoutWork::~LayoutWork() = default;
+
+bool LayoutWork::Ready() const noexcept
+{
+    return impl_->phase == Impl::Phase::Done;
+}
+
+std::size_t LayoutWork::CompletedWork() const noexcept
+{
+    return impl_->completed;
+}
+
+bool LayoutWork::Advance(const ShapeText &shaper, std::size_t max_work,
+                         std::chrono::steady_clock::time_point deadline)
+{
+    if (impl_->failed) {
+        throw std::logic_error("Failed layout work cannot resume");
+    }
+    if (!shaper) {
+        throw std::invalid_argument("Layout needs a text shaper");
+    }
+    try {
+        const bool unbounded = deadline == std::chrono::steady_clock::time_point::max();
+        while (!Ready() && max_work && (unbounded || std::chrono::steady_clock::now() < deadline)) {
+            impl_->Step(shaper);
+            ++impl_->completed;
+            --max_work;
+        }
+    } catch (...) {
+        impl_->failed = true;
+        throw;
+    }
+    return Ready();
+}
 
 void LayoutEngine::Compute(SceneSnapshot &snapshot, contracts::LogicalSize viewport,
                            const ShapeText &shaper)
 {
-    if (!snapshot.root || !shaper) {
-        throw std::invalid_argument("Layout needs a root and text shaper");
-    }
-    for (auto &node : snapshot.nodes) {
-        node.bounds = {};
-        node.popup_placement.reset();
-    }
-    Measure(snapshot, snapshot.root, shaper);
-    const auto inset = snapshot.Get(snapshot.root).style.inset;
-    Place(snapshot, snapshot.root,
-          {inset, inset, std::max(0.0, viewport.width - 2 * inset),
-           std::max(0.0, viewport.height - 2 * inset)});
-    for (auto id : snapshot.Get(snapshot.root).children) {
-        auto &popup = snapshot.Get(id);
-        if (popup.kind == Kind::Tooltip && popup.style.visible) {
-            PlaceTooltip(snapshot, id, shaper);
-            continue;
-        }
-        if (!IsPopupKind(popup.kind) || !popup.style.visible) {
-            continue;
-        }
-        const auto size = Measure(snapshot, id, shaper);
-        PopupPlacementRequest request{snapshot.Get(snapshot.root).bounds,
-                                      ClippedAnchor(snapshot, popup.popup_anchor), size,
-                                      std::min(160.0, size.width), std::min(80.0, size.height)};
-        if (popup.contour_spec) {
-            request.gap += contracts::PanelNeckHeight(*popup.contour_spec);
-            request.horizontal_alignment = PopupHorizontalAlignment::Center;
-        }
-        const auto placement = PlacePopup(request);
-        if (placement) {
-            popup.popup_placement = *placement;
-            Place(snapshot, id, placement->bounds);
-        }
-    }
+    LayoutWork work(snapshot, viewport);
+    work.Advance(shaper, std::numeric_limits<std::size_t>::max(),
+                 std::chrono::steady_clock::time_point::max());
 }
 
 void LayoutEngine::ComputeSubtree(SceneSnapshot &snapshot, contracts::NodeId root,
                                   contracts::LogicalRect bounds, const ShapeText &shaper)
 {
-    if (!root || !shaper || !std::isfinite(bounds.x) || !std::isfinite(bounds.y) ||
-        !std::isfinite(bounds.width) || !std::isfinite(bounds.height) || bounds.width <= 0 ||
-        bounds.height <= 0) {
-        throw std::invalid_argument("Popup local layout requires finite positive bounds");
-    }
-
-    Measure(snapshot, root, shaper);
-    Place(snapshot, root, bounds);
+    LayoutWork work(snapshot, root, bounds);
+    work.Advance(shaper, std::numeric_limits<std::size_t>::max(),
+                 std::chrono::steady_clock::time_point::max());
 }
 } // namespace prism::runtime

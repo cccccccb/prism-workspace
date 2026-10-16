@@ -4,10 +4,161 @@
 #include "prism/runtime/render_tree.hpp"
 #include "support/paint_commands.hpp"
 #include <cassert>
+#include <chrono>
+#include <limits>
 #include <memory>
+#include <stdexcept>
 #include <variant>
 
 namespace {
+prism::runtime::ShapedText LayoutShape(std::string_view text, double)
+{
+    return {{}, static_cast<double>(text.size() * 10), 10};
+}
+
+prism::runtime::SceneSnapshot LayoutFixture()
+{
+    using namespace prism::runtime;
+    SceneSnapshot snapshot;
+    snapshot.root = {0, 1};
+    snapshot.nodes.resize(4);
+    for (std::uint32_t i = 0; i < snapshot.nodes.size(); ++i) {
+        auto &node = snapshot.nodes[i];
+        node.id = {i, 1};
+        node.parent = i ? snapshot.root : prism::contracts::NodeId{};
+        node.style.line_height = 0;
+    }
+    auto &root = snapshot.nodes[0];
+    root.kind = Kind::Row;
+    root.style.padding = 2;
+    root.style.spacing = 3;
+    root.style.align = "start";
+    root.children = {{1, 1}, {2, 1}, {3, 1}};
+    snapshot.nodes[1].kind = Kind::Text;
+    snapshot.nodes[1].text = "ab";
+    snapshot.nodes[2].kind = Kind::Text;
+    snapshot.nodes[2].text = "cdef";
+    snapshot.nodes[3].kind = Kind::Text;
+    snapshot.nodes[3].text = "invisible";
+    snapshot.nodes[3].style.visible = false;
+    return snapshot;
+}
+
+void FinishLayout(prism::runtime::LayoutWork &work)
+{
+    const auto forever = std::chrono::steady_clock::time_point::max();
+    std::size_t turns{};
+    while (!work.Ready()) {
+        const auto before = work.CompletedWork();
+        assert(!work.Advance(LayoutShape, 0, forever));
+        assert(!work.Advance(LayoutShape, 2, std::chrono::steady_clock::now()));
+        assert(work.CompletedWork() == before);
+        work.Advance(LayoutShape, 2, forever);
+        assert(work.CompletedWork() > before && work.CompletedWork() <= before + 2);
+        assert(++turns < 1000);
+    }
+}
+
+void CheckLayoutWork()
+{
+    using namespace prism;
+    using namespace prism::runtime;
+    auto snapshot = LayoutFixture();
+    LayoutWork work(snapshot, {200, 80});
+    FinishLayout(work);
+    assert(work.CompletedWork() > snapshot.nodes.size());
+    assert((snapshot.nodes[0].intrinsic_size == contracts::LogicalSize{67, 14}));
+    assert((snapshot.nodes[1].bounds == contracts::LogicalRect{2, 2, 20, 10}));
+    assert((snapshot.nodes[2].bounds == contracts::LogicalRect{25, 2, 40, 10}));
+    assert(snapshot.nodes[3].bounds == contracts::LogicalRect{});
+
+    auto subtree = LayoutFixture();
+    subtree.nodes[0].bounds = {9, 8, 7, 6};
+    LayoutWork local(subtree, {1, 1}, {30, 40, 80, 20});
+    FinishLayout(local);
+    assert((subtree.nodes[0].bounds == contracts::LogicalRect{9, 8, 7, 6}));
+    assert((subtree.nodes[1].bounds == contracts::LogicalRect{30, 40, 80, 20}));
+    assert(subtree.nodes[2].bounds == contracts::LogicalRect{});
+
+    auto scroll = LayoutFixture();
+    scroll.nodes[0].kind = Kind::ScrollView;
+    scroll.nodes[0].children = {{1, 1}};
+    scroll.nodes[0].scroll_offset = 100;
+    scroll.nodes[1].kind = Kind::Box;
+    scroll.nodes[1].style.height = 120;
+    LayoutWork scrolling(scroll, {100, 50});
+    FinishLayout(scrolling);
+    assert(scroll.nodes[0].scroll_content_height == 120);
+    assert(scroll.nodes[0].scroll_offset == 70);
+    assert((scroll.nodes[1].bounds == contracts::LogicalRect{0, -70, 100, 120}));
+}
+
+void CheckFloatingLayoutWork()
+{
+    using namespace prism;
+    using namespace prism::runtime;
+    auto snapshot = LayoutFixture();
+    snapshot.nodes[0].kind = Kind::Box;
+    snapshot.nodes[0].style.padding = 0;
+    snapshot.nodes[1].style.width = 30;
+    snapshot.nodes[1].style.height = 10;
+    snapshot.nodes[2].kind = Kind::Popup;
+    snapshot.nodes[2].popup_anchor = {1, 1};
+    snapshot.nodes[2].style.width = 60;
+    snapshot.nodes[2].style.height = 20;
+    snapshot.nodes[3].kind = Kind::Tooltip;
+    snapshot.nodes[3].style.visible = true;
+    snapshot.nodes[3].tooltip_anchor = {1, 1};
+    snapshot.nodes[3].style.width = 80;
+    snapshot.nodes[3].style.height = 30;
+    snapshot.nodes[3].children = {{4, 1}};
+    SnapshotNode text;
+    text.id = {4, 1};
+    text.parent = {3, 1};
+    text.kind = Kind::Text;
+    text.text = "tip";
+    text.style.line_height = 0;
+    snapshot.nodes.push_back(text);
+    LayoutWork work(snapshot, {200, 100});
+    FinishLayout(work);
+    assert(snapshot.nodes[2].popup_placement);
+    assert(snapshot.nodes[2].bounds.width == 60);
+    assert(snapshot.nodes[3].style.visible && snapshot.nodes[3].bounds.width == 80);
+    assert(snapshot.nodes[4].bounds.y >= snapshot.nodes[3].bounds.y);
+
+    snapshot.nodes[4].text = std::string(20, 'x');
+    LayoutWork overflow(snapshot, {200, 100});
+    FinishLayout(overflow);
+    assert(!snapshot.nodes[3].style.visible);
+    assert(snapshot.nodes[3].bounds == contracts::LogicalRect{});
+}
+
+prism::runtime::ShapedText InvalidLayoutShape(std::string_view, double)
+{
+    return {{}, std::numeric_limits<double>::quiet_NaN(), 10};
+}
+
+void CheckFailedLayoutWork()
+{
+    auto snapshot = LayoutFixture();
+    prism::runtime::LayoutWork work(snapshot, {200, 100});
+    const auto forever = std::chrono::steady_clock::time_point::max();
+    bool rejected = false;
+    try {
+        work.Advance(InvalidLayoutShape, 100, forever);
+    } catch (const std::invalid_argument &) {
+        rejected = true;
+    }
+    assert(rejected && !work.Ready());
+    rejected = false;
+    try {
+        work.Advance(LayoutShape, 100, forever);
+    } catch (const std::logic_error &) {
+        rejected = true;
+    }
+    assert(rejected);
+}
+
 void CheckContourReplay()
 {
     using namespace prism;
@@ -99,6 +250,9 @@ void CheckContourReplay()
 int main()
 {
     CheckContourReplay();
+    CheckLayoutWork();
+    CheckFloatingLayoutWork();
+    CheckFailedLayoutWork();
 
     using namespace prism;
     runtime::SceneSnapshot snapshot;
