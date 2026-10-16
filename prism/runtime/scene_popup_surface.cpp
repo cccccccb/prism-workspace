@@ -44,7 +44,7 @@ bool RequiresBackdrop(const SceneSnapshot &snapshot, contracts::NodeId id)
 }
 } // namespace
 
-SceneSnapshot Scene::CaptureResolvedSnapshot() const
+SceneSnapshot Scene::CaptureSnapshot(SnapshotMode mode) const
 {
     SceneSnapshot snapshot;
     if (theme_) {
@@ -85,8 +85,11 @@ SceneSnapshot Scene::CaptureResolvedSnapshot() const
         item.contour_request = node->contour_request;
         item.contour_prepared = node->contour_prepared;
         item.popup_placement = node->popup_placement;
-        item.shaped = node->layout.Shape();
-        if ((node->kind == Kind::TextField || node->kind == Kind::TextArea) && popup_snapshot_ &&
+        if (mode == SnapshotMode::Resolved) {
+            item.shaped = node->layout.Shape();
+        }
+        if (mode == SnapshotMode::Resolved &&
+            (node->kind == Kind::TextField || node->kind == Kind::TextArea) && popup_snapshot_ &&
             !Has(dirty_, Dirty::Paint) && !Has(dirty_, Dirty::Layout) &&
             node->id.index < popup_snapshot_->nodes.size()) {
             const auto &previous = popup_snapshot_->nodes[node->id.index];
@@ -129,7 +132,7 @@ Scene::CapturePopupSurfaceRequest(std::uint64_t parent_configure_generation,
     }
 
     if (popup_snapshot_revision_ != transaction_revision_) {
-        auto snapshot = CaptureResolvedSnapshot();
+        auto snapshot = CaptureSnapshot(SnapshotMode::Resolved);
         ApplyScrollVisuals(snapshot);
         ApplySliderVisuals(snapshot);
         auto prepared = std::make_shared<const SceneSnapshot>(std::move(snapshot));

@@ -114,10 +114,10 @@ export component Button(title:C.String) { U.Button($title,"open").width(80).heig
     assert(resolutions == 1 && blueprint.component_trace == prepared.Root().component_trace);
     assert(blueprint.children[0].origin == first.origin);
     Scene scene(std::move(blueprint), Shape);
-    assert(scene.CaptureResolvedSnapshot().nodes[2].text == "Notes");
+    assert(scene.CaptureSnapshot(Scene::SnapshotMode::Resolved).nodes[2].text == "Notes");
     assert(scene.SetBinding("title", std::string("Changed")));
-    assert(scene.CaptureResolvedSnapshot().nodes[2].text == "Changed");
-    assert(scene.CaptureResolvedSnapshot().nodes[4].text == "Other");
+    assert(scene.CaptureSnapshot(Scene::SnapshotMode::Resolved).nodes[2].text == "Changed");
+    assert(scene.CaptureSnapshot(Scene::SnapshotMode::Resolved).nodes[4].text == "Other");
 }
 
 void CheckModelInstallationAndUpdates()
@@ -153,9 +153,9 @@ export document Main(width:C.Number, progress:C.Number=0.5, mode:E.Mode=E.Mode.O
     const auto before = scene.TransactionRevision();
     assert(!scene.Preflight({{"width", 40.0}, {"progress", 0.8}}, &diagnostic));
     assert(!diagnostic.empty() && scene.TransactionRevision() == before);
-    assert(scene.CaptureResolvedSnapshot().nodes.back().value == 0.5);
+    assert(scene.CaptureSnapshot(Scene::SnapshotMode::Resolved).nodes.back().value == 0.5);
     assert(scene.Preflight({{"width", 25.0}, {"progress", 0.8}}, &diagnostic));
-    assert(scene.CaptureResolvedSnapshot().nodes.back().value == 0.8);
+    assert(scene.CaptureSnapshot(Scene::SnapshotMode::Resolved).nodes.back().value == 0.8);
     // A subsequent candidate must retain required model values and unused constraints.
     assert(scene.Preflight({}, &diagnostic));
     assert(!scene.SetBinding("width", 31.0));
@@ -197,7 +197,7 @@ void CheckEditorAndCooperativeConstruction()
                                    {{"action", std::string("edit")}});
     assert(construction.Advance(1, std::chrono::steady_clock::now() + std::chrono::seconds(1)));
     auto scene = construction.TakeScene();
-    assert(scene->CaptureResolvedSnapshot().nodes[0].text == "Notes");
+    assert(scene->CaptureSnapshot(Scene::SnapshotMode::Resolved).nodes[0].text == "Notes");
     assert(scene->SetBinding("text", std::string("Changed")));
     assert(scene->Preflight({}));
 }
@@ -289,7 +289,7 @@ export document Main { U.HStack(spacing:10) { Target("one") Target("two") } })")
     const contracts::InputSource pointer{1, 1, 1};
     scene.HandleInput(contracts::PointerMotionEvent{{1}, {20, 10}, 1, pointer});
     scene.ResolveInteractionStyles();
-    auto snapshot = scene.CaptureResolvedSnapshot();
+    auto snapshot = scene.CaptureSnapshot(Scene::SnapshotMode::Resolved);
     assert(snapshot.nodes[1].interaction.hovered && !snapshot.nodes[3].interaction.hovered);
     assert(snapshot.nodes[2].style.background == (contracts::Color{32, 32, 32, 255}));
     assert(snapshot.nodes[4].style.background == (contracts::Color{16, 16, 16, 255}));

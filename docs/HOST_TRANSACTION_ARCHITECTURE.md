@@ -153,6 +153,25 @@ ShapedText，节点独立持有 NodeLayoutState。候选显式复制布局缓存
 布局遍历以及轮廓/状态样式处理仍存在，当前没有实现完整不可变拓扑或局部事务算法。
 证据目录：`/home/ss/build/prism/validation/host-layout-state-20261016`。
 
+### 布局快照用途显式化
+
+2494f77 完成节点布局缓存分离后，将私有 CaptureResolvedSnapshot 替换为带显式
+SnapshotMode 的 CaptureSnapshot，迁移生产和测试消费者，不保留旧包装。ForLayout
+只携带布局输入与几何等必要状态，不复制即将被覆盖的旧 ShapedText；Build 根据
+Dirty::Layout 选择模式，ResolveLayout 固定使用 ForLayout。Resolved 保留整形结果，
+用于仅重绘与无布局/绘制失效的弹出层元数据更新，保留原编辑器字形/选择/光标复用条件。
+
+布局仍通过原 LayoutEngine 计算，编辑器视觉仍通过 PrepareTextVisual 生成；没有以缓存
+替代有效性检查，也没有按设备、应用或主题分支。隐藏节点的布局输入不携带旧 glyph，
+再次显示仍依赖原布局失效重新计算。新增用例检查布局输入无旧 glyph、重新计算与已解析
+结果一致、修改文本后旧快照不变，以及只改颜色保持布局计数和整形结果。
+
+最终 50 个相关编译单元通过 GCC14 ARM64 语法检查，风格/diff 检查通过；初次 tooltip
+probe 的旧字段访问已迁移，失败及通过日志均保留。dev manifest/CMakeCache 哈希未变。
+本轮仍仅做静态检查；完整链接、运行回归、Pi 像素/性能对照
+尚未执行。缓存共享减少了候选 glyph 深拷贝，ForLayout 去除了布局前的一次旧 glyph
+复制，但快照的其他字段、整树遍历和布局仍是下一步必须解决的架构成本。
+
 ## 为什么补这轮验证
 
 前两轮的真实Host诊断已经看到同步反馈约36ms，但单个固定负载不足以判断：

@@ -31,6 +31,43 @@ ShapedText Shape(std::string_view text, double font)
     return {{}, text.size() * font / 2, font};
 }
 
+ShapedText GlyphShape(std::string_view text, double font)
+{
+    auto shaped = Shape(text, font);
+    for (std::size_t index = 0; index < text.size(); ++index) {
+        shaped.glyphs.push_back({static_cast<unsigned>(text[index]), {index * font / 2, 0}});
+    }
+    return shaped;
+}
+
+void SnapshotShapingModes()
+{
+    Scene scene(ParseBlueprint("Text(\"before\", font: 12)"), GlyphShape);
+    scene.SetViewport({200, 100});
+    assert(scene.Build({1}));
+    const auto id = scene.RootId();
+    const auto cached = scene.CaptureSnapshot(Scene::SnapshotMode::Resolved);
+    assert(cached.Get(id).shaped.glyphs.size() == 6);
+    auto input = scene.CaptureSnapshot(Scene::SnapshotMode::ForLayout);
+    assert(input.Get(id).shaped.glyphs.empty());
+    assert(input.Get(id).text == cached.Get(id).text);
+    assert(input.Get(id).bounds == cached.Get(id).bounds);
+    LayoutEngine::Compute(input, {200, 100}, GlyphShape);
+    assert(input.Get(id).shaped == cached.Get(id).shaped);
+
+    assert(scene.SetProperty(id, DslProperty::Text, std::string("after")));
+    assert(scene.Build({1}));
+    const auto changed = scene.CaptureSnapshot(Scene::SnapshotMode::Resolved);
+    assert(changed.Get(id).shaped.glyphs.size() == 5);
+    assert(cached.Get(id).shaped.glyphs.size() == 6);
+    const auto layouts = scene.GetRenderStats().layouts;
+    assert(scene.SetProperty(id, DslProperty::Foreground, contracts::Color{1, 2, 3, 255}));
+    assert(scene.Build({1}));
+    assert(scene.GetRenderStats().layouts == layouts);
+    assert(scene.CaptureSnapshot(Scene::SnapshotMode::Resolved).Get(id).shaped ==
+           changed.Get(id).shaped);
+}
+
 std::string Source(std::string_view contents = "Text(\"Save document\", font: 14)",
                    std::string_view properties = "width: 160, height: 44, padding: 8")
 {
@@ -210,7 +247,7 @@ SceneSnapshot Geometry(std::string_view source, contracts::LogicalSize viewport)
             scene.tooltip_anchor_ = node->id;
         }
     }
-    auto snapshot = scene.CaptureResolvedSnapshot();
+    auto snapshot = scene.CaptureSnapshot(Scene::SnapshotMode::Resolved);
     LayoutEngine::Compute(snapshot, viewport, Shape);
     return snapshot;
 }
@@ -477,6 +514,7 @@ Card {
 int main(int argc, char **argv)
 {
     assert(argc == 2);
+    SnapshotShapingModes();
     SchemaAndGrammar();
     DirectBlueprintAndProjection();
     GeometryAndReadability();

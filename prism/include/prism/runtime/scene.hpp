@@ -335,7 +335,8 @@ private:
     friend class PreparedRegionTransaction;
     struct NodeValues;
     struct Node;
-    SceneSnapshot CaptureResolvedSnapshot() const;
+    enum class SnapshotMode { ForLayout, Resolved };
+    SceneSnapshot CaptureSnapshot(SnapshotMode mode) const;
     void ApplyResolvedLayout(const SceneSnapshot &snapshot);
     struct AnimationState;
     struct InputState;

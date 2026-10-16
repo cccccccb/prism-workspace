@@ -47,7 +47,7 @@ void Scene::ResolveLayout()
     if (hit_geometry_dirty_) {
         PrepareInputGeometry();
     }
-    auto snapshot = CaptureResolvedSnapshot();
+    auto snapshot = CaptureSnapshot(SnapshotMode::ForLayout);
     LayoutEngine::Compute(snapshot, viewport_, shaper_);
     ApplyResolvedLayout(snapshot);
     dirty_ =

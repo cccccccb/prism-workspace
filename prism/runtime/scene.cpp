@@ -305,8 +305,9 @@ std::optional<contracts::DisplayList> Scene::Build(contracts::WindowId window)
     if (hit_geometry_dirty_) {
         PrepareInputGeometry();
     }
-    SceneSnapshot snapshot = CaptureResolvedSnapshot();
     const bool layout_changed = Has(dirty_, Dirty::Layout);
+    SceneSnapshot snapshot =
+        CaptureSnapshot(layout_changed ? SnapshotMode::ForLayout : SnapshotMode::Resolved);
     if (layout_changed) {
         LayoutEngine::Compute(snapshot, viewport_, shaper_);
     }
