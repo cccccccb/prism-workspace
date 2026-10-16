@@ -1,6 +1,7 @@
 #include "prism/contracts/display_list_validation.hpp"
 #include "prism/contracts/paint_content.hpp"
 #include <cassert>
+#include <chrono>
 #include <cstdint>
 #include <iostream>
 #include <limits>
@@ -386,6 +387,61 @@ void NumericAndNamespaceBounds()
     const auto ink = pool.Publish(id, {Fill()}, LogicalRect{-1000000, 1000000, 1000000, 0});
     assert(ink->local_ink && ink->revision == 2);
 }
+
+void BudgetedValidation()
+{
+    DrawGlyphRun run;
+    run.font_size = 16;
+    run.glyphs.resize(100);
+    auto frame = Frame({PushOpacity{0.5}, run, PopOpacity{}, Fill()});
+    PaintCommandView view(frame);
+    PaintValidationWork work(view);
+    const auto forever = std::chrono::steady_clock::time_point::max();
+    std::size_t turns{};
+    while (!work.Ready()) {
+        const auto before = work.CompletedWork();
+        assert(!work.Advance(0, forever));
+        assert(!work.Advance(1, std::chrono::steady_clock::now()));
+        assert(work.CompletedWork() == before);
+        work.Advance(1, forever);
+        assert(work.CompletedWork() == before + 1);
+        assert(++turns < 200);
+    }
+    assert(turns > run.glyphs.size());
+    assert(work.Advance(0, forever));
+    ValidateDisplayList(frame);
+
+    run.glyphs.back().origin.x = std::numeric_limits<double>::quiet_NaN();
+    auto invalid = Frame({run});
+    PaintCommandView invalid_view(invalid);
+    PaintValidationWork rejected(invalid_view);
+    assert(!rejected.Advance(50, forever));
+    Rejects([&] { rejected.Advance(200, forever); });
+    assert(!rejected.Ready());
+    Rejects<std::logic_error>([&] { rejected.Advance(1, forever); });
+    Rejects([&] { ValidateDisplayList(invalid); });
+
+    PaintContentPool pool;
+    auto published = pool.Publish(pool.Reserve(), {Fill()});
+    auto nested = Frame({PaintInstance{published, {PushOpacity{0.5}}}, run});
+    PaintCommandView nested_view(nested);
+    PaintValidationWork nested_work(nested_view);
+    Rejects([&] { nested_work.Advance(1000, forever); });
+    auto invalid_scope = Frame({PaintInstance{published, {PushOpacity{2}}}});
+    PaintCommandView scope_view(invalid_scope);
+    PaintValidationWork scope_work(scope_view);
+    Rejects([&] { scope_work.Advance(1000, forever); });
+
+    auto valid = Frame({PaintInstance{published, {PushOpacity{0.5}}}});
+    PaintCommandView valid_view(valid);
+    {
+        PaintValidationWork cancelled(valid_view);
+        assert(!cancelled.Advance(1, forever));
+    }
+    PaintValidationWork restarted(valid_view);
+    assert(restarted.Advance(1000, forever));
+}
+
 } // namespace
 
 int main()
@@ -400,5 +456,6 @@ int main()
     ExpandedBudgets();
     NumericAndNamespaceBounds();
     PublishedPreparation();
+    BudgetedValidation();
     std::cout << "paint_content_test: identity, lifetime, order, resources and bounds passed\n";
 }

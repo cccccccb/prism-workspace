@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
@@ -41,26 +42,54 @@ void ValidatePaintCommands(std::span<const DrawCommand> commands)
     ValidatePaintCommands(view);
 }
 
-void ValidatePaintCommands(const PaintCommandView &view)
-{
-    const auto expanded = view.Commands();
-
-    // Expansion already checked aggregate depth/size and local scope balance.
-    // Published child values were numerically validated before publication.
+struct PaintValidationWork::Impl {
+    enum class Scope { Clip, Transform, Opacity };
+    const PaintCommandView &view;
     std::unordered_map<std::size_t, std::size_t> prepared;
-    for (const auto &range : view.Instances()) {
-        if (range.content_begin < range.content_end && range.instance->content->PreparedView()) {
-            auto &end = prepared[range.content_begin];
-            end = std::max(end, range.content_end);
-        }
+    std::vector<Scope> stack;
+    std::size_t instance{}, index{}, glyph{}, completed{};
+    const DrawGlyphRun *run{};
+    bool ready{}, failed{};
+
+    explicit Impl(const PaintCommandView &value) : view(value)
+    {
     }
 
-    enum class Scope { Clip, Transform, Opacity };
-    std::vector<Scope> stack;
-    for (std::size_t index = 0; index < expanded.size(); ++index) {
+    void Step()
+    {
+        if (instance < view.Instances().size()) {
+            const auto &range = view.Instances()[instance++];
+            if (range.content_begin < range.content_end &&
+                range.instance->content->PreparedView()) {
+                auto &end = prepared[range.content_begin];
+                end = std::max(end, range.content_end);
+            }
+            return;
+        }
+        if (run) {
+            if (glyph < run->glyphs.size()) {
+                const auto &value = run->glyphs[glyph++];
+                Check(value.glyph_index <= UINT16_MAX && std::isfinite(value.origin.x) &&
+                          std::isfinite(value.origin.y),
+                      index, "invalid glyph index/origin");
+            } else {
+                run = nullptr;
+                ++index;
+            }
+            return;
+        }
+        const auto expanded = view.Commands();
+        if (index == expanded.size()) {
+            if (!stack.empty()) {
+                throw std::invalid_argument(
+                    "DisplayList has an unclosed clip/transform/opacity stack");
+            }
+            ready = true;
+            return;
+        }
         if (const auto found = prepared.find(index); found != prepared.end()) {
-            index = found->second - 1;
-            continue;
+            index = found->second;
+            return;
         }
         const auto &command = *expanded[index];
         if (const auto *rect = std::get_if<FillRect>(&command)) {
@@ -101,11 +130,9 @@ void ValidatePaintCommands(const PaintCommandView &view)
             Check(run->glyphs.size() <= 100000 && std::isfinite(run->font_size) &&
                       run->font_size > 0 && run->font_size <= 512,
                   index, "invalid glyph count/font size");
-            for (const auto &glyph : run->glyphs) {
-                Check(glyph.glyph_index <= UINT16_MAX && std::isfinite(glyph.origin.x) &&
-                          std::isfinite(glyph.origin.y),
-                      index, "invalid glyph index/origin");
-            }
+            this->run = run;
+            glyph = 0;
+            return;
         } else if (const auto *clip = std::get_if<PushClipRect>(&command)) {
             Check(ValidRect(clip->bounds) && stack.size() < 256, index,
                   "invalid rectangle clip bounds/depth");
@@ -148,9 +175,51 @@ void ValidatePaintCommands(const PaintCommandView &view)
                   "opacity pop does not match push");
             stack.pop_back();
         }
+        ++index;
     }
-    if (!stack.empty()) {
-        throw std::invalid_argument("DisplayList has an unclosed clip/transform/opacity stack");
+};
+
+PaintValidationWork::PaintValidationWork(const PaintCommandView &view)
+    : impl_(std::make_unique<Impl>(view))
+{
+}
+
+PaintValidationWork::~PaintValidationWork() = default;
+
+bool PaintValidationWork::Ready() const noexcept
+{
+    return impl_->ready;
+}
+
+std::size_t PaintValidationWork::CompletedWork() const noexcept
+{
+    return impl_->completed;
+}
+
+bool PaintValidationWork::Advance(std::size_t max_work,
+                                  std::chrono::steady_clock::time_point deadline)
+{
+    if (impl_->failed) {
+        throw std::logic_error("Failed paint validation cannot resume");
     }
+    try {
+        const bool unbounded = deadline == std::chrono::steady_clock::time_point::max();
+        while (!Ready() && max_work && (unbounded || std::chrono::steady_clock::now() < deadline)) {
+            impl_->Step();
+            ++impl_->completed;
+            --max_work;
+        }
+    } catch (...) {
+        impl_->failed = true;
+        throw;
+    }
+    return Ready();
+}
+
+void ValidatePaintCommands(const PaintCommandView &view)
+{
+    PaintValidationWork work(view);
+    work.Advance(std::numeric_limits<std::size_t>::max(),
+                 std::chrono::steady_clock::time_point::max());
 }
 } // namespace prism::contracts

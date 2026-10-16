@@ -588,6 +588,34 @@ layout_started 标记，改为初始布局启动/推进、文字适配、最终�
 证据：`/home/ss/build/prism/validation/host-feedback-projection-20261016`。本阶段进行
 GCC14 ARM64 语法、风格及差异检查；冻结构建不变，无目标运行、Pi 部署或运行性能结论。
 
+### 绘制命令数值校验执行状态
+
+基线 `host-command-validation-baseline-20261016` 保留 f06f282。本阶段在 contracts 层引入
+PaintValidationWork：借用已经完成结构展开的不可变 PaintCommandView，按实例范围建立
+已发布内容的校验跳过索引，再按命令推进数值和作用域检查。DrawGlyphRun 的头部与每个
+字形分别计费，避免把最多十万个 glyph 的循环当作一个工作单元。完成后 Ready；任何
+校验异常后拒绝继续推进，不会因游标前移而跳过坏命令。零额度和过期 deadline 不推进。
+
+原 ValidateDisplayList/ValidatePaintCommands 使用相同状态机同步驱动，原数值边界、
+作用域顺序和已发布内容信任条件保持，没有新增旧版兼容路径或平台特例。实例自身的
+transform/opacity 等 scope 仍检查，只有已由 PaintContentPool 发布校验的内容范围可以
+跳过。命令视图和源命令须在整个工作期间保持不变并存活；禁止直接借用临时右值视图，
+取消工作不拥有也不销毁源命令。同步驱动不逐单元读取时钟；显式工作对象新增一次
+状态分配，glyph 分步也增加调度分支，其吞吐开销须纳入统一对照，不能据此宣称整体提速。
+
+补充单步/期限/额度、长 glyph 运行尾部非法值、失败续跑拒绝、已发布内容外围 scope
+非法值、嵌套内容后非法 glyph 和取消后重新校验用例。沿用统一验收安排，只做 ARM64
+语法、代码风格和差异检查，不宣称新增或既有运行测试通过。
+
+本阶段完成校验引擎拆分，尚未将 CommitRegions 改成跨轮发布。PaintCommandView 的图
+展开、轮廓单命令校验、RenderTree/DisplayList 生成、资源/效果/输入区域、live 动态状态
+同步与最终发布仍有同步成本。接入前必须把展开状态和 immutable 命令载荷纳入候选所有权，
+并处理校验完成到发布之间的资源/输入变化，不能仅缓存一次校验结果便跳过提交检查。
+下一阶段应接入完整命令准备与校验链；本次不宣称提交延迟下降或主架构完成。
+
+证据：`/home/ss/build/prism/validation/host-command-validation-20261016`。冻结构建清单与
+CMakeCache 保持不变，无完整构建、目标运行或 Pi 部署。
+
 ## 为什么补这轮验证
 
 前两轮的真实Host诊断已经看到同步反馈约36ms，但单个固定负载不足以判断：
