@@ -93,14 +93,14 @@ PaintBuilderState::PrimitiveCommands PreparePrimitives(const RenderNode &node,
                                                        contracts::ResourceId font)
 {
     contracts::DisplayList list;
-    for (const auto &visual : node.visuals) {
+    for (const auto &visual : node.visuals.Values()) {
         if (const auto *shadow = std::get_if<ShadowVisual>(&visual); shadow && !shadow->inset) {
             EmitShadow(node, *shadow, list);
         }
     }
     auto shadows = std::move(list.commands);
     list.commands.clear();
-    for (const auto &visual : node.visuals) {
+    for (const auto &visual : node.visuals.Values()) {
         if (auto *selection = std::get_if<TextSelectionVisual>(&visual)) {
             for (auto rect : selection->rectangles) {
                 rect.x += node.bounds.x;
@@ -157,7 +157,7 @@ PaintBuilderState::PrimitiveCommands PreparePrimitives(const RenderNode &node,
     }
     auto visuals = std::move(list.commands);
     list.commands.clear();
-    for (const auto &visual : node.visuals) {
+    for (const auto &visual : node.visuals.Values()) {
         if (const auto *shadow = std::get_if<ShadowVisual>(&visual); shadow && shadow->inset) {
             EmitShadow(node, *shadow, list);
         } else if (const auto *border = std::get_if<BorderVisual>(&visual)) {
@@ -283,9 +283,9 @@ bool Exportable(const RenderTree &tree, contracts::NodeId id, std::vector<bool> 
     }
     visited[id.index] = true;
     if (node->backdrop_blur > 0 ||
-        std::any_of(node->visuals.begin(), node->visuals.end(), [](const Visual &visual) {
-            return std::holds_alternative<ImageVisual>(visual);
-        })) {
+        std::any_of(
+            node->visuals.Values().begin(), node->visuals.Values().end(),
+            [](const Visual &visual) { return std::holds_alternative<ImageVisual>(visual); })) {
         return false;
     }
     for (const auto child : node->children) {

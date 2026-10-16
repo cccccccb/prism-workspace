@@ -1,7 +1,9 @@
 #pragma once
 #include "prism/runtime/scene_snapshot.hpp"
 #include <memory>
+#include <span>
 #include <variant>
+#include <vector>
 
 namespace prism::runtime {
 struct RectVisual {
@@ -75,6 +77,19 @@ using Visual =
     std::variant<RectVisual, RoundedRectVisual, ImageVisual, TextVisual, BorderVisual, ShadowVisual,
                  IconVisual, ProgressVisual, ToggleVisual, TextSelectionVisual>;
 
+// Immutable visual values shared by render generations and primitive caches.
+// Consumers can replace a payload, but cannot mutate a published one.
+class VisualContent {
+public:
+    VisualContent() = default;
+    explicit VisualContent(std::vector<Visual> values);
+    std::span<const Visual> Values() const noexcept;
+    bool operator==(const VisualContent &) const;
+
+private:
+    std::shared_ptr<const std::vector<Visual>> values_;
+};
+
 struct RenderNode {
     contracts::NodeId id{};
     contracts::LogicalRect bounds{};
@@ -85,7 +100,7 @@ struct RenderNode {
     bool presentation_scope{false};
     double backdrop_blur{0};
     VisualPresentation presentation{};
-    std::vector<Visual> visuals;
+    VisualContent visuals;
     std::vector<contracts::NodeId> children;
     std::uint64_t source_revision{0};
     std::uint64_t render_generation{0};

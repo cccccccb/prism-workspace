@@ -10,13 +10,6 @@ bool SameContour(const std::shared_ptr<const contracts::Contour> &a,
     return a == b || (a && b && *a == *b);
 }
 
-bool SamePrimitiveSource(const RenderNode &a, const RenderNode &b)
-{
-    // Input policy, source/render generations, children and external node
-    // presentation do not describe this node's own painted primitives.
-    return a.bounds == b.bounds && SameContour(a.contour, b.contour) && a.visuals == b.visuals;
-}
-
 bool Present(const RenderTree &tree, contracts::NodeId id)
 {
     return id && id.index < tree.nodes.size() && tree.nodes[id.index].id == id;
@@ -60,7 +53,11 @@ PaintBuilderState::Entry &PaintBuilderState::Find(contracts::NodeId node)
 bool PaintBuilderState::MatchesPrimitives(const RenderNode &node, contracts::ResourceId font)
 {
     const auto &entry = Find(node.id);
-    return entry.source && entry.font == font && SamePrimitiveSource(*entry.source, node);
+    // Only primitive inputs belong in this cache key. Shared visual identity
+    // skips glyph/selection comparisons for unchanged render generations.
+    return entry.source && entry.font == font && entry.source->bounds == node.bounds &&
+           SameContour(entry.source->contour, node.contour) &&
+           entry.source->visuals == node.visuals;
 }
 
 const PaintBuilderState::Primitives &PaintBuilderState::GetPrimitives(contracts::NodeId id)
@@ -77,7 +74,7 @@ void PaintBuilderState::SetPrimitives(const RenderNode &node, contracts::Resourc
         prepared[i] = pool_.Publish(entry.ids[i], std::move(commands[i]));
     }
 
-    entry.source = node;
+    entry.source = PrimitiveSource{node.bounds, node.contour, node.visuals};
     entry.font = font;
     entry.primitives = std::move(prepared);
 }

@@ -754,6 +754,37 @@ GCC 14 ARM64 语法检查、代码风格及 diff 检查；无完整构建、运�
 证据：`/home/ss/build/prism/validation/host-paint-expansion-20261016`。冻结构建及原始
 日志保留；无新展开载荷需清理，无完整构建、Pi 部署或运行性能结论。
 
+### RenderTree 视觉载荷共享（2026-10-16，静态检查阶段）
+
+基线标签 `host-render-payload-baseline-20261016` 指向 `15c134a`。Build 调用链检查发现：
+RenderTreeBuilder 的未变化节点分支仍复制整个 RenderNode，其中 visuals 的 TextVisual
+及 TextSelectionVisual 会深拷贝字形和选区数组；PaintBuilderState 随后还保存完整节点，
+复制与自身图元无关的 children、presentation 等字段。这是可以直接删掉的重复数据工作，
+本轮优先处理，未将它包装成另一个调度阶段。
+
+RenderNode 的视觉列表改为 VisualContent 不可变值载荷：构建端先生成局部 vector 后
+封存，消费者只获得 const span，更新必须替换载荷。旧/新 RenderTree 和图元缓存共享
+同一份值；复制未变化节点不再深拷贝字形或选区。空载荷不分配共享容器。比较先检查
+共享身份，再对独立载荷做值比较，不以身份不同推断像素必然变化，也不忽略字形变更。
+
+PaintBuilderState 的 PrimitiveSource 只保存 bounds、contour 和 VisualContent，font
+仍单独参与失效判断；不再保存完整 RenderNode。源 revision、children、外层 presentation
+本来就不描述节点自身图元，移除的是冗余存储，不是删除它们在最终组合中的语义。
+生产 DisplayListBuilder、测试参考绘制器和 fixture 一起迁移，无旧可变 visuals 接口或
+版本兼容分支，也无平台、主题、应用特例。
+
+新增用例检查共享载荷及其字形/选区地址、原载荷替换和销毁后的生命期、独立相等值、
+字形变化、空载荷，以及缓存对图元无关字段/字体/bounds 的失效行为。RenderTree 缓存
+命中用例检查实际复用存储。上述用例本轮只做 ARM64 语法检查，运行仍待统一验收。
+
+限制：SceneSnapshot 中的 shaped 值、变化节点生成新视觉载荷和首次 DrawGlyphRun
+生成仍可能复制字形；RenderNode.children 仍是自有 vector。Build/Publish、动画输入
+重绑定与旧状态回收仍未全部预算化。共享控制块和新载荷分配也有成本，最终吞吐量、
+峰值驻留和像素正确性必须在统一测试中核对，不能仅凭删除复制路径宣称帧率改善。
+
+证据：`/home/ss/build/prism/validation/host-render-payload-20261016`。冻结 dev 构建保持
+不变，无新展开载荷需清理，无完整构建、运行测试、Pi 部署或性能结果。
+
 ## 为什么补这轮验证
 
 前两轮的真实Host诊断已经看到同步反馈约36ms，但单个固定负载不足以判断：

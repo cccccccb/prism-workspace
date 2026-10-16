@@ -28,11 +28,17 @@ public:
     void Prune(const RenderTree &);
 
 private:
+    struct PrimitiveSource {
+        contracts::LogicalRect bounds;
+        std::shared_ptr<const contracts::Contour> contour;
+        VisualContent visuals;
+    };
+
     struct Entry {
         contracts::NodeId node{};
         contracts::ResourceId font{};
         std::array<contracts::PaintContentId, static_cast<std::size_t>(Part::Count)> ids{};
-        std::optional<RenderNode> source;
+        std::optional<PrimitiveSource> source;
         Primitives primitives;
     };
 

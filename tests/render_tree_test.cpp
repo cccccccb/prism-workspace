@@ -1,3 +1,4 @@
+#include "../prism/runtime/paint_builder_state_p.hpp"
 #include "prism/contracts/display_list_validation.hpp"
 #include "prism/runtime/display_list_builder.hpp"
 #include "prism/runtime/layout_engine.hpp"
@@ -8,6 +9,8 @@
 #include <limits>
 #include <memory>
 #include <stdexcept>
+#include <type_traits>
+#include <utility>
 #include <variant>
 
 namespace {
@@ -245,10 +248,62 @@ void CheckContourReplay()
         prism::tests::ExpandedPaintList(runtime::DisplayListBuilder::Build(rounded, {1}, {}, 4));
     assert(std::get<contracts::RoundedRectShadow>(rounded_list.commands[0]).radius == 30);
 }
+
+void CheckSharedVisualPayload()
+{
+    using namespace prism;
+    using namespace runtime;
+    static_assert(std::is_same_v<decltype(std::declval<VisualContent &>().Values()),
+                                 std::span<const Visual>>);
+    TextVisual text{{{{42, {0, 12}}}, 10, 16}, 16, {10, 20, 30, 255}};
+    TextSelectionVisual selection{{{1, 2, 3, 4}}, {20, 30, 40, 55}};
+    VisualContent retained;
+    const Visual *address{};
+    const contracts::GlyphPlacement *glyphs{};
+    {
+        VisualContent original({text, selection});
+        address = original.Values().data();
+        glyphs = std::get<TextVisual>(original.Values()[0]).shaped.glyphs.data();
+        retained = original;
+        assert(retained.Values().data() == address);
+        assert(std::get<TextVisual>(retained.Values()[0]).shaped.glyphs.data() == glyphs);
+        assert(std::get<TextSelectionVisual>(retained.Values()[1]).rectangles.data() ==
+               std::get<TextSelectionVisual>(original.Values()[1]).rectangles.data());
+        original = VisualContent({RectVisual{{1, 2, 3, 255}}});
+        assert(retained.Values().data() == address && retained.Values().size() == 2);
+    }
+    assert(std::get<TextVisual>(retained.Values()[0]).shaped.glyphs.data() == glyphs);
+    VisualContent equal({text, selection});
+    assert(equal.Values().data() != address && equal == retained);
+    text.shaped.glyphs[0].glyph_index = 43;
+    assert(!(VisualContent({text, selection}) == retained));
+    assert(VisualContent{} == VisualContent(std::vector<Visual>{}));
+
+    RenderNode node;
+    node.id = {0, 1};
+    node.bounds = {0, 0, 100, 40};
+    node.visuals = retained;
+    PaintBuilderState cache;
+    cache.SetPrimitives(node, {7}, {});
+    node.children = {{1, 1}, {2, 1}};
+    node.presentation.opacity = 0.5;
+    ++node.source_revision;
+    assert(cache.MatchesPrimitives(node, {7}));
+    node.visuals = equal;
+    assert(cache.MatchesPrimitives(node, {7})); // Independent equal values still reuse primitives.
+    node.visuals = VisualContent({text, selection});
+    assert(!cache.MatchesPrimitives(node, {7}));
+    node.visuals = retained;
+    assert(!cache.MatchesPrimitives(node, {8}));
+    node.bounds.width += 1;
+    assert(!cache.MatchesPrimitives(node, {7}));
+}
+
 } // namespace
 
 int main()
 {
+    CheckSharedVisualPayload();
     CheckContourReplay();
     CheckLayoutWork();
     CheckFloatingLayoutWork();
@@ -288,6 +343,11 @@ int main()
     auto same = runtime::RenderTreeBuilder::Build(snapshot, &first);
     assert(same.Get({0, 1}).render_generation == 1);
     assert(same.Get({1, 1}).render_generation == 1);
+    const auto first_visuals = first.Get({1, 1}).visuals.Values();
+    assert(same.Get({1, 1}).visuals.Values().data() == first_visuals.data());
+    assert(
+        std::get<runtime::TextVisual>(same.Get({1, 1}).visuals.Values()[0]).shaped.glyphs.data() ==
+        std::get<runtime::TextVisual>(first_visuals[0]).shaped.glyphs.data());
     snapshot.Get({0, 1}).style.background = {40, 50, 60, 255};
     ++snapshot.Get({0, 1}).revision;
     auto changed = runtime::RenderTreeBuilder::Build(snapshot, &same);
@@ -345,5 +405,5 @@ int main()
     snapshot.controls.focus_width = 2;
     const auto target_tree = runtime::RenderTreeBuilder::Build(snapshot, &identity);
     assert(!target_tree.Get(decoration.id).presentation_scope);
-    assert(target_tree.Get(decoration.id).visuals.size() == 1);
+    assert(target_tree.Get(decoration.id).visuals.Values().size() == 1);
 }

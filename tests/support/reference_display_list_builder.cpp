@@ -103,7 +103,7 @@ void Emit(const RenderTree &tree, contracts::NodeId id, contracts::ResourceId fo
         list.commands.emplace_back(contracts::PushOpacity{opacity->value});
     }
     PushPresentation(node, list);
-    for (const auto &visual : node.visuals) {
+    for (const auto &visual : node.visuals.Values()) {
         if (const auto *shadow = std::get_if<ShadowVisual>(&visual); shadow && !shadow->inset) {
             EmitShadow(node, *shadow, list);
         }
@@ -111,7 +111,7 @@ void Emit(const RenderTree &tree, contracts::NodeId id, contracts::ResourceId fo
     if (node.clip) {
         EmitClip(node, list);
     }
-    for (const auto &visual : node.visuals) {
+    for (const auto &visual : node.visuals.Values()) {
         if (auto *selection = std::get_if<TextSelectionVisual>(&visual)) {
             for (auto rect : selection->rectangles) {
                 rect.x += node.bounds.x;
@@ -170,7 +170,7 @@ void Emit(const RenderTree &tree, contracts::NodeId id, contracts::ResourceId fo
         Emit(tree, child, font, list, opacity);
     }
     // Frame accents belong above contents; children cannot cover the edge.
-    for (const auto &visual : node.visuals) {
+    for (const auto &visual : node.visuals.Values()) {
         if (const auto *shadow = std::get_if<ShadowVisual>(&visual); shadow && shadow->inset) {
             EmitShadow(node, *shadow, list);
         } else if (const auto *border = std::get_if<BorderVisual>(&visual)) {
@@ -229,9 +229,9 @@ bool Exportable(const RenderTree &tree, contracts::NodeId id, std::vector<bool> 
     }
     visited[id.index] = true;
     if (node->backdrop_blur > 0 ||
-        std::any_of(node->visuals.begin(), node->visuals.end(), [](const Visual &visual) {
-            return std::holds_alternative<ImageVisual>(visual);
-        })) {
+        std::any_of(
+            node->visuals.Values().begin(), node->visuals.Values().end(),
+            [](const Visual &visual) { return std::holds_alternative<ImageVisual>(visual); })) {
         return false;
     }
     for (const auto child : node->children) {

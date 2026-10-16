@@ -136,7 +136,7 @@ void DeepScene()
         if (i + 1 < 200) {
             node.children = {{i + 1, 1}};
         } else {
-            node.visuals = {runtime::RectVisual{{40, 80, 120, 255}}};
+            node.visuals = prism::runtime::VisualContent({runtime::RectVisual{{40, 80, 120, 255}}});
         }
         tree.nodes.push_back(std::move(node));
     }
@@ -149,7 +149,8 @@ void InvalidOptionalPaint()
     auto tree = test_support::PaintSceneFixture();
     const contracts::NodeId task{3, 1};
     tree.nodes[3].contour.reset();
-    tree.nodes[3].visuals = {runtime::RoundedRectVisual{-1, {255, 255, 255, 255}}};
+    tree.nodes[3].visuals =
+        prism::runtime::VisualContent({runtime::RoundedRectVisual{-1, {255, 255, 255, 255}}});
     assert(!runtime::DisplayListBuilder::BuildSubtree(tree, task, window, font, 1));
     assert(!runtime::DisplayListBuilder::BuildWithSubtreeOpacity(tree, task, .5, window, font, 1));
 }

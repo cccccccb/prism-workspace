@@ -2,6 +2,7 @@
 #include "prism/contracts/rounded_region.hpp"
 #include <algorithm>
 #include <stdexcept>
+#include <utility>
 
 namespace prism::runtime {
 namespace {
@@ -26,6 +27,23 @@ void CollectVisibility(const SceneSnapshot &snapshot, std::vector<bool> &visible
     }
 }
 } // namespace
+
+VisualContent::VisualContent(std::vector<Visual> values)
+{
+    if (!values.empty()) {
+        values_ = std::make_shared<const std::vector<Visual>>(std::move(values));
+    }
+}
+
+std::span<const Visual> VisualContent::Values() const noexcept
+{
+    return values_ ? std::span<const Visual>(*values_) : std::span<const Visual>{};
+}
+
+bool VisualContent::operator==(const VisualContent &other) const
+{
+    return values_ == other.values_ || (values_ && other.values_ && *values_ == *other.values_);
+}
 
 const RenderNode &RenderTree::Get(contracts::NodeId id) const
 {
@@ -87,35 +105,36 @@ RenderTree RenderTreeBuilder::Build(const SceneSnapshot &snapshot, const RenderT
             tree.nodes.push_back(std::move(node));
             continue;
         }
+        std::vector<Visual> visuals;
         if (source.style.shadow_color.a && source.style.shadow_blur > 0) {
-            node.visuals.emplace_back(ShadowVisual{radius, source.style.shadow_blur,
-                                                   source.style.shadow_y, source.style.shadow_color,
-                                                   false});
+            visuals.emplace_back(ShadowVisual{radius, source.style.shadow_blur,
+                                              source.style.shadow_y, source.style.shadow_color,
+                                              false});
         }
         if (source.style.background.a || source.kind == Kind::Visual) {
             if (radius > 0) {
-                node.visuals.emplace_back(RoundedRectVisual{radius, source.style.background});
+                visuals.emplace_back(RoundedRectVisual{radius, source.style.background});
             } else {
-                node.visuals.emplace_back(RectVisual{source.style.background});
+                visuals.emplace_back(RectVisual{source.style.background});
             }
         }
         if (!IsFloatingKind(source.kind) && !IsInteractionOwner(source.kind) &&
             source.interaction.hovered && snapshot.controls.hover.a) {
-            node.visuals.emplace_back(RoundedRectVisual{radius, snapshot.controls.hover});
+            visuals.emplace_back(RoundedRectVisual{radius, snapshot.controls.hover});
         }
         if (source.style.inner_shadow_color.a && source.style.inner_shadow_blur > 0) {
-            node.visuals.emplace_back(ShadowVisual{radius, source.style.inner_shadow_blur,
-                                                   source.style.inner_shadow_y,
-                                                   source.style.inner_shadow_color, true});
+            visuals.emplace_back(ShadowVisual{radius, source.style.inner_shadow_blur,
+                                              source.style.inner_shadow_y,
+                                              source.style.inner_shadow_color, true});
         }
         if (source.style.border_width > 0 && source.style.border_color.a) {
-            node.visuals.emplace_back(
+            visuals.emplace_back(
                 BorderVisual{radius, source.style.border_width, source.style.border_color});
         }
         if (!IsFloatingKind(source.kind) && !IsInteractionOwner(source.kind) &&
             source.interaction.focusVisible && snapshot.controls.focus_width > 0 &&
             snapshot.controls.focus.a) {
-            node.visuals.emplace_back(
+            visuals.emplace_back(
                 BorderVisual{radius, snapshot.controls.focus_width, snapshot.controls.focus});
         }
 
@@ -123,18 +142,18 @@ RenderTree RenderTreeBuilder::Build(const SceneSnapshot &snapshot, const RenderT
         if (editor) {
             auto selection = source.style.foreground;
             selection.a = 55;
-            node.visuals.emplace_back(TextSelectionVisual{source.text_selection, selection});
+            visuals.emplace_back(TextSelectionVisual{source.text_selection, selection});
             if (source.interaction.focused) {
-                node.visuals.emplace_back(
+                visuals.emplace_back(
                     TextSelectionVisual{{source.text_caret}, source.style.foreground});
             }
         }
         if ((source.kind == Kind::Text || editor) && !source.shaped.glyphs.empty()) {
-            node.visuals.emplace_back(
+            visuals.emplace_back(
                 TextVisual{source.shaped, source.style.font_size, source.style.foreground});
         }
         if (source.kind == Kind::Image && source.image_ready) {
-            node.visuals.emplace_back(ImageVisual{source.image, source.style.image_fit});
+            visuals.emplace_back(ImageVisual{source.image, source.style.image_fit});
         }
         if ((source.kind == Kind::Icon || source.kind == Kind::IconButton) &&
             !source.icon.empty()) {
@@ -150,19 +169,19 @@ RenderTree RenderTreeBuilder::Build(const SceneSnapshot &snapshot, const RenderT
                 "brush",          "activity",    "clock",        "repeat",    "heart-outline"};
             const auto it = std::find(std::begin(names), std::end(names), source.icon);
             if (it != std::end(names)) {
-                node.visuals.emplace_back(
+                visuals.emplace_back(
                     IconVisual{static_cast<contracts::VectorIcon>(it - std::begin(names)),
                                source.style.foreground, source.style.padding});
             }
         }
         if (source.kind == Kind::Progress) {
-            node.visuals.emplace_back(
-                ProgressVisual{source.value, radius, source.style.foreground});
+            visuals.emplace_back(ProgressVisual{source.value, radius, source.style.foreground});
         }
         if (source.kind == Kind::Toggle) {
-            node.visuals.emplace_back(
+            visuals.emplace_back(
                 ToggleVisual{source.checked, source.style.foreground, snapshot.controls});
         }
+        node.visuals = VisualContent(std::move(visuals));
         tree.nodes.push_back(std::move(node));
     }
     return tree;
