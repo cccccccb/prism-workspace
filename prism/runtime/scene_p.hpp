@@ -31,7 +31,7 @@ struct Scene::NodeValues {
     std::string region;
     bool region_mounted{false};
     std::optional<GestureSpec> gesture;
-    std::vector<StateRule> resolved_state_rules;
+    std::shared_ptr<const std::vector<StateRule>> resolved_state_rules;
     std::vector<PropertyAssignment> state_values;
     Node *state_owner{};
     bool decorative{};

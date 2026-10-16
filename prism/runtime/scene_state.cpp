@@ -39,6 +39,8 @@ bool ForbiddenDecorationProperty(DslProperty property)
 void Scene::PrepareNodeStates(Node &node)
 {
     std::map<DslProperty, std::vector<StateCondition>> writers;
+    std::vector<StateRule> resolved_rules;
+    resolved_rules.reserve(node.descriptor->state_rules.size());
     for (const auto &rule : node.descriptor->state_rules) {
         if (!ValidStateCondition(rule.condition) ||
             (rule.properties.empty() && rule.theme_refs.empty())) {
@@ -73,7 +75,11 @@ void Scene::PrepareNodeStates(Node &node)
             }
             conditions.push_back(rule.condition);
         }
-        node.resolved_state_rules.push_back(std::move(resolved));
+        resolved_rules.push_back(std::move(resolved));
+    }
+    if (!resolved_rules.empty()) {
+        node.resolved_state_rules =
+            std::make_shared<const std::vector<StateRule>>(std::move(resolved_rules));
     }
     for (const auto &[property, conditions] : writers) {
         (void)conditions;
@@ -165,7 +171,7 @@ PropertyValue Scene::EffectiveProperty(const Node &node, DslProperty property) c
 
 void Scene::ResolveNodeStateTargets(Node &node, std::uint64_t now, bool animate) noexcept
 {
-    if (!node.state_owner || node.state_values.empty()) {
+    if (!node.state_owner || !node.resolved_state_rules) {
         return;
     }
     const auto state = State(node.state_owner->id);
@@ -173,7 +179,7 @@ void Scene::ResolveNodeStateTargets(Node &node, std::uint64_t now, bool animate)
     for (auto &target : node.state_values) {
         auto value = CurrentProperty(node, target.id);
         int priority = 0;
-        for (const auto &rule : node.resolved_state_rules) {
+        for (const auto &rule : *node.resolved_state_rules) {
             if (!Matches(rule.condition, state) || StatePriority(rule.condition) <= priority) {
                 continue;
             }
