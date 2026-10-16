@@ -48,7 +48,8 @@ SceneRegionShape Scene::RegionShape(const Node &node, const SceneRegionPlacement
     if ((node.contour_source || node.contour_recipe) && !node.contour) {
         throw std::logic_error("Contour regions require prepared visible geometry");
     }
-    Shape result{contracts::NormalizeRoundedRegion({node.bounds, node.style.radius}), node.contour};
+    Shape result{contracts::NormalizeRoundedRegion({node.layout.bounds, node.style.radius}),
+                 node.contour};
     if (!placement) {
         return result;
     }
@@ -72,8 +73,8 @@ void Scene::CollectSurfaceEffects(const Node &node, std::vector<Shape> &clips,
                                   std::vector<contracts::SurfaceEffectRegion> &result,
                                   const SceneRegionPlacement *placement) const
 {
-    if (node.kind == Kind::Visual || !IsVisible(node) || node.bounds.width <= 0 ||
-        node.bounds.height <= 0 ||
+    if (node.kind == Kind::Visual || !IsVisible(node) || node.layout.bounds.width <= 0 ||
+        node.layout.bounds.height <= 0 ||
         (HasPopupSurfacePresentation() && node.id == NativeSurfaceRoot()) ||
         (placement && placement->close_popup && IsPopupKind(node.kind))) {
         return;
@@ -170,7 +171,7 @@ void Scene::CollectInputRegions(const Node &node, std::vector<Shape> &clips,
                                 const SceneRegionPlacement *placement) const
 {
     if (node.kind == Kind::Visual || node.kind == Kind::Tooltip || !IsVisible(node) ||
-        node.bounds.width <= 0 || node.bounds.height <= 0 ||
+        node.layout.bounds.width <= 0 || node.layout.bounds.height <= 0 ||
         (HasPopupSurfacePresentation() && node.id == NativeSurfaceRoot()) ||
         (placement && placement->close_popup && IsPopupKind(node.kind))) {
         return;

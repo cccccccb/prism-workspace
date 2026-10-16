@@ -182,13 +182,13 @@ template <typename Node> bool FrameHasTooltipGlyphs(Owner &owner, const Node &to
         return false;
     }
     const auto &text = *tooltip.children.front();
-    if (text.kind != prism::runtime::Kind::Text || text.shaped.glyphs.empty()) {
+    if (text.kind != prism::runtime::Kind::Text || text.layout.Shape().glyphs.empty()) {
         return false;
     }
-    auto glyphs = text.shaped.glyphs;
+    auto glyphs = text.layout.Shape().glyphs;
     for (auto &glyph : glyphs) {
-        glyph.origin.x += text.bounds.x;
-        glyph.origin.y += text.bounds.y;
+        glyph.origin.x += text.layout.bounds.x;
+        glyph.origin.y += text.layout.bounds.y;
     }
     for (const auto &command : prism::tests::ExpandedPaintCommands(frame->display_list->commands)) {
         const auto *run = std::get_if<prism::contracts::DrawGlyphRun>(&command);
@@ -217,7 +217,7 @@ bool TooltipAdopted(Owner &owner, std::string_view action)
     const auto *tooltip = scene.Find(scene.TooltipNode());
     return input && anchor && tooltip && anchor->action == action &&
            input->tooltip_anchor == anchor->id && input->tooltip_node == tooltip->id &&
-           tooltip->bounds.width > 0 && tooltip->bounds.height > 0 &&
+           tooltip->layout.bounds.width > 0 && tooltip->layout.bounds.height > 0 &&
            FrameHasTooltipGlyphs(owner, *tooltip);
 }
 
@@ -228,9 +228,9 @@ void CheckTooltip(Owner &owner, std::string_view action)
         "Tooltip never reached actual root frame and input snapshot adoption");
     const auto input = owner.Adopted();
     const auto *tooltip = owner.Scene().Find(owner.Scene().TooltipNode());
-    Require(tooltip && tooltip->bounds.x >= 0 && tooltip->bounds.y >= 0 &&
-                tooltip->bounds.x + tooltip->bounds.width <= input->viewport.width &&
-                tooltip->bounds.y + tooltip->bounds.height <= input->viewport.height,
+    Require(tooltip && tooltip->layout.bounds.x >= 0 && tooltip->layout.bounds.y >= 0 &&
+                tooltip->layout.bounds.x + tooltip->layout.bounds.width <= input->viewport.width &&
+                tooltip->layout.bounds.y + tooltip->layout.bounds.height <= input->viewport.height,
             "Tooltip was not clamped to its actual viewport");
     CheckExcluded(*input, *tooltip);
     Require(!owner.Scene().PopupToken() && !owner.Scene().OwnerModalToken(),

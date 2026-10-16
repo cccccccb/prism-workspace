@@ -189,8 +189,8 @@ void Scene::ValidateCandidate(Scene &candidate, const BindingValues &values) con
             if (!node) {
                 continue;
             }
-            const auto &shape = node->shaped;
-            const auto &bounds = node->bounds;
+            const auto &shape = node->layout.Shape();
+            const auto &bounds = node->layout.bounds;
             if (!std::isfinite(shape.width) || !std::isfinite(shape.height) || shape.width < 0 ||
                 shape.height < 0 || !std::isfinite(bounds.x) || !std::isfinite(bounds.y) ||
                 !std::isfinite(bounds.width) || !std::isfinite(bounds.height) || bounds.width < 0 ||
@@ -265,10 +265,7 @@ void Scene::CommitValues(const std::vector<std::pair<Node *, Node *>> &pairs) no
         live->image = candidate->image;
         live->intrinsic_size = candidate->intrinsic_size;
         live->image_ready = candidate->image_ready;
-        live->bounds = candidate->bounds;
-        live->shaped.glyphs.swap(candidate->shaped.glyphs);
-        live->shaped.width = candidate->shaped.width;
-        live->shaped.height = candidate->shaped.height;
+        live->layout.Swap(candidate->layout);
         live->region_mounted = candidate->region_mounted;
         ++live->revision;
     }

@@ -93,7 +93,7 @@ std::optional<HitResult> Scene::Hit(const Node &node, contracts::LogicalPoint po
     const bool clip = IsPopupKind(node.kind) || node.kind == Kind::ScrollView || node.style.clip ||
                       node.style.overflow == "clip";
     const bool rounded_inside =
-        SceneShapeContains({{node.bounds, node.style.radius}, node.contour}, point);
+        SceneShapeContains({{node.layout.bounds, node.style.radius}, node.contour}, point);
     if (clip && !rounded_inside) {
         return std::nullopt;
     }
@@ -107,7 +107,7 @@ std::optional<HitResult> Scene::Hit(const Node &node, contracts::LogicalPoint po
         (!InputAction(node).empty() || (node.kind == Kind::InteractionTarget ||
                                         node.kind == Kind::ScrollView || IsPopupKind(node.kind))) &&
         IsInteractive(node.id)) {
-        return HitResult{node.id, {point.x - node.bounds.x, point.y - node.bounds.y}};
+        return HitResult{node.id, {point.x - node.layout.bounds.x, point.y - node.layout.bounds.y}};
     }
     return std::nullopt;
 }

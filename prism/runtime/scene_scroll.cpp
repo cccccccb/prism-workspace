@@ -62,8 +62,8 @@ std::optional<ScrollMetrics> Scene::ScrollInfo(contracts::NodeId id) const
         return std::nullopt;
     }
     return ScrollMetrics{node->scroll_offset,
-                         std::max(0.0, node->scroll_content_height - node->bounds.height),
-                         node->bounds.height, node->scroll_content_height};
+                         std::max(0.0, node->scroll_content_height - node->layout.bounds.height),
+                         node->layout.bounds.height, node->scroll_content_height};
 }
 
 bool Scene::DescendantOf(const Node *node, const Node &parent) noexcept
@@ -78,7 +78,7 @@ bool Scene::DescendantOf(const Node *node, const Node &parent) noexcept
 
 void Scene::TranslateScrolledTree(Node &node, double delta) noexcept
 {
-    node.bounds.y += delta;
+    node.layout.bounds.y += delta;
     for (auto &child : node.children) {
         TranslateScrolledTree(*child, delta);
     }
@@ -86,11 +86,13 @@ void Scene::TranslateScrolledTree(Node &node, double delta) noexcept
 
 void Scene::PrepareScrolledContours(Node &node, SceneRegionPlacement &placement) const
 {
-    if (node.contour_source && IsVisible(node) && node.bounds.width > 0 && node.bounds.height > 0) {
+    if (node.contour_source && IsVisible(node) && node.layout.bounds.width > 0 &&
+        node.layout.bounds.height > 0) {
         placement.contours.emplace(
             node.id.index,
             PlaceSceneContour(*node.contour_source,
-                              {node.bounds.x, node.bounds.y + placement.delta}, node.contour));
+                              {node.layout.bounds.x, node.layout.bounds.y + placement.delta},
+                              node.contour));
     }
     for (auto &child : node.children) {
         PrepareScrolledContours(*child, placement);
@@ -107,8 +109,8 @@ bool Scene::ScrollTo(contracts::NodeId id, double offset)
         Has(dirty_, Dirty::Layout)) {
         return false;
     }
-    const double next =
-        std::clamp(offset, 0.0, std::max(0.0, node->scroll_content_height - node->bounds.height));
+    const double next = std::clamp(
+        offset, 0.0, std::max(0.0, node->scroll_content_height - node->layout.bounds.height));
     if (next == node->scroll_offset) {
         return false;
     }
@@ -184,7 +186,8 @@ void Scene::ApplyScrollVisuals(SceneSnapshot &snapshot) const
         if (!node || node->kind != Kind::ScrollView || !IsVisible(*node)) {
             continue;
         }
-        const double maximum = std::max(0.0, node->scroll_content_height - node->bounds.height);
+        const double maximum =
+            std::max(0.0, node->scroll_content_height - node->layout.bounds.height);
         for (const auto &child : node->children) {
             if (child->kind != Kind::Visual) {
                 continue;
@@ -192,18 +195,19 @@ void Scene::ApplyScrollVisuals(SceneSnapshot &snapshot) const
             auto &part = snapshot.Get(child->id);
             part.style.visible = part.style.visible && maximum > 0;
             const double inset = child->style.inset;
-            const double track = std::max(0.0, node->bounds.height - 2 * inset);
+            const double track = std::max(0.0, node->layout.bounds.height - 2 * inset);
             double height = track;
-            double y = node->bounds.y + inset;
+            double y = node->layout.bounds.y + inset;
             if (child->scroll_part == "thumb" && maximum > 0) {
-                height =
-                    std::min(track, std::max(child->style.height, track * node->bounds.height /
-                                                                      node->scroll_content_height));
+                height = std::min(track,
+                                  std::max(child->style.height, track * node->layout.bounds.height /
+                                                                    node->scroll_content_height));
                 y += (track - height) * node->scroll_offset / maximum;
             }
-            const double width = std::min(child->style.width, node->bounds.width);
-            part.bounds = {node->bounds.x + std::max(0.0, node->bounds.width - inset - width), y,
-                           width, height};
+            const double width = std::min(child->style.width, node->layout.bounds.width);
+            part.bounds = {node->layout.bounds.x +
+                               std::max(0.0, node->layout.bounds.width - inset - width),
+                           y, width, height};
         }
     }
 }

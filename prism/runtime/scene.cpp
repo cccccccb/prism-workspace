@@ -89,7 +89,7 @@ contracts::NodeId Scene::RootId() const
 contracts::LogicalRect Scene::Bounds(contracts::NodeId id) const
 {
     Node *node = Find(id);
-    return node ? node->bounds : contracts::LogicalRect{};
+    return node ? node->layout.bounds : contracts::LogicalRect{};
 }
 
 bool Scene::IsVisible(contracts::NodeId id) const
@@ -327,13 +327,13 @@ std::optional<contracts::DisplayList> Scene::Build(contracts::WindowId window)
     }
 
     if (const auto *popup = Find(active_popup_);
-        popup && (popup->bounds.width <= 0 || popup->bounds.height <= 0)) {
+        popup && (popup->layout.bounds.width <= 0 || popup->layout.bounds.height <= 0)) {
         snapshot.Get(popup->id).style.visible = false;
         ClosePopup(PopupCloseReason::Unavailable);
     }
     if (const auto *tooltip = Find(active_tooltip_);
-        tooltip && (!snapshot.Get(tooltip->id).style.visible || tooltip->bounds.width <= 0 ||
-                    tooltip->bounds.height <= 0)) {
+        tooltip && (!snapshot.Get(tooltip->id).style.visible || tooltip->layout.bounds.width <= 0 ||
+                    tooltip->layout.bounds.height <= 0)) {
         snapshot.Get(tooltip->id).style.visible = false;
         HideTooltip(true);
     }

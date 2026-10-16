@@ -78,20 +78,20 @@ SceneSnapshot Scene::CaptureResolvedSnapshot() const
         item.image = node->image;
         item.intrinsic_size = node->intrinsic_size;
         item.image_ready = node->image_ready;
-        item.bounds = node->bounds;
+        item.bounds = node->layout.bounds;
         item.contour_source = node->contour_source;
         item.contour = node->contour;
         item.contour_spec = node->contour_spec;
         item.contour_request = node->contour_request;
         item.contour_prepared = node->contour_prepared;
         item.popup_placement = node->popup_placement;
-        item.shaped = node->shaped;
+        item.shaped = node->layout.Shape();
         if ((node->kind == Kind::TextField || node->kind == Kind::TextArea) && popup_snapshot_ &&
             !Has(dirty_, Dirty::Paint) && !Has(dirty_, Dirty::Layout) &&
             node->id.index < popup_snapshot_->nodes.size()) {
             const auto &previous = popup_snapshot_->nodes[node->id.index];
             if (previous.id == node->id && previous.text == node->text &&
-                previous.bounds == node->bounds) {
+                previous.bounds == node->layout.bounds) {
                 item.shaped = previous.shaped;
                 item.text_selection = previous.text_selection;
                 item.text_caret = previous.text_caret;

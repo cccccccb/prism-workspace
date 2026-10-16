@@ -12,19 +12,20 @@ std::optional<TextLayoutInfo> Scene::TextLayoutInRegion(std::string_view region)
     }
 
     const auto height = node->parent && node->parent->kind == Kind::ScrollView
-                            ? node->parent->bounds.height
-                            : node->bounds.height;
-    return TextLayoutInfo{node->bounds.width, height, node->children.front()->style.font_size};
+                            ? node->parent->layout.bounds.height
+                            : node->layout.bounds.height;
+    return TextLayoutInfo{node->layout.bounds.width, height,
+                          node->children.front()->style.font_size};
 }
 
 void Scene::ApplyResolvedLayout(const SceneSnapshot &snapshot)
 {
     for (const auto &item : snapshot.nodes) {
         if (auto *node = Find(item.id)) {
-            node->bounds = item.bounds;
+            node->layout.bounds = item.bounds;
             node->scroll_offset = item.scroll_offset;
             node->scroll_content_height = item.scroll_content_height;
-            node->shaped = item.shaped;
+            node->layout.SetShape(item.shaped);
         }
     }
     ++layout_count_;

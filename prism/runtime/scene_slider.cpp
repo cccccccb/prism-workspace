@@ -88,15 +88,15 @@ contracts::LogicalRect Scene::SliderTrack(const Node &node) const
 {
     const double px = node.style.padding_x < 0 ? node.style.padding : node.style.padding_x;
     const double py = node.style.padding_y < 0 ? node.style.padding : node.style.padding_y;
-    const double width = std::max(0.0, node.bounds.width - 2 * px);
-    const double height = std::max(0.0, node.bounds.height - 2 * py);
+    const double width = std::max(0.0, node.layout.bounds.width - 2 * px);
+    const double height = std::max(0.0, node.layout.bounds.height - 2 * py);
     double thumb_width = 0;
     for (const auto &child : node.children) {
         if (child->slider_part == "thumb") {
             thumb_width = std::min(width, child->style.width);
         }
     }
-    return {node.bounds.x + px + thumb_width / 2, node.bounds.y + py + height / 2,
+    return {node.layout.bounds.x + px + thumb_width / 2, node.layout.bounds.y + py + height / 2,
             std::max(0.0, width - thumb_width), height};
 }
 
@@ -130,7 +130,7 @@ void Scene::ApplySliderVisuals(SceneSnapshot &snapshot) const
             const double px =
                 node->style.padding_x < 0 ? node->style.padding : node->style.padding_x;
             const double width =
-                std::min(std::max(0.0, node->bounds.width - 2 * px), child->style.width);
+                std::min(std::max(0.0, node->layout.bounds.width - 2 * px), child->style.width);
             if (child->slider_part == "thumb") {
                 part.bounds = {track.x + track.width * fraction - width / 2, track.y - height / 2,
                                width, height};

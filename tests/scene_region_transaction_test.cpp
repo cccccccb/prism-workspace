@@ -1,3 +1,4 @@
+#include "../prism/runtime/scene_node_layout_p.hpp"
 #include "../prism/runtime/scene_node_properties_p.hpp"
 #include "prism/runtime/region_transaction.hpp"
 #include "prism/runtime/scene_construction.hpp"
@@ -211,6 +212,31 @@ void CheckStableMount()
     assert(scene->SetBinding("new_width", 39.0));
     Build(*scene);
     assert(scene->Bounds(first_action).width == 39 && scene->RegionMounted("first"));
+}
+
+void CheckLayoutCacheIsolation()
+{
+    NodeLayoutState live;
+    live.bounds = {10, 20, 100, 40};
+    ShapedText shape;
+    shape.width = 30;
+    shape.height = 15;
+    shape.glyphs.push_back({17, {2, 3}});
+    live.SetShape(shape);
+    auto candidate = live;
+    assert(&candidate.Shape() == &live.Shape());
+    candidate.bounds.y += 40;
+    assert(live.bounds.y == 20);
+    shape.glyphs.front().glyph_index = 29;
+    candidate.SetShape(shape);
+    assert(live.Shape().glyphs.front().glyph_index == 17);
+    assert(candidate.Shape().glyphs.front().glyph_index == 29);
+    live.Swap(candidate);
+    assert(live.bounds.y == 60 && live.Shape().glyphs.front().glyph_index == 29);
+    assert(candidate.bounds.y == 20 && candidate.Shape().glyphs.front().glyph_index == 17);
+    candidate.SetShape({});
+    assert(candidate.Shape().glyphs.empty() && candidate.Shape().width == 0);
+    assert(live.Shape().width == 30);
 }
 
 void CheckEditorProjection()
@@ -795,6 +821,7 @@ int main()
     CheckPublishedIdentityIndices();
     CheckAuthoredStateIsolation();
     CheckEditorProjection();
+    CheckLayoutCacheIsolation();
     CheckRetainedEditorPublication();
     CheckRollback();
     CheckLatestStateAndTheme();

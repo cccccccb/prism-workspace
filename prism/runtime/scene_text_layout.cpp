@@ -13,8 +13,8 @@ void Scene::PrepareTextVisual(Node &node, SnapshotNode &item)
         node.style.line_height > 0 ? node.style.line_height : node.style.font_size * 1.5;
     const double height = std::max({1.0, font_height, requested});
     const double space = std::max(1.0, shaper_(" ", node.style.font_size).width);
-    const double width = std::max(1.0, node.bounds.width - 2 * padding);
-    const double view_height = std::max(height, node.bounds.height - 2 * padding);
+    const double width = std::max(1.0, node.layout.bounds.width - 2 * padding);
+    const double view_height = std::max(height, node.layout.bounds.height - 2 * padding);
     std::vector<contracts::LogicalRect> cells;
     cells.reserve(text.size() + 1);
     std::vector<std::size_t> offsets;
@@ -67,14 +67,15 @@ void Scene::PrepareTextVisual(Node &node, SnapshotNode &item)
         auto cell = cells[j];
         cell.x += padding - editor.scroll_x;
         cell.y += padding - editor.scroll_y;
-        if (cell.y + height < 0 || cell.y > node.bounds.height) {
+        if (cell.y + height < 0 || cell.y > node.layout.bounds.height) {
             continue;
         }
         node.runtime.text_cells.emplace_back(offsets[j], cell);
         if (offsets[j] >= start && offsets[j] < end) {
             item.text_selection.push_back(cell);
         }
-        if (cell.x + cell.width < 0 || cell.x > node.bounds.width || offsets[j] == text.size()) {
+        if (cell.x + cell.width < 0 || cell.x > node.layout.bounds.width ||
+            offsets[j] == text.size()) {
             continue;
         }
         const auto scalar = std::string_view(text).substr(

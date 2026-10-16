@@ -69,7 +69,7 @@ bool Scene::HandleScrollInput(const contracts::WindowEvent &event,
         const double before = local ? local->offset : node->scroll_offset;
         const double maximum =
             local ? local->maximum
-                  : std::max(0.0, node->scroll_content_height - node->bounds.height);
+                  : std::max(0.0, node->scroll_content_height - node->layout.bounds.height);
         const double request = remaining > 0
                                    ? std::min(remaining, (maximum - before) / node->scroll_speed)
                                    : std::max(remaining, -before / node->scroll_speed);
@@ -94,7 +94,7 @@ void Scene::RevealScrollTarget(contracts::NodeId id)
     if (!target || Has(dirty_, Dirty::Layout)) {
         return;
     }
-    auto bounds = target->bounds;
+    auto bounds = target->layout.bounds;
     for (auto *parent = target->parent; parent; parent = parent->parent) {
         if (!InOwnerModalScope(*parent)) {
             break;
@@ -103,15 +103,17 @@ void Scene::RevealScrollTarget(contracts::NodeId id)
             continue;
         }
         double delta = 0;
-        if (bounds.y < parent->bounds.y || bounds.height > parent->bounds.height) {
-            delta = bounds.y - parent->bounds.y;
-        } else if (bounds.y + bounds.height > parent->bounds.y + parent->bounds.height) {
-            delta = bounds.y + bounds.height - parent->bounds.y - parent->bounds.height;
+        if (bounds.y < parent->layout.bounds.y || bounds.height > parent->layout.bounds.height) {
+            delta = bounds.y - parent->layout.bounds.y;
+        } else if (bounds.y + bounds.height >
+                   parent->layout.bounds.y + parent->layout.bounds.height) {
+            delta =
+                bounds.y + bounds.height - parent->layout.bounds.y - parent->layout.bounds.height;
         }
         ScrollTo(parent->id, parent->scroll_offset + delta);
         // Outer viewports reveal the inner viewport, rather than trying to expose an
         // arbitrarily tall descendant that is already clipped by the inner viewport.
-        bounds = parent->bounds;
+        bounds = parent->layout.bounds;
     }
 }
 } // namespace prism::runtime

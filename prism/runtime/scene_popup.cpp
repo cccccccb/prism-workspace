@@ -103,8 +103,8 @@ bool Scene::OpenPopup(contracts::NodeId anchor_id, std::uint64_t seat)
     if (!placement_anchor) {
         return false;
     }
-    PopupPlacementRequest request{root_->bounds,
-                                  placement_anchor->bounds,
+    PopupPlacementRequest request{root_->layout.bounds,
+                                  placement_anchor->layout.bounds,
                                   {popup->style.width, popup->style.height},
                                   std::min(160.0, popup->style.width),
                                   std::min(80.0, popup->style.height)};

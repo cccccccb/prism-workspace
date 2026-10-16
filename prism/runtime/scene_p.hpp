@@ -6,6 +6,7 @@
 #include "prism/runtime/presentation.hpp"
 #include "prism/runtime/scene.hpp"
 #include "prism/runtime/text_buffer.hpp"
+#include "scene_node_layout_p.hpp"
 #include "scene_node_properties_p.hpp"
 #include <algorithm>
 #include <cmath>
@@ -65,8 +66,6 @@ struct Scene::NodeValues {
     contracts::ResourceId image{};
     contracts::LogicalSize intrinsic_size{};
     bool image_ready{false};
-    contracts::LogicalRect bounds{};
-    ShapedText shaped{};
     std::uint64_t revision{1};
     bool enabled{true};
 };
@@ -84,6 +83,7 @@ struct NodeRuntimeState {
 
 struct Scene::Node : NodeValues {
     NodeRuntimeState runtime;
+    NodeLayoutState layout;
     Node *parent{};
     Node *state_owner{};
     std::vector<std::unique_ptr<Node>> children;

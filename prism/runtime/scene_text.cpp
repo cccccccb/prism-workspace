@@ -47,7 +47,7 @@ bool Scene::HandleTextInput(const contracts::WindowEvent &event, InteractionResu
             return true;
         }
         const auto point = button ? button->position : motion->position;
-        const auto bounds = submitted ? snapshot->Find(node->id)->bounds : node->bounds;
+        const auto bounds = submitted ? snapshot->Find(node->id)->bounds : node->layout.bounds;
         const double x = point.x - bounds.x;
         const double y = point.y - bounds.y;
         double best = std::numeric_limits<double>::max();

@@ -75,7 +75,7 @@ void Scene::UpdateInputSnapshot()
         auto &item = snapshot.nodes[node->id.index];
         item.id = node->id;
         item.parent = node->parent ? node->parent->id : contracts::NodeId{};
-        item.bounds = node->bounds;
+        item.bounds = node->layout.bounds;
         item.radius = node->contour_source || node->contour_recipe ? 0 : node->style.radius;
         item.contour = node->contour;
         item.scroll_offset = node->scroll_offset;
