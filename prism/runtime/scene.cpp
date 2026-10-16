@@ -401,7 +401,7 @@ std::optional<contracts::DisplayList> Scene::Build(contracts::WindowId window)
         if (auto *node = Find(item.id);
             node && IsVisible(*node) &&
             (node->Content().kind == Kind::TextField || node->Content().kind == Kind::TextArea)) {
-            PrepareTextVisual(*EditNode(node->id), item);
+            PrepareTextVisual(*node, item);
         }
     }
     UpdateInputSnapshot();

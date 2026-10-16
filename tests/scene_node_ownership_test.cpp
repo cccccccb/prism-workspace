@@ -1,5 +1,7 @@
 #include "../prism/runtime/scene_p.hpp"
+#include "../prism/runtime/scene_region_p.hpp"
 #include "prism/runtime/region_transaction.hpp"
+#include "prism/runtime/scene_snapshot.hpp"
 #include "support/region_transactions.hpp"
 #include <cassert>
 #include <chrono>
@@ -206,6 +208,136 @@ void CheckBindingPromotionDuringCommit()
     CheckStorage(scene);
     assert(scene.Find(retained) == live);
     assert(live->Content().style.width == 175 && live->revision == revision + 1);
+}
+
+void CheckLayoutWritebackIsolation()
+{
+    auto blueprint = Root();
+    blueprint.children.front().children.resize(64);
+    Scene scene(std::move(blueprint), Shape);
+    scene.SetViewport({400, 300});
+    scene.ResolveLayout();
+    const auto retained = scene.RegionId("retained");
+    const auto leaf = scene.Children(*scene.Find(retained))[30]->id;
+    ShapedText shaped{{{7, {2, 3}}}, 10, 12};
+    scene.EditNode(leaf)->layout.SetShape(shaped);
+    const auto *shared_shape = &scene.Find(leaf)->layout.Shape();
+    const RegionUpdate update{"slot", Box("payload")};
+    auto prepared = tests::PrepareReadyForTest(scene, std::span(&update, 1), {}, true);
+    auto &candidate = *prepared->candidate_;
+    auto snapshot = candidate.CaptureSnapshot(Scene::SnapshotMode::Resolved);
+    candidate.ApplyResolvedLayout(snapshot);
+    assert(WritableNodes(candidate) == 3);
+    assert(&candidate.Find(leaf)->layout.Shape() == shared_shape);
+
+    snapshot.Get(leaf).bounds.x += 5;
+    candidate.ApplyResolvedLayout(snapshot);
+    assert(WritableNodes(candidate) == 4);
+    assert(&candidate.Find(leaf)->layout.Shape() == shared_shape);
+    assert(candidate.Find(leaf)->layout.bounds.x != scene.Find(leaf)->layout.bounds.x);
+    // Equal metrics do not imply equal glyph identity or glyph position.
+    snapshot.Get(leaf).shaped.glyphs.front().glyph_index = 9;
+    snapshot.Get(leaf).shaped.glyphs.front().origin.x += 1;
+    candidate.ApplyResolvedLayout(snapshot);
+    const auto *updated_shape = &candidate.Find(leaf)->layout.Shape();
+    assert(updated_shape != shared_shape && updated_shape->glyphs.front().glyph_index == 9);
+    assert(shared_shape->glyphs.front().glyph_index == 7);
+    candidate.ApplyResolvedLayout(snapshot);
+    assert(&candidate.Find(leaf)->layout.Shape() == updated_shape);
+
+    snapshot.Get(retained).scroll_content_height += 25;
+    snapshot.Get(retained).scroll_offset = 3;
+    candidate.ApplyResolvedLayout(snapshot);
+    assert(WritableNodes(candidate) == 5);
+    assert(candidate.Find(retained)->layout.scroll_offset == 3);
+    assert(scene.Find(retained)->layout.scroll_offset == 0);
+}
+
+void CheckResolvedCandidateKeepsUnchangedNodes()
+{
+    Scene scene(Root(), Shape);
+    scene.SetViewport({400, 300});
+    scene.ResolveLayout();
+    const auto retained = scene.RegionId("retained");
+    const auto bounds = scene.Bounds(retained);
+    const RegionUpdate update{"slot", Box("payload")};
+    auto prepared = tests::PrepareReadyForTest(scene, std::span(&update, 1), {}, true);
+    assert(prepared->PrepareLayout(scene, {}));
+    assert(prepared->candidate_->Bounds(retained) == bounds);
+    assert(!prepared->candidate_->node_owners_[retained.index]);
+    const auto input = prepared->CaptureInputSnapshot(scene);
+    assert(prepared->CaptureInputSnapshot(scene) == input);
+    assert(!prepared->candidate_->node_owners_[retained.index]);
+    assert(scene.CommitRegions(*prepared, {}));
+    CheckStorage(scene);
+}
+
+void CheckTextGeometryWriteback()
+{
+    auto blueprint = Root();
+    auto &field = blueprint.children.front();
+    field.kind = Kind::TextField;
+    field.properties.push_back({DslProperty::Text, std::string("abc")});
+    field.properties.push_back({DslProperty::Action, std::string("edit")});
+    field.properties.push_back({DslProperty::Padding, 4.0});
+    Scene scene(std::move(blueprint), Shape);
+    const auto id = scene.RegionId("retained");
+    scene.EditNode(id)->runtime.editor.reveal = false;
+    const RegionUpdate update{"slot", Box("payload")};
+    auto prepared = tests::PrepareReadyForTest(scene, std::span(&update, 1), {}, true);
+    auto &candidate = *prepared->candidate_;
+    const PreparedRegionTransaction::ShapingScope scope(*prepared, scene);
+    SnapshotNode item;
+    // Unlaid-out clipped geometry has no cells and no editor state to publish.
+    candidate.PrepareTextVisual(*candidate.Find(id), item);
+    assert(!candidate.node_owners_[id.index]);
+    auto *node = candidate.EditNode(id);
+    node->layout.bounds = {0, 0, 200, 60};
+    candidate.PrepareTextVisual(*node, item);
+    assert(!node->runtime.text_cells.empty());
+    const auto cells = node->runtime.text_cells;
+    const auto *storage = node->runtime.text_cells.data();
+    const auto caret = item.text_caret;
+    candidate.PrepareTextVisual(*node, item);
+    assert(node->runtime.text_cells.data() == storage && node->runtime.text_cells == cells);
+    assert(item.text_caret == caret);
+    node->runtime.editor.Select(0);
+    node->runtime.editor.Select(2, true);
+    candidate.PrepareTextVisual(*node, item);
+    assert(!item.text_selection.empty());
+    const auto selection = item.text_selection;
+    candidate.PrepareTextVisual(*node, item);
+    assert(item.text_selection == selection); // Reusing an output never appends stale rectangles.
+    assert(node->runtime.text_cells.data() == storage);
+    assert(scene.Find(id)->runtime.text_cells.empty());
+}
+
+void CheckClippedTextGeometry()
+{
+    Blueprint field;
+    field.kind = Kind::TextArea;
+    field.properties = {{DslProperty::Text, std::string("a\nb\nc\nd\ne")},
+                        {DslProperty::Action, std::string("edit")},
+                        {DslProperty::Padding, 0.0},
+                        {DslProperty::Font, 10.0},
+                        {DslProperty::LineHeight, 10.0}};
+    Scene scene(std::move(field), Shape);
+    auto *node = scene.EditNode(scene.RootId());
+    node->layout.bounds = {0, 0, 100, 10};
+    node->runtime.editor.reveal = false;
+    node->runtime.editor.scroll_y = 25;
+    SnapshotNode item;
+    scene.PrepareTextVisual(*node, item);
+    const auto &cells = node->runtime.text_cells;
+    assert(cells.size() == 4);
+    assert(cells.front().first == 4 && cells.front().second.y == -5);
+    assert(cells.back().first == 7 && cells.back().second.y == 5);
+    const auto *storage = cells.data();
+    scene.PrepareTextVisual(*node, item);
+    assert(cells.data() == storage);
+    node->runtime.editor.scroll_y = 26;
+    scene.PrepareTextVisual(*node, item);
+    assert(cells.data() == storage && cells.front().second.y == -6);
 }
 
 void CheckTopologySnapshots()
@@ -557,6 +689,10 @@ int main()
     CheckContentLifetime();
     CheckRecordTableIsolation();
     CheckDemandDrivenNodes();
+    CheckLayoutWritebackIsolation();
+    CheckResolvedCandidateKeepsUnchangedNodes();
+    CheckTextGeometryWriteback();
+    CheckClippedTextGeometry();
     CheckReadOnlyPublicationPlan();
     CheckPublicationRefreshesPromotedViews();
     CheckBindingPromotionDuringCommit();

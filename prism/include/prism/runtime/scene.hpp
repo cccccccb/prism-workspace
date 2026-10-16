@@ -517,7 +517,7 @@ private:
                                              bool);
     bool HandleTextInput(const contracts::WindowEvent &, InteractionResult &,
                          const std::shared_ptr<const InputSnapshot> &, bool);
-    void PrepareTextVisual(Node &, SnapshotNode &);
+    void PrepareTextVisual(const Node &, SnapshotNode &);
     void HandleTouchDown(const contracts::TouchDownEvent &,
                          const std::shared_ptr<const InputSnapshot> &, bool);
     void HandleTouchMotion(const contracts::TouchMotionEvent &,

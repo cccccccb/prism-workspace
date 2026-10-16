@@ -3,9 +3,10 @@
 #include <limits>
 
 namespace prism::runtime {
-void Scene::PrepareTextVisual(Node &node, SnapshotNode &item)
+void Scene::PrepareTextVisual(const Node &node, SnapshotNode &item)
 {
-    auto &editor = node.runtime.editor;
+    const auto &editor = node.runtime.editor;
+    double scroll_x = editor.scroll_x, scroll_y = editor.scroll_y;
     const auto &text = editor.Text();
     const double padding = node.Content().style.padding;
     const double font_height = shaper_("Mg", node.Content().style.font_size).height;
@@ -53,34 +54,36 @@ void Scene::PrepareTextVisual(Node &node, SnapshotNode &item)
         i = next;
     }
     if (editor.reveal) {
-        editor.scroll_x =
-            std::clamp(editor.scroll_x, caret.x - std::max(width, space) + space, caret.x);
-        editor.scroll_y = std::clamp(editor.scroll_y, caret.y - view_height + height, caret.y);
-        editor.reveal = false;
+        scroll_x = std::clamp(scroll_x, caret.x - std::max(width, space) + space, caret.x);
+        scroll_y = std::clamp(scroll_y, caret.y - view_height + height, caret.y);
     }
-    editor.scroll_x = std::clamp(editor.scroll_x, 0.0, std::max(0.0, maximum - width));
-    editor.scroll_y = std::clamp(editor.scroll_y, 0.0, std::max(0.0, y + height - view_height));
+    scroll_x = std::clamp(scroll_x, 0.0, std::max(0.0, maximum - width));
+    scroll_y = std::clamp(scroll_y, 0.0, std::max(0.0, y + height - view_height));
     item.shaped = {};
-    node.runtime.text_cells.clear();
+    item.text_selection.clear();
+    std::size_t hit_count = 0;
     const auto start = std::min(editor.Cursor(), editor.Anchor());
     const auto end = std::max(editor.Cursor(), editor.Anchor());
     for (std::size_t j = 0; j < cells.size(); ++j) {
         auto cell = cells[j];
-        cell.x += padding - editor.scroll_x;
-        cell.y += padding - editor.scroll_y;
+        cell.x += padding - scroll_x;
+        cell.y += padding - scroll_y;
         if (cell.y + height < 0 || cell.y > node.layout.bounds.height) {
             continue;
         }
-        node.runtime.text_cells.emplace_back(offsets[j], cell);
-        if (offsets[j] >= start && offsets[j] < end) {
+        const auto offset = offsets[j];
+        // Compact visible hit geometry in the existing scratch buffers. Reads
+        // stay ahead of writes, so unchanged frames need no second cell vector.
+        cells[hit_count] = cell;
+        offsets[hit_count++] = offset;
+        if (offset >= start && offset < end) {
             item.text_selection.push_back(cell);
         }
-        if (cell.x + cell.width < 0 || cell.x > node.layout.bounds.width ||
-            offsets[j] == text.size()) {
+        if (cell.x + cell.width < 0 || cell.x > node.layout.bounds.width || offset == text.size()) {
             continue;
         }
-        const auto scalar = std::string_view(text).substr(
-            offsets[j], TextBuffer::Next(text, offsets[j]) - offsets[j]);
+        const auto scalar =
+            std::string_view(text).substr(offset, TextBuffer::Next(text, offset) - offset);
         if (scalar == "\n" || scalar == "\r\n" || scalar == "\r" || scalar == "\t") {
             continue;
         }
@@ -94,8 +97,39 @@ void Scene::PrepareTextVisual(Node &node, SnapshotNode &item)
             item.shaped.glyphs.push_back(glyph);
         }
     }
-    caret.x += padding - editor.scroll_x;
-    caret.y += padding - editor.scroll_y;
+    caret.x += padding - scroll_x;
+    caret.y += padding - scroll_y;
     item.text_caret = caret;
+
+    bool cells_changed = node.runtime.text_cells.size() != hit_count;
+    for (std::size_t i = 0; i < hit_count && !cells_changed; ++i) {
+        cells_changed = node.runtime.text_cells[i].first != offsets[i] ||
+                        node.runtime.text_cells[i].second != cells[i];
+    }
+    if (!cells_changed && !editor.reveal && editor.scroll_x == scroll_x &&
+        editor.scroll_y == scroll_y) {
+        return;
+    }
+
+    const bool replace_storage = cells_changed && node.runtime.text_cells.capacity() < hit_count;
+    std::vector<std::pair<std::size_t, contracts::LogicalRect>> hit_cells;
+    if (replace_storage) {
+        hit_cells.reserve(hit_count);
+        for (std::size_t i = 0; i < hit_count; ++i) {
+            hit_cells.emplace_back(offsets[i], cells[i]);
+        }
+    }
+    auto &runtime = EditNode(node.id)->runtime;
+    if (replace_storage) {
+        runtime.text_cells = std::move(hit_cells);
+    } else if (cells_changed) {
+        runtime.text_cells.clear();
+        for (std::size_t i = 0; i < hit_count; ++i) {
+            runtime.text_cells.emplace_back(offsets[i], cells[i]);
+        }
+    }
+    runtime.editor.scroll_x = scroll_x;
+    runtime.editor.scroll_y = scroll_y;
+    runtime.editor.reveal = false;
 }
 } // namespace prism::runtime

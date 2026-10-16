@@ -21,12 +21,24 @@ std::optional<TextLayoutInfo> Scene::TextLayoutInRegion(std::string_view region)
 void Scene::ApplyResolvedLayout(const SceneSnapshot &snapshot)
 {
     for (const auto &item : snapshot.nodes) {
-        if (auto *node = EditNode(item.id)) {
-            node->layout.bounds = item.bounds;
-            node->layout.scroll_offset = item.scroll_offset;
-            node->layout.scroll_content_height = item.scroll_content_height;
+        const auto *view = Find(item.id);
+        if (!view) {
+            continue;
+        }
+        const bool shape_changed = view->layout.Shape() != item.shaped;
+        if (view->layout.bounds == item.bounds &&
+            view->layout.scroll_offset == item.scroll_offset &&
+            view->layout.scroll_content_height == item.scroll_content_height && !shape_changed) {
+            continue;
+        }
+
+        auto *node = EditNode(item.id);
+        if (shape_changed) {
             node->layout.SetShape(item.shaped);
         }
+        node->layout.bounds = item.bounds;
+        node->layout.scroll_offset = item.scroll_offset;
+        node->layout.scroll_content_height = item.scroll_content_height;
     }
     ++layout_count_;
     input_dirty_ = true;
