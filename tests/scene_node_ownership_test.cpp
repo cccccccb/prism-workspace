@@ -413,13 +413,14 @@ void CheckResolvedCandidateKeepsUnchangedNodes()
 void CheckTextGeometryWriteback()
 {
     auto blueprint = Root();
-    auto &field = blueprint.children.front();
+    blueprint.children.front().children.push_back(Box());
+    auto &field = blueprint.children.front().children.front();
     field.kind = Kind::TextField;
     field.properties.push_back({DslProperty::Text, std::string("abc")});
     field.properties.push_back({DslProperty::Action, std::string("edit")});
     field.properties.push_back({DslProperty::Padding, 4.0});
     Scene scene(std::move(blueprint), Shape);
-    const auto id = scene.RegionId("retained");
+    const auto id = scene.Children(*scene.Find(scene.RegionId("retained"))).front()->id;
     scene.EditNode(id)->runtime.editor.reveal = false;
     const RegionUpdate update{"slot", Box("payload")};
     auto prepared = tests::PrepareReadyForTest(scene, std::span(&update, 1), {}, true);
@@ -504,7 +505,8 @@ struct CountingShaper {
 void CheckTextPreparationCache()
 {
     auto blueprint = Root();
-    auto &field = blueprint.children.front();
+    blueprint.children.front().children.push_back(Box());
+    auto &field = blueprint.children.front().children.front();
     field.kind = Kind::TextArea;
     field.properties = {{DslProperty::Text, std::string("aba\né\tc")},
                         {DslProperty::Action, std::string("edit")},
@@ -512,7 +514,7 @@ void CheckTextPreparationCache()
                         {DslProperty::Padding, 0.0}};
     auto counter = std::make_shared<ShapeCounter>();
     Scene scene(blueprint, CountingShaper{counter});
-    const auto id = scene.RegionId("retained");
+    const auto id = scene.Children(*scene.Find(scene.RegionId("retained"))).front()->id;
     auto *node = scene.EditNode(id);
     node->layout.bounds = {0, 0, 120, 60};
     SnapshotNode item;
@@ -548,7 +550,8 @@ void CheckTextPreparationCache()
     auto other_counter = std::make_shared<ShapeCounter>();
     other_counter->scale = 2;
     Scene other(blueprint, CountingShaper{other_counter});
-    auto *other_node = other.EditNode(other.RegionId("retained"));
+    auto *other_node =
+        other.EditNode(other.Children(*other.Find(other.RegionId("retained"))).front()->id);
     other_node->runtime.text_preparation = cached;
     const auto foreign = other.PrepareTextLayout(*other_node);
     assert(other_counter->calls > 0 && foreign != cached);

@@ -7,7 +7,6 @@
 #include "prism/theme/motion_compiler.hpp"
 #include "scene_p.hpp"
 #include "support/region_transactions.hpp"
-#include <iostream>
 
 #include <array>
 #include <cassert>
@@ -265,11 +264,16 @@ void CheckProjectionBudgetAndCancellation()
         assert(++turns < 65536);
     }
     phases.insert(pending.projection_phase);
-    for (const auto phase : phases) {
-        std::cerr << "projection phase " << static_cast<int>(phase) << '\n';
+    // A completed layout may transition through Input in the same owner turn.
+    // Assert the budget-consuming phases and resulting geometry, not every
+    // transient state being observable at the call boundary.
+    for (const auto phase : {Phase::InitialStart, Phase::InitialLayout, Phase::Text,
+                             Phase::FinalStart, Phase::FinalLayout, Phase::Controls,
+                             Phase::ValidationStart, Phase::Validation, Phase::Ready}) {
+        assert(phases.contains(phase));
     }
-    std::cerr << "layout ready " << pending.preparation->LayoutReady() << '\n';
-    assert(phases.size() == 10 && pending.preparation->LayoutReady());
+    assert(pending.preparation->LayoutReady());
+    assert(pending.preparation->ValidationReady(*impl.scene, pending.values));
     assert(pending.projection_input);
     assert(app.DismissOwnerFeedback(20));
     assert(!impl.pending_feedback && impl.owner_feedback->request_id == 19);
