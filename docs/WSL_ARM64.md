@@ -6,6 +6,16 @@
 打包和验证副本，保留当前完整构建、SDK、最新验收及历史原始证据。先验证可恢复归档，
 再删重复或已归档的展开产物；维护不触及 Pi 和 Windows 备份。
 
+## 2026-10-16：输入快照与 Paint 依赖准备，等待 Pi 开机
+
+基线 `host-input-paint-baseline-20261016`（a6afab3）保留。`41eb80e`、`10d4a84` 将输入
+节点、子边比较和 popup 根表面投影接入预算工作，同步入口复用该实现；`3d33831`
+复用可信子 PaintContent 的资源闭包，外部内容仍扫描实际展开命令；`0886f0d` 补反例。
+WSL GCC14 完整构建通过（270 ELF），代码规范通过。**用户已关闭 Pi，本轮未连接 Pi、
+未执行原生测试，不声明性能收益。** 后续先统一功能回归，再做两轮 Build/事务 CPU
+对照及真实 Host 输入呈现验证。证据 `/home/ss/build/prism/validation/host-input-paint-20261016`，
+细节见[事务架构记录](HOST_TRANSACTION_ARCHITECTURE.md)。
+
 ## 2026-10-16：Build 主链统一原生验证
 
 保留 `0064ba3` 基线；`5e52017`、`2ef897f` 完成可恢复 Paint 发布与 Scene/RenderTree/Painter
