@@ -176,9 +176,9 @@ void Scene::ValidateCandidate(Scene &candidate, const BindingValues &values) con
     ProjectCandidateBindings(candidate, values);
     if (scene_detail::ValidSize(viewport_)) {
         candidate.SetViewport(viewport_);
-        candidate.dirty_ = candidate.dirty_ | Dirty::Layout | Dirty::Paint;
-        candidate.hit_geometry_dirty_ = true;
-        candidate.input_dirty_ = true;
+        // Always validate freshly generated commands, but keep layout already
+        // resolved by preparation. Binding and viewport changes invalidate it.
+        candidate.dirty_ = candidate.dirty_ | Dirty::Paint;
         const auto list = candidate.Build({1});
         if (!list) {
             throw std::invalid_argument("Candidate display list is unavailable");
@@ -366,6 +366,18 @@ bool Scene::CommitRegions(PreparedRegionTransaction &prepared, const BindingValu
         // A detached candidate never supplies the live owner's shaping service.
         candidate.shaper_ = shaper_;
         for (const auto &[live, prepared] : pairs) {
+            // These live values can change without staling the transaction.
+            // Conservatively rebuild geometry when synchronizing a difference.
+            const bool image_changed = live->image == prepared->image &&
+                                       (live->intrinsic_size != prepared->intrinsic_size ||
+                                        live->image_ready != prepared->image_ready);
+            if (live->popup_token != prepared->popup_token ||
+                live->popup_anchor != prepared->popup_anchor ||
+                live->scroll_offset != prepared->scroll_offset || image_changed) {
+                candidate.Invalidate(Dirty::Layout | Dirty::Paint);
+                candidate.hit_geometry_dirty_ = true;
+                candidate.input_dirty_ = true;
+            }
             prepared->popup_token = live->popup_token;
             prepared->popup_anchor = live->popup_anchor;
             prepared->scroll_offset = live->scroll_offset;

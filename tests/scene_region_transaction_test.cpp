@@ -415,6 +415,64 @@ void CheckLayoutPreparationDoesNotAuthorizeCommit()
     assert(scene.ActionAt({10, 40}) == "old-first");
 }
 
+std::size_t shape_calls{};
+
+ShapedText CountShape(std::string_view text, double size)
+{
+    ++shape_calls;
+    return Shape(text, size);
+}
+
+void CheckPreparedLayoutReuse()
+{
+    auto layout = Layout();
+    Blueprint text;
+    text.kind = Kind::Text;
+    text.properties.push_back({DslProperty::Text, std::string("retained text")});
+    text.bindings.push_back({"text", DslProperty::Text});
+    layout.children.push_back(text);
+    Scene scene(layout, CountShape);
+    assert(scene.SetViewport({300, 200}));
+    Build(scene);
+    const RegionUpdate update{"first", Action("new")};
+    auto candidate = scene.PrepareRegions(std::span(&update, 1), {});
+    assert(candidate->PrepareLayout({}));
+    const auto prepared_calls = shape_calls;
+    assert(scene.CommitRegions(*candidate, {}));
+    // Command validation must not shape an unchanged, already measured tree.
+    assert(shape_calls == prepared_calls);
+    Build(scene);
+
+    candidate = scene.PrepareRegions(std::span(&update, 1), {}, true);
+    assert(candidate->PrepareLayout({}));
+    const auto before_changed_binding = shape_calls;
+    assert(scene.CommitRegions(*candidate, {{"text", std::string("changed")}}));
+    assert(shape_calls > before_changed_binding);
+}
+
+void CheckPreparedImageRefresh()
+{
+    auto layout = Layout();
+    Blueprint image;
+    image.kind = Kind::Image;
+    image.properties.push_back({DslProperty::Source, contracts::ResourceId{9}});
+    layout.children.push_back(image);
+    Scene scene(layout, Shape);
+    assert(scene.SetViewport({300, 300}));
+    assert(scene.ImageReady({9}, {20, 30}));
+    Build(scene);
+    const RegionUpdate update{"first", Action("new")};
+    auto candidate = scene.PrepareRegions(std::span(&update, 1), {});
+    assert(candidate->PrepareLayout({}));
+    const auto revision = scene.TransactionRevision();
+    assert(scene.ImageReady({9}, {40, 50}));
+    assert(scene.TransactionRevision() == revision);
+    assert(scene.CommitRegions(*candidate, {}));
+    // Inspect committed geometry before the next live Build can repair it.
+    assert(scene.Bounds({6, 1}).width == 40);
+    assert(scene.Bounds({6, 1}).height == 50);
+}
+
 void CheckPreparationBudgetAndLifetime()
 {
     const RegionUpdate update{"first", Action("new")};
@@ -493,6 +551,8 @@ int main()
     CheckCandidateProvenance();
     CheckStructuralRollback();
     CheckLayoutPreparationDoesNotAuthorizeCommit();
+    CheckPreparedLayoutReuse();
+    CheckPreparedImageRefresh();
     CheckPreparationBudgetAndLifetime();
     CheckCombinedLimits();
 }
