@@ -66,7 +66,7 @@ void Scene::UpdateInputSnapshot()
             continue;
         }
         bool tooltip = false;
-        for (const auto *parent = node; parent; parent = parent->parent) {
+        for (const auto *parent = node; parent; parent = parent->Parent()) {
             tooltip = tooltip || parent->kind == Kind::Tooltip;
         }
         if (tooltip) {
@@ -74,7 +74,7 @@ void Scene::UpdateInputSnapshot()
         }
         auto &item = snapshot.nodes[node->id.index];
         item.id = node->id;
-        item.parent = node->parent ? node->parent->id : contracts::NodeId{};
+        item.parent = node->topology.Parent();
         item.bounds = node->layout.bounds;
         item.radius = node->contour_source || node->contour_recipe ? 0 : node->style.radius;
         item.contour = node->contour;
@@ -92,7 +92,7 @@ void Scene::UpdateInputSnapshot()
                              (IsPopupKind(node->kind) || node->kind == Kind::ScrollView)));
         item.action = InputAction(*node);
         item.gesture = node->gesture;
-        for (const auto &child : node->children) {
+        for (const auto &child : node->Children()) {
             if (!child->decorative && child->kind != Kind::Visual && child->kind != Kind::Tooltip) {
                 item.children.push_back(child->id);
             }

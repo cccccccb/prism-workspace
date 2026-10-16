@@ -8,8 +8,10 @@
 #include "prism/runtime/text_buffer.hpp"
 #include "scene_node_layout_p.hpp"
 #include "scene_node_properties_p.hpp"
+#include "scene_node_topology_p.hpp"
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <set>
 
 namespace prism::runtime {
@@ -84,10 +86,112 @@ struct NodeRuntimeState {
 struct Scene::Node : NodeValues {
     NodeRuntimeState runtime;
     NodeLayoutState layout;
-    Node *parent{};
-    Node *state_owner{};
-    // Non-owning topology links; Scene slot storage owns every node.
-    std::vector<Node *> children;
+    Scene *scene{};
+    NodeTopology topology;
+    contracts::NodeId state_owner;
+
+    Node *Parent() const noexcept
+    {
+        return topology.Parent() ? scene->Find(topology.Parent()) : nullptr;
+    }
+
+    struct ChildIterator {
+        using iterator_category = std::bidirectional_iterator_tag;
+        using value_type = Node *;
+        using difference_type = std::ptrdiff_t;
+        using pointer = Node **;
+        using reference = Node *;
+        Scene *scene{};
+        std::vector<contracts::NodeId>::const_iterator position;
+
+        Node *operator*() const
+        {
+            return scene->Find(*position);
+        }
+
+        ChildIterator &operator++()
+        {
+            ++position;
+            return *this;
+        }
+
+        ChildIterator operator++(int)
+        {
+            auto old = *this;
+            ++*this;
+            return old;
+        }
+
+        ChildIterator &operator--()
+        {
+            --position;
+            return *this;
+        }
+
+        ChildIterator operator--(int)
+        {
+            auto old = *this;
+            --*this;
+            return old;
+        }
+
+        bool operator==(const ChildIterator &) const = default;
+    };
+
+    struct ChildRange {
+        Scene *scene;
+        const std::vector<contracts::NodeId> &ids;
+
+        ChildIterator begin() const
+        {
+            return {scene, ids.begin()};
+        }
+
+        ChildIterator end() const
+        {
+            return {scene, ids.end()};
+        }
+
+        auto rbegin() const
+        {
+            return std::make_reverse_iterator(end());
+        }
+
+        auto rend() const
+        {
+            return std::make_reverse_iterator(begin());
+        }
+
+        std::size_t size() const
+        {
+            return ids.size();
+        }
+
+        bool empty() const
+        {
+            return ids.empty();
+        }
+
+        Node *operator[](std::size_t index) const
+        {
+            return scene->Find(ids[index]);
+        }
+
+        Node *front() const
+        {
+            return (*this)[0];
+        }
+
+        Node *back() const
+        {
+            return (*this)[ids.size() - 1];
+        }
+    };
+
+    ChildRange Children() const noexcept
+    {
+        return {scene, topology.Children()};
+    }
 };
 
 struct Scene::InputState {

@@ -54,8 +54,8 @@ SceneRegionShape Scene::RegionShape(const Node &node, const SceneRegionPlacement
         return result;
     }
 
-    for (const Node *current = &node; current && current->parent; current = current->parent) {
-        if (current->parent->id != placement->scroll_root) {
+    for (const Node *current = &node; current && current->Parent(); current = current->Parent()) {
+        if (current->Parent()->id != placement->scroll_root) {
             continue;
         }
         if (current->kind != Kind::Visual) {
@@ -104,7 +104,7 @@ void Scene::CollectSurfaceEffects(const Node &node, std::vector<Shape> &clips,
             result.push_back(std::move(effect));
         }
     }
-    for (const auto &child : node.children) {
+    for (const auto &child : node.Children()) {
         CollectSurfaceEffects(*child, clips, result, placement);
     }
     if (clipped) {
@@ -193,7 +193,7 @@ void Scene::CollectInputRegions(const Node &node, std::vector<Shape> &clips,
     // A material clip already covers all visible descendants. A visible
     // overflow child can extend the union beyond its parent's region.
     if (!(material && clipped)) {
-        for (const auto &child : node.children) {
+        for (const auto &child : node.Children()) {
             CollectInputRegions(*child, clips, output, placement);
         }
     }

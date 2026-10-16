@@ -64,7 +64,7 @@ SceneSnapshot Scene::CaptureSnapshot(SnapshotMode mode) const
         item.kind = node->kind;
         item.popup_anchor = node->popup_anchor;
         item.tooltip_anchor = node->id == active_tooltip_ ? tooltip_anchor_ : contracts::NodeId{};
-        item.parent = node->parent ? node->parent->id : contracts::NodeId{};
+        item.parent = node->topology.Parent();
         item.style = node->style;
         item.style.visible = IsVisible(*node);
         item.text = node->text;
@@ -102,10 +102,7 @@ SceneSnapshot Scene::CaptureSnapshot(SnapshotMode mode) const
         }
         item.revision = node->revision;
         ApplyPresentation(*node, item);
-        item.children.reserve(node->children.size());
-        for (const auto &child : node->children) {
-            item.children.push_back(child->id);
-        }
+        item.children = node->topology.Children();
     }
     ApplyPopupScrollOffsets(snapshot);
     return snapshot;
@@ -219,7 +216,7 @@ Scene::CapturePopupSurfaceRequest(std::uint64_t parent_configure_generation,
                                                      (domain.maximum - domain.minimum),
                                                  0.0, 1.0);
         }
-        for (const auto &child : node->children) {
+        for (const auto &child : node->Children()) {
             const auto &role = node->kind == Kind::Slider ? child->slider_part : child->scroll_part;
             if (!role.empty()) {
                 control.parts.push_back({child->id, role, IsVisible(*child)});

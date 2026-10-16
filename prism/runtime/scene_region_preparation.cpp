@@ -24,6 +24,7 @@ Scene::Node *Scene::CopyRegionNode(const Node &source, Scene &candidate, std::si
     }
     auto node = std::make_unique<Node>();
     static_cast<NodeValues &>(*node) = static_cast<const NodeValues &>(source);
+    node->topology = source.topology;
     node->layout = source.layout;
     node->runtime.editor = source.runtime.editor.ProjectVisualState();
     node->runtime.interaction = source.runtime.interaction;
@@ -65,8 +66,8 @@ Scene::PrepareRegions(std::span<const RegionUpdate> updates, const BindingValues
         }
     }
     for (const auto &update : updates) {
-        for (const auto *node = Find(regions_.at(update.region))->parent; node;
-             node = node->parent) {
+        for (const auto *node = Find(regions_.at(update.region))->Parent(); node;
+             node = node->Parent()) {
             if (names.contains(node->region)) {
                 throw std::invalid_argument("Overlapping region transaction");
             }
@@ -93,7 +94,7 @@ Scene::PrepareRegions(std::span<const RegionUpdate> updates, const BindingValues
     }
     std::vector<Node *> removed;
     for (const auto &name : names) {
-        for (const auto &child : Find(regions_.at(name))->children) {
+        for (const auto &child : Find(regions_.at(name))->Children()) {
             CollectNodes(*child, removed);
         }
     }
@@ -148,6 +149,7 @@ bool Scene::AdvanceRegions(PreparedRegionTransaction &transaction, std::size_t m
                 if (found != updates_.end()) {
                     replacement = &*found;
                     node->region_mounted = true;
+                    node->topology.ClearChildren();
                 }
             } else {
                 children = std::move(work.blueprint->children);
@@ -159,9 +161,11 @@ bool Scene::AdvanceRegions(PreparedRegionTransaction &transaction, std::size_t m
             if (work.parent && !parent) {
                 throw std::logic_error("Candidate parent identity expired");
             }
-            raw->parent = parent;
+            raw->topology.SetParent(work.parent);
             if (parent) {
-                parent->children.push_back(node);
+                if (!source) {
+                    parent->topology.AppendChild(node->id);
+                }
             } else {
                 candidate_->root_ = node;
             }
@@ -170,13 +174,12 @@ bool Scene::AdvanceRegions(PreparedRegionTransaction &transaction, std::size_t m
                 // only needs the region name, so transfer it into construction.
                 pending_.push_back({{}, std::move(replacement->content), raw->id, work.depth + 1});
             } else if (source) {
-                raw->children.reserve(source->children.size());
-                for (auto child = source->children.rbegin(); child != source->children.rend();
-                     ++child) {
-                    pending_.push_back({(*child)->id, {}, raw->id, work.depth + 1});
+                const auto &ids = source->topology.Children();
+                for (auto child = ids.rbegin(); child != ids.rend(); ++child) {
+                    pending_.push_back({*child, {}, raw->id, work.depth + 1});
                 }
             } else {
-                raw->children.reserve(children.size());
+                raw->topology.ReserveChildren(children.size());
                 for (auto child = children.rbegin(); child != children.rend(); ++child) {
                     pending_.push_back({{}, std::move(*child), raw->id, work.depth + 1});
                 }

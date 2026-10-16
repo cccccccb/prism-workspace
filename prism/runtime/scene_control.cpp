@@ -14,7 +14,7 @@ ValueCancelReason Scene::ControlEditInvalidation(const ControlEdit &edit) const
     if (IsChoiceOption(node->kind)) {
         const auto *before = std::get_if<std::string>(&edit.event.before);
         const auto *value = std::get_if<std::string>(&edit.event.value);
-        return before && value && node->parent->selected_key == *before &&
+        return before && value && node->Parent()->selected_key == *before &&
                        node->option_key == *value
                    ? ValueCancelReason::None
                    : ValueCancelReason::Superseded;
@@ -40,19 +40,19 @@ void Scene::CancelControlCapture(contracts::NodeId id) noexcept
     if (!node || !IsControlTarget(node->kind)) {
         return;
     }
-    const auto *owner = IsChoiceOption(node->kind) ? node->parent : node;
+    const auto *owner = IsChoiceOption(node->kind) ? node->Parent() : node;
     for (auto &pointer : input_state_->pointers) {
         const auto *captured = Find(pointer.captured);
-        if (captured &&
-            (captured == owner || (IsChoiceOption(captured->kind) && captured->parent == owner))) {
+        if (captured && (captured == owner ||
+                         (IsChoiceOption(captured->kind) && captured->Parent() == owner))) {
             pointer.captured = {};
             pointer.action.clear();
         }
     }
     std::erase_if(input_state_->keys, [this, owner](const InputState::KeyPress &key) {
         const auto *captured = Find(key.node);
-        return captured &&
-               (captured == owner || (IsChoiceOption(captured->kind) && captured->parent == owner));
+        return captured && (captured == owner ||
+                            (IsChoiceOption(captured->kind) && captured->Parent() == owner));
     });
 }
 
@@ -66,7 +66,7 @@ std::optional<ControlEdit> Scene::CommitControl(const Activation &activation)
     if (node->kind == Kind::Slider) {
         return std::nullopt; // Continuous input is handled by the Slider stream.
     }
-    auto *owner = IsChoiceOption(node->kind) ? node->parent : node;
+    auto *owner = IsChoiceOption(node->kind) ? node->Parent() : node;
     ControlValue before = node->checked;
     ControlValue proposed = !node->checked;
     if (IsChoiceOption(node->kind)) {
@@ -77,7 +77,7 @@ std::optional<ControlEdit> Scene::CommitControl(const Activation &activation)
         proposed = node->option_key;
         if (!owner->runtime.control_session) {
             ChoiceDomain domain;
-            for (const auto &option : owner->children) {
+            for (const auto &option : owner->Children()) {
                 domain.keys.push_back(option->option_key);
             }
             owner->runtime.control_session = std::make_unique<ControlValueSession>(

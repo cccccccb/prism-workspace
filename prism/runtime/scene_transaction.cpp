@@ -94,11 +94,11 @@ void Scene::CollectPairs(Node &live, Node &candidate,
                          std::vector<std::pair<Node *, Node *>> &pairs) const
 {
     pairs.emplace_back(&live, &candidate);
-    if (live.children.size() != candidate.children.size()) {
+    if (live.Children().size() != candidate.Children().size()) {
         throw std::invalid_argument("Candidate topology differs from scene");
     }
-    for (std::size_t i = 0; i < live.children.size(); ++i) {
-        CollectPairs(*live.children[i], *candidate.children[i], pairs);
+    for (std::size_t i = 0; i < live.Children().size(); ++i) {
+        CollectPairs(*live.Children()[i], *candidate.Children()[i], pairs);
     }
 }
 
@@ -109,18 +109,18 @@ void Scene::CollectMountPairs(Node &live, Node &candidate, const std::set<std::s
     if (updates.contains(live.region)) {
         return;
     }
-    if (live.children.size() != candidate.children.size()) {
+    if (live.Children().size() != candidate.Children().size()) {
         throw std::invalid_argument("Candidate topology differs outside region");
     }
-    for (std::size_t i = 0; i < live.children.size(); ++i) {
-        CollectMountPairs(*live.children[i], *candidate.children[i], updates, pairs);
+    for (std::size_t i = 0; i < live.Children().size(); ++i) {
+        CollectMountPairs(*live.Children()[i], *candidate.Children()[i], updates, pairs);
     }
 }
 
 void Scene::CollectNodes(Node &node, std::vector<Node *> &nodes) const
 {
     nodes.push_back(&node);
-    for (auto &child : node.children) {
+    for (auto *child : node.Children()) {
         CollectNodes(*child, nodes);
     }
 }
@@ -145,11 +145,11 @@ void Scene::CopyResources(const Node &live, Node &candidate) const
         candidate.intrinsic_size = live.intrinsic_size;
         candidate.image_ready = live.image_ready;
     }
-    if (live.children.size() != candidate.children.size()) {
+    if (live.Children().size() != candidate.Children().size()) {
         throw std::invalid_argument("Resource candidate topology differs");
     }
-    for (std::size_t i = 0; i < live.children.size(); ++i) {
-        CopyResources(*live.children[i], *candidate.children[i]);
+    for (std::size_t i = 0; i < live.Children().size(); ++i) {
+        CopyResources(*live.Children()[i], *candidate.Children()[i]);
     }
 }
 
@@ -384,10 +384,10 @@ bool Scene::CommitRegions(PreparedRegionTransaction &prepared, const BindingValu
             }
             auto *prepared = candidate.Find(candidate.regions_.at(name));
             replacements.emplace_back(live, prepared);
-            for (auto &child : live->children) {
+            for (auto *child : live->Children()) {
                 CollectNodes(*child, removed);
             }
-            for (auto &child : prepared->children) {
+            for (auto *child : prepared->Children()) {
                 CollectNodes(*child, added);
             }
         }
@@ -399,16 +399,16 @@ bool Scene::CommitRegions(PreparedRegionTransaction &prepared, const BindingValu
         CommitValues(pairs);
         ReconcileCommittedAnimations(pairs);
         for (auto &[live, prepared] : replacements) {
-            live->children.swap(prepared->children);
-            for (auto &child : live->children) {
-                child->parent = live;
-            }
+            live->topology.Swap(prepared->topology);
         }
         for (const auto &[live, projected] : pairs) {
             node_owners_[live->id.index].swap(candidate.node_owners_[live->id.index]);
             candidate.nodes_[live->id.index] = live;
         }
         node_owners_.swap(candidate.node_owners_);
+        for (auto *node : added) {
+            node->scene = this;
+        }
         nodes_.swap(candidate.nodes_);
         node_count_ = candidate.node_count_;
         BindInteractionTree(*root_, nullptr, false);

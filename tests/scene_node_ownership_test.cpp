@@ -33,10 +33,11 @@ Blueprint Root()
 void CheckSubtree(const Scene &scene, const Scene::Node &node, std::set<std::uint32_t> &seen)
 {
     assert(seen.insert(node.id.index).second);
+    assert(node.scene == &scene);
     assert(scene.nodes_.at(node.id.index) == &node);
     assert(scene.node_owners_.at(node.id.index).get() == &node);
-    for (const auto *child : node.children) {
-        assert(child->parent == &node);
+    for (const auto *child : node.Children()) {
+        assert(child->Parent() == &node);
         CheckSubtree(scene, *child, seen);
     }
 }
@@ -51,6 +52,31 @@ void CheckStorage(const Scene &scene)
         assert(scene.nodes_[slot] == scene.node_owners_[slot].get());
         assert(bool(scene.nodes_[slot]) == seen.contains(slot));
     }
+}
+
+void CheckTopologySnapshots()
+{
+    NodeTopology frozen;
+    const contracts::NodeId parent{1, 3};
+    const contracts::NodeId first{2, 3};
+    const contracts::NodeId second{4, 8};
+    {
+        NodeTopology editable;
+        editable.SetParent(parent);
+        editable.AppendChild(first);
+        frozen = editable;
+        assert(&frozen.Children() == &editable.Children());
+        editable.AppendChild(second);
+        assert(frozen.Children() == std::vector{first});
+        editable.SetParent(second);
+        assert(frozen.Parent() == parent);
+        auto before_clear = editable;
+        editable.ClearChildren();
+        assert(editable.Children().empty());
+        assert(before_clear.Children() == (std::vector{first, second}));
+        assert(before_clear.Parent() == second);
+    }
+    assert(frozen.Parent() == parent && frozen.Children() == std::vector{first});
 }
 
 void CheckIndependentLifetime()
@@ -76,13 +102,21 @@ void CheckPublicationAndCancellation()
     const auto *retained_address = scene.Find(retained);
     for (const auto count : {20U, 1U, 40U, 0U, 7U}) {
         CheckStorage(scene);
-        const auto *old = scene.Find(scene.RegionId("slot"))->children.front();
+        const auto *old = scene.Find(scene.RegionId("slot"))->Children().front();
         std::weak_ptr<const NodeDescriptor> removed = old->descriptor;
         const RegionUpdate update{"slot", Box("payload", count)};
         auto winner = tests::PrepareReadyForTest(scene, std::span(&update, 1), {}, true);
         auto loser = tests::PrepareReadyForTest(scene, std::span(&update, 1), {}, true);
         CheckStorage(*winner->candidate_);
         CheckStorage(*loser->candidate_);
+        assert(&winner->candidate_->root_->topology.Children() ==
+               &scene.root_->topology.Children());
+        assert(winner->candidate_->root_->Children().front() != scene.root_->Children().front());
+        assert(winner->candidate_->root_->Children().front()->id ==
+               scene.root_->Children().front()->id);
+        const auto slot = scene.RegionId("slot");
+        auto old_topology = scene.Find(slot)->topology;
+        assert(&old_topology.Children() != &winner->candidate_->Find(slot)->topology.Children());
         const auto next = winner->RegionId("payload");
         const auto losing = loser->RegionId("payload");
         const auto *next_address = winner->candidate_->Find(next);
@@ -92,6 +126,9 @@ void CheckPublicationAndCancellation()
         assert(scene.Find(retained) == retained_address);
         assert(scene.Find(next) == next_address);
         assert(removed.expired());
+        for (const auto id : old_topology.Children()) {
+            assert(!scene.Find(id));
+        }
         assert(!scene.CommitRegions(*loser, {}));
         loser.reset();
         assert(cancelled.expired());
@@ -126,6 +163,7 @@ void CheckFailedPartialPreparation()
 
 int main()
 {
+    CheckTopologySnapshots();
     CheckIndependentLifetime();
     CheckPublicationAndCancellation();
     CheckFailedPartialPreparation();

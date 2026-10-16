@@ -201,6 +201,39 @@ Scene 的 node_owners_ 按最终 NodeId 槽位唯一拥有节点，root/parent/c
 语法编译，未链接或运行。当前 dev manifest/CMakeCache 哈希不变，没有部署或清理 Pi。
 证据：`/home/ss/build/prism/validation/host-node-ownership-20261016`。
 
+### 稳定 ID 拓扑记录与 Scene 内解析
+
+基线 `host-topology-ids-baseline-20261016` 保留 10dec01。删除 Node 的 parent 指针、
+children 指针数组，改为 NodeTopology 的 parent NodeId 与 child NodeId 数组。记录
+通过共享所有权和写时分离保存；只提供 const 读取，不暴露可变记录引用。状态所属关系
+state_owner 同时改为 NodeId。SceneConstruction 队列也改存父 ID，推进时在所属 Scene
+内解析，删除队列中的父节点地址。
+
+Node 持有所属 Scene 的运行时解析上下文；Parent/Children 是短期非拥有视图，按该
+Scene 的节点表和 generation 解析 ID。这个上下文不是共享拓扑记录的一部分。候选
+保留节点直接共享 source 拓扑，不再重建子节点地址数组；区域边界清除候选子 ID 记录
+并添加新内容，源记录及其他候选不受影响。准备队列直接使用原记录的 child IDs，快照
+直接导出 parent/child IDs，避免先解析地址再转换回 ID。
+
+发布只交换区域边界记录。新子节点的父 ID 在准备时已固定，不再逐子节点修补父地址；
+节点所有权转入 live Scene 时同步更新新增节点的解析上下文，然后接管节点表。保留
+节点地址不变。旧记录可以继续持有 ID，但不赋予已删除 generation 的节点访问权限。
+拓扑记录独立于 Scene 生命周期；ChildRange 仍是内部短期视图，不是持有完整场景的快照。
+
+测试覆盖源/候选共享保留记录但解析到各自节点、变更边界分离、复制后追加/改父/清空
+不会修改旧记录、记录拥有者离开作用域后快照仍可读，以及发布后解析上下文与所属 Scene
+一致、旧代次不重新生效。现有所有权和部分失败测试同步迁移；尚未运行这些用例。
+
+最终 49 个相关编译单元通过 GCC14 ARM64 语法检查（修改后的单元另行重查），风格及
+差异检查通过；没有完整链接或 Pi 部署，dev manifest/CMakeCache 保持不变。证据：
+`/home/ss/build/prism/validation/host-topology-ids-20261016`。
+
+这一步建立了可共享、写入隔离的 ID 拓扑表示，并非完整不可变 SceneGeneration 或局部
+TransactionView。NodeValues 仍逐节点复制，绑定/模型索引、交互准备和布局仍可能整树
+处理；每次关系遍历增加 ID 解析，非空拓扑记录增加共享对象分配，净性能需要统一对照。
+后续必须把节点内容读取与修改拆成基础视图和局部覆盖，才能真正跳过无关节点；不能
+把拓扑数组共享当作 O(变更节点数) 的事务已经实现。
+
 ## 为什么补这轮验证
 
 前两轮的真实Host诊断已经看到同步反馈约36ms，但单个固定负载不足以判断：

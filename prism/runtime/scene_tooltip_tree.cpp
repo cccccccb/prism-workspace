@@ -35,7 +35,7 @@ void ValidateContents(const Node &node, std::size_t &text_bytes, bool tooltip_ro
     if (!ValidTooltipText(node.text) || text_bytes > kMaxTooltipTextBytes) {
         throw std::invalid_argument("Tooltip text requires at most 256 bytes of valid UTF-8");
     }
-    for (const auto &child : node.children) {
+    for (const auto &child : node.Children()) {
         ValidateContents(*child, text_bytes);
     }
 }
@@ -45,7 +45,7 @@ void Scene::ValidateTooltipTree() const
 {
     std::set<std::string> anchors;
     bool floating = false;
-    for (const auto &child : root_->children) {
+    for (const auto &child : root_->Children()) {
         if (IsFloatingKind(child->kind)) {
             floating = true;
         } else if (floating) {
@@ -66,7 +66,7 @@ void Scene::ValidateTooltipTree() const
             }
             continue;
         }
-        if (node->parent != root_ ||
+        if (node->Parent() != root_ ||
             !ValidPropertyValue(DslProperty::TooltipFor, node->tooltip_for) ||
             !anchors.insert(node->tooltip_for).second || node->style.width <= 0 ||
             node->style.height <= 0 || DynamicProperty(*node, DslProperty::TooltipFor)) {
@@ -83,7 +83,7 @@ void Scene::ValidateTooltipTree() const
                 IsChoiceGroup(anchor->kind) || anchor->kind == Kind::ScrollView) {
                 throw std::invalid_argument("Tooltip anchor must be a fixed action target");
             }
-            for (auto *parent = anchor; parent; parent = parent->parent) {
+            for (auto *parent = anchor; parent; parent = parent->Parent()) {
                 if (IsFloatingKind(parent->kind) || parent->kind == Kind::Visual) {
                     throw std::invalid_argument(
                         "Tooltip anchor must belong to normal Scene content");

@@ -20,7 +20,7 @@ contracts::NodeId Scene::TooltipForAnchor(contracts::NodeId id) const
     if (!anchor || !IsInteractive(id, input_snapshot_.get())) {
         return {};
     }
-    for (const auto &child : root_->children) {
+    for (const auto &child : root_->Children()) {
         if (child->kind == Kind::Tooltip && child->tooltip_for == anchor->action &&
             child->style.visible && child->style.FitsViewport(viewport_) && IsEnabled(*child)) {
             return child->id;

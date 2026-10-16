@@ -19,7 +19,7 @@ void AddTarget(std::vector<contracts::NodeId> &targets, contracts::NodeId id)
 
 bool Scene::IsEnabled(const Node &node) const
 {
-    for (const Node *current = &node; current; current = current->parent) {
+    for (const Node *current = &node; current; current = current->Parent()) {
         if (!current->enabled) {
             return false;
         }
@@ -30,13 +30,13 @@ bool Scene::IsEnabled(const Node &node) const
 bool Scene::IsInteractive(contracts::NodeId id) const
 {
     const auto *node = Find(id);
-    for (const auto *parent = node; parent; parent = parent->parent) {
+    for (const auto *parent = node; parent; parent = parent->Parent()) {
         if (parent->kind == Kind::Tooltip) {
             return false;
         }
     }
     return node && InOwnerModalScope(*node) && IsVisible(*node) && IsEnabled(*node) &&
-           (!IsChoiceOption(node->kind) || !node->parent->selected_key.empty()) &&
+           (!IsChoiceOption(node->kind) || !node->Parent()->selected_key.empty()) &&
            (!InputAction(*node).empty() || node->kind == Kind::InteractionTarget ||
             (IsPopupKind(node->kind) || node->kind == Kind::ScrollView));
 }
@@ -98,7 +98,7 @@ std::optional<HitResult> Scene::Hit(const Node &node, contracts::LogicalPoint po
         return std::nullopt;
     }
 
-    for (auto it = node.children.rbegin(); it != node.children.rend(); ++it) {
+    for (auto it = node.Children().rbegin(); it != node.Children().rend(); ++it) {
         if (auto hit = Hit(**it, point)) {
             return hit;
         }
@@ -335,8 +335,8 @@ bool Scene::MoveInputFocus(std::uint64_t seat, bool reverse, const InputSnapshot
             continue;
         }
         if (IsChoiceOption(node->kind)) {
-            if (groups.insert(node->parent).second) {
-                if (auto *stop = ChoiceTabStop(*node->parent, snapshot, submitted)) {
+            if (groups.insert(node->Parent()).second) {
+                if (auto *stop = ChoiceTabStop(*node->Parent(), snapshot, submitted)) {
                     stops.push_back(stop);
                 }
             }
@@ -354,7 +354,7 @@ bool Scene::MoveInputFocus(std::uint64_t seat, bool reverse, const InputSnapshot
                      [seat](const InputState::Focus &item) { return item.seat == seat; });
     auto current = focus == input_state_->focus.end() ? contracts::NodeId{} : focus->node;
     if (const auto *node = Find(current); node && IsChoiceOption(node->kind)) {
-        const auto *stop = ChoiceTabStop(*node->parent, snapshot, submitted);
+        const auto *stop = ChoiceTabStop(*node->Parent(), snapshot, submitted);
         current = stop ? stop->id : contracts::NodeId{};
     }
     const auto position = std::find_if(order.begin(), order.end(),

@@ -8,7 +8,7 @@ void Scene::ValidatePopupTree() const
     ValidateMenuTree();
     bool declarations = false;
     std::set<std::string> anchors;
-    for (const auto &child : root_->children) {
+    for (const auto &child : root_->Children()) {
         if (IsFloatingKind(child->kind)) {
             declarations = true;
         } else if (declarations) {
@@ -25,7 +25,7 @@ void Scene::ValidatePopupTree() const
             }
             continue;
         }
-        if (node->parent != root_ || node->popup_for.empty() ||
+        if (node->Parent() != root_ || node->popup_for.empty() ||
             !anchors.insert(node->popup_for).second || node->style.width <= 0 ||
             node->style.height <= 0 || !node->action.empty() || !node->region.empty()) {
             throw std::invalid_argument("Popup requires a unique anchor action and explicit size");
@@ -45,7 +45,7 @@ void Scene::ValidatePopupTree() const
             if (!anchor || anchor->action != node->popup_for) {
                 continue;
             }
-            for (auto *parent = anchor; parent; parent = parent->parent) {
+            for (auto *parent = anchor; parent; parent = parent->Parent()) {
                 if (parent->kind == Kind::Visual ||
                     (IsPopupKind(parent->kind) &&
                      (parent->kind != Kind::Menu || node->kind != Kind::Menu))) {
@@ -82,7 +82,7 @@ bool Scene::OpenPopup(contracts::NodeId anchor_id, std::uint64_t seat)
         return false;
     }
     Node *popup = nullptr;
-    for (auto &child : root_->children) {
+    for (auto *child : root_->Children()) {
         if (IsPopupKind(child->kind) && child->popup_for == anchor->action &&
             child->style.visible && child->style.FitsViewport(viewport_) && IsEnabled(*child)) {
             popup = child;
@@ -192,7 +192,7 @@ void Scene::ReconcilePopup()
             return;
         }
         for (const auto *node : {popup, anchor}) {
-            for (auto *parent = node; parent; parent = parent->parent) {
+            for (auto *parent = node; parent; parent = parent->Parent()) {
                 // Suspended ancestor menus are hidden only by their frontend token.
                 if (!parent->enabled || !parent->style.visible ||
                     !parent->style.FitsViewport(viewport_)) {
@@ -214,7 +214,7 @@ bool Scene::HandlePopupActivation(const Activation &activation, std::uint64_t se
         BackPopup();
         return true;
     }
-    for (const auto &child : root_->children) {
+    for (const auto &child : root_->Children()) {
         if (IsPopupKind(child->kind) && child->popup_for == activation.action) {
             OpenPopup(node->id, seat);
             return true;

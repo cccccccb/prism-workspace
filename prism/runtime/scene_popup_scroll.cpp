@@ -56,7 +56,7 @@ bool Scene::ScrollPopupTo(contracts::NodeId id, double offset)
 
     auto *node = Find(id);
     PrepareInputGeometry();
-    for (const auto &child : node->children) {
+    for (const auto &child : node->Children()) {
         if (child->kind != Kind::Visual) {
             CancelScrolledInput(*child);
         }
@@ -91,8 +91,8 @@ bool Scene::RevealPopupScrollTarget(contracts::NodeId id)
     }
 
     auto bounds = shown->bounds;
-    for (auto *parent = target->parent; parent && DescendantOf(parent, *popup);
-         parent = parent->parent) {
+    for (auto *parent = target->Parent(); parent && DescendantOf(parent, *popup);
+         parent = parent->Parent()) {
         if (parent->kind != Kind::ScrollView) {
             continue;
         }

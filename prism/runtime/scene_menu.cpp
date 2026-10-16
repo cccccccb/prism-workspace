@@ -10,9 +10,9 @@ void Scene::ValidateMenuTree() const
             continue;
         }
         if (IsMenuRow(node->kind)) {
-            auto *owner = node->parent;
+            auto *owner = node->Parent();
             while (owner && !IsPopupKind(owner->kind)) {
-                owner = owner->parent;
+                owner = owner->Parent();
             }
             if (!owner || owner->kind != Kind::Menu ||
                 (node->kind == Kind::MenuItem && node->action.empty()) ||
@@ -35,9 +35,9 @@ void Scene::ValidateMenuTree() const
                     trigger = candidate;
                 }
             }
-            auto *owner = trigger ? trigger->parent : nullptr;
+            auto *owner = trigger ? trigger->Parent() : nullptr;
             while (owner && !IsPopupKind(owner->kind)) {
-                owner = owner->parent;
+                owner = owner->Parent();
             }
             if (owner) {
                 bool back = false;

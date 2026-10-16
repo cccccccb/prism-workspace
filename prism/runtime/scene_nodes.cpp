@@ -15,6 +15,7 @@ Scene::Node *Scene::AdoptNode(std::unique_ptr<Node> node)
     if (node_owners_[slot]) {
         throw std::logic_error("Duplicate node ownership slot");
     }
+    node->scene = this;
     auto *result = node.get();
     node_owners_[slot] = std::move(node);
     return result;
@@ -26,8 +27,8 @@ Scene::Node *Scene::MakeNode(Blueprint blueprint, std::size_t depth)
     auto node = MakeShallowNode(std::move(blueprint), depth);
     for (auto &child : children) {
         auto created = MakeNode(std::move(child), depth + 1);
-        created->parent = node;
-        node->children.push_back(created);
+        created->topology.SetParent(node->id);
+        node->topology.AppendChild(created->id);
     }
     return node;
 }
@@ -252,7 +253,7 @@ Blueprint Scene::CurrentBlueprint(const Node &node) const
             result.properties.push_back({id, std::move(value)});
         }
     }
-    for (const auto &child : node.children) {
+    for (const auto &child : node.Children()) {
         result.children.push_back(CurrentBlueprint(*child));
     }
     return result;

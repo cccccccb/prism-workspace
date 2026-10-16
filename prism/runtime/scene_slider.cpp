@@ -45,8 +45,8 @@ void Scene::ValidateSliderTree(Node &node)
         }
     }
     if (!node.slider_part.empty() &&
-        (node.kind != Kind::Visual || !node.parent || node.parent->kind != Kind::Slider ||
-         !node.children.empty())) {
+        (node.kind != Kind::Visual || !node.Parent() || node.Parent()->kind != Kind::Slider ||
+         !node.Children().empty())) {
         throw std::invalid_argument("Slider part must be a direct leaf Visual of Slider");
     }
     if (node.kind == Kind::Slider) {
@@ -61,7 +61,7 @@ void Scene::ValidateSliderTree(Node &node)
             throw std::invalid_argument("Slider value outside its domain");
         }
         std::set<std::string> parts;
-        for (const auto &child : node.children) {
+        for (const auto &child : node.Children()) {
             if (child->kind != Kind::Visual ||
                 (!child->slider_part.empty() && !parts.insert(child->slider_part).second)) {
                 throw std::invalid_argument("Slider requires unique decorative parts");
@@ -79,7 +79,7 @@ void Scene::ValidateSliderTree(Node &node)
     if (node.kind == Kind::Progress && (node.value < 0 || node.value > 1)) {
         throw std::invalid_argument("Progress value must be within 0..1");
     }
-    for (auto &child : node.children) {
+    for (auto *child : node.Children()) {
         ValidateSliderTree(*child);
     }
 }
@@ -91,7 +91,7 @@ contracts::LogicalRect Scene::SliderTrack(const Node &node) const
     const double width = std::max(0.0, node.layout.bounds.width - 2 * px);
     const double height = std::max(0.0, node.layout.bounds.height - 2 * py);
     double thumb_width = 0;
-    for (const auto &child : node.children) {
+    for (const auto &child : node.Children()) {
         if (child->slider_part == "thumb") {
             thumb_width = std::min(width, child->style.width);
         }
@@ -121,7 +121,7 @@ void Scene::ApplySliderVisuals(SceneSnapshot &snapshot) const
         const double fraction = std::clamp((SliderPresentedValue(*node) - domain.minimum) /
                                                (domain.maximum - domain.minimum),
                                            0.0, 1.0);
-        for (const auto &child : node->children) {
+        for (const auto &child : node->Children()) {
             if (child->slider_part.empty()) {
                 continue;
             }

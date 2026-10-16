@@ -7,7 +7,7 @@ namespace prism::runtime {
 struct SceneConstruction::Impl {
     struct Pending {
         Blueprint blueprint;
-        Scene::Node *parent{};
+        contracts::NodeId parent;
         std::size_t depth{1};
     };
 
@@ -26,7 +26,7 @@ SceneConstruction::SceneConstruction(Blueprint root, ShapeText shaper, contracts
     impl_->scene.reset(
         new Scene(Scene::EmptyConstruction{}, std::move(shaper), font, std::move(theme)));
     impl_->scene->model_values_ = std::move(initial_models);
-    impl_->pending.push_back({std::move(root), nullptr, 1});
+    impl_->pending.push_back({std::move(root), {}, 1});
 }
 
 SceneConstruction::~SceneConstruction() = default;
@@ -46,15 +46,19 @@ bool SceneConstruction::Advance(std::size_t max_nodes,
             auto children = std::move(current.blueprint.children);
             auto node = impl_->scene->MakeShallowNode(std::move(current.blueprint), current.depth);
             auto *raw = node;
-            raw->parent = current.parent;
-            raw->children.reserve(children.size());
-            if (current.parent) {
-                current.parent->children.push_back(node);
+            raw->topology.SetParent(current.parent);
+            auto *parent = current.parent ? impl_->scene->Find(current.parent) : nullptr;
+            if (current.parent && !parent) {
+                throw std::logic_error("Construction parent identity expired");
+            }
+            raw->topology.ReserveChildren(children.size());
+            if (parent) {
+                parent->topology.AppendChild(node->id);
             } else {
                 impl_->scene->root_ = node;
             }
             for (auto child = children.rbegin(); child != children.rend(); ++child) {
-                impl_->pending.push_back({std::move(*child), raw, current.depth + 1});
+                impl_->pending.push_back({std::move(*child), raw->id, current.depth + 1});
             }
             ++impl_->count;
             ++advanced;

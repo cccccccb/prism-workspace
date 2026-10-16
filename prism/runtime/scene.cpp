@@ -71,7 +71,7 @@ Scene::Node *Scene::Find(contracts::NodeId id) const
 
 bool Scene::IsVisible(const Node &node) const
 {
-    for (const Node *current = &node; current; current = current->parent) {
+    for (const Node *current = &node; current; current = current->Parent()) {
         if ((IsPopupKind(current->kind) && !current->popup_token) ||
             (current->kind == Kind::Tooltip && current->id != active_tooltip_) ||
             !current->style.visible || !current->style.FitsViewport(viewport_)) {

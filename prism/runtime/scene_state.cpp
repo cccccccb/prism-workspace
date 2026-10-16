@@ -90,7 +90,7 @@ void Scene::PrepareNodeStates(Node &node)
 void Scene::ValidateInteractionTree(const Node &node, const Node *owner, bool decorative) const
 {
     if (node.kind == Kind::Visual) {
-        if (!node.parent) {
+        if (!node.Parent()) {
             throw std::invalid_argument("Visual cannot be a scene root");
         }
         decorative = true;
@@ -122,7 +122,7 @@ void Scene::ValidateInteractionTree(const Node &node, const Node *owner, bool de
             throw std::invalid_argument("Invalid decoration binding scope");
         }
     }
-    for (const auto &child : node.children) {
+    for (const auto &child : node.Children()) {
         ValidateInteractionTree(*child, owner, decorative);
     }
 }
@@ -133,9 +133,9 @@ void Scene::BindInteractionTree(Node &node, Node *owner, bool decorative) noexce
         owner = &node;
     }
     decorative = decorative || node.kind == Kind::Visual;
-    node.state_owner = owner;
+    node.state_owner = owner ? owner->id : contracts::NodeId{};
     node.decorative = decorative;
-    for (auto &child : node.children) {
+    for (auto *child : node.Children()) {
         BindInteractionTree(*child, owner, decorative);
     }
 }
@@ -174,7 +174,7 @@ void Scene::ResolveNodeStateTargets(Node &node, std::uint64_t now, bool animate)
     if (!node.state_owner || !node.resolved_state_rules) {
         return;
     }
-    const auto state = State(node.state_owner->id);
+    const auto state = State(node.state_owner);
     const bool visible = IsVisible(node);
     for (auto &target : node.state_values) {
         auto value = CurrentProperty(node, target.id);

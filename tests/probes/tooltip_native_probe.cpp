@@ -178,10 +178,10 @@ void TypeAt(Owner &owner, Input &input, std::string_view action, std::string_vie
 template <typename Node> bool FrameHasTooltipGlyphs(Owner &owner, const Node &tooltip)
 {
     const auto &frame = owner.Frontend().impl_->ui_root_metadata_frame;
-    if (!frame || !frame->display_list || tooltip.children.size() != 1) {
+    if (!frame || !frame->display_list || tooltip.Children().size() != 1) {
         return false;
     }
-    const auto &text = *tooltip.children.front();
+    const auto &text = *tooltip.Children().front();
     if (text.kind != prism::runtime::Kind::Text || text.layout.Shape().glyphs.empty()) {
         return false;
     }
@@ -204,7 +204,7 @@ template <typename Node> void CheckExcluded(const Snapshot &input, const Node &n
 {
     Require(!input.Find(node.id), "Tooltip or its content entered the input snapshot tree");
     Require(node.action.empty(), "Tooltip content acquired a business action");
-    for (const auto &child : node.children) {
+    for (const auto &child : node.Children()) {
         CheckExcluded(input, *child);
     }
 }
