@@ -423,6 +423,29 @@ void BudgetedPublication()
     assert(pool.Publish(id, {Fill(93)}) == fresh);
 }
 
+void UntrustedResourceClosure()
+{
+    PaintContentPool pool;
+    const auto trusted =
+        pool.Publish(pool.Reserve(), {DrawImage{{3}, {0, 0, 5, 5}, ImageFit::Fill}});
+    auto external = Manual(700, {DrawImage{{9}, {0, 0, 5, 5}, ImageFit::Fill}});
+    external->images = {{999}}; // External summaries must never be trusted.
+    auto copied = std::make_shared<PaintContent>(*trusted);
+    copied->commands = {DrawImage{{7}, {0, 0, 5, 5}, ImageFit::Fill}};
+    assert(!copied->PreparedView());
+    PaintPublicationWork work(
+        pool, pool.Reserve(),
+        {PaintInstance{trusted, {}}, PaintInstance{external, {}}, PaintInstance{copied, {}}});
+    const auto forever = std::chrono::steady_clock::time_point::max();
+    while (!work.Ready()) {
+        const auto before = work.CompletedWork();
+        work.Advance(1, forever);
+        assert(work.CompletedWork() == before + 1);
+    }
+    assert(work.Result()->images == (std::vector<ResourceId>{{3}, {7}, {9}}));
+    assert(work.Result()->fonts.empty());
+}
+
 void BudgetedExpansion()
 {
     PaintContentPool pool;
@@ -563,6 +586,7 @@ int main()
     NumericAndNamespaceBounds();
     PublishedPreparation();
     BudgetedPublication();
+    UntrustedResourceClosure();
     BudgetedExpansion();
     BudgetedValidation();
     std::cout << "paint_content_test: identity, lifetime, order, resources and bounds passed\n";
