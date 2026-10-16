@@ -51,16 +51,15 @@ SceneSnapshot Scene::CaptureResolvedSnapshot() const
         snapshot.controls = theme_->controls;
     }
     snapshot.root = root_->id;
-    snapshot.nodes.resize(nodes_.size());
-    for (std::size_t i = 0; i < snapshot.nodes.size(); ++i) {
-        snapshot.nodes[i].id = {static_cast<std::uint32_t>(i), 0};
-        snapshot.nodes[i].style.visible = false;
-    }
-    for (const Node *node : nodes_) {
+    snapshot.nodes.reserve(nodes_.size());
+    for (std::size_t index = 0; index < nodes_.size(); ++index) {
+        auto &item = snapshot.nodes.emplace_back();
+        const Node *node = nodes_[index];
         if (!node) {
+            item.id = {static_cast<std::uint32_t>(index), 0};
+            item.style.visible = false;
             continue;
         }
-        SnapshotNode item;
         item.id = node->id;
         item.kind = node->kind;
         item.popup_anchor = node->popup_anchor;
@@ -100,10 +99,10 @@ SceneSnapshot Scene::CaptureResolvedSnapshot() const
         }
         item.revision = node->revision;
         ApplyPresentation(*node, item);
+        item.children.reserve(node->children.size());
         for (const auto &child : node->children) {
             item.children.push_back(child->id);
         }
-        snapshot.nodes[node->id.index] = std::move(item);
     }
     ApplyPopupScrollOffsets(snapshot);
     return snapshot;
