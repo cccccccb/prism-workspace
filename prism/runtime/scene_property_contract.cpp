@@ -3,27 +3,31 @@
 namespace prism::runtime {
 const PropertyDescriptor *Scene::NodeProperty(const Node &node, DslProperty property) const
 {
-    return node.property_contract ? node.property_contract->Property(property)
-                                  : FindProperty(property);
+    return node.descriptor->property_contract
+               ? node.descriptor->property_contract->Property(property)
+               : FindProperty(property);
 }
 
 bool Scene::ValidNodeProperty(const Node &node, DslProperty property,
                               const PropertyValue &value) const
 {
-    return node.property_contract ? node.property_contract->Validate(property, value)
-                                  : scene_detail::ValidPropertyValue(property, value);
+    return node.descriptor->property_contract
+               ? node.descriptor->property_contract->Validate(property, value)
+               : scene_detail::ValidPropertyValue(property, value);
 }
 
 bool Scene::NodeSupportsState(const Node &node, DslProperty property) const
 {
-    return node.property_contract ? node.property_contract->SupportsState(property)
-                                  : SupportsState(node.kind, property);
+    return node.descriptor->property_contract
+               ? node.descriptor->property_contract->SupportsState(property)
+               : SupportsState(node.kind, property);
 }
 
 bool Scene::NodeSupportsTransition(const Node &node, DslProperty property) const
 {
-    return node.property_contract ? node.property_contract->SupportsTransition(property)
-                                  : SupportsTransition(node.kind, property);
+    return node.descriptor->property_contract
+               ? node.descriptor->property_contract->SupportsTransition(property)
+               : SupportsTransition(node.kind, property);
 }
 
 bool Scene::CanSetNodeProperty(const Node &node, DslProperty property,
@@ -34,7 +38,7 @@ bool Scene::CanSetNodeProperty(const Node &node, DslProperty property,
         return false;
     }
     return property != DslProperty::Material && property != DslProperty::TooltipFor &&
-           (node.allowed_properties & PropertyBit(property)) &&
+           (node.descriptor->allowed_properties & PropertyBit(property)) &&
            ValidChoiceAssignment(node, property, value) &&
            !(node.decorative &&
              (property == DslProperty::Action || property == DslProperty::BackdropBlur ||

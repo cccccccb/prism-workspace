@@ -382,7 +382,7 @@ private:
     bool RetargetPresentation(Node &node, DslProperty property, const PropertyValue &previous,
                               const PropertyValue &target, std::uint64_t now);
     void ApplyPresentation(const Node &node, SnapshotNode &snapshot) const;
-    void PrepareNodeStates(Node &, std::vector<StateRule>);
+    void PrepareNodeStates(Node &);
     void PrepareInteractionTree();
     void ValidateInteractionTree(const Node &, const Node *, bool) const;
     void BindInteractionTree(Node &, Node *, bool) noexcept;

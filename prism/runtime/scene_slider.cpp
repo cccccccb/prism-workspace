@@ -34,7 +34,7 @@ bool Scene::ValidSliderAssignment(const Node &node, DslProperty property,
 
 void Scene::ValidateSliderTree(Node &node)
 {
-    for (const auto &binding : node.bindings) {
+    for (const auto &binding : node.descriptor->bindings) {
         if (DomainProperty(binding.target)) {
             throw std::invalid_argument("Slider domain/part cannot be bound");
         }

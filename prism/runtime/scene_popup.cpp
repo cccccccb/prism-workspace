@@ -30,7 +30,7 @@ void Scene::ValidatePopupTree() const
             node->style.height <= 0 || !node->action.empty() || !node->region.empty()) {
             throw std::invalid_argument("Popup requires a unique anchor action and explicit size");
         }
-        for (const auto &binding : node->bindings) {
+        for (const auto &binding : node->descriptor->bindings) {
             if (binding.target == DslProperty::PopupFor) {
                 throw std::invalid_argument("Popup anchor identity must be literal");
             }

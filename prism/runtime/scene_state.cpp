@@ -36,11 +36,10 @@ bool ForbiddenDecorationProperty(DslProperty property)
 }
 } // namespace
 
-void Scene::PrepareNodeStates(Node &node, std::vector<StateRule> rules)
+void Scene::PrepareNodeStates(Node &node)
 {
     std::map<DslProperty, std::vector<StateCondition>> writers;
-    node.state_rules = std::move(rules);
-    for (const auto &rule : node.state_rules) {
+    for (const auto &rule : node.descriptor->state_rules) {
         if (!ValidStateCondition(rule.condition) ||
             (rule.properties.empty() && rule.theme_refs.empty())) {
             throw std::invalid_argument("Invalid Blueprint state condition or empty rule");
@@ -61,7 +60,7 @@ void Scene::PrepareNodeStates(Node &node, std::vector<StateRule> rules)
         for (const auto &assignment : resolved.properties) {
             const auto property = assignment.id;
             if (!NodeSupportsState(node, property) ||
-                !(node.allowed_properties & PropertyBit(property)) ||
+                !(node.descriptor->allowed_properties & PropertyBit(property)) ||
                 !ValidNodeProperty(node, property, assignment.value)) {
                 throw std::invalid_argument("Invalid Blueprint state property");
             }
@@ -96,7 +95,7 @@ void Scene::ValidateInteractionTree(const Node &node, const Node *owner, bool de
         }
         owner = &node;
     }
-    if (!node.state_rules.empty() && (!decorative || !owner)) {
+    if (!node.descriptor->state_rules.empty() && (!decorative || !owner)) {
         throw std::invalid_argument("State rules require Visual and an enclosing target");
     }
     if (decorative && !node.region.empty()) {
@@ -110,7 +109,7 @@ void Scene::ValidateInteractionTree(const Node &node, const Node *owner, bool de
             throw std::invalid_argument("Invalid decoration property scope");
         }
     }
-    for (const auto &binding : node.bindings) {
+    for (const auto &binding : node.descriptor->bindings) {
         if ((decorative && ForbiddenDecorationProperty(binding.target)) ||
             (binding.target >= DslProperty::TranslateX && binding.target <= DslProperty::Opacity &&
              node.kind != Kind::Visual)) {

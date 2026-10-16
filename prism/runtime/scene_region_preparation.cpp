@@ -25,11 +25,11 @@ std::unique_ptr<Scene::Node> Scene::CopyRegionNode(const Node &source, Scene &ca
     if (!node->region.empty() && !candidate.regions_.emplace(node->region, node.get()).second) {
         throw std::invalid_argument("Duplicate region in preparation");
     }
-    for (const auto &binding : node->bindings) {
+    for (const auto &binding : node->descriptor->bindings) {
         candidate.bindings_[binding.name].push_back({node.get(), binding.target});
     }
     Blueprint model;
-    model.model_contract = node->model_contract;
+    model.model_contract = node->descriptor->model_contract;
     candidate.InitializeNodeModels(model);
 
     return node;

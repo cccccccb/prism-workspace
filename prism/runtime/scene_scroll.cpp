@@ -12,7 +12,7 @@ void Scene::ValidateScrollTree(const Node &node) const
          !node.children.empty() || node.style.width <= 0 || !node.slider_part.empty())) {
         throw std::invalid_argument("Scroll part requires a direct leaf Visual with a width");
     }
-    for (const auto &binding : node.bindings) {
+    for (const auto &binding : node.descriptor->bindings) {
         if (binding.target == DslProperty::ScrollPart) {
             throw std::invalid_argument("Scroll part identity cannot be bound");
         }

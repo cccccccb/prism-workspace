@@ -9,7 +9,7 @@ namespace prism::runtime {
 namespace {
 template <typename Node> bool DynamicProperty(const Node &node, DslProperty id)
 {
-    for (const auto &binding : node.bindings) {
+    for (const auto &binding : node.descriptor->bindings) {
         if (binding.target == id) {
             return true;
         }

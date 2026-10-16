@@ -440,7 +440,7 @@ bool Scene::CommitRegions(PreparedRegionTransaction &prepared, const BindingValu
             if (!node) {
                 continue;
             }
-            for (const auto &binding : node->bindings) {
+            for (const auto &binding : node->descriptor->bindings) {
                 next_bindings[binding.name].push_back({node, binding.target});
             }
             if (!node->region.empty() && !next_regions.emplace(node->region, node).second) {

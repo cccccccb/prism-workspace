@@ -92,7 +92,7 @@ void Scene::ValidateChoiceTree(const Node &node) const
             !node.action.empty()) {
             throw std::invalid_argument("Choice option requires a group and a stable literal key");
         }
-        for (const auto &binding : node.bindings) {
+        for (const auto &binding : node.descriptor->bindings) {
             if (binding.target == DslProperty::OptionKey || binding.target == DslProperty::Action) {
                 throw std::invalid_argument("Choice identity/action cannot be bound on an option");
             }

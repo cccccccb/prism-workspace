@@ -473,6 +473,28 @@ void CheckPreparedImageRefresh()
     assert(scene.Bounds({6, 1}).height == 50);
 }
 
+void CheckFrozenRegionBindings()
+{
+    Scene scene(Layout(), Shape);
+    assert(scene.SetViewport({300, 200}));
+    Build(scene);
+    RegionUpdate update{"first", Action("new")};
+    update.content.bindings.push_back({"width", DslProperty::Width});
+    auto prepared = scene.PrepareRegions(std::span(&update, 1), {});
+    update.content.bindings.front().name = "caller-changed";
+    update.content.properties.clear();
+    assert(prepared->PrepareLayout({{"width", 41.0}}));
+    // Candidate projection remains private until commit, even with shared metadata.
+    assert(scene.ActionAt({10, 40}) == "old-first");
+    assert(scene.CommitRegions(*prepared, {{"width", 41.0}}));
+    Build(scene);
+    assert(scene.Bounds(ActionId(scene, "new")).width == 41);
+    assert(scene.SetBinding("width", 53.0));
+    Build(scene);
+    assert(scene.Bounds(ActionId(scene, "new")).width == 53);
+    assert(!scene.SetBinding("caller-changed", 60.0));
+}
+
 void CheckPreparationBudgetAndLifetime()
 {
     const RegionUpdate update{"first", Action("new")};
@@ -553,6 +575,7 @@ int main()
     CheckLayoutPreparationDoesNotAuthorizeCommit();
     CheckPreparedLayoutReuse();
     CheckPreparedImageRefresh();
+    CheckFrozenRegionBindings();
     CheckPreparationBudgetAndLifetime();
     CheckCombinedLimits();
 }

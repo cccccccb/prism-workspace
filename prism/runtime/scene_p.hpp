@@ -11,14 +11,25 @@
 #include <set>
 
 namespace prism::runtime {
+// Authored metadata is frozen when a node is constructed. Region candidates
+// share it; runtime values and theme-resolved state remain separate.
+struct NodeDescriptor {
+    std::vector<PropertyBinding> bindings;
+    std::vector<TransitionSpec> transitions;
+    std::vector<StateRule> state_rules;
+    std::uint64_t allowed_properties{UINT64_MAX};
+    std::shared_ptr<const NodePropertyContract> property_contract;
+    std::shared_ptr<const ComponentModelContract> model_contract;
+    std::shared_ptr<const ComponentTrace> component_trace;
+    std::optional<ComponentNodeOrigin> origin;
+};
+
 struct Scene::NodeValues {
+    std::shared_ptr<const NodeDescriptor> descriptor;
     contracts::NodeId id{};
     Kind kind{Kind::Box};
     std::string region;
     bool region_mounted{false};
-    std::vector<PropertyBinding> bindings;
-    std::vector<TransitionSpec> transitions;
-    std::vector<StateRule> state_rules;
     std::optional<GestureSpec> gesture;
     std::vector<StateRule> resolved_state_rules;
     std::vector<PropertyAssignment> state_values;
@@ -37,11 +48,6 @@ struct Scene::NodeValues {
     std::map<DslProperty, PropertyValue> properties;
     std::set<DslProperty> explicit_properties;
     std::vector<ThemeRef> theme_refs;
-    std::uint64_t allowed_properties{UINT64_MAX};
-    std::shared_ptr<const NodePropertyContract> property_contract;
-    std::shared_ptr<const ComponentModelContract> model_contract;
-    std::shared_ptr<const ComponentTrace> component_trace;
-    std::optional<ComponentNodeOrigin> origin;
     TextBuffer editor;
     std::vector<std::pair<std::size_t, contracts::LogicalRect>> text_cells;
     std::string text;
