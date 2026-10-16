@@ -68,6 +68,11 @@ struct PaintContentPool::Impl {
     }
 };
 
+const PaintCommandView *PaintContent::PreparedView() const noexcept
+{
+    return prepared_owner_ == this ? prepared_.get() : nullptr;
+}
+
 bool PaintInstance::operator==(const PaintInstance &other) const noexcept
 {
     if (scopes != other.scopes) {
@@ -109,8 +114,6 @@ std::shared_ptr<const PaintContent> PaintContentPool::Publish(PaintContentId id,
     if (local_ink && !paint_detail::ValidInk(*local_ink)) {
         throw std::invalid_argument("Paint content has invalid local ink");
     }
-    const PaintCommandView view(commands);
-    ValidatePaintCommands(view);
 
     if (old && old->revision == std::numeric_limits<std::uint64_t>::max()) {
         throw std::overflow_error("Paint content revision exhausted");
@@ -121,7 +124,11 @@ std::shared_ptr<const PaintContent> PaintContentPool::Publish(PaintContentId id,
     next->revision = old ? old->revision + 1 : 1;
     next->local_ink = local_ink;
     next->commands = std::move(commands);
-    CollectResources(*next, view);
+    auto view = std::make_shared<const PaintCommandView>(next->commands);
+    ValidatePaintCommands(*view);
+    CollectResources(*next, *view);
+    next->prepared_ = std::move(view);
+    next->prepared_owner_ = next.get();
 
     entry->second = next;
     return next;

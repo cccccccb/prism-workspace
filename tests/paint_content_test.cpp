@@ -324,6 +324,37 @@ void ExpandedBudgets()
         [&] { PaintCommandView(Frame(std::vector<DrawCommand>(50000, PaintInstance{pair, {}}))); });
 }
 
+void PublishedPreparation()
+{
+    PaintContentPool pool;
+    const auto leaf = pool.Publish(pool.Reserve(), {Fill()});
+    assert(leaf->PreparedView());
+    const auto parent = pool.Publish(pool.Reserve(), {PaintInstance{leaf, {PushOpacity{0.5}}}});
+    assert(parent->PreparedView()->InstanceDepth() == 1);
+    assert(parent->PreparedView()->ScopeDepth() == 1);
+    const auto list = Frame({PaintInstance{parent, {PushClipRect{{0, 0, 10, 10}}}}});
+    ValidateDisplayList(list);
+    assert(SamePaintCommands(list.commands, list.commands));
+    auto copied = std::make_shared<PaintContent>(*parent);
+    assert(!copied->PreparedView());
+    copied->commands = {PopOpacity{}};
+    Rejects([&] { ValidateDisplayList(Frame({PaintInstance{copied, {}}})); });
+    auto invalid_scopes = Frame({PaintInstance{parent, {PushOpacity{2}}}});
+    Rejects([&] { ValidateDisplayList(invalid_scopes); });
+
+    const auto large = pool.Publish(pool.Reserve(), std::vector<DrawCommand>(1000, Fill()));
+    ValidateDisplayList(Frame(std::vector<DrawCommand>(100, PaintInstance{large, {}})));
+    Rejects([&] {
+        ValidateDisplayList(Frame(std::vector<DrawCommand>(101, PaintInstance{large, {}})));
+    });
+    std::shared_ptr<const PaintContent> deep = leaf;
+    for (int i = 0; i < 256; ++i) {
+        deep = pool.Publish(pool.Reserve(), {PaintInstance{deep, {PushOpacity{1}}}});
+    }
+    ValidateDisplayList(Frame({PaintInstance{deep, {}}}));
+    Rejects([&] { pool.Publish(pool.Reserve(), {PaintInstance{deep, {PushOpacity{1}}}}); });
+}
+
 void NumericAndNamespaceBounds()
 {
     PaintContentPool pool;
@@ -368,5 +399,6 @@ int main()
     IndependentDepthBudgets();
     ExpandedBudgets();
     NumericAndNamespaceBounds();
+    PublishedPreparation();
     std::cout << "paint_content_test: identity, lifetime, order, resources and bounds passed\n";
 }

@@ -1,9 +1,11 @@
 #include "prism/contracts/display_list_validation.hpp"
 #include "prism/contracts/paint_content.hpp"
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <stdexcept>
 #include <string>
+#include <unordered_map>
 #include <variant>
 #include <vector>
 
@@ -43,9 +45,23 @@ void ValidatePaintCommands(const PaintCommandView &view)
 {
     const auto expanded = view.Commands();
 
+    // Expansion already checked aggregate depth/size and local scope balance.
+    // Published child values were numerically validated before publication.
+    std::unordered_map<std::size_t, std::size_t> prepared;
+    for (const auto &range : view.Instances()) {
+        if (range.content_begin < range.content_end && range.instance->content->PreparedView()) {
+            auto &end = prepared[range.content_begin];
+            end = std::max(end, range.content_end);
+        }
+    }
+
     enum class Scope { Clip, Transform, Opacity };
     std::vector<Scope> stack;
     for (std::size_t index = 0; index < expanded.size(); ++index) {
+        if (const auto found = prepared.find(index); found != prepared.end()) {
+            index = found->second - 1;
+            continue;
+        }
         const auto &command = *expanded[index];
         if (const auto *rect = std::get_if<FillRect>(&command)) {
             Check(ValidRect(rect->bounds), index, "invalid rectangle bounds");

@@ -9,6 +9,8 @@
 
 namespace prism::contracts {
 
+class PaintCommandView;
+
 // Published through shared_ptr<const>. Identity belongs to one producer pool;
 // revision changes only when actual commands, child identities/revisions,
 // instance scopes or the declared local ink change. Published values and their
@@ -23,6 +25,15 @@ struct PaintContent {
     std::vector<DrawCommand> commands;
     std::vector<ResourceId> images;
     std::vector<ResourceId> fonts;
+
+    // Only pool-published immutable objects have trusted preparation. A value
+    // copy must not inherit preparation borrowing the original command storage.
+    const PaintCommandView *PreparedView() const noexcept;
+
+private:
+    friend class PaintContentPool;
+    const PaintContent *prepared_owner_{};
+    std::shared_ptr<const PaintCommandView> prepared_;
 };
 
 class PaintContentPool {
@@ -74,6 +85,8 @@ public:
     // One record per occurrence in preorder, including empty/shared content.
     // Record indices and storage remain stable for this view, including moves.
     std::span<const PaintInstanceRange> Instances() const noexcept;
+    std::size_t InstanceDepth() const noexcept;
+    std::size_t ScopeDepth() const noexcept;
 
 private:
     struct Impl;

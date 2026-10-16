@@ -1,5 +1,6 @@
 #include "paint_content_p.hpp"
 #include "prism/contracts/paint_content.hpp"
+#include <algorithm>
 #include <deque>
 #include <stdexcept>
 #include <unordered_set>
@@ -66,6 +67,31 @@ struct PaintCommandView::Impl {
     std::vector<PaintInstanceRange> ranges;
     std::unordered_set<const PaintContent *> active;
     std::size_t instances{};
+    std::size_t instance_depth_max{};
+    std::size_t scope_depth_max{};
+
+    void Prepared(const PaintCommandView &view, std::size_t instance_depth, std::size_t scope_depth)
+    {
+        if (view.InstanceDepth() + instance_depth > paint_detail::InstanceDepthLimit ||
+            view.ScopeDepth() + scope_depth > paint_detail::ScopeDepthLimit ||
+            view.Instances().size() > paint_detail::CommandLimit - instances ||
+            view.Commands().size() > paint_detail::CommandLimit - commands.size()) {
+            throw std::invalid_argument("Composed paint content exceeds expansion budgets");
+        }
+
+        instance_depth_max = std::max(instance_depth_max, instance_depth + view.InstanceDepth());
+        scope_depth_max = std::max(scope_depth_max, scope_depth + view.ScopeDepth());
+        instances += view.Instances().size();
+        const auto offset = commands.size();
+        commands.insert(commands.end(), view.Commands().begin(), view.Commands().end());
+        for (auto range : view.Instances()) {
+            range.begin += offset;
+            range.content_begin += offset;
+            range.content_end += offset;
+            range.end += offset;
+            ranges.push_back(range);
+        }
+    }
 
     void Append(const DrawCommand &command)
     {
@@ -110,7 +136,11 @@ struct PaintCommandView::Impl {
             Own(std::visit(ScopeCommand{}, scope));
         }
         ranges[index].content_begin = commands.size();
-        Range(content->commands, instance_depth + 1, scope_depth + instance.scopes.size());
+        if (const auto *prepared = content->PreparedView()) {
+            Prepared(*prepared, instance_depth + 1, scope_depth + instance.scopes.size());
+        } else {
+            Range(content->commands, instance_depth + 1, scope_depth + instance.scopes.size());
+        }
         ranges[index].content_end = commands.size();
         for (auto scope = instance.scopes.rbegin(); scope != instance.scopes.rend(); ++scope) {
             Own(CloseScope(*scope));
@@ -126,6 +156,8 @@ struct PaintCommandView::Impl {
         if (input.size() > paint_detail::CommandLimit) {
             throw std::invalid_argument("Paint local command limit is 100000");
         }
+        instance_depth_max = std::max(instance_depth_max, instance_depth);
+        scope_depth_max = std::max(scope_depth_max, scope_depth);
         std::vector<ScopeKind> scopes;
         for (const auto &command : input) {
             if (const auto *instance = std::get_if<PaintInstance>(&command)) {
@@ -137,6 +169,7 @@ struct PaintCommandView::Impl {
                     throw std::invalid_argument("Paint graphics scope depth exceeds 256");
                 }
                 scopes.push_back(*kind);
+                scope_depth_max = std::max(scope_depth_max, scope_depth + scopes.size());
             } else if (const auto kind = PopKind(command)) {
                 if (scopes.empty() || scopes.back() != *kind) {
                     throw std::invalid_argument("Paint local scope pop does not match its push");
@@ -179,8 +212,31 @@ std::span<const PaintInstanceRange> PaintCommandView::Instances() const noexcept
                  : std::span<const PaintInstanceRange>{};
 }
 
+std::size_t PaintCommandView::InstanceDepth() const noexcept
+{
+    return impl_ ? impl_->instance_depth_max : 0;
+}
+
+std::size_t PaintCommandView::ScopeDepth() const noexcept
+{
+    return impl_ ? impl_->scope_depth_max : 0;
+}
+
 bool SamePaintCommands(std::span<const DrawCommand> lhs, std::span<const DrawCommand> rhs)
 {
+    if (lhs.size() == 1 && rhs.size() == 1) {
+        const auto *a = std::get_if<PaintInstance>(&lhs.front());
+        const auto *b = std::get_if<PaintInstance>(&rhs.front());
+        if (a && b && a->content && a->content == b->content && a->scopes == b->scopes) {
+            const auto *view = a->content->PreparedView();
+            if (view && view->InstanceDepth() < paint_detail::InstanceDepthLimit &&
+                view->Instances().size() < paint_detail::CommandLimit &&
+                a->scopes.size() <= paint_detail::ScopeDepthLimit - view->ScopeDepth() &&
+                a->scopes.size() * 2 <= paint_detail::CommandLimit - view->Commands().size()) {
+                return true;
+            }
+        }
+    }
     const PaintCommandView left(lhs);
     const PaintCommandView right(rhs);
     const auto a = left.Commands();
