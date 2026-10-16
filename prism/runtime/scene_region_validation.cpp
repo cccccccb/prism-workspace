@@ -131,15 +131,26 @@ bool PreparedRegionTransaction::AdvanceValidation(Scene &owner, std::size_t max_
                 if (!validation.list || !validation.list->window) {
                     throw std::invalid_argument("Candidate display list is unavailable");
                 }
+                validation.expansion =
+                    std::make_unique<contracts::PaintExpansionWork>(validation.list->commands);
                 validation.phase = Phase::Expand;
                 break;
-            case Phase::Expand:
+            case Phase::Expand: {
+                const auto before = validation.expansion->CompletedWork();
+                const bool ready = validation.expansion->Advance(max_work, deadline);
+                const auto used = validation.expansion->CompletedWork() - before;
+                completed_work_ += used;
+                max_work -= used;
+                if (!ready) {
+                    return false;
+                }
                 validation.commands =
-                    std::make_unique<contracts::PaintCommandView>(*validation.list);
+                    std::make_unique<contracts::PaintCommandView>(validation.expansion->Take());
                 validation.numeric =
                     std::make_unique<contracts::PaintValidationWork>(*validation.commands);
                 validation.phase = Phase::Commands;
-                break;
+                continue;
+            }
             case Phase::Commands: {
                 const auto before = validation.numeric->CompletedWork();
                 const bool ready = validation.numeric->Advance(max_work, deadline);

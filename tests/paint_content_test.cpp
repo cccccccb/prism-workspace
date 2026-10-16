@@ -388,6 +388,77 @@ void NumericAndNamespaceBounds()
     assert(ink->local_ink && ink->revision == 2);
 }
 
+void BudgetedExpansion()
+{
+    PaintContentPool pool;
+    const auto leaf = pool.Publish(pool.Reserve(), std::vector<DrawCommand>(1000, Fill()));
+    const auto parent = pool.Publish(pool.Reserve(), {PaintInstance{leaf, {PushOpacity{0.5}}}});
+    const auto raw = Manual(1, {PushClipRect{{0, 0, 20, 20}}, PaintInstance{parent, {}}, PopClip{},
+                                PaintInstance{leaf, {}}});
+    const auto frame =
+        Frame({PaintInstance{raw, {PushOpacity{0.8}}}, PaintInstance{parent, {}}, Fill(99)});
+    const PaintCommandView synchronous(frame);
+    PaintExpansionWork work(frame.commands);
+    const auto forever = std::chrono::steady_clock::time_point::max();
+    Rejects<std::logic_error>([&] { (void)work.Take(); });
+    std::size_t turns{};
+    while (!work.Ready()) {
+        const auto before = work.CompletedWork();
+        assert(!work.Advance(0, forever));
+        assert(!work.Advance(1, std::chrono::steady_clock::now()));
+        assert(work.CompletedWork() == before);
+        work.Advance(1, forever);
+        assert(work.CompletedWork() == before + 1);
+        assert(++turns < 4000);
+    }
+    // Already published children must also yield while copying their command
+    // references and nested occurrence ranges, rather than hiding a bulk step.
+    assert(turns > synchronous.Commands().size());
+    assert(work.Advance(0, forever));
+    auto result = work.Take();
+    assert(!work.Ready());
+    Rejects<std::logic_error>([&] { (void)work.Take(); });
+    Rejects<std::logic_error>([&] { work.Advance(1, forever); });
+    assert(result.Commands().size() == synchronous.Commands().size());
+    assert(result.Instances().size() == synchronous.Instances().size());
+    assert(result.InstanceDepth() == synchronous.InstanceDepth());
+    assert(result.ScopeDepth() == synchronous.ScopeDepth());
+    for (std::size_t i = 0; i < result.Commands().size(); ++i) {
+        assert(*result.Commands()[i] == *synchronous.Commands()[i]);
+    }
+    for (std::size_t i = 0; i < result.Instances().size(); ++i) {
+        const auto &expected = synchronous.Instances()[i];
+        CheckRange(result.Instances()[i], expected.instance, expected.begin, expected.content_begin,
+                   expected.content_end, expected.end);
+    }
+    ValidatePaintCommands(result);
+
+    const auto invalid = Frame({Fill(), PushOpacity{1}, PopClip{}});
+    PaintExpansionWork failed(invalid.commands);
+    assert(!failed.Advance(2, forever));
+    Rejects([&] { failed.Advance(1, forever); });
+    assert(!failed.Ready());
+    Rejects<std::logic_error>([&] { failed.Advance(1, forever); });
+    Rejects<std::logic_error>([&] { (void)failed.Take(); });
+    for (std::size_t budget : {1, 2, 3, 10, 100, 1001}) {
+        PaintExpansionWork cancelled(frame.commands);
+        assert(!cancelled.Advance(budget, forever));
+    }
+    PaintExpansionWork restarted(frame.commands);
+    assert(restarted.Advance(10000, forever));
+    assert(restarted.Take().Commands().size() == synchronous.Commands().size());
+
+    const auto empty = Frame({});
+    PaintExpansionWork blank(empty.commands);
+    assert(blank.Advance(1, forever) && blank.Take().Commands().empty());
+    auto cycle = Manual(2, {});
+    cycle->commands = {PaintInstance{cycle, {}}};
+    const auto cyclic = Frame({PaintInstance{cycle, {}}});
+    PaintExpansionWork rejected(cyclic.commands);
+    Rejects([&] { rejected.Advance(20, forever); });
+    cycle->commands.clear();
+}
+
 void BudgetedValidation()
 {
     DrawGlyphRun run;
@@ -456,6 +527,7 @@ int main()
     ExpandedBudgets();
     NumericAndNamespaceBounds();
     PublishedPreparation();
+    BudgetedExpansion();
     BudgetedValidation();
     std::cout << "paint_content_test: identity, lifetime, order, resources and bounds passed\n";
 }

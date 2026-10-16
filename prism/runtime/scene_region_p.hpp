@@ -52,6 +52,7 @@ struct PreparedRegionTransaction::PublicationValidation {
     bool viewport_valid{};
     std::uint64_t candidate_revision{};
     std::optional<contracts::DisplayList> list;
+    std::unique_ptr<contracts::PaintExpansionWork> expansion;
     std::unique_ptr<contracts::PaintCommandView> commands;
     std::unique_ptr<contracts::PaintValidationWork> numeric;
 };

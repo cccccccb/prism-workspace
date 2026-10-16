@@ -1,6 +1,7 @@
 #pragma once
 
 #include "prism/contracts/display_list.hpp"
+#include <chrono>
 #include <cstddef>
 #include <memory>
 #include <optional>
@@ -89,8 +90,24 @@ public:
     std::size_t ScopeDepth() const noexcept;
 
 private:
+    friend class PaintExpansionWork;
+    PaintCommandView();
     struct Impl;
     std::unique_ptr<Impl> impl_;
+};
+
+// Borrows an immutable graph until completion/cancellation. No partial view is
+// exposed. One work unit processes a command, scope, instance range or boundary.
+class PaintExpansionWork {
+public:
+    explicit PaintExpansionWork(std::span<const DrawCommand> commands);
+    bool Advance(std::size_t max_work, std::chrono::steady_clock::time_point deadline);
+    bool Ready() const noexcept;
+    std::size_t CompletedWork() const noexcept;
+    PaintCommandView Take();
+
+private:
+    PaintCommandView view_;
 };
 
 // Pixel-content equality across independent producer namespaces. Identities,
