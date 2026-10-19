@@ -844,15 +844,20 @@ void CheckProjectionDoesNotRetainOwnerCallback()
 
 void CheckBindingOnlyCandidate()
 {
-    Scene scene(ParseBlueprint(R"(
-        Column {
-            Box(region:"retained", width:$width, height:30) { Text($label) }
-            Box(region:"unchanged", width:40, height:20)
-        }
-    )"),
-                RejectShape);
+    auto blueprint = Box(300, 200);
+    auto retained_box = Box(50, 30);
+    retained_box.region = "retained";
+    retained_box.bindings = {{"width", DslProperty::Width}};
+    Blueprint label;
+    label.kind = Kind::Text;
+    label.bindings = {{"label", DslProperty::Text}};
+    retained_box.children.push_back(std::move(label));
+    auto unchanged_box = Box(40, 20);
+    unchanged_box.region = "unchanged";
+    blueprint.children = {std::move(retained_box), std::move(unchanged_box)};
+    Scene scene(std::move(blueprint), RejectShape);
     scene.SetViewport({300, 200});
-    assert(scene.SetBinding("width", 50.0));
+    assert(!scene.SetBinding("width", 50.0));
     assert(scene.SetBinding("label", std::string("before")));
     Build(scene);
     const auto root = scene.RootId();
