@@ -166,12 +166,15 @@ void CheckFileUpdatesKeepNativeDialogAndInvalidateOldEpoch()
     assert(!f.Scene().HandleInput(click, layout).activation);
 
     auto view = FileView();
-    view.status = "Status changed without semantic refresh";
+    view.status = "Status changed through private preparation";
     assert(f.app.UpdateOwnerFileTask(task, view));
     auto next = f.Current();
     assert(next->popup_surface_frame && f.app.impl_->popup_configuration &&
            f.app.impl_->popup_configuration->identity == candidate);
-    assert(f.Scene().OwnerModalEpoch() == input_epoch);
+    assert(f.Scene().OwnerModalEpoch() > input_epoch);
+    assert(f.Scene().NativeSurfaceToken() == native_token);
+    assert(f.app.ActiveOwnerTask()->phase == runtime::TaskPhase::Preparing);
+    const auto refreshed_epoch = f.Scene().OwnerModalEpoch();
 
     view.loading = true;
     assert(f.app.UpdateOwnerFileTask(task, view));
@@ -180,7 +183,7 @@ void CheckFileUpdatesKeepNativeDialogAndInvalidateOldEpoch()
            f.app.impl_->popup_configuration->identity == candidate);
     assert(f.app.ActiveOwnerTask()->identity == task &&
            f.Scene().NativeSurfaceToken() == native_token &&
-           f.Scene().OwnerModalEpoch() != input_epoch);
+           f.Scene().OwnerModalEpoch() > refreshed_epoch);
     assert(next->popup_surface_excluded == submitted.identity);
     assert(!f.Scene().HasPopupSurfaceAdoption() && f.Scene().HasPopupSurfacePresentation());
     assert(sdk::SameChildSurfaceIntent(*request, *next->popup_surface_request));
