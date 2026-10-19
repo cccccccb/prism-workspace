@@ -294,6 +294,31 @@ contracts::NodeId Action(const Fixture &fixture, std::string_view action)
     return {};
 }
 
+void RepeatedViewRetainsTextProjection()
+{
+    Fixture f;
+    const auto view = View();
+    const auto identity = f.Begin(view);
+    f.Ready(identity);
+    const auto projected =
+        f.app.impl_->owner_task_bindings.at("__prism_task_file_selected_caption");
+    assert(std::get<std::string>(projected) != view.selected_caption);
+    const auto revision = f.Scene().TransactionRevision();
+    const auto pixels = f.Scene().PixelsRevision();
+    assert(f.app.UpdateOwnerFileTask(identity, view));
+    assert(f.Scene().TransactionRevision() == revision);
+    assert(f.Scene().PixelsRevision() == pixels);
+    assert(f.app.impl_->owner_task_bindings.at("__prism_task_file_selected_caption") == projected);
+
+    f.Resize(320, 240);
+    f.Ready(identity);
+    const auto resized = f.app.impl_->owner_task_bindings.at("__prism_task_file_selected_caption");
+    assert(resized != projected);
+    assert(f.app.UpdateOwnerFileTask(identity, view));
+    assert(f.app.impl_->owner_task_bindings.at("__prism_task_file_selected_caption") == resized);
+    assert(f.app.CancelOwnerTask(identity));
+}
+
 void BusyControlsMatchProvider()
 {
     constexpr std::array sizes{contracts::LogicalSize{640, 420}, contracts::LogicalSize{320, 240}};
@@ -468,6 +493,7 @@ int main()
     RefreshRejectsOldRows();
     TextEchoAndFullName();
     CapabilityAndConfirmationGuard();
+    RepeatedViewRetainsTextProjection();
     BusyControlsMatchProvider();
     SupportedResizePreservesOverwrite();
     UndersizedResizeFailsOnce();

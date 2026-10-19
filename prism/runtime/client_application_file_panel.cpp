@@ -64,6 +64,18 @@ std::string WrappedText(std::string_view text, const runtime::TextLayoutInfo &la
     return wrapped;
 }
 
+void RetainProjectedText(runtime::BindingValues &next, const runtime::BindingValues &current,
+                         std::string_view key, const std::string &before, const std::string &after)
+{
+    if (before != after) {
+        return;
+    }
+    const auto found = current.find(std::string(key));
+    if (found != current.end()) {
+        next.insert_or_assign(found->first, found->second);
+    }
+}
+
 bool SemanticChange(const runtime::OwnerFilePanelView &before,
                     const runtime::OwnerFilePanelView &after)
 {
@@ -359,6 +371,15 @@ bool ClientApplication::UpdateOwnerFileTask(runtime::TaskIdentity identity,
 
     auto values = runtime::OwnerFilePanelBindings(*app.owner_file_kind, view);
     const auto refresh = SemanticChange(*app.owner_file_view, view);
+    // Keep the last projection until the current geometry has been measured.
+    // Replacing unchanged wrapped text with its raw source dirties layout twice.
+    // UpdateOwnerFilePanelText still validates and rewraps after any size change.
+    RetainProjectedText(values, app.owner_task_bindings, "__prism_task_file_title",
+                        app.owner_file_view->title, view.title);
+    RetainProjectedText(values, app.owner_task_bindings, "__prism_task_file_status",
+                        app.owner_file_view->status, view.status);
+    RetainProjectedText(values, app.owner_task_bindings, "__prism_task_file_selected_caption",
+                        app.owner_file_view->selected_caption, view.selected_caption);
     app.owner_file_view = view;
     app.owner_task_bindings = std::move(values);
     for (const auto &[key, value] : app.owner_task_bindings) {
