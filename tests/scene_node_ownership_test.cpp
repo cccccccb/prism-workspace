@@ -309,7 +309,9 @@ void CheckBudgetedCandidateLayout()
         assert(scene.Bounds(retained) == bounds && !scene.RegionId("payload"));
         assert(++turns < 1000);
     }
-    assert(phases.size() == 3 && !prepared->LayoutPending());
+    const std::set expected{Phase::Bindings, Phase::Reconcile, Phase::Styles, Phase::Prepare,
+                            Phase::Capture,  Phase::Compute,   Phase::Apply};
+    assert(phases == expected && !prepared->LayoutPending());
     assert(prepared->candidate_->Bounds(retained) == bounds);
     assert(!prepared->candidate_->shaper_);
     assert(prism::tests::CommitRegionsForTest(scene, *prepared, {}));
@@ -360,7 +362,10 @@ void CheckExplicitPublicationValidation()
         assert(scene.TransactionRevision() == revision && !scene.RegionId("payload"));
         assert(++turns < 100000);
     }
-    assert(phases.size() == 9 && prepared->ValidationReady(scene, {}));
+    const std::set expected{Phase::Capture, Phase::Bindings, Phase::Viewport,     Phase::Build,
+                            Phase::Expand,  Phase::Commands, Phase::Metrics,      Phase::Effects,
+                            Phase::Input,   Phase::Retained, Phase::Replacements, Phase::Slots};
+    assert(phases == expected && prepared->ValidationReady(scene, {}));
     const auto &plan = *prepared->publication_validation_;
     assert(!plan.added.empty() && !plan.removed.empty() && plan.replacements.size() == 1);
     for (const auto &[live, projected] : plan.pairs) {
