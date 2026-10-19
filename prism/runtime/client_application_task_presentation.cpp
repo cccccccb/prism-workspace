@@ -60,8 +60,9 @@ void ClientApplication::Impl::InvalidateOwnerTaskPresentation(
 void ClientApplication::Impl::CaptureOwnerTaskPresentation(runtime::FramePacket &packet)
 {
     const auto state = owner_task_presentation.Current();
-    if (!state || state->phase == runtime::TaskPresentationPhase::Closed || !scene ||
-        state->identity.ui != installed_ui || packet.ui != installed_ui || !packet.input_snapshot ||
+    if (pending_owner_task || !state || state->phase == runtime::TaskPresentationPhase::Closed ||
+        !scene || state->identity.ui != installed_ui || packet.ui != installed_ui ||
+        !packet.input_snapshot ||
         packet.input_snapshot->owner_modal_epoch != scene->OwnerModalEpoch()) {
         return;
     }
@@ -92,6 +93,10 @@ void ClientApplication::Impl::CaptureOwnerTaskPresentation(runtime::FramePacket 
 
 void ClientApplication::Impl::AdoptOwnerTaskPresentation(const runtime::FramePacket &packet)
 {
+    if (pending_owner_task) {
+        return;
+    }
+
     if (!packet.task_presentation || !packet.input_snapshot || !scene || closed || failed ||
         owner_tasks_retired || packet.ui != installed_ui ||
         packet.task_presentation->identity.ui != installed_ui ||

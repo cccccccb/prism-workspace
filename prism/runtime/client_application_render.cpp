@@ -188,8 +188,7 @@ void ClientApplication::Impl::HandleWindowEvent(
         }
         scene->SetViewport(configure->metrics.logical_size);
         ReconcileOwnerTask();
-        UpdateOwnerConfirmationText();
-        UpdateOwnerFilePanelText();
+        UpdateOwnerTaskProjection();
         UpdateOwnerFeedbackText();
         queued_frame.reset();
         return;

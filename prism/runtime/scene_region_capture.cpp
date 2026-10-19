@@ -35,16 +35,21 @@ bool PreparedRegionTransaction::AdvanceValidationCapture(Scene &owner)
             live->Content().image == projected->Content().image &&
             (live->Content().intrinsic_size != projected->Content().intrinsic_size ||
              live->Content().image_ready != projected->Content().image_ready);
+        const bool retain_scroll = std::find(projected_scroll_.begin(), projected_scroll_.end(),
+                                             live->id) != projected_scroll_.end();
         if (live->runtime.popup_token != projected->runtime.popup_token ||
             live->runtime.popup_anchor != projected->runtime.popup_anchor ||
-            live->layout.scroll_offset != projected->layout.scroll_offset || image_changed) {
+            (!retain_scroll && live->layout.scroll_offset != projected->layout.scroll_offset) ||
+            image_changed) {
             candidate_->Invalidate(Dirty::Layout | Dirty::Paint);
             candidate_->hit_geometry_dirty_ = true;
             candidate_->input_dirty_ = true;
             auto *editable = candidate_->EditNode(projected->id);
             editable->runtime.popup_token = live->runtime.popup_token;
             editable->runtime.popup_anchor = live->runtime.popup_anchor;
-            editable->layout.scroll_offset = live->layout.scroll_offset;
+            if (!retain_scroll) {
+                editable->layout.scroll_offset = live->layout.scroll_offset;
+            }
             if (image_changed) {
                 editable->EditContent().intrinsic_size = live->Content().intrinsic_size;
                 editable->EditContent().image_ready = live->Content().image_ready;

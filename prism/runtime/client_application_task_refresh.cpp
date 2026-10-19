@@ -1,47 +1,45 @@
 #include "client_application_p.hpp"
 
 namespace prism::sdk {
+bool ClientApplication::Impl::RefreshOwnerTaskScope(runtime::TaskIdentity identity)
+{
+    if (!owner_task_scope || owner_task_scope->identity != identity ||
+        owner_task_scope->ui != installed_ui) {
+        return false;
+    }
+    const auto token = scene->RefreshOwnerModal(owner_task_scope->token);
+    if (!token) {
+        return false;
+    }
+    owner_task_scope->token = *token;
+    return owner_task_presentation.Reproject(owner_task_scope->presentation, *token,
+                                             scene->OwnerModalEpoch(), owner_task_scope->root);
+}
+
 bool ClientApplication::RefreshOwnerTask(runtime::TaskIdentity identity)
 {
     auto &app = *impl_;
     app.ReconcileOwnerTask();
     const auto active = ActiveOwnerTask();
-    if (app.closed || app.failed || !active || active->identity != identity ||
-        !app.owner_task_scope || app.owner_task_scope->identity != identity || !app.scene ||
-        app.owner_task_scope->ui != app.installed_ui) {
+    if (app.closed || app.failed || !active || active->identity != identity || !app.scene) {
         return false;
+    }
+    if (app.owner_confirmation || app.owner_file_view) {
+        app.pending_owner_task.reset();
+        app.UpdateOwnerTaskProjection();
+        return app.pending_owner_task.has_value();
     }
 
     app.scene->ResolveLayout();
-    const auto token = app.scene->RefreshOwnerModal(app.owner_task_scope->token);
-    if (!token) {
+    if (!app.RefreshOwnerTaskScope(identity)) {
         app.owner_tasks->Fail(identity, {runtime::TaskFailureCode::PreparationFailed,
                                          "Task input projection could not be refreshed"});
         app.RevokeOwnerTaskScope();
         app.PublishOwnerTaskChange();
         return false;
     }
-    app.owner_task_scope->token = *token;
-    if (!app.owner_task_presentation.Reproject(app.owner_task_scope->presentation, *token,
-                                               app.scene->OwnerModalEpoch(),
-                                               app.owner_task_scope->root)) {
-        app.owner_tasks->Fail(identity, {runtime::TaskFailureCode::PreparationFailed,
-                                         "Task presentation projection could not be refreshed"});
-        app.RevokeOwnerTaskScope();
-        app.PublishOwnerTaskChange();
-        return false;
-    }
     app.owner_tasks->Reprepare(identity);
-
-    try {
-        app.PublishOwnerTaskChange();
-    } catch (...) {
-        if (app.owner_tasks->Cancel(identity, runtime::TaskCancelReason::ScopeUnavailable) &&
-            app.owner_task_scope && app.owner_task_scope->identity == identity) {
-            app.RevokeOwnerTaskScope();
-        }
-        throw;
-    }
+    app.PublishOwnerTaskChange();
     return app.owner_task_scope && app.owner_task_scope->identity == identity;
 }
 } // namespace prism::sdk

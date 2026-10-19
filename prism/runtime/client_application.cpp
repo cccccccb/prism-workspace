@@ -269,13 +269,14 @@ bool ClientApplication::Pump(int timeout_ms, std::span<pollfd> wake_fds)
             return false;
         }
         app.AdvanceAnimationDeadline();
+        app.AdvanceOwnerTask();
         app.AdvanceOwnerFeedback();
         app.ReconcileOwnerFeedback();
         app.ReconcileTooltip();
         app.PublishFramePacket();
         app.AdvanceSceneRetirement();
-        if (app.ui_work_turn_started || app.pending_feedback || app.owner_feedback_result ||
-            app.owner_feedback_action) {
+        if (app.ui_work_turn_started || app.pending_owner_task || app.pending_feedback ||
+            app.owner_feedback_result || app.owner_feedback_action) {
             timeout_ms = 0;
         }
 
@@ -383,8 +384,7 @@ bool ClientApplication::ApplyTheme(const contracts::ThemeSnapshot &theme, std::s
         }
         if (app.scene) {
             app.ReconcileOwnerTask();
-            app.UpdateOwnerConfirmationText();
-            app.UpdateOwnerFilePanelText();
+            app.UpdateOwnerTaskProjection();
             app.UpdateOwnerFeedbackText();
             // A resolved no-op can still change the accepted theme identity
             // while an older visual candidate is waiting for submission.

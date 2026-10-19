@@ -167,10 +167,17 @@ struct ClientApplication::Impl {
                              runtime::UiLoadId ui);
     void RetireOwnerTasks(runtime::TaskCancelReason reason);
     void PublishOwnerTaskChange();
-    void UpdateOwnerConfirmationText();
+    struct PendingOwnerTask;
+    std::optional<runtime::TaskIdentity> QueueOwnerTask();
+    void UpdateOwnerTaskProjection();
+    void AdvanceOwnerTask();
+    bool AdvanceTaskProjection(PendingOwnerTask &);
+    bool OpenOwnerTaskScope(runtime::TaskIdentity, std::string_view, std::uint64_t seat = 0);
+    bool RefreshOwnerTaskScope(runtime::TaskIdentity);
+    void ProjectOwnerConfirmation(PendingOwnerTask &);
     void ClearOwnerConfirmation();
     void ClearOwnerFilePanel();
-    void UpdateOwnerFilePanelText();
+    void ProjectOwnerFilePanel(PendingOwnerTask &);
     struct PendingFeedback;
     void PrepareOwnerFeedback(PendingFeedback &);
     bool CommitOwnerFeedback(PendingFeedback &);
@@ -241,11 +248,30 @@ struct ClientApplication::Impl {
     std::optional<runtime::OwnerFilePanelView> owner_file_view;
     std::optional<contracts::OwnerTaskKind> owner_file_kind;
     runtime::UiLoadId owner_file_ui{};
-    std::uint64_t owner_file_generation{};
     std::optional<contracts::OwnerTaskRequest> owner_confirmation;
     runtime::BindingValues owner_task_bindings;
-    std::uint64_t owner_confirmation_generation{};
     runtime::UiLoadId owner_confirmation_ui{};
+
+    struct PendingOwnerTask {
+        runtime::TaskIdentity identity;
+        runtime::UiLoadId ui;
+        enum class Phase {
+            Construct,
+            InitialStart,
+            InitialLayout,
+            Text,
+            FinalStart,
+            FinalLayout,
+            ValidationStart,
+            Validation,
+            Ready
+        };
+        Phase phase{Phase::Construct};
+        runtime::BindingValues values;
+        std::unique_ptr<runtime::PreparedRegionTransaction> preparation;
+    };
+
+    std::optional<PendingOwnerTask> pending_owner_task;
     std::optional<runtime::PreparedComponent> owner_feedback_panel_template;
 
     struct PendingFeedback {

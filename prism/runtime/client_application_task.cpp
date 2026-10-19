@@ -6,11 +6,10 @@
 namespace prism::sdk {
 void ClientApplication::Impl::RevokeOwnerTaskScope()
 {
+    pending_owner_task.reset();
     const auto binding = std::exchange(owner_task_scope, {});
     if (binding && scene && binding->ui == installed_ui) {
         scene->EndOwnerModal(binding->token);
-        ClearOwnerConfirmation();
-        ClearOwnerFilePanel();
         if (!owner_task_presentation.BeginClose(binding->presentation, scene->OwnerModalEpoch())) {
             owner_task_presentation.Interrupt(
                 binding->presentation, runtime::TaskPresentationInterruptReason::ScopeUnavailable);
@@ -21,6 +20,8 @@ void ClientApplication::Impl::RevokeOwnerTaskScope()
         owner_task_presentation.Interrupt(
             binding->presentation, runtime::TaskPresentationInterruptReason::ScopeUnavailable);
     }
+    ClearOwnerConfirmation();
+    ClearOwnerFilePanel();
 }
 
 void ClientApplication::Impl::CancelCurrentOwnerTask(runtime::TaskCancelReason reason)
@@ -77,8 +78,9 @@ void ClientApplication::Impl::AdoptOwnerTaskInput(
     const std::shared_ptr<const runtime::InputSnapshot> &input, runtime::UiLoadId ui)
 {
     ReconcileOwnerTask();
-    if (!owner_tasks || !owner_task_scope || !input || !scene || ui != installed_ui ||
-        owner_task_scope->ui != ui || owner_task_scope->token != scene->OwnerModalToken() ||
+    if (pending_owner_task || !owner_tasks || !owner_task_scope || !input || !scene ||
+        ui != installed_ui || owner_task_scope->ui != ui ||
+        owner_task_scope->token != scene->OwnerModalToken() ||
         !scene->IsInputSnapshotAdopted(*input)) {
         return;
     }
@@ -147,48 +149,42 @@ std::optional<runtime::TaskIdentity> ClientApplication::BeginOwnerTask(std::stri
         return std::nullopt;
     }
 
-    std::optional<std::uint64_t> token;
     try {
-        token = app.scene->BeginOwnerModal(root, seat);
-    } catch (...) {
-        app.owner_tasks->Cancel(*identity, runtime::TaskCancelReason::ScopeUnavailable);
-        app.owner_tasks->TakeTerminal();
-        throw;
-    }
-    if (!token) {
-        app.owner_tasks->Cancel(*identity, runtime::TaskCancelReason::ScopeUnavailable);
-        app.owner_tasks->TakeTerminal();
-        return std::nullopt;
-    }
-
-    const auto presentation = app.owner_task_presentation.Begin(*identity, app.installed_ui, *token,
-                                                                app.scene->OwnerModalEpoch(), root);
-    if (!presentation) {
-        app.scene->EndOwnerModal(*token);
-        app.owner_tasks->Cancel(*identity, runtime::TaskCancelReason::ScopeUnavailable);
-        app.owner_tasks->TakeTerminal();
-        return std::nullopt;
-    }
-
-    app.owner_task_scope =
-        Impl::OwnerTaskScope{*identity, app.installed_ui, *token, root, *presentation};
-    try {
-        if (!app.scene->SetOwnerModalInputReady(*token, false)) {
-            throw std::runtime_error("Task opening input gate unavailable");
+        if (!app.OpenOwnerTaskScope(*identity, region, seat)) {
+            app.owner_tasks->Cancel(*identity, runtime::TaskCancelReason::ScopeUnavailable);
+            app.owner_tasks->TakeTerminal();
+            return std::nullopt;
         }
         app.PublishOwnerTaskChange();
     } catch (...) {
-        // A cancelled input callback may synchronously finish this request
-        // and begin another. Roll back only the request started by this call.
         if (app.owner_tasks->Cancel(*identity, runtime::TaskCancelReason::ScopeUnavailable)) {
-            if (app.owner_task_scope && app.owner_task_scope->identity == *identity) {
-                app.RevokeOwnerTaskScope();
-            }
+            app.RevokeOwnerTaskScope();
             app.owner_tasks->TakeTerminal();
         }
         throw;
     }
     return identity;
+}
+
+bool ClientApplication::Impl::OpenOwnerTaskScope(runtime::TaskIdentity identity,
+                                                 std::string_view region, std::uint64_t seat)
+{
+    const auto root = scene->RegionId(region);
+    const auto token = scene->BeginOwnerModal(root, seat);
+    if (!token) {
+        return false;
+    }
+    const auto presentation = owner_task_presentation.Begin(identity, installed_ui, *token,
+                                                            scene->OwnerModalEpoch(), root);
+    if (!presentation) {
+        scene->EndOwnerModal(*token);
+        return false;
+    }
+    owner_task_scope = OwnerTaskScope{identity, installed_ui, *token, root, *presentation};
+    if (!scene->SetOwnerModalInputReady(*token, false)) {
+        throw std::runtime_error("Task opening input gate unavailable");
+    }
+    return true;
 }
 
 std::optional<runtime::TaskEntry> ClientApplication::ActiveOwnerTask() const noexcept

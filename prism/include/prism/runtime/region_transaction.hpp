@@ -41,6 +41,8 @@ public:
     bool RegionMounted(std::string_view) const;
     Dirty PendingDirty() const;
     std::shared_ptr<const InputSnapshot> CaptureInputSnapshot(const Scene &owner);
+    std::shared_ptr<const InputSnapshot> CaptureLayoutGeometrySnapshot(const Scene &owner);
+    bool ScrollTo(const Scene &owner, contracts::NodeId, double offset);
     void ImageReady(const Scene &owner, contracts::ResourceId, contracts::LogicalSize);
     bool Consumed() const noexcept;
     std::set<std::uint64_t> ReferencedImages() const;
@@ -75,6 +77,7 @@ private:
     RegionPreparationState state_{RegionPreparationState::Preparing};
     std::unique_ptr<Scene> candidate_;
     std::vector<RegionUpdate> updates_;
+    std::vector<contracts::NodeId> projected_scroll_;
     RegionTransactionIdentity identity_;
 };
 } // namespace prism::runtime

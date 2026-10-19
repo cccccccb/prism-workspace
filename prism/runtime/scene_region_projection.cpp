@@ -193,6 +193,21 @@ PreparedRegionTransaction::CaptureInputSnapshot(const Scene &owner)
     return candidate_->CaptureInputSnapshot();
 }
 
+std::shared_ptr<const InputSnapshot>
+PreparedRegionTransaction::CaptureLayoutGeometrySnapshot(const Scene &owner)
+{
+    const ShapingScope scope(*this, owner);
+    return candidate_->CaptureLayoutGeometrySnapshot();
+}
+
+bool PreparedRegionTransaction::ScrollTo(const Scene &owner, contracts::NodeId id, double offset)
+{
+    RequireMutable();
+    const ShapingScope scope(*this, owner);
+    projected_scroll_.push_back(id);
+    return candidate_->ScrollTo(id, offset);
+}
+
 void PreparedRegionTransaction::ImageReady(const Scene &owner, contracts::ResourceId id,
                                            contracts::LogicalSize size)
 {

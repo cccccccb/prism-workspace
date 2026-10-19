@@ -124,11 +124,12 @@ void ClientApplication::Impl::PublishFramePacket(const runtime::FrameOpportunity
         return;
     }
     ReconcileOwnerFeedback();
-    if (owner_confirmation && runtime::Has(scene->PendingDirty(), runtime::Dirty::Layout)) {
-        UpdateOwnerConfirmationText();
+    if ((owner_confirmation || owner_file_view) &&
+        runtime::Has(scene->PendingDirty(), runtime::Dirty::Layout)) {
+        UpdateOwnerTaskProjection();
     }
-    if (owner_file_view && runtime::Has(scene->PendingDirty(), runtime::Dirty::Layout)) {
-        UpdateOwnerFilePanelText();
+    if (pending_owner_task) {
+        return;
     }
 
     const auto metrics = ui_metrics;

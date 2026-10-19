@@ -1,6 +1,7 @@
 #include "client_application_p.hpp"
 
 #include "prism/contracts/rounded_region.hpp"
+#include "prism/runtime/region_transaction.hpp"
 #include "prism/runtime/text_buffer.hpp"
 
 #include <algorithm>
@@ -12,7 +13,7 @@
 namespace prism::sdk {
 namespace {
 template <std::size_t Count>
-runtime::TextLayoutInfo VisibleLayout(const runtime::Scene &scene,
+runtime::TextLayoutInfo VisibleLayout(const runtime::PreparedRegionTransaction &scene,
                                       const std::array<std::string_view, Count> &regions)
 {
     for (const auto region : regions) {
@@ -74,14 +75,6 @@ void RetainProjectedText(runtime::BindingValues &next, const runtime::BindingVal
     if (found != current.end()) {
         next.insert_or_assign(found->first, found->second);
     }
-}
-
-bool SemanticChange(const runtime::OwnerFilePanelView &before,
-                    const runtime::OwnerFilePanelView &after)
-{
-    return before.rows != after.rows || before.directory != after.directory ||
-           before.page_caption != after.page_caption || before.overwrite != after.overwrite ||
-           before.loading != after.loading;
 }
 
 bool ContainsBounds(const contracts::LogicalRect &outer, const contracts::LogicalRect &inner)
@@ -279,41 +272,20 @@ void ClientApplication::Impl::ClearOwnerFilePanel()
     owner_task_bindings.clear();
 }
 
-void ClientApplication::Impl::UpdateOwnerFilePanelText()
+void ClientApplication::Impl::ProjectOwnerFilePanel(PendingOwnerTask &pending)
 {
-    if (!owner_file_view || !scene || owner_file_ui != installed_ui) {
-        return;
-    }
-
-    try {
-        scene->ResolveLayout();
-        const auto input = scene->CaptureLayoutGeometrySnapshot();
-        ValidateFilePanelGeometry(*input, *owner_file_view);
-        const runtime::ShapeText shape = std::bind_front(&Impl::ShapeText, this);
-        const auto title = VisibleLayout(*scene, runtime::kOwnerFileTitleRegions);
-        const auto status = VisibleLayout(*scene, runtime::kOwnerFileStatusRegions);
-        const auto detail = VisibleLayout(*scene, runtime::kOwnerFileDetailRegions);
-        const auto wrapped_title = WrappedText(owner_file_view->title, title, shape);
-        const auto wrapped_status = WrappedText(owner_file_view->status, status, shape);
-        const auto wrapped_detail = WrappedText(owner_file_view->selected_caption, detail, shape);
-        owner_task_bindings.insert_or_assign("__prism_task_file_title", wrapped_title);
-        owner_task_bindings.insert_or_assign("__prism_task_file_status", wrapped_status);
-        owner_task_bindings.insert_or_assign("__prism_task_file_selected_caption", wrapped_detail);
-        scene->SetBinding("__prism_task_file_title", wrapped_title);
-        scene->SetBinding("__prism_task_file_status", wrapped_status);
-        scene->SetBinding("__prism_task_file_selected_caption", wrapped_detail);
-        scene->ResolveLayout();
-    } catch (...) {
-        if (!owner_task_scope) {
-            throw;
-        }
-        if (owner_tasks) {
-            owner_tasks->Fail(owner_task_scope->identity,
-                              {runtime::TaskFailureCode::PreparationFailed,
-                               "File task controls or text do not fit the current layout"});
-        }
-        RevokeOwnerTaskScope();
-    }
+    const auto input = pending.preparation->CaptureLayoutGeometrySnapshot(*scene);
+    ValidateFilePanelGeometry(*input, *owner_file_view);
+    const runtime::ShapeText shape = std::bind_front(&Impl::ShapeText, this);
+    const auto title = VisibleLayout(*pending.preparation, runtime::kOwnerFileTitleRegions);
+    const auto status = VisibleLayout(*pending.preparation, runtime::kOwnerFileStatusRegions);
+    const auto detail = VisibleLayout(*pending.preparation, runtime::kOwnerFileDetailRegions);
+    const auto wrapped_title = WrappedText(owner_file_view->title, title, shape);
+    const auto wrapped_status = WrappedText(owner_file_view->status, status, shape);
+    const auto wrapped_detail = WrappedText(owner_file_view->selected_caption, detail, shape);
+    pending.values.insert_or_assign("__prism_task_file_title", wrapped_title);
+    pending.values.insert_or_assign("__prism_task_file_status", wrapped_status);
+    pending.values.insert_or_assign("__prism_task_file_selected_caption", wrapped_detail);
 }
 
 std::optional<runtime::TaskIdentity>
@@ -328,31 +300,15 @@ ClientApplication::BeginOwnerFileTask(const contracts::OwnerTaskRequest &request
         ActiveOwnerTask() || app.owner_confirmation || app.owner_file_view) {
         return std::nullopt;
     }
-    if (app.owner_file_generation == std::numeric_limits<std::uint64_t>::max()) {
-        return std::nullopt;
-    }
-
-    const auto generation = ++app.owner_file_generation;
+    app.owner_task_bindings = runtime::OwnerFilePanelBindings(request.kind, view);
     app.owner_file_view = view;
     app.owner_file_kind = request.kind;
     app.owner_file_ui = app.installed_ui;
-    try {
-        app.owner_task_bindings = runtime::OwnerFilePanelBindings(request.kind, view);
-        for (const auto &[key, value] : app.owner_task_bindings) {
-            app.scene->SetBinding(key, value);
-        }
-        app.UpdateOwnerFilePanelText();
-        const auto identity = BeginOwnerTask(runtime::kOwnerTaskPanelRegion);
-        if (!identity && generation == app.owner_file_generation) {
-            app.ClearOwnerFilePanel();
-        }
-        return identity;
-    } catch (...) {
-        if (generation == app.owner_file_generation) {
-            app.ClearOwnerFilePanel();
-        }
-        throw;
+    const auto identity = app.QueueOwnerTask();
+    if (!identity) {
+        app.ClearOwnerFilePanel();
     }
+    return identity;
 }
 
 bool ClientApplication::UpdateOwnerFileTask(runtime::TaskIdentity identity,
@@ -369,11 +325,14 @@ bool ClientApplication::UpdateOwnerFileTask(runtime::TaskIdentity identity,
         return false;
     }
 
+    if (*app.owner_file_view == view) {
+        return true;
+    }
+
     auto values = runtime::OwnerFilePanelBindings(*app.owner_file_kind, view);
-    const auto refresh = SemanticChange(*app.owner_file_view, view);
     // Keep the last projection until the current geometry has been measured.
     // Replacing unchanged wrapped text with its raw source dirties layout twice.
-    // UpdateOwnerFilePanelText still validates and rewraps after any size change.
+    // Candidate projection still validates and rewraps after any size change.
     RetainProjectedText(values, app.owner_task_bindings, "__prism_task_file_title",
                         app.owner_file_view->title, view.title);
     RetainProjectedText(values, app.owner_task_bindings, "__prism_task_file_status",
@@ -382,18 +341,8 @@ bool ClientApplication::UpdateOwnerFileTask(runtime::TaskIdentity identity,
                         app.owner_file_view->selected_caption, view.selected_caption);
     app.owner_file_view = view;
     app.owner_task_bindings = std::move(values);
-    for (const auto &[key, value] : app.owner_task_bindings) {
-        app.scene->SetBinding(key, value);
-    }
-    app.UpdateOwnerFilePanelText();
-    if (!app.owner_file_view) {
-        return false;
-    }
-    if (refresh) {
-        return RefreshOwnerTask(identity);
-    }
-    app.PublishOwnerTaskChange();
-    return app.owner_file_view && app.owner_task_scope &&
-           app.owner_task_scope->identity == identity;
+    app.pending_owner_task.reset();
+    app.UpdateOwnerTaskProjection();
+    return app.pending_owner_task && app.pending_owner_task->identity == identity;
 }
 } // namespace prism::sdk

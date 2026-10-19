@@ -1,5 +1,6 @@
 #include "client_application_p.hpp"
 #include "prism/runtime/owner_task_panel.hpp"
+#include "prism/runtime/region_transaction.hpp"
 
 #include <cmath>
 #include <limits>
@@ -7,18 +8,6 @@
 
 namespace prism::sdk {
 namespace {
-template <std::size_t Count>
-void ResetTextScroll(runtime::Scene &scene, const runtime::InputSnapshot &input,
-                     const std::array<std::string_view, Count> &regions)
-{
-    for (const auto region : regions) {
-        const auto id = scene.RegionId(region);
-        if (id && id.index < input.nodes.size() && input.nodes[id.index].id == id) {
-            scene.ScrollTo(input.nodes[id.index].parent, 0);
-        }
-    }
-}
-
 void ValidateWrappedText(std::string_view text, const runtime::TextLayoutInfo &layout,
                          const runtime::ShapeText &shape)
 {
@@ -41,7 +30,7 @@ void ValidateWrappedText(std::string_view text, const runtime::TextLayoutInfo &l
 }
 
 template <std::size_t Count>
-runtime::TextLayoutInfo VisibleTextLayout(const runtime::Scene &scene,
+runtime::TextLayoutInfo VisibleTextLayout(const runtime::PreparedRegionTransaction &scene,
                                           const std::array<std::string_view, Count> &regions)
 {
     for (const auto region : regions) {
@@ -98,49 +87,40 @@ void ClientApplication::Impl::ClearOwnerConfirmation()
     owner_confirmation_ui = {};
 }
 
-void ClientApplication::Impl::UpdateOwnerConfirmationText()
+void ClientApplication::Impl::ProjectOwnerConfirmation(PendingOwnerTask &pending)
 {
-    if (!owner_confirmation || !scene || owner_confirmation_ui != installed_ui) {
-        return;
+    const auto body = VisibleTextLayout(*pending.preparation, runtime::kOwnerTaskBodyRegions);
+    const auto title = VisibleTextLayout(*pending.preparation, runtime::kOwnerTaskTitleRegions);
+    const runtime::ShapeText shape = std::bind_front(&Impl::ShapeText, this);
+    const auto wrapped_title =
+        runtime::WrapOwnerTaskText(owner_confirmation->title, title.width, title.font_size, shape);
+    const auto wrapped_body =
+        runtime::WrapOwnerTaskText(owner_confirmation->message, body.width, body.font_size, shape);
+    ValidateWrappedText(wrapped_title, title, shape);
+    ValidateWrappedText(wrapped_body, body, shape);
+    for (std::size_t index = 0; index < owner_confirmation->choices.size(); ++index) {
+        const auto label =
+            VisibleTextLayout(*pending.preparation, runtime::kOwnerTaskChoiceLabelRegions[index]);
+        const auto shaped = shape(owner_confirmation->choices[index].label, label.font_size);
+        if (!std::isfinite(shaped.width) || !std::isfinite(shaped.height) || shaped.width <= 0 ||
+            shaped.height <= 0 || shaped.width > label.width || shaped.height > label.height) {
+            throw std::invalid_argument("Confirmation choice label exceeds available width");
+        }
     }
 
-    try {
-        scene->ResolveLayout();
-        const auto body = VisibleTextLayout(*scene, runtime::kOwnerTaskBodyRegions);
-        const auto title = VisibleTextLayout(*scene, runtime::kOwnerTaskTitleRegions);
-        const runtime::ShapeText shape = std::bind_front(&Impl::ShapeText, this);
-        const auto wrapped_title = runtime::WrapOwnerTaskText(owner_confirmation->title,
-                                                              title.width, title.font_size, shape);
-        const auto wrapped_body = runtime::WrapOwnerTaskText(owner_confirmation->message,
-                                                             body.width, body.font_size, shape);
-        ValidateWrappedText(wrapped_title, title, shape);
-        ValidateWrappedText(wrapped_body, body, shape);
-        for (std::size_t index = 0; index < owner_confirmation->choices.size(); ++index) {
-            const auto label =
-                VisibleTextLayout(*scene, runtime::kOwnerTaskChoiceLabelRegions[index]);
-            const auto shaped = shape(owner_confirmation->choices[index].label, label.font_size);
-            if (!std::isfinite(shaped.width) || !std::isfinite(shaped.height) ||
-                shaped.width <= 0 || shaped.height <= 0 || shaped.width > label.width ||
-                shaped.height > label.height) {
-                throw std::invalid_argument("Confirmation choice label exceeds available width");
+    pending.values.insert_or_assign("__prism_task_title", wrapped_title);
+    pending.values.insert_or_assign("__prism_task_message", wrapped_body);
+    if (!owner_task_scope) {
+        const auto input = pending.preparation->CaptureLayoutGeometrySnapshot(*scene);
+        for (const auto &regions :
+             {runtime::kOwnerTaskTitleRegions, runtime::kOwnerTaskBodyRegions}) {
+            for (const auto region : regions) {
+                const auto id = pending.preparation->RegionId(region);
+                if (const auto *node = input->Find(id)) {
+                    pending.preparation->ScrollTo(*scene, node->parent, 0);
+                }
             }
         }
-
-        owner_task_bindings.insert_or_assign("__prism_task_title", wrapped_title);
-        owner_task_bindings.insert_or_assign("__prism_task_message", wrapped_body);
-        scene->SetBinding("__prism_task_title", wrapped_title);
-        scene->SetBinding("__prism_task_message", wrapped_body);
-        scene->ResolveLayout();
-    } catch (...) {
-        if (!owner_task_scope) {
-            throw;
-        }
-        if (owner_tasks) {
-            owner_tasks->Fail(owner_task_scope->identity,
-                              {runtime::TaskFailureCode::PreparationFailed,
-                               "Confirmation text does not fit the current layout"});
-        }
-        RevokeOwnerTaskScope();
     }
 }
 
@@ -154,34 +134,16 @@ ClientApplication::BeginOwnerConfirmation(const contracts::OwnerTaskRequest &req
         return std::nullopt;
     }
 
-    if (app.owner_confirmation_generation == std::numeric_limits<std::uint64_t>::max()) {
-        return std::nullopt;
-    }
-    const auto generation = ++app.owner_confirmation_generation;
+    app.owner_task_bindings = runtime::OwnerTaskPanelBindings(request);
+    app.owner_task_bindings.insert_or_assign(
+        "__prism_task_context",
+        (app.config.title.empty() ? app.config.app_id : app.config.title) + " / Confirmation");
     app.owner_confirmation = request;
     app.owner_confirmation_ui = app.installed_ui;
-    try {
-        app.owner_task_bindings = runtime::OwnerTaskPanelBindings(request);
-        app.owner_task_bindings.insert_or_assign(
-            "__prism_task_context",
-            (app.config.title.empty() ? app.config.app_id : app.config.title) + " / Confirmation");
-        for (const auto &[key, value] : app.owner_task_bindings) {
-            app.scene->SetBinding(key, value);
-        }
-        app.UpdateOwnerConfirmationText();
-        const auto input = app.scene->CaptureInputSnapshot();
-        ResetTextScroll(*app.scene, *input, runtime::kOwnerTaskBodyRegions);
-        ResetTextScroll(*app.scene, *input, runtime::kOwnerTaskTitleRegions);
-        const auto identity = BeginOwnerTask(runtime::kOwnerTaskPanelRegion);
-        if (!identity && generation == app.owner_confirmation_generation) {
-            app.ClearOwnerConfirmation();
-        }
-        return identity;
-    } catch (...) {
-        if (generation == app.owner_confirmation_generation) {
-            app.ClearOwnerConfirmation();
-        }
-        throw;
+    const auto identity = app.QueueOwnerTask();
+    if (!identity) {
+        app.ClearOwnerConfirmation();
     }
+    return identity;
 }
 } // namespace prism::sdk

@@ -178,6 +178,7 @@ if(PRISM_ENABLE_GLES AND PRISM_SKIA_ROOT)
         client_application_gesture.cpp
         client_application_control.cpp
         client_application_task.cpp
+        client_application_task_preparation.cpp
         client_application_task_refresh.cpp
         client_application_task_presentation.cpp
         client_application_confirmation.cpp
