@@ -188,7 +188,9 @@ void ClientApplication::Impl::HandleWindowEvent(
         }
         scene->SetViewport(configure->metrics.logical_size);
         ReconcileOwnerTask();
-        UpdateOwnerTaskProjection();
+        if (runtime::Has(scene->PendingDirty(), runtime::Dirty::Layout)) {
+            UpdateOwnerTaskProjection();
+        }
         UpdateOwnerFeedbackText();
         queued_frame.reset();
         return;

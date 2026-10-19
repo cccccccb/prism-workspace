@@ -225,7 +225,8 @@ void CheckFileUpdatesKeepNativeDialogAndInvalidateOldEpoch()
                                                  true);
     }));
     view.status = "Clipped controls must still fail layout validation";
-    assert(!f.app.UpdateOwnerFileTask(task, view));
+    assert(f.app.UpdateOwnerFileTask(task, view));
+    tests::FinishOwnerTaskPreparation(*f.app.impl_);
     f.Take(task, runtime::TaskOutcome::Failed);
 }
 
