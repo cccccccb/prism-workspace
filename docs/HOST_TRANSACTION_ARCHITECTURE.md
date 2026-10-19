@@ -1504,3 +1504,65 @@ Pi仍在tty1，历史供电0x50000、当前标志0，沿用用户有限RAM测试
 证据：`/home/ss/build/prism/validation/host-task-preparing-20261019`；最终结果位于
 `geometry-final/captured/native/units-result.json`。本节是验收后的Markdown记录，后续
 部署需重新生成完整构建身份。
+
+### 2026-10-19 帧 Build 发布边界验证与实施约束
+
+基线 `host-frame-publication-before-20261019` 指向 `3304eee`。本轮先验证跨 Pump 所需的
+隔离契约，没有修改生产代码或把现有 Build 循环直接接入 Pump。
+`95102a2` 增加独立 `scene_build_publication_probe`，`f420e0a` 修正探针夹具：根节点尺寸
+由 viewport 决定，必须用显式宽度的子节点检查几何变化。首轮记录保留，不用于几何结论。
+
+Pi 最终观察结果：
+
+| 注入场景 | 实际结果 |
+| --- | --- |
+| 已发布子节点宽度100，准备宽度200，停在RenderStart | generation未变，但live宽度已为200，输入快照已替换 |
+| 此时销毁BuildPreparation | live宽度仍为200，没有恢复为100 |
+| 捕获宽度200后、LayoutStart前再请求宽度300 | 修改被接受；最终宽度仍为200，Layout失效被清除 |
+
+这是对**私有、当前要求同步或封闭候选执行的接口**主动插入交错操作，证明不能直接跨
+Pump使用；不是现有生产路径已经发生同样竞态的证据，也不是提交回执已提前采纳输入
+的证据。只在末尾增加revision检查，无法撤销此前的live几何、hover或输入快照写入。
+
+代码审查明确了必须共同迁移的边界：`scene_build.cpp`的Apply写布局/轮廓，Floating
+可能关闭popup/tooltip，InputGeometry更新交互状态，Text准备编辑控件视觉，InputSnapshot
+写Scene快照缓存。`CaptureFramePacket`还有原生导出失败后的第二次同步Build；
+`HandleFrameOpportunity`则在当前调用结束时立即回复permit。单独改其中一个循环不闭合。
+
+#### 后续实施顺序与验收条件
+
+1. 建立只包含帧数据的输入投影和准备结果：冻结内容及视觉交互值，私有持有布局、轮廓、
+   文字视觉、RenderTree、根/子绘制及输入快照。将上述准备阶段改为读取投影、写结果；
+   popup/tooltip可用性变化形成待校验的发布决策。取消和失败不得修改owner派生状态。
+   不整体复制再替换Scene：`Node::Project`刻意不复制完整编辑历史和控件会话；手势和
+   模态事件队列可被消费，不能随帧结果覆盖或重新投递。实时输入会话仍归owner管理。
+2. 建立统一发布入口：核对UI、worker、configure、主题、资源、模型及popup/modal/输入
+   几何身份；只安装匹配的派生结果，不消费准备期间的新失效。原生导出失败先完成根
+   fallback，根输入排除范围与子表面身份必须属于同一结果。输入开放仍由对应提交回执
+   决定。旧RenderTree和共享缓存的生命期要覆盖准备与取消，不保留悬空previous指针。
+3. 最后接入Client跨Pump推进：保留FrameOpportunity，完成或取消后恰好结算一次；删除
+   CaptureFramePacket同步Build及第二次fallback Build。覆盖UI替换、resize、资源更新、
+   每阶段取消、旧提交回执、连续输入/动画和原生弹窗回退。持续变化下记录重准备次数，
+   避免通过无限丢弃候选换取单次Pump变短。
+
+这三项属于同一个发布契约，实施可以分commit，功能与物理性能统一验收。发布协调本身
+仍需测量最大耗时；不能把无回调的owner串行提交等同于固定成本。性能门槛同时观察
+owner总CPU、最长占用、分配/峰值内存、重准备次数和输入到呈现延迟。
+
+#### 本轮验证范围
+
+GCC14 ARM64完整构建271 ELF、规范检查通过；冻结提交 `f420e0a`，fingerprint
+`6ef82a3d8b499ce7f4b60ac27348d27f3b57e955b1252a3046e578d15a395a29`。
+与上轮冻结构建比较，原有270 ELF全部字节不变，仅新增探针。最终两个Pi探针运行成功，
+其中发布探针输出的是上述隔离缺口，不能将退出码0称为隔离功能通过。
+
+现有单工作项计时探针在65/513/2049节点下总墙钟约5.14/41.14/168.06ms；Paint阶段
+分别推进7945/63049/251977项，占记录阶段时间主体。此探针使用合成shaper，逐项读钟，
+有明显观测与推进开销；这些值不是实际Host帧耗时、Skia字体成本或GPU瓶颈证明。
+它提示后续仍需区分单次让出与累计工作量，不给出本轮性能收益结论。
+
+两轮私有载荷各2760184字节，无需清理Pi旧载荷；前后文件/系统依赖哈希通过，测试
+进程组全部退出，供电历史0x50000、当前位0。未启动物理桌面会话，没有新GPU、FPS或
+输入到呈现验收。本轮未实施结果隔离，不能据此宣布帧Build异步化或框架重构完成。
+证据：`/home/ss/build/prism/validation/host-frame-publication-20261019`，最终结果在
+`child-final/captured/native`，旧270 ELF比对在`elf-comparison.json`。
