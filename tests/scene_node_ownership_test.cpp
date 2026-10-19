@@ -143,10 +143,12 @@ void CheckReadOnlyPublicationPlan()
     const RegionUpdate update{"slot", Box("payload")};
     auto prepared = tests::PrepareReadyForTest(scene, std::span(&update, 1), {}, true);
     auto &candidate = *prepared->candidate_;
-    Scene::RegionPairs pairs;
-    scene.CollectMountPairs(*scene.root_, candidate, *candidate.root_, {"slot"}, pairs);
-    assert(pairs.size() == 99 && WritableNodes(candidate) == 3);
     prepared->BeginValidation(scene, {});
+    while (prepared->publication_validation_->phase ==
+           PreparedRegionTransaction::PublicationValidation::Phase::Capture) {
+        prepared->AdvanceValidation(scene, 1, std::chrono::steady_clock::time_point::max());
+    }
+    assert(prepared->publication_validation_->live.size() == 99 && WritableNodes(candidate) == 3);
     while (!prepared->AdvanceValidation(scene, 1, std::chrono::steady_clock::time_point::max())) {
     }
     const auto &changes = prepared->publication_validation_->changed;
@@ -172,8 +174,11 @@ void CheckPublicationRefreshesPromotedViews()
     const RegionUpdate update{"slot", Box("payload")};
     auto prepared = tests::PrepareReadyForTest(scene, std::span(&update, 1), {}, true);
     auto &candidate = *prepared->candidate_;
-    Scene::RegionPairs pairs;
-    scene.CollectMountPairs(*scene.root_, candidate, *candidate.root_, {"slot"}, pairs);
+    prepared->BeginValidation(scene, {});
+    while (prepared->publication_validation_->phase ==
+           PreparedRegionTransaction::PublicationValidation::Phase::Capture) {
+        prepared->AdvanceValidation(scene, 1, std::chrono::steady_clock::time_point::max());
+    }
     const auto *old_text = candidate.Find(text);
     const auto *old_geometry = candidate.Find(geometry);
     const auto revision = scene.Find(untouched)->revision;
@@ -186,7 +191,6 @@ void CheckPublicationRefreshesPromotedViews()
     candidate.EditNode(shaping)->layout.SetShape(Shape("prepared", 12));
     assert(old_geometry->layout.bounds.width == 0);
     assert(changed_text != old_text && changed_geometry != old_geometry);
-    prepared->BeginValidation(scene, {});
     while (!prepared->AdvanceValidation(scene, 1, std::chrono::steady_clock::time_point::max())) {
     }
     const auto &changes = prepared->publication_validation_->changed;
