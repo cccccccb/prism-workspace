@@ -218,6 +218,7 @@ void PendingPreparationIsolationAndCancellation()
     const auto old = app.queued_frame;
     const auto identity = f.app.BeginOwnerFileTask(Request(), View());
     assert(identity && app.pending_owner_task && !app.owner_task_scope);
+    assert(app.owner_task_bindings.empty());
     assert(f.Scene().TransactionRevision() == revision && app.queued_frame == old);
     app.AdvanceOwnerTask();
     assert(app.owner_turn_nodes <= 1 && app.pending_owner_task);
@@ -244,9 +245,11 @@ void PendingRefreshRejectsSubmittedOldPicture()
     f.Ready(identity);
     auto &app = *f.app.impl_;
     const auto old = app.queued_frame;
+    const auto committed_bindings = app.owner_task_bindings;
     view.title = "Pending one";
     assert(f.app.UpdateOwnerFileTask(identity, view));
     assert(app.pending_owner_task);
+    assert(app.owner_task_bindings == committed_bindings);
     runtime::SubmittedFrameEvent event;
     event.ui = old->ui;
     event.frame_sequence = old->sequence;
@@ -258,6 +261,7 @@ void PendingRefreshRejectsSubmittedOldPicture()
     app.HandleSubmitted(event);
     assert(f.app.ActiveOwnerTask()->phase == runtime::TaskPhase::Preparing);
     assert(!f.Click(f.shown, runtime::kOwnerFileSubmitAction).activation);
+    assert(app.owner_task_bindings == committed_bindings);
     view.title = "Latest merged title";
     assert(f.app.UpdateOwnerFileTask(identity, view));
     tests::FinishOwnerTaskPreparation(app);

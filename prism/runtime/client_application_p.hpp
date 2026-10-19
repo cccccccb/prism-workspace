@@ -168,7 +168,7 @@ struct ClientApplication::Impl {
     void RetireOwnerTasks(runtime::TaskCancelReason reason);
     void PublishOwnerTaskChange();
     struct PendingOwnerTask;
-    std::optional<runtime::TaskIdentity> QueueOwnerTask();
+    std::optional<runtime::TaskIdentity> QueueOwnerTask(runtime::BindingValues);
     void UpdateOwnerTaskProjection();
     void AdvanceOwnerTask();
     bool AdvanceTaskProjection(PendingOwnerTask &);
@@ -267,7 +267,7 @@ struct ClientApplication::Impl {
             Ready
         };
         Phase phase{Phase::Construct};
-        runtime::BindingValues values;
+        runtime::BindingValues bindings, values;
         std::unique_ptr<runtime::PreparedRegionTransaction> preparation;
     };
 

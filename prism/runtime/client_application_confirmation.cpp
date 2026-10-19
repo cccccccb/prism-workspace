@@ -134,13 +134,13 @@ ClientApplication::BeginOwnerConfirmation(const contracts::OwnerTaskRequest &req
         return std::nullopt;
     }
 
-    app.owner_task_bindings = runtime::OwnerTaskPanelBindings(request);
-    app.owner_task_bindings.insert_or_assign(
-        "__prism_task_context",
-        (app.config.title.empty() ? app.config.app_id : app.config.title) + " / Confirmation");
+    auto values = runtime::OwnerTaskPanelBindings(request);
+    values.insert_or_assign("__prism_task_context",
+                            (app.config.title.empty() ? app.config.app_id : app.config.title) +
+                                " / Confirmation");
     app.owner_confirmation = request;
     app.owner_confirmation_ui = app.installed_ui;
-    const auto identity = app.QueueOwnerTask();
+    const auto identity = app.QueueOwnerTask(std::move(values));
     if (!identity) {
         app.ClearOwnerConfirmation();
     }

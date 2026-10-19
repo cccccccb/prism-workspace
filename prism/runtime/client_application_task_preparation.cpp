@@ -3,7 +3,8 @@
 #include "prism/runtime/region_transaction.hpp"
 
 namespace prism::sdk {
-std::optional<runtime::TaskIdentity> ClientApplication::Impl::QueueOwnerTask()
+std::optional<runtime::TaskIdentity>
+ClientApplication::Impl::QueueOwnerTask(runtime::BindingValues values)
 {
     if (!owner_tasks) {
         owner_tasks = std::make_unique<runtime::TaskSession>(runtime::IssueTaskOwnerId());
@@ -14,6 +15,7 @@ std::optional<runtime::TaskIdentity> ClientApplication::Impl::QueueOwnerTask()
     }
     try {
         UpdateOwnerTaskProjection();
+        pending_owner_task->bindings = std::move(values);
     } catch (...) {
         owner_tasks->Cancel(*identity, runtime::TaskCancelReason::ScopeUnavailable);
         RevokeOwnerTaskScope();
@@ -42,6 +44,7 @@ void ClientApplication::Impl::UpdateOwnerTaskProjection()
     pending_owner_task.emplace();
     pending_owner_task->identity = active->identity;
     pending_owner_task->ui = installed_ui;
+    pending_owner_task->bindings = owner_task_bindings;
 }
 
 bool ClientApplication::Impl::AdvanceTaskProjection(PendingOwnerTask &pending)
@@ -132,7 +135,7 @@ void ClientApplication::Impl::AdvanceOwnerTask()
             for (const auto &[key, value] : owner_feedback_bindings) {
                 pending.values.insert_or_assign(key, value);
             }
-            for (const auto &[key, value] : owner_task_bindings) {
+            for (const auto &[key, value] : pending.bindings) {
                 pending.values.insert_or_assign(key, value);
             }
             pending.preparation = scene->PrepareBindings(pending.values);
@@ -140,15 +143,16 @@ void ClientApplication::Impl::AdvanceOwnerTask()
         if (!AdvanceTaskProjection(pending)) {
             return;
         }
+        // Prepare the owned binding publication before changing the live scene.
+        for (auto &[key, value] : pending.bindings) {
+            value = pending.values.at(key);
+        }
         if (!scene->CommitRegions(*pending.preparation, pending.values)) {
             // Live layout/input may change without a transaction revision.
-            // Rebase rather than publish a candidate validated against it.
             pending.preparation.reset();
             return;
         }
-        for (auto &[key, value] : owner_task_bindings) {
-            value = pending.values.at(key);
-        }
+        owner_task_bindings.swap(pending.bindings);
         const bool published = owner_task_scope
                                    ? RefreshOwnerTaskScope(identity)
                                    : OpenOwnerTaskScope(identity, runtime::kOwnerTaskPanelRegion);

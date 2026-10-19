@@ -300,11 +300,11 @@ ClientApplication::BeginOwnerFileTask(const contracts::OwnerTaskRequest &request
         ActiveOwnerTask() || app.owner_confirmation || app.owner_file_view) {
         return std::nullopt;
     }
-    app.owner_task_bindings = runtime::OwnerFilePanelBindings(request.kind, view);
+    auto values = runtime::OwnerFilePanelBindings(request.kind, view);
     app.owner_file_view = view;
     app.owner_file_kind = request.kind;
     app.owner_file_ui = app.installed_ui;
-    const auto identity = app.QueueOwnerTask();
+    const auto identity = app.QueueOwnerTask(std::move(values));
     if (!identity) {
         app.ClearOwnerFilePanel();
     }
@@ -340,9 +340,11 @@ bool ClientApplication::UpdateOwnerFileTask(runtime::TaskIdentity identity,
     RetainProjectedText(values, app.owner_task_bindings, "__prism_task_file_selected_caption",
                         app.owner_file_view->selected_caption, view.selected_caption);
     app.owner_file_view = view;
-    app.owner_task_bindings = std::move(values);
     app.pending_owner_task.reset();
     app.UpdateOwnerTaskProjection();
+    if (app.pending_owner_task) {
+        app.pending_owner_task->bindings = std::move(values);
+    }
     return app.pending_owner_task && app.pending_owner_task->identity == identity;
 }
 } // namespace prism::sdk
