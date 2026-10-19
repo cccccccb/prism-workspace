@@ -202,6 +202,9 @@ public:
     Blueprint RegionBlueprint(std::span<const RegionUpdate>) const;
     std::unique_ptr<PreparedRegionTransaction>
     PrepareRegions(std::span<const RegionUpdate>, const BindingValues &, bool replacement = false);
+    // Frozen binding-only candidate: retains topology and NodeIds. Advance,
+    // layout, validation and commit use the same transaction contract as regions.
+    std::unique_ptr<PreparedRegionTransaction> PrepareBindings(const BindingValues &);
     bool IsCurrent(const PreparedRegionTransaction &) const noexcept;
     // Budget counts construction nodes, validation nodes and phase transitions.
     // Deadlines are checked between work units, not within a validator.
@@ -389,6 +392,8 @@ private:
     void ValidateCandidateGeometry(const Node &) const;
 
     void CopyResources(const Node &, Scene &, Node &) const;
+    std::unique_ptr<PreparedRegionTransaction>
+    PrepareTransaction(std::span<const RegionUpdate>, const BindingValues &, bool replacement);
     void CollectPairs(Node &, Scene &, Node &, std::vector<std::pair<Node *, Node *>> &);
     void PrepareContentPublication(const std::vector<std::pair<Node *, Node *>> &);
     void CommitValues(const std::vector<std::pair<Node *, Node *>> &) noexcept;

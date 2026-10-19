@@ -841,6 +841,64 @@ void CheckProjectionDoesNotRetainOwnerCallback()
     assert(!prism::tests::CommitRegionsForTest(other, *prepared, {}));
 }
 
+void CheckBindingOnlyCandidate()
+{
+    Scene scene(ParseBlueprint(R"(
+        Column {
+            Box(region:"retained", width:$width, height:30) { Text($label) }
+            Box(region:"unchanged", width:40, height:20)
+        }
+    )"),
+                RejectShape);
+    scene.SetViewport({300, 200});
+    assert(scene.SetBinding("width", 50.0));
+    assert(scene.SetBinding("label", std::string("before")));
+    Build(scene);
+    const auto root = scene.RootId();
+    const auto retained = scene.RegionId("retained");
+    const auto unchanged = scene.RegionId("unchanged");
+    const auto revision = scene.TransactionRevision();
+    const auto input = scene.CaptureInputSnapshot();
+    const BindingValues values{{"width", 80.0}, {"label", std::string("after")}};
+    auto prepared = scene.PrepareBindings(values);
+    assert(!prepared->Ready() && !prepared->Consumed());
+    const auto forever = std::chrono::steady_clock::time_point::max();
+    while (!prepared->Ready()) {
+        const auto before = prepared->CompletedWork();
+        scene.AdvanceRegions(*prepared, 1, forever);
+        assert(prepared->CompletedWork() == before + 1);
+        assert(scene.TransactionRevision() == revision && scene.Bounds(retained).width == 50);
+    }
+    prepared->BeginLayout(scene, values);
+    while (!prepared->AdvanceLayout(scene, 1, forever)) {
+        assert(scene.TransactionRevision() == revision && scene.Bounds(retained).width == 50);
+    }
+    assert(prepared->RegionId("retained") == retained);
+    prepared->BeginValidation(scene, values);
+    while (!prepared->AdvanceValidation(scene, 1, forever)) {
+        assert(scene.TransactionRevision() == revision && scene.Bounds(retained).width == 50);
+    }
+    assert(scene.CommitRegions(*prepared, values));
+    assert(prepared->Consumed());
+    assert(scene.RootId() == root && scene.RegionId("retained") == retained &&
+           scene.RegionId("unchanged") == unchanged);
+    assert(scene.Bounds(retained).width == 80);
+    assert(input->Find(retained)->bounds.width == 50);
+
+    const auto committed = scene.TransactionRevision();
+    auto cancelled = scene.PrepareBindings({});
+    scene.AdvanceRegions(*cancelled, 1, forever);
+    cancelled.reset();
+    assert(scene.TransactionRevision() == committed);
+    std::string diagnostic;
+    assert(!scene.Preflight({{"width", 100.0}, {"label", std::string("reject")}}, &diagnostic));
+    assert(!diagnostic.empty() && scene.TransactionRevision() == committed);
+    assert(scene.Bounds(retained).width == 80);
+    auto stale = scene.PrepareBindings({});
+    scene.SetBinding("width", 90.0);
+    assert(!scene.IsCurrent(*stale) && !scene.CommitRegions(*stale, {}));
+}
+
 void CheckCombinedLimits()
 {
     Scene scene(Layout(), Shape);
@@ -899,5 +957,6 @@ int main()
     CheckPreparationBudgetAndLifetime();
     CheckExplicitPreparationAndIdentities();
     CheckProjectionDoesNotRetainOwnerCallback();
+    CheckBindingOnlyCandidate();
     CheckCombinedLimits();
 }

@@ -255,29 +255,14 @@ bool Scene::PrepareDetached(const BindingValues &values, std::string *diagnostic
 bool Scene::Preflight(const BindingValues &values, std::string *diagnostic)
 {
     try {
-        if (!root_) {
-            throw std::invalid_argument("Scene candidate has been consumed");
+        auto prepared = PrepareBindings(values);
+        const auto deadline = std::chrono::steady_clock::time_point::max();
+        while (!AdvanceRegions(*prepared, 1024, deadline)) {
         }
-        Scene candidate(CurrentBlueprint(*root_), shaper_, font_, theme_, MergedModels(values));
-        CopyResources(*root_, candidate, *candidate.root_);
-        ValidateCandidate(candidate, values);
-        std::vector<std::pair<Node *, Node *>> pairs;
-        CollectPairs(*root_, candidate, *candidate.root_, pairs);
-        PrepareContentPublication(pairs);
-
-        CommitValues(pairs);
-        model_values_.swap(candidate.model_values_);
-        ReconcileCommittedAnimations(pairs);
-        node_records_->Seal();
-        CancelHiddenAnimations();
-        ++transaction_revision_;
-        input_dirty_ = true;
-        Invalidate(Dirty::Layout | Dirty::Paint | Dirty::Composite);
-        ReconcileInput();
-        state_styles_dirty_ = true;
-        ResolveInteractionStyles();
-        Success(diagnostic);
-        return true;
+        prepared->BeginValidation(*this, values);
+        while (!prepared->AdvanceValidation(*this, 1024, deadline)) {
+        }
+        return CommitRegions(*prepared, values, diagnostic);
     } catch (const std::exception &error) {
         return Failure(diagnostic, error);
     }

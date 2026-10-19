@@ -64,8 +64,23 @@ std::unique_ptr<PreparedRegionTransaction>
 Scene::PrepareRegions(std::span<const RegionUpdate> updates, const BindingValues &values,
                       bool replacement)
 {
-    if (!root_ || updates.empty()) {
+    if (updates.empty()) {
         throw std::invalid_argument("Empty region transaction");
+    }
+    return PrepareTransaction(updates, values, replacement);
+}
+
+std::unique_ptr<PreparedRegionTransaction> Scene::PrepareBindings(const BindingValues &values)
+{
+    return PrepareTransaction({}, values, false);
+}
+
+std::unique_ptr<PreparedRegionTransaction>
+Scene::PrepareTransaction(std::span<const RegionUpdate> updates, const BindingValues &values,
+                          bool replacement)
+{
+    if (!root_) {
+        throw std::invalid_argument("Scene candidate has been consumed");
     }
     std::set<std::string> names;
     for (const auto &update : updates) {
