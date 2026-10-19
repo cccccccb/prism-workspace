@@ -3,12 +3,15 @@
 #include "prism/contracts/paint_content.hpp"
 #include "prism/runtime/layout_engine.hpp"
 #include "prism/runtime/region_transaction.hpp"
+#include "scene_binding_work_p.hpp"
 #include "scene_node_layout_p.hpp"
 
 namespace prism::runtime {
 struct PreparedRegionTransaction::LayoutPreparation {
-    enum class Phase { Capture, Compute, Apply, Done };
-    Phase phase{Phase::Capture};
+    enum class Phase { Bindings, Reconcile, Styles, Prepare, Capture, Compute, Apply, Done };
+    Phase phase{Phase::Bindings};
+    std::unique_ptr<Scene::BindingProjection> bindings;
+    std::uint64_t style_time{};
     std::size_t cursor{};
     SceneSnapshot snapshot;
     std::unique_ptr<LayoutWork> work;
@@ -16,6 +19,9 @@ struct PreparedRegionTransaction::LayoutPreparation {
 
 struct PreparedRegionTransaction::PublicationValidation {
     enum class Phase {
+        Capture,
+        Bindings,
+        Viewport,
         Build,
         Expand,
         Commands,
@@ -38,8 +44,16 @@ struct PreparedRegionTransaction::PublicationValidation {
         bool operator==(const LiveState &) const = default;
     };
 
-    Phase phase{Phase::Build};
+    struct CaptureFrame {
+        contracts::NodeId id;
+        std::size_t child{};
+        bool entered{};
+    };
+
+    Phase phase{Phase::Capture};
     BindingValues values;
+    std::vector<CaptureFrame> capture;
+    std::unique_ptr<Scene::BindingProjection> bindings;
     std::vector<LiveState> live;
     std::vector<NodeLayoutState> live_layout;
     std::vector<bool> retained_slots;

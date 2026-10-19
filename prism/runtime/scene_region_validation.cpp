@@ -25,47 +25,8 @@ void PreparedRegionTransaction::BeginValidation(Scene &owner, const BindingValue
     auto validation = std::make_unique<PublicationValidation>();
     validation->values = values;
     validation->viewport_valid = scene_detail::ValidSize(owner.viewport_);
-    std::set<std::string> names;
-    for (const auto &update : updates_) {
-        names.insert(update.region);
-    }
-    validation->retained_slots.resize(owner.nodes_.size());
-    Scene::RegionPairs pairs;
-    owner.CollectMountPairs(*owner.root_, *candidate_, *candidate_->root_, names, pairs);
-    for (const auto &[live, projected] : pairs) {
-        validation->retained_slots[live->id.index] = true;
-        validation->live_layout.push_back(live->layout);
-        validation->pairs.emplace_back(nullptr, nullptr);
-        validation->live.push_back({live->id, live->runtime.popup_anchor, live->runtime.popup_token,
-                                    live->layout.scroll_offset, live->Content().image,
-                                    live->Content().intrinsic_size, live->Content().image_ready});
-        const bool image_changed =
-            live->Content().image == projected->Content().image &&
-            (live->Content().intrinsic_size != projected->Content().intrinsic_size ||
-             live->Content().image_ready != projected->Content().image_ready);
-        if (live->runtime.popup_token != projected->runtime.popup_token ||
-            live->runtime.popup_anchor != projected->runtime.popup_anchor ||
-            live->layout.scroll_offset != projected->layout.scroll_offset || image_changed) {
-            candidate_->Invalidate(Dirty::Layout | Dirty::Paint);
-            candidate_->hit_geometry_dirty_ = true;
-            candidate_->input_dirty_ = true;
-            auto *editable = candidate_->EditNode(projected->id);
-            editable->runtime.popup_token = live->runtime.popup_token;
-            editable->runtime.popup_anchor = live->runtime.popup_anchor;
-            editable->layout.scroll_offset = live->layout.scroll_offset;
-            if (image_changed) {
-                editable->EditContent().intrinsic_size = live->Content().intrinsic_size;
-                editable->EditContent().image_ready = live->Content().image_ready;
-            }
-        }
-    }
-    owner.ProjectCandidateBindings(*candidate_, values);
-    if (validation->viewport_valid) {
-        candidate_->SetViewport(owner.viewport_);
-        candidate_->dirty_ = candidate_->dirty_ | Dirty::Paint;
-    } else {
-        validation->phase = PublicationValidation::Phase::Metrics;
-    }
+    validation->capture.push_back({owner.root_->id});
+    validation->bindings = std::make_unique<Scene::BindingProjection>(values);
     publication_validation_ = std::move(validation);
 }
 
@@ -135,6 +96,25 @@ bool PreparedRegionTransaction::AdvanceValidation(Scene &owner, std::size_t max_
         while (validation.phase != Phase::Done && max_work &&
                std::chrono::steady_clock::now() < deadline) {
             switch (validation.phase) {
+            case Phase::Capture:
+                if (AdvanceValidationCapture(owner)) {
+                    validation.phase = Phase::Bindings;
+                }
+                break;
+            case Phase::Bindings:
+                if (candidate_->AdvanceBindingProjection(*validation.bindings)) {
+                    validation.phase = Phase::Viewport;
+                }
+                break;
+            case Phase::Viewport:
+                if (validation.viewport_valid) {
+                    candidate_->SetViewport(owner.viewport_);
+                    candidate_->dirty_ = candidate_->dirty_ | Dirty::Paint;
+                    validation.phase = Phase::Build;
+                } else {
+                    validation.phase = Phase::Metrics;
+                }
+                break;
             case Phase::Build: {
                 if (!candidate_->build_preparation_) {
                     candidate_->BeginBuild({1});

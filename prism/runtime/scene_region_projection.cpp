@@ -52,27 +52,8 @@ void PreparedRegionTransaction::BeginLayout(const Scene &owner, const BindingVal
 {
     RequireMutable();
     const ShapingScope scope(*this, owner);
-    candidate_->ProjectCandidateBindings(*candidate_, values);
-    candidate_->ReconcileOwnerModal();
-    candidate_->ReconcilePopup();
-    candidate_->ResolveInteractionStyles();
-    if (!scene_detail::ValidSize(candidate_->viewport_)) {
-        throw std::logic_error("Measurement requires a valid Scene viewport");
-    }
-    if (candidate_->hit_geometry_dirty_) {
-        candidate_->PrepareInputGeometry();
-    }
-
     auto preparation = std::make_unique<LayoutPreparation>();
-    if (!Has(candidate_->dirty_, Dirty::Layout)) {
-        preparation->phase = LayoutPreparation::Phase::Done;
-    } else {
-        preparation->snapshot.root = candidate_->root_->id;
-        if (candidate_->theme_) {
-            preparation->snapshot.controls = candidate_->theme_->controls;
-        }
-        preparation->snapshot.nodes.reserve(candidate_->nodes_.size());
-    }
+    preparation->bindings = std::make_unique<Scene::BindingProjection>(values);
     layout_preparation_ = std::move(preparation);
 }
 
@@ -87,6 +68,48 @@ bool PreparedRegionTransaction::AdvanceLayout(const Scene &owner, std::size_t ma
     try {
         while (LayoutPending() && max_work && std::chrono::steady_clock::now() < deadline) {
             switch (layout.phase) {
+            case Phase::Bindings:
+                if (candidate_->AdvanceBindingProjection(*layout.bindings)) {
+                    layout.phase = Phase::Reconcile;
+                }
+                break;
+            case Phase::Reconcile:
+                candidate_->ReconcileOwnerModal();
+                candidate_->ReconcilePopup();
+                layout.style_time = candidate_->AnimationNowNs();
+                layout.phase = Phase::Styles;
+                break;
+            case Phase::Styles:
+                if (candidate_->state_styles_dirty_ && layout.cursor < candidate_->nodes_.size()) {
+                    const auto *node = candidate_->nodes_[layout.cursor++];
+                    if (node && !node->state_values.empty()) {
+                        candidate_->ResolveNodeStateTargets(*candidate_->EditNode(node->id),
+                                                            layout.style_time, true);
+                    }
+                } else {
+                    candidate_->state_styles_dirty_ = false;
+                    layout.cursor = 0;
+                    layout.phase = Phase::Prepare;
+                }
+                break;
+            case Phase::Prepare:
+                if (!scene_detail::ValidSize(candidate_->viewport_)) {
+                    throw std::logic_error("Measurement requires a valid Scene viewport");
+                }
+                if (candidate_->hit_geometry_dirty_) {
+                    candidate_->PrepareInputGeometry();
+                }
+                if (!Has(candidate_->dirty_, Dirty::Layout)) {
+                    layout.phase = Phase::Done;
+                } else {
+                    layout.snapshot.root = candidate_->root_->id;
+                    if (candidate_->theme_) {
+                        layout.snapshot.controls = candidate_->theme_->controls;
+                    }
+                    layout.snapshot.nodes.reserve(candidate_->nodes_.size());
+                    layout.phase = Phase::Capture;
+                }
+                break;
             case Phase::Capture:
                 if (layout.cursor < candidate_->nodes_.size()) {
                     layout.snapshot.nodes.push_back(candidate_->CaptureSnapshotNode(

@@ -102,11 +102,13 @@ add_library(prism_client_scene STATIC
     scene_nodes.cpp
     scene_theme.cpp
     scene_construction.cpp
+    scene_binding_work.cpp
     scene_transaction.cpp
     scene_global_validation.cpp
     scene_region_retirement.cpp
     scene_region_publication.cpp
     scene_region_validation.cpp
+    scene_region_capture.cpp
     scene_region_preparation.cpp
     scene_region_projection.cpp
     scene_properties.cpp

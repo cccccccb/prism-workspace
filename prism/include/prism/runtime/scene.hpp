@@ -382,6 +382,8 @@ private:
     BindingValues model_values_;
     std::map<std::string, std::vector<const ModelSlotContract *>, std::less<>> model_slots_;
     std::vector<std::shared_ptr<const ComponentModelContract>> model_contracts_;
+    struct BindingProjection;
+    bool AdvanceBindingProjection(BindingProjection &);
     void ProjectCandidateBindings(Scene &, const BindingValues &) const;
     void ValidateCandidate(Scene &, const BindingValues &) const;
     void ValidateCandidateGeometry(const Node &) const;
@@ -392,8 +394,7 @@ private:
     void CommitValues(const std::vector<std::pair<Node *, Node *>> &) noexcept;
     void CollectNodes(const Node &, std::vector<const Node *> &) const;
     using RegionPairs = std::vector<std::pair<Node *, const Node *>>;
-    void CollectMountPairs(Node &, const Scene &, const Node &, const std::set<std::string> &,
-                           RegionPairs &);
+
     Blueprint CurrentBlueprint(const Node &) const;
     Blueprint BuildRegionBlueprint(std::span<const RegionUpdate>, bool replacement) const;
     const Node *ProjectRegionNode(const Node &, Scene &, std::size_t depth, bool writable) const;

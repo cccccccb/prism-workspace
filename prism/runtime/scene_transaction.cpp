@@ -2,6 +2,7 @@
 #include "prism/runtime/region_transaction.hpp"
 #include "prism/runtime/render_tree.hpp"
 #include "prism/runtime/scene_construction.hpp"
+#include "scene_binding_work_p.hpp"
 #include "scene_p.hpp"
 #include "scene_region_p.hpp"
 #include <stdexcept>
@@ -104,22 +105,6 @@ void Scene::CollectPairs(Node &live, Scene &target, Node &candidate,
     }
 }
 
-void Scene::CollectMountPairs(Node &live, const Scene &target, const Node &candidate,
-                              const std::set<std::string> &updates, RegionPairs &pairs)
-{
-    pairs.emplace_back(&live, &candidate);
-    if (updates.contains(live.Content().region)) {
-        return;
-    }
-    if (Children(live).size() != target.Children(candidate).size()) {
-        throw std::invalid_argument("Candidate topology differs outside region");
-    }
-    for (std::size_t i = 0; i < Children(live).size(); ++i) {
-        CollectMountPairs(*MutableChildren(live)[i], target, *target.Children(candidate)[i],
-                          updates, pairs);
-    }
-}
-
 void Scene::CollectNodes(const Node &node, std::vector<const Node *> &nodes) const
 {
     nodes.push_back(&node);
@@ -162,18 +147,9 @@ void Scene::ProjectCandidateBindings(Scene &candidate, const BindingValues &valu
     if (!candidate.root_) {
         throw std::invalid_argument("Scene candidate has been consumed");
     }
-    for (const auto &[name, value] : values) {
-        if ((candidate.bindings_.contains(name) || candidate.HasModel(name)) &&
-            !candidate.AcceptsBinding(name, value)) {
-            throw std::invalid_argument("Invalid mounted binding value: " + name);
-        }
+    BindingProjection work(values);
+    while (!candidate.AdvanceBindingProjection(work)) {
     }
-    for (const auto &[name, value] : values) {
-        if ((candidate.bindings_.contains(name) || candidate.HasModel(name))) {
-            candidate.SetBinding(name, value);
-        }
-    }
-    candidate.ValidateTooltipTree();
 }
 
 void Scene::ValidateCandidateGeometry(const Node &node) const

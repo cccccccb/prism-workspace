@@ -659,6 +659,54 @@ void CheckPreparedImageRefresh()
     assert(scene.Bounds({6, 1}).height == 50);
 }
 
+void CheckBudgetedProjection()
+{
+    Scene scene(Layout(), Shape);
+    scene.SetViewport({300, 200});
+    Build(scene);
+    const auto revision = scene.TransactionRevision();
+    auto content = Box(100, 60);
+    for (int i = 0; i < 64; ++i) {
+        auto child = Action("budget-" + std::to_string(i));
+        child.bindings.push_back({"width", DslProperty::Width});
+        content.children.push_back(std::move(child));
+    }
+    const RegionUpdate update{"first", std::move(content)};
+    auto candidate = prism::tests::PrepareReadyForTest(scene, std::span(&update, 1), {});
+    BindingValues values{{"width", 41.0}};
+    const auto before = candidate->CompletedWork();
+    candidate->BeginLayout(scene, values);
+    values.at("width") = 63.0;
+    assert(candidate->LayoutPending() && candidate->CompletedWork() == before);
+    assert(!candidate->AdvanceLayout(scene, 0, std::chrono::steady_clock::time_point::max()));
+    assert(!candidate->AdvanceLayout(scene, 1, std::chrono::steady_clock::time_point::min()));
+    assert(candidate->CompletedWork() == before);
+    std::size_t turns{};
+    while (!candidate->LayoutReady()) {
+        const auto previous = candidate->CompletedWork();
+        candidate->AdvanceLayout(scene, 1, std::chrono::steady_clock::time_point::max());
+        assert(candidate->CompletedWork() - previous <= 1);
+        assert(scene.TransactionRevision() == revision);
+        assert(++turns < 65536);
+    }
+    assert(turns > 64);
+    assert(prism::tests::CommitRegionsForTest(scene, *candidate, {{"width", 41.0}}));
+    Build(scene);
+    assert(scene.Bounds(ActionId(scene, "budget-63")).width == 41);
+
+    candidate = prism::tests::PrepareReadyForTest(scene, std::span(&update, 1), {}, true);
+    candidate->BeginLayout(scene, {{"width", -1.0}});
+    bool failed{};
+    try {
+        while (!candidate->AdvanceLayout(scene, 1, std::chrono::steady_clock::time_point::max())) {
+        }
+    } catch (const std::invalid_argument &) {
+        failed = true;
+    }
+    assert(failed && candidate->State() == RegionPreparationState::Failed);
+    assert(scene.Bounds(ActionId(scene, "budget-63")).width == 41);
+}
+
 void CheckFrozenRegionBindings()
 {
     Scene scene(Layout(), Shape);
@@ -846,6 +894,7 @@ int main()
     CheckLayoutPreparationDoesNotAuthorizeCommit();
     CheckPreparedLayoutReuse();
     CheckPreparedImageRefresh();
+    CheckBudgetedProjection();
     CheckFrozenRegionBindings();
     CheckPreparationBudgetAndLifetime();
     CheckExplicitPreparationAndIdentities();

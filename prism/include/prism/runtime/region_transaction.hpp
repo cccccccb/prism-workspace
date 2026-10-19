@@ -52,6 +52,7 @@ private:
     struct LayoutPreparation;
     struct PublicationValidation;
     void RequireMutable() const;
+    bool AdvanceValidationCapture(Scene &owner);
     void PreparePublicationNode(Scene &owner);
     void PreparePublicationSlots(Scene &owner);
     class ShapingScope;
