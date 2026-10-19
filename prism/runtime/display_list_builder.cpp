@@ -218,7 +218,7 @@ struct PaintTraversal {
         pending.push_back(std::move(frame));
     }
 
-    bool Step(std::chrono::steady_clock::time_point deadline)
+    std::size_t Step(std::size_t budget, std::chrono::steady_clock::time_point deadline)
     {
         auto &frame = pending.back();
         const auto &node = tree.Get(frame.id);
@@ -228,7 +228,7 @@ struct PaintTraversal {
             if (!node.visible || node.bounds.width <= 0 || node.bounds.height <= 0 ||
                 (selected && opacity->value == 0)) {
                 pending.pop_back();
-                return true;
+                return 1;
             }
             if (!state.MatchesPrimitives(node, font)) {
                 frame.primitive_commands = PreparePrimitives(node, font);
@@ -239,19 +239,20 @@ struct PaintTraversal {
                     contracts::PaintInstance{frame.primitives[1], {}});
                 frame.phase = Frame::Phase::Children;
             }
-            return true;
+            return 1;
         }
         if (frame.phase == Frame::Phase::Primitives) {
             if (!frame.publication) {
                 frame.publication =
                     state.BeginPublish(frame.id, static_cast<PaintBuilderState::Part>(frame.cursor),
                                        std::move(frame.primitive_commands[frame.cursor]));
-                return true;
+                return 1;
             }
             const auto before = frame.publication->CompletedWork();
-            if (!frame.publication->Advance(1, deadline)) {
-                return frame.publication->CompletedWork() != before;
+            if (!frame.publication->Advance(budget, deadline)) {
+                return frame.publication->CompletedWork() - before;
             }
+            const auto used = std::max<std::size_t>(1, frame.publication->CompletedWork() - before);
             frame.primitives[frame.cursor++] = frame.publication->Result();
             frame.publication.reset();
             if (frame.cursor == frame.primitives.size()) {
@@ -261,7 +262,7 @@ struct PaintTraversal {
                     contracts::PaintInstance{frame.primitives[1], {}});
                 frame.phase = Frame::Phase::Children;
             }
-            return true;
+            return used;
         }
         if (frame.phase == Frame::Phase::Children) {
             if (frame.cursor < node.children.size()) {
@@ -278,12 +279,13 @@ struct PaintTraversal {
                                                        std::move(frame.inner.commands));
                 frame.phase = Frame::Phase::Inner;
             }
-            return true;
+            return 1;
         }
         const auto before = frame.publication->CompletedWork();
-        if (!frame.publication->Advance(1, deadline)) {
-            return frame.publication->CompletedWork() != before;
+        if (!frame.publication->Advance(budget, deadline)) {
+            return frame.publication->CompletedWork() - before;
         }
+        const auto used = std::max<std::size_t>(1, frame.publication->CompletedWork() - before);
         auto content = frame.publication->Result();
         frame.publication.reset();
         if (frame.phase == Frame::Phase::Inner) {
@@ -297,7 +299,7 @@ struct PaintTraversal {
             frame.publication =
                 state.BeginPublish(frame.id, PaintBuilderState::Part::Node, std::move(outer));
             frame.phase = Frame::Phase::Outer;
-            return true;
+            return used;
         }
         std::vector<contracts::PaintScope> scopes;
         if (selected && opacity->value < 1) {
@@ -312,7 +314,7 @@ struct PaintTraversal {
         pending.pop_back();
         auto &output = pending.empty() ? result.commands : pending.back().inner.commands;
         output.push_back(std::move(command));
-        return true;
+        return used;
     }
 
     bool Advance(std::size_t budget, std::chrono::steady_clock::time_point deadline)
@@ -322,11 +324,12 @@ struct PaintTraversal {
         }
         try {
             while (!pending.empty() && budget && std::chrono::steady_clock::now() < deadline) {
-                if (!Step(deadline)) {
+                const auto used = Step(budget, deadline);
+                if (!used) {
                     break;
                 }
-                --budget;
-                ++completed;
+                budget -= used;
+                completed += used;
             }
         } catch (...) {
             failed = true;

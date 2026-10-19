@@ -60,6 +60,22 @@ void BudgetedPainter()
         assert(++turns < 100000);
     }
     Equivalent(work.Take(), reference);
+    for (std::size_t batch : {2, 7, 128, 1024}) {
+        auto fresh = test_support::PaintSceneFixture();
+        runtime::DisplayListBuildWork batched(fresh, window, font, 1);
+        std::size_t batches{};
+        while (!batched.Ready()) {
+            const auto before = batched.CompletedWork();
+            assert(!batched.Advance(batch, std::chrono::steady_clock::now()));
+            assert(batched.CompletedWork() == before);
+            batched.Advance(batch, forever);
+            assert(batched.CompletedWork() > before);
+            assert(batched.CompletedWork() - before <= batch);
+            assert(++batches < 100000);
+        }
+        assert(batched.CompletedWork() == work.CompletedWork());
+        Equivalent(batched.Take(), reference);
+    }
     for (std::size_t budget : {1, 5, 20, 100}) {
         runtime::DisplayListBuildWork cancelled(tree, window, font, 2);
         cancelled.Advance(budget, forever);
