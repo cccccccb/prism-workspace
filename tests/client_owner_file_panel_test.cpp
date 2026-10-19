@@ -1,6 +1,7 @@
 #include "client_application_p.hpp"
 #include "fixtures/resource_root.hpp"
 #include "fixtures/shared_panel.hpp"
+#include "support/owner_task_preparation.hpp"
 
 #include "prism/theme/compiler.hpp"
 #include "prism/theme/motion_compiler.hpp"
@@ -121,6 +122,7 @@ Card(material:"window", padding:14) {
 
     std::shared_ptr<const runtime::InputSnapshot> Capture()
     {
+        tests::FinishOwnerTaskPreparation(*app.impl_);
         app.impl_->PublishFramePacket();
         const auto frame = app.impl_->queued_frame;
         assert(frame && frame->input_snapshot && frame->display_list);
@@ -131,6 +133,7 @@ Card(material:"window", padding:14) {
     {
         const auto identity = app.BeginOwnerFileTask(Request(), view);
         assert(identity);
+        tests::FinishOwnerTaskPreparation(*app.impl_);
         assert(app.ActiveOwnerTask()->phase == runtime::TaskPhase::Preparing);
         return *identity;
     }
@@ -166,6 +169,7 @@ Card(material:"window", padding:14) {
                  1},
                 impl.ui_configure_count + 1},
             shown);
+        tests::FinishOwnerTaskPreparation(impl);
         impl.PublishFramePacket();
     }
 
@@ -205,6 +209,64 @@ Card(material:"window", padding:14) {
     }
 };
 
+void PendingPreparationIsolationAndCancellation()
+{
+    Fixture f;
+    auto &app = *f.app.impl_;
+    app.config.install_limits.nodes_per_turn = 1;
+    const auto revision = f.Scene().TransactionRevision();
+    const auto old = app.queued_frame;
+    const auto identity = f.app.BeginOwnerFileTask(Request(), View());
+    assert(identity && app.pending_owner_task && !app.owner_task_scope);
+    assert(f.Scene().TransactionRevision() == revision && app.queued_frame == old);
+    app.AdvanceOwnerTask();
+    assert(app.owner_turn_nodes <= 1 && app.pending_owner_task);
+    assert(f.Scene().TransactionRevision() == revision && !f.Scene().OwnerModalToken());
+    auto replacement = View();
+    replacement.title = "Latest pending request";
+    assert(f.app.UpdateOwnerFileTask(*identity, replacement));
+    assert(app.pending_owner_task && app.pending_owner_task->identity == identity);
+    assert(f.app.CancelOwnerTask(*identity));
+    assert(!app.pending_owner_task && !app.owner_file_view && !app.owner_task_scope);
+    const auto terminal = f.app.TakeOwnerTaskTerminal();
+    assert(terminal && terminal->identity == identity &&
+           terminal->outcome == runtime::TaskOutcome::Cancelled);
+    app.ResetUiWorkBudget();
+    app.AdvanceOwnerTask();
+    assert(!f.app.ActiveOwnerTask() && !f.app.TakeOwnerTaskTerminal());
+}
+
+void PendingRefreshRejectsSubmittedOldPicture()
+{
+    Fixture f;
+    auto view = View();
+    const auto identity = f.Begin(view);
+    f.Ready(identity);
+    auto &app = *f.app.impl_;
+    const auto old = app.queued_frame;
+    view.title = "Pending one";
+    assert(f.app.UpdateOwnerFileTask(identity, view));
+    assert(app.pending_owner_task);
+    runtime::SubmittedFrameEvent event;
+    event.ui = old->ui;
+    event.frame_sequence = old->sequence;
+    event.frame = old;
+    event.scene_revision = old->scene_revision;
+    event.pixels_revision = old->pixels_revision;
+    event.theme_generation = old->theme_generation;
+    event.metadata_prepared = true;
+    app.HandleSubmitted(event);
+    assert(f.app.ActiveOwnerTask()->phase == runtime::TaskPhase::Preparing);
+    assert(!f.Click(f.shown, runtime::kOwnerFileSubmitAction).activation);
+    view.title = "Latest merged title";
+    assert(f.app.UpdateOwnerFileTask(identity, view));
+    tests::FinishOwnerTaskPreparation(app);
+    assert(std::get<std::string>(app.owner_task_bindings.at("__prism_task_file_title")) ==
+           view.title);
+    f.Ready(identity);
+    assert(f.app.CancelOwnerTask(identity));
+}
+
 void RefreshRejectsOldRows()
 {
     Fixture f;
@@ -216,6 +278,7 @@ void RefreshRejectsOldRows()
     view.rows[0] = {"other.txt", false, true};
     view.page_caption = "2 / 2";
     assert(f.app.UpdateOwnerFileTask(identity, view));
+    tests::FinishOwnerTaskPreparation(*f.app.impl_);
     assert(f.app.ActiveOwnerTask()->phase == runtime::TaskPhase::Preparing);
     assert(f.Scene().OwnerModalToken() != old_token);
     assert(!f.Click(old_input, runtime::kOwnerFileRowActions[0]).activation);
@@ -257,6 +320,7 @@ void TextEchoAndFullName()
     view.submit_enabled = true;
     const auto token = f.Scene().OwnerModalToken();
     assert(f.app.UpdateOwnerFileTask(identity, view));
+    tests::FinishOwnerTaskPreparation(*f.app.impl_);
     assert(f.Scene().OwnerModalToken() == token);
     assert(f.Scene().FocusedAction() == runtime::kOwnerFileNameAction);
     assert(f.app.ActiveOwnerTask()->phase == runtime::TaskPhase::Ready);
@@ -306,6 +370,7 @@ void RepeatedViewRetainsTextProjection()
     const auto revision = f.Scene().TransactionRevision();
     const auto pixels = f.Scene().PixelsRevision();
     assert(f.app.UpdateOwnerFileTask(identity, view));
+    tests::FinishOwnerTaskPreparation(*f.app.impl_);
     assert(f.Scene().TransactionRevision() == revision);
     assert(f.Scene().PixelsRevision() == pixels);
     assert(f.app.impl_->owner_task_bindings.at("__prism_task_file_selected_caption") == projected);
@@ -315,6 +380,7 @@ void RepeatedViewRetainsTextProjection()
     const auto resized = f.app.impl_->owner_task_bindings.at("__prism_task_file_selected_caption");
     assert(resized != projected);
     assert(f.app.UpdateOwnerFileTask(identity, view));
+    tests::FinishOwnerTaskPreparation(*f.app.impl_);
     assert(f.app.impl_->owner_task_bindings.at("__prism_task_file_selected_caption") == resized);
     assert(f.app.CancelOwnerTask(identity));
 }
@@ -338,6 +404,7 @@ void BusyControlsMatchProvider()
         view.selected_caption.clear();
         view.status = "Loading directory";
         assert(f.app.UpdateOwnerFileTask(identity, view));
+        tests::FinishOwnerTaskPreparation(*f.app.impl_);
         f.Ready(identity);
         assert(!f.Scene().State(Action(f, runtime::kOwnerFileNameAction)).enabled);
         assert(!f.Scene().State(Action(f, runtime::kOwnerFileSubmitAction)).enabled);
@@ -348,6 +415,7 @@ void BusyControlsMatchProvider()
 
         view.status = "Checking selection";
         assert(f.app.UpdateOwnerFileTask(identity, view));
+        tests::FinishOwnerTaskPreparation(*f.app.impl_);
         f.Ready(identity);
         assert(!f.Scene().State(Action(f, runtime::kOwnerFileNameAction)).enabled);
 
@@ -355,6 +423,7 @@ void BusyControlsMatchProvider()
         view.overwrite = true;
         view.status = "Replace the existing file?";
         assert(f.app.UpdateOwnerFileTask(identity, view));
+        tests::FinishOwnerTaskPreparation(*f.app.impl_);
         f.Ready(identity);
         assert(f.Scene().State(Action(f, runtime::kOwnerFileBackAction)).enabled);
         assert(!f.Scene().State(Action(f, runtime::kOwnerFileNameAction)).enabled);
@@ -362,6 +431,7 @@ void BusyControlsMatchProvider()
         view.loading = true;
         view.status = "Checking existing file";
         assert(f.app.UpdateOwnerFileTask(identity, view));
+        tests::FinishOwnerTaskPreparation(*f.app.impl_);
         f.Ready(identity);
         assert(!f.Scene().State(Action(f, runtime::kOwnerFileBackAction)).enabled);
         assert(!f.Scene().State(Action(f, runtime::kOwnerFileReplaceAction)).enabled);
@@ -436,13 +506,12 @@ void UnreadableRootRejectsPreparation()
         assert(f.app.SupportsOwnerFileTasks());
         auto view = View();
         view.overwrite = true;
-        bool rejected = false;
-        try {
-            f.app.BeginOwnerFileTask(Request(), view);
-        } catch (const std::invalid_argument &) {
-            rejected = true;
-        }
+        const auto rejected = f.app.BeginOwnerFileTask(Request(), view);
         assert(rejected);
+        tests::FinishOwnerTaskPreparation(*f.app.impl_);
+        const auto terminal = f.app.TakeOwnerTaskTerminal();
+        assert(terminal && terminal->identity == rejected &&
+               terminal->outcome == runtime::TaskOutcome::Failed);
         assert(!f.app.ActiveOwnerTask() && !f.app.impl_->owner_task_scope);
         assert(!f.app.impl_->owner_file_view && f.app.impl_->owner_task_bindings.empty());
         assert(!f.Scene().OwnerModalToken());
@@ -473,13 +542,12 @@ void ConcaveClipRejectsWholeButton()
     Fixture f{contour};
     auto view = View();
     view.overwrite = true;
-    bool rejected = false;
-    try {
-        f.app.BeginOwnerFileTask(Request(), view);
-    } catch (const std::invalid_argument &) {
-        rejected = true;
-    }
+    const auto rejected = f.app.BeginOwnerFileTask(Request(), view);
     assert(rejected);
+    tests::FinishOwnerTaskPreparation(*f.app.impl_);
+    const auto terminal = f.app.TakeOwnerTaskTerminal();
+    assert(terminal && terminal->identity == rejected &&
+           terminal->outcome == runtime::TaskOutcome::Failed);
     assert(!f.app.ActiveOwnerTask() && !f.app.impl_->owner_task_scope);
     assert(!f.app.impl_->owner_file_view && f.app.impl_->owner_task_bindings.empty());
     assert(!f.Scene().OwnerModalToken());
@@ -490,6 +558,8 @@ void ConcaveClipRejectsWholeButton()
 
 int main()
 {
+    PendingPreparationIsolationAndCancellation();
+    PendingRefreshRejectsSubmittedOldPicture();
     RefreshRejectsOldRows();
     TextEchoAndFullName();
     CapabilityAndConfirmationGuard();

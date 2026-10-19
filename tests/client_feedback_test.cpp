@@ -6,6 +6,7 @@
 #include "prism/theme/compiler.hpp"
 #include "prism/theme/motion_compiler.hpp"
 #include "scene_p.hpp"
+#include "support/owner_task_preparation.hpp"
 #include "support/region_transactions.hpp"
 
 #include <array>
@@ -110,6 +111,7 @@ struct Fixture {
             std::cerr << diagnostic.message << '\n';
         }
         assert(installed && diagnostic.message.empty());
+        tests::FinishOwnerTaskPreparation(impl);
         impl.PublishFramePacket();
         Submit(impl.queued_frame);
         assert(app.SupportsOwnerFeedback());
@@ -176,6 +178,7 @@ struct Fixture {
                  1},
                 impl.ui_configure_count + 1},
             shown->input_snapshot);
+        tests::FinishOwnerTaskPreparation(impl);
         impl.PublishFramePacket();
     }
 };
@@ -512,6 +515,7 @@ void CheckModalAndLifecycle()
     confirmation.message = "Unsaved work remains.";
     confirmation.choices = {{1, "Keep", contracts::OwnerTaskChoiceRole::Primary}};
     const auto task = fixture.app.BeginOwnerConfirmation(confirmation);
+    tests::FinishOwnerTaskPreparation(impl);
     assert(task && impl.owner_feedback && impl.owner_feedback_hidden);
     assert(!impl.owner_feedback_session.Deadline());
     fixture.Submit(impl.queued_frame);

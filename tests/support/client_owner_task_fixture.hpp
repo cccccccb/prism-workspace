@@ -1,3 +1,4 @@
+#include "owner_task_preparation.hpp"
 #pragma once
 
 #include "../fixtures/resource_root.hpp"
@@ -152,11 +153,13 @@ struct Fixture {
         runtime::LoadDiagnostic diagnostic;
         assert(app.impl_->InstallScene(load, Master(), &diagnostic));
         assert(diagnostic.message.empty());
+        tests::FinishOwnerTaskPreparation(*app.impl_);
         app.impl_->PublishFramePacket();
     }
 
     std::shared_ptr<const runtime::FramePacket> Current()
     {
+        tests::FinishOwnerTaskPreparation(*app.impl_);
         app.impl_->PublishFramePacket();
         const auto frame = app.impl_->queued_frame;
         assert(frame && frame->input_snapshot && frame->display_list);
@@ -189,6 +192,7 @@ struct Fixture {
         const auto identity = file ? app.BeginOwnerFileTask(SaveFile(), FileView())
                                    : app.BeginOwnerConfirmation(Confirmation());
         assert(identity && app.ActiveOwnerTask()->identity == identity);
+        tests::FinishOwnerTaskPreparation(*app.impl_);
         assert(app.impl_->owner_task_scope && Scene().OwnerModalToken());
         assert(Current()->task_presentation);
         return *identity;
@@ -217,6 +221,7 @@ struct Fixture {
                                                          {{500, 360}, {500, 360}, 1},
                                                          impl.ui_configure_count + 1},
                                Scene().InputGeometry());
+        tests::FinishOwnerTaskPreparation(impl);
         impl.PublishFramePacket();
     }
 

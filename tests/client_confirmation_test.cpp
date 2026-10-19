@@ -6,6 +6,7 @@
 #include "prism/runtime/owner_task_panel.hpp"
 #include "prism/theme/compiler.hpp"
 #include "prism/theme/motion_compiler.hpp"
+#include "support/owner_task_preparation.hpp"
 #include "support/paint_commands.hpp"
 
 #include <algorithm>
@@ -210,6 +211,7 @@ struct Fixture {
         assert(impl.installed_ui == load && !impl.render_owner && !impl.worker_generation);
         assert(runtime::HasOwnerTaskPanel(Scene()));
         assert(!Scene().IsVisible(Panel()));
+        tests::FinishOwnerTaskPreparation(impl);
         impl.PublishFramePacket();
         shown = impl.queued_frame;
         assert(shown && shown->display_list && shown->input_snapshot);
@@ -259,6 +261,7 @@ struct Fixture {
         const auto old = shown;
         const auto identity = app.BeginOwnerConfirmation(request);
         assert(identity);
+        tests::FinishOwnerTaskPreparation(*app.impl_);
         assert(app.ActiveOwnerTask() ==
                (runtime::TaskEntry{*identity, runtime::TaskPhase::Preparing}));
         assert(app.impl_->owner_confirmation == request);
@@ -329,6 +332,7 @@ struct Fixture {
                  1},
                 impl.ui_configure_count + 1},
             shown->input_snapshot);
+        tests::FinishOwnerTaskPreparation(impl);
         impl.PublishFramePacket();
     }
 
@@ -512,6 +516,7 @@ void CheckLongTextResizeAndTheme()
         }
     }
     assert(f.app.ApplyTheme(theme));
+    tests::FinishOwnerTaskPreparation(*f.app.impl_);
     assert(f.app.ThemeGeneration() == 2);
     assert(f.app.ActiveOwnerTask()->identity == identity && f.Scene().OwnerModalToken() == token);
     assert(VisibleLayout(f.Scene(), runtime::kOwnerTaskTitleRegions).font_size == 20);
@@ -561,6 +566,7 @@ void CheckNewRequestResetsTextScroll()
     assert(f.Scene().ScrollInfo(title)->offset == title_info->maximum);
 
     assert(f.app.ApplyTheme(InstantTheme(resource_root / "themes", "glass", 2, "light")));
+    tests::FinishOwnerTaskPreparation(*f.app.impl_);
     assert(f.Scene().ScrollInfo(body)->offset == body_info->maximum);
     assert(f.Scene().ScrollInfo(title)->offset == title_info->maximum);
     f.Resize(500, 420);
@@ -593,17 +599,14 @@ void CheckUnreadableChoiceAndResizeFailure()
     auto request = Request();
     request.choices[0].label = std::string(96, 'W');
     assert(contracts::ValidateOwnerTaskRequest(request));
-    bool threw = false;
-    try {
-        rejected.app.BeginOwnerConfirmation(request);
-    } catch (const std::invalid_argument &) {
-        threw = true;
-    }
-    assert(threw && !rejected.app.ActiveOwnerTask() && !rejected.app.impl_->owner_task_scope);
+    const auto rejected_id = rejected.app.BeginOwnerConfirmation(request);
+    assert(rejected_id);
+    tests::FinishOwnerTaskPreparation(*rejected.app.impl_);
+    assert(!rejected.app.ActiveOwnerTask() && !rejected.app.impl_->owner_task_scope);
     assert(!rejected.app.impl_->owner_confirmation &&
            rejected.app.impl_->owner_task_bindings.empty());
     assert(!rejected.Scene().IsVisible(rejected.Panel()));
-    assert(!rejected.app.TakeOwnerTaskTerminal());
+    rejected.Take(*rejected_id, runtime::TaskOutcome::Failed);
 
     Fixture resized;
     const auto identity = resized.Begin();
@@ -692,6 +695,7 @@ Card(padding:12) {
 })"),
                                  nullptr));
         auto *const old_scene = impl.scene.get();
+        tests::FinishOwnerTaskPreparation(impl);
         impl.PublishFramePacket();
         const auto revision = old_scene->TransactionRevision();
         const auto old_frame = impl.queued_frame;
@@ -810,7 +814,8 @@ void CheckCallbackReentryPreservesNewerConfirmation()
 
     bool threw = false;
     try {
-        f.app.BeginOwnerConfirmation(Request());
+        assert(f.app.BeginOwnerConfirmation(Request()));
+        tests::FinishOwnerTaskPreparation(*f.app.impl_);
     } catch (const CallbackFailure &) {
         threw = true;
     }
@@ -818,11 +823,12 @@ void CheckCallbackReentryPreservesNewerConfirmation()
     assert(receiver.consumed && receiver.consumed->outcome == runtime::TaskOutcome::Cancelled);
     assert(f.app.ActiveOwnerTask() ==
            (runtime::TaskEntry{*receiver.next, runtime::TaskPhase::Preparing}));
+    tests::FinishOwnerTaskPreparation(*f.app.impl_);
     assert(f.app.impl_->owner_task_scope->identity == receiver.next);
     assert(f.app.impl_->owner_confirmation == receiver.next_request);
     assert(f.Scene().IsVisible(f.Panel()) && f.Scene().OwnerModalToken());
     assert(f.Binding("__prism_task_title") == receiver.next_request.title);
-    assert(f.app.impl_->owner_confirmation_generation == 2);
+    assert(receiver.next->request.value > receiver.first->request.value);
     f.CheckText(receiver.next_request);
     f.Ready(*receiver.next);
     assert(!f.app.CancelOwnerTask(*receiver.first));
