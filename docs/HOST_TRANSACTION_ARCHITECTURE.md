@@ -1410,3 +1410,38 @@ fingerprint为 `1c4151d44d83` 前缀，性能/首轮载荷为 `83a954df67e3` 前
 用户单独授权后，仅清理Pi旧 `wm-effects-preblur-7e474934531a-20261019T014133Z`
 的share/tests副本，释放264515584字节；日志、manifest、最新基线及WSL归档保留。
 正式桌面与外部wlroots未替换；供电仍为历史0x50000/current=0，不清零历史未覆盖事项。
+
+### 2026-10-19 任务私有准备的绑定事务基础
+
+基线标签 `host-binding-candidate-before-20261019` 指向 `152d70f`。本轮完成任务候选的
+底层前置契约，尚未完成上一节的 Host 任务入口及帧准备/发布迁移：
+
+- `84b2194`：增加 `Scene::PrepareBindings`，不替换区域拓扑，保留 NodeId；共用现有
+  候选准备、布局、发布验证和提交实现，避免再建一条同步绑定发布路径。
+- `7dc947d`：删除没有生产调用方的 `Scene::Preflight`。测试同步驱动迁入
+  `tests/support/region_transactions.hpp`，原调用方一起迁移，没有保留兼容入口。
+- `d789a71`：新增候选用例使用 typed Blueprint 构造；覆盖逐项推进期间 owner 不变、
+  旧输入快照隔离、提交后身份保留、取消、准备失败和过期候选拒绝。
+
+GCC14 ARM64 全量构建通过，270 ELF，冻结提交 `d789a71`，完整 fingerprint
+`03b3039f0d43d8b8e840c0c345338f7d3483881993c3adb197498d84f8c7f3db`。
+代码规范检查通过。两次中途构建为代码审查调整主动停止，未用于目标验收，日志保留。
+Pi 私有 RAM 载荷21/21相关原生回归通过；前后52文件/49560212字节校验与系统依赖
+校验通过，所有测试进程组退出。最终tty1，供电历史0x50000、当前标志0，沿用用户有限
+RAM测试授权。本轮未清理Pi历史载荷，未替换正式桌面或系统依赖。
+
+此轮没有新的FPS、GPU或物理输入延迟测量，也不能宣称任务同步工作已经消除。
+`BeginOwnerFileTask`/`BeginOwnerConfirmation`及回填仍修改live Scene；候选提交仍会
+使Layout失效，帧Build仍同步。下一步实施必须一起处理以下边界：
+
+1. 任务先保留TaskIdentity并进入Preparing；绑定、文字适配与几何检查在私有候选推进。
+   取消清理须覆盖尚无OwnerTaskScope的阶段；UI替换、resize及回填合并须使过期候选
+   失效或重新准备，失败不得修改当前可见Scene。
+2. 发布前验证身份，复用已准备布局，避免提交后再对同一内容同步ResolveLayout。
+   模态token和presentation随成功结果建立；输入只在对应提交画面被采纳后开放。
+3. 帧准备结果还需独立拥有几何、绘制和输入快照，再推进跨Pump Build及popup回退。
+   仅把现有同步循环挪到Pump中不能保证live状态隔离。
+
+证据：`/home/ss/build/prism/validation/host-binding-candidate-20261019`。本节为验收后
+Markdown记录；后续部署需重新构建完整源码身份。上述剩余事项仍为软件架构工作，
+没有证据表明已达到硬件瓶颈。
