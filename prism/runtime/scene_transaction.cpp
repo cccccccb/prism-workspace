@@ -252,22 +252,6 @@ bool Scene::PrepareDetached(const BindingValues &values, std::string *diagnostic
     }
 }
 
-bool Scene::Preflight(const BindingValues &values, std::string *diagnostic)
-{
-    try {
-        auto prepared = PrepareBindings(values);
-        const auto deadline = std::chrono::steady_clock::time_point::max();
-        while (!AdvanceRegions(*prepared, 1024, deadline)) {
-        }
-        prepared->BeginValidation(*this, values);
-        while (!prepared->AdvanceValidation(*this, 1024, deadline)) {
-        }
-        return CommitRegions(*prepared, values, diagnostic);
-    } catch (const std::exception &error) {
-        return Failure(diagnostic, error);
-    }
-}
-
 bool Scene::CommitRegions(PreparedRegionTransaction &prepared, const BindingValues &values,
                           std::string *diagnostic)
 {

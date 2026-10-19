@@ -542,7 +542,7 @@ void CheckProjectionAndProvenance()
     auto &scene = fixture.scene;
     const auto before = scene.InputGeometry();
     const auto panel_id = Panel(*before).id;
-    assert(scene.Preflight({{"left", 180.0}}));
+    assert(prism::tests::ApplyBindingsForTest(scene, {{"left", 180.0}}));
     Build(scene);
     assert(scene.InputGeometry()->Find(panel_id)->contour != before->Find(panel_id)->contour);
     const RegionUpdate update{"future", Box(12, 12)};

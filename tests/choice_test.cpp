@@ -1,6 +1,7 @@
 #include "prism/runtime/dsl_frontend.hpp"
 #include "prism/runtime/scene.hpp"
 #include "prism/sdk/module_session.hpp"
+#include "support/region_transactions.hpp"
 #include <cassert>
 #include <functional>
 
@@ -141,7 +142,7 @@ void PointerAndCancellation()
     scene.SetBinding("scheme", std::string("light"));
     assert(!Button(scene, dark, false).control_edit); // Group revision prevents ABA release.
     Button(scene, dark, true);
-    assert(scene.Preflight({{"scheme", std::string("dark")}}));
+    assert(prism::tests::ApplyBindingsForTest(scene, {{"scheme", std::string("dark")}}));
     assert(!Button(scene, dark, false).control_edit);
     scene.SetBinding("scheme", std::string("light"));
     Button(scene, dark, true);
@@ -210,7 +211,7 @@ void Validation()
     assert(shared.SetBinding("shared", std::string("a")));
     assert(!shared.SetBinding("shared", std::string("b"))); // Reject entire projection, not half.
     assert(!shared.SetBinding("shared", std::string("a")));
-    assert(!shared.Preflight({{"shared", std::string("b")}}));
+    assert(!prism::tests::ApplyBindingsForTest(shared, {{"shared", std::string("b")}}));
 }
 } // namespace
 

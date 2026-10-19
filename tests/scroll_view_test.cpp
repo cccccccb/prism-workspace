@@ -1,6 +1,7 @@
 #include "prism/runtime/dsl_frontend.hpp"
 #include "prism/runtime/scene.hpp"
 #include "prism/theme/compiler.hpp"
+#include "support/region_transactions.hpp"
 
 #include <cassert>
 #include <cmath>
@@ -133,11 +134,11 @@ void FocusAndTransactions()
     f.Tab(true);
     assert(f.Offset() == 40);
     f.Present();
-    assert(f.scene.Preflight({{"tail", true}}));
+    assert(prism::tests::ApplyBindingsForTest(f.scene, {{"tail", true}}));
     assert(f.Offset() == 40);
     f.Present();
     f.scene.ScrollTo(f.scene.RootId(), 160);
-    assert(f.scene.Preflight({{"tail", false}}));
+    assert(prism::tests::ApplyBindingsForTest(f.scene, {{"tail", false}}));
     assert(f.Offset() == 80 && f.scene.ScrollInfo(f.scene.RootId())->content_height == 160);
     f.scene.SetViewport({220, 400});
     f.Present();

@@ -2,6 +2,7 @@
 #include "prism/runtime/dsl_frontend.hpp"
 #include "prism/runtime/scene.hpp"
 #include "prism/sdk/module_session.hpp"
+#include "support/region_transactions.hpp"
 
 #include <cassert>
 #include <cmath>
@@ -182,7 +183,7 @@ void InvalidationAndSnapshots()
     f.scene.SetBinding("enabled", true);
     f.Button(80, true);
     f.Event(ValuePhase::Preview, 80);
-    f.scene.Preflight({{"volume", 25.0}});
+    prism::tests::ApplyBindingsForTest(f.scene, {{"volume", 25.0}});
     assert(f.Event(ValuePhase::Cancel, 40).event.reason == ValueCancelReason::Superseded);
 
     f.Button(60, true);

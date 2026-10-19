@@ -1,6 +1,7 @@
 #include "prism/runtime/dsl_frontend.hpp"
 #include "prism/runtime/node_property_contract.hpp"
 #include "prism/runtime/scene.hpp"
+#include "support/region_transactions.hpp"
 #include <cassert>
 #include <memory>
 #include <stdexcept>
@@ -109,7 +110,7 @@ void RetainedLifetimeAndAtomicFanout()
     assert(scene->SetBinding("size", 30.0));
     Build(*scene);
     assert(scene->Bounds({1, 1}).width == 30 && scene->Bounds({2, 1}).width == 30);
-    assert(!scene->Preflight({{"size", 60.0}}));
+    assert(!prism::tests::ApplyBindingsForTest(*scene, {{"size", 60.0}}));
     assert(scene->Bounds({1, 1}).width == 30);
     scene.reset();
     assert(retained.expired());

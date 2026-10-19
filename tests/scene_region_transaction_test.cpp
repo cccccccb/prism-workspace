@@ -452,10 +452,11 @@ void CheckLatestStateAndTheme()
 
     const auto stats = scene.GetRenderStats();
     const auto before = scene.PixelsRevision();
-    assert(!scene.Preflight({{"retained_color", 3.0}}));
+    assert(!prism::tests::ApplyBindingsForTest(scene, {{"retained_color", 3.0}}));
     assert(scene.GetRenderStats() == stats && scene.PixelsRevision() == before);
     const contracts::Color projected{1, 2, 3, 255};
-    assert(scene.Preflight({{"retained_color", projected}, {"future_key", false}}));
+    assert(prism::tests::ApplyBindingsForTest(
+        scene, {{"retained_color", projected}, {"future_key", false}}));
     assert(HasColor(Build(scene), projected));
 }
 
@@ -891,7 +892,8 @@ void CheckBindingOnlyCandidate()
     cancelled.reset();
     assert(scene.TransactionRevision() == committed);
     std::string diagnostic;
-    assert(!scene.Preflight({{"width", 100.0}, {"label", std::string("reject")}}, &diagnostic));
+    assert(!prism::tests::ApplyBindingsForTest(
+        scene, {{"width", 100.0}, {"label", std::string("reject")}}, &diagnostic));
     assert(!diagnostic.empty() && scene.TransactionRevision() == committed);
     assert(scene.Bounds(retained).width == 80);
     auto stale = scene.PrepareBindings({});

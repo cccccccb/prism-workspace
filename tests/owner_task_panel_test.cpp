@@ -150,7 +150,7 @@ void RootAndPopupContract()
         Scene after(composed, Shape, {}, theme);
         before.SetViewport({640, 420});
         after.SetViewport({640, 420});
-        assert(after.Preflight(OwnerTaskPanelDefaults()));
+        assert(prism::tests::ApplyBindingsForTest(after, OwnerTaskPanelDefaults()));
         Present(before);
         Present(after);
         assert(HasOwnerTaskPanel(after));
@@ -189,12 +189,13 @@ void LayoutAndModalMatrix()
                 for (const bool two : {false, true}) {
                     Scene scene(ComposeOwnerTaskPanel(App(), shared), Shape, {}, theme);
                     scene.SetViewport(size);
-                    assert(scene.Preflight(OwnerTaskPanelDefaults()));
+                    assert(prism::tests::ApplyBindingsForTest(scene, OwnerTaskPanelDefaults()));
                     Present(scene);
                     const auto owner = Action(scene, "owner");
                     const auto owner_bounds = scene.Bounds(owner);
                     const auto request = Request(two);
-                    assert(scene.Preflight(OwnerTaskPanelBindings(request)));
+                    assert(
+                        prism::tests::ApplyBindingsForTest(scene, OwnerTaskPanelBindings(request)));
                     Present(scene);
                     assert(scene.Bounds(owner) == owner_bounds);
                     const auto panel = scene.RegionId(kOwnerTaskPanelRegion);
@@ -238,7 +239,7 @@ void LayoutAndModalMatrix()
                     assert(scene.OwnerModalToken() == *token);
                     Present(scene);
                     assert(scene.EndOwnerModal(*token));
-                    assert(scene.Preflight(OwnerTaskPanelDefaults()));
+                    assert(prism::tests::ApplyBindingsForTest(scene, OwnerTaskPanelDefaults()));
                     Present(scene);
                     assert(scene.ActionAt({owner_bounds.x + 1, owner_bounds.y + 1}) == "owner");
                 }
@@ -307,13 +308,13 @@ void WrappingAndReadableOverflow()
     Scene scene(ComposeOwnerTaskPanel(App(), Shared()), Shape, {}, theme);
     scene.SetViewport({482, 204});
     auto values = OwnerTaskPanelBindings(request);
-    assert(scene.Preflight(values));
+    assert(prism::tests::ApplyBindingsForTest(scene, values));
     Present(scene);
     const auto body = VisibleRegion(scene, kOwnerTaskBodyRegions);
     values.insert_or_assign(
         "__prism_task_message",
         WrapOwnerTaskText(request.message, scene.Bounds(body).width, 14, Shape));
-    assert(scene.Preflight(values));
+    assert(prism::tests::ApplyBindingsForTest(scene, values));
     Present(scene);
     const auto parent = scene.InputGeometry()->Find(body)->parent;
     const auto metrics = scene.ScrollInfo(parent);

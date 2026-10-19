@@ -1,5 +1,6 @@
 #include "prism/runtime/dsl_frontend.hpp"
 #include "prism/runtime/scene.hpp"
+#include "support/region_transactions.hpp"
 #include <cassert>
 #include <stdexcept>
 
@@ -105,13 +106,13 @@ int main()
     const contracts::KeyEvent key{{1},       0x2c, contracts::ButtonState::Pressed, false, 1,
                                   {1, 2, 1}, {}};
     scene.HandleInput(key);
-    assert(scene.Preflight({{"available", false}}));
+    assert(prism::tests::ApplyBindingsForTest(scene, {{"available", false}}));
     assert(!scene.FocusedAction());
     auto key_up = key;
     key_up.state = contracts::ButtonState::Released;
     assert(!scene.HandleInput(key_up).activation);
     assert(!scene.State(save).enabled);
-    assert(scene.Preflight({{"available", true}, {"canSave", false}}));
+    assert(prism::tests::ApplyBindingsForTest(scene, {{"available", true}, {"canSave", false}}));
     assert(!scene.State(save).enabled);
     assert(scene.FocusNext() && scene.FocusedAction() == "cancel");
 

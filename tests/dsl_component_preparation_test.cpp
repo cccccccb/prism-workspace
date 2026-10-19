@@ -151,13 +151,15 @@ export document Main(width:C.Number, progress:C.Number=0.5, mode:E.Mode=E.Mode.O
     assert(!scene.AcceptsBinding("unknown", 1.0));
     std::string diagnostic;
     const auto before = scene.TransactionRevision();
-    assert(!scene.Preflight({{"width", 40.0}, {"progress", 0.8}}, &diagnostic));
+    assert(!prism::tests::ApplyBindingsForTest(scene, {{"width", 40.0}, {"progress", 0.8}},
+                                               &diagnostic));
     assert(!diagnostic.empty() && scene.TransactionRevision() == before);
     assert(scene.CaptureSnapshot(Scene::SnapshotMode::Resolved).nodes.back().value == 0.5);
-    assert(scene.Preflight({{"width", 25.0}, {"progress", 0.8}}, &diagnostic));
+    assert(prism::tests::ApplyBindingsForTest(scene, {{"width", 25.0}, {"progress", 0.8}},
+                                              &diagnostic));
     assert(scene.CaptureSnapshot(Scene::SnapshotMode::Resolved).nodes.back().value == 0.8);
     // A subsequent candidate must retain required model values and unused constraints.
-    assert(scene.Preflight({}, &diagnostic));
+    assert(prism::tests::ApplyBindingsForTest(scene, {}, &diagnostic));
     assert(!scene.SetBinding("width", 31.0));
 }
 
@@ -199,7 +201,7 @@ void CheckEditorAndCooperativeConstruction()
     auto scene = construction.TakeScene();
     assert(scene->CaptureSnapshot(Scene::SnapshotMode::Resolved).nodes[0].text == "Notes");
     assert(scene->SetBinding("text", std::string("Changed")));
-    assert(scene->Preflight({}));
+    assert(prism::tests::ApplyBindingsForTest(*scene, {}));
 }
 
 void CheckRegionContracts()

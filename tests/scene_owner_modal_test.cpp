@@ -596,7 +596,7 @@ void CheckTransactionsAndPopupExclusion()
     Button(f.scene, popup_input, popup_point, true);
     assert(!Button(f.scene, popup_input, popup_point, false).activation);
 
-    assert(f.scene.Preflight({{"inside_value", .4}}));
+    assert(prism::tests::ApplyBindingsForTest(f.scene, {{"inside_value", .4}}));
     assert(f.scene.ApplyTheme(Theme(2)));
     assert(f.scene.SetViewport({540, 400}));
     f.Present();
@@ -605,8 +605,8 @@ void CheckTransactionsAndPopupExclusion()
 
     // Failed preparation must leave the live scope and its generation intact.
     std::string diagnostic;
-    assert(!f.scene.Preflight({{"scope_visible", false}, {"inside_value", std::string("bad")}},
-                              &diagnostic));
+    assert(!prism::tests::ApplyBindingsForTest(
+        f.scene, {{"scope_visible", false}, {"inside_value", std::string("bad")}}, &diagnostic));
     assert(!diagnostic.empty());
     auto missing_token = Theme(3);
     missing_token.colors.clear();

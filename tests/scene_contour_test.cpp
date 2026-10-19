@@ -253,7 +253,7 @@ Card(spacing:0,clip:true,cornerRadius:24) {
     const auto pixels_revision = scene.PixelsRevision();
     const auto dirty = scene.PendingDirty();
     std::string diagnostic;
-    assert(!scene.Preflight({{"blur", 6.0}}, &diagnostic));
+    assert(!prism::tests::ApplyBindingsForTest(scene, {{"blur", 6.0}}, &diagnostic));
     assert(diagnostic.find("Unsupported backdrop clipping") != std::string::npos);
     assert(scene.TransactionRevision() == revision && scene.GetRenderStats() == stats);
     assert(scene.PixelsRevision() == pixels_revision && scene.PendingDirty() == dirty);
@@ -525,7 +525,7 @@ HStack(spacing:0) {
     const auto id = FindAction(*projected.InputGeometry(), "shape");
     const RetainedState original(projected, id);
     std::string diagnostic;
-    assert(!projected.Preflight({{"lead", 8190.0}}, &diagnostic));
+    assert(!prism::tests::ApplyBindingsForTest(projected, {{"lead", 8190.0}}, &diagnostic));
     assert(!diagnostic.empty());
     original.Check(projected, id);
     assert(projected.ActionAt({15, 5}) == "shape");

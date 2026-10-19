@@ -5,6 +5,7 @@
 #include "prism/runtime/owner_file_panel.hpp"
 #include "prism/runtime/text_buffer.hpp"
 #include "prism/theme/compiler.hpp"
+#include "support/region_transactions.hpp"
 
 #include <cassert>
 #include <filesystem>
@@ -145,13 +146,14 @@ void GeometryAndModes()
                 for (const auto kind : kinds) {
                     Scene scene(combined, Shape, {}, theme);
                     scene.SetViewport(size);
-                    assert(scene.Preflight(Defaults()));
+                    assert(prism::tests::ApplyBindingsForTest(scene, Defaults()));
                     Present(scene);
                     assert(scene.Bounds(Action(scene, "outside")) == outside);
                     assert(!scene.IsVisible(scene.RegionId(kOwnerTaskPanelRegion)));
 
                     auto view = View(kind);
-                    assert(scene.Preflight(OwnerFilePanelBindings(kind, view)));
+                    assert(prism::tests::ApplyBindingsForTest(scene,
+                                                              OwnerFilePanelBindings(kind, view)));
                     assert(!scene.BeginOwnerModal(scene.RegionId(kOwnerTaskPanelRegion)));
                     scene.ResolveLayout();
                     const auto token = scene.BeginOwnerModal(scene.RegionId(kOwnerTaskPanelRegion));
@@ -179,7 +181,8 @@ void GeometryAndModes()
                     view.nav_enabled = false;
                     view.rows = {};
                     view.status = "Loading directory";
-                    assert(scene.Preflight(OwnerFilePanelBindings(kind, view)));
+                    assert(prism::tests::ApplyBindingsForTest(scene,
+                                                              OwnerFilePanelBindings(kind, view)));
                     Present(scene);
                     CheckStatusViewport(scene);
                     assert(!Action(scene, kOwnerFileRowActions[0]));
@@ -190,7 +193,8 @@ void GeometryAndModes()
                         view.overwrite = true;
                         view.submit_enabled = true;
                         view.status = "Replace the existing file?";
-                        assert(scene.Preflight(OwnerFilePanelBindings(kind, view)));
+                        assert(prism::tests::ApplyBindingsForTest(
+                            scene, OwnerFilePanelBindings(kind, view)));
                         Present(scene);
                         assert(scene.OwnerModalToken() == *token);
                         assert(!Action(scene, kOwnerFileSubmitAction));
@@ -203,7 +207,8 @@ void GeometryAndModes()
 
                         view.loading = true;
                         view.status = "Checking existing file";
-                        assert(scene.Preflight(OwnerFilePanelBindings(kind, view)));
+                        assert(prism::tests::ApplyBindingsForTest(
+                            scene, OwnerFilePanelBindings(kind, view)));
                         Present(scene);
                         assert(!scene.State(Action(scene, kOwnerFileNameAction)).enabled);
                         assert(!scene.State(Action(scene, kOwnerFileBackAction)).enabled);
@@ -218,7 +223,8 @@ void GeometryAndModes()
                         "Current work stays visible",
                         {{11, "Continue", contracts::OwnerTaskChoiceRole::Primary}},
                         {}};
-                    assert(scene.Preflight(OwnerTaskPanelBindings(confirm)));
+                    assert(
+                        prism::tests::ApplyBindingsForTest(scene, OwnerTaskPanelBindings(confirm)));
                     Present(scene);
                     assert(Action(scene, kOwnerTaskChoiceActions[0]));
                     assert(!Action(scene, kOwnerFileRowActions[0]));

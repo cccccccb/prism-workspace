@@ -194,8 +194,6 @@ public:
     // Validates a detached candidate before changing the retained scene.
     bool ApplyTheme(const contracts::ThemeSnapshot &, std::string *diagnostic = nullptr);
 
-    // Binding projection and validation are atomic; unknown unmounted keys are ignored.
-    bool Preflight(const BindingValues &, std::string *diagnostic = nullptr);
     // Throwaway candidates only: avoids duplicating budgeted node construction.
     // A failed candidate may be mutated and must not be installed.
     bool PrepareDetached(const BindingValues &, std::string *diagnostic = nullptr);

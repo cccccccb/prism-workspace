@@ -1,6 +1,7 @@
 #include "prism/runtime/dsl_frontend.hpp"
 #include "prism/runtime/scene.hpp"
 #include "prism/theme/compiler.hpp"
+#include "support/region_transactions.hpp"
 #include <cassert>
 using namespace prism;
 using namespace prism::runtime;
@@ -157,7 +158,7 @@ void ValuesAndLifetime(const char *themes)
     assert(f.scene.ApplyTheme(theme::LoadTheme(themes, "glass", 1, "light")));
     f.Present();
     assert(f.scene.PopupToken() == token);
-    assert(f.scene.Preflight({{"sorting", true}}));
+    assert(prism::tests::ApplyBindingsForTest(f.scene, {{"sorting", true}}));
     f.Present();
     assert(f.scene.PopupToken() == token);
     f.Key(0x29);

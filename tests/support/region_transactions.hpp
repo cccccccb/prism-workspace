@@ -69,6 +69,21 @@ inline bool CommitRegionsForTest(runtime::Scene &scene,
     }
 }
 
+inline bool ApplyBindingsForTest(runtime::Scene &scene, const runtime::BindingValues &values,
+                                 std::string *diagnostic = nullptr)
+{
+    try {
+        auto prepared = scene.PrepareBindings(values);
+        FinishRegionPreparation(scene, *prepared);
+        return CommitRegionsForTest(scene, *prepared, values, diagnostic);
+    } catch (const std::exception &error) {
+        if (diagnostic) {
+            *diagnostic = error.what();
+        }
+        return false;
+    }
+}
+
 inline bool ApplyRegionsForTest(runtime::Scene &scene,
                                 std::span<const runtime::RegionUpdate> updates,
                                 const runtime::BindingValues &values, bool replacement,

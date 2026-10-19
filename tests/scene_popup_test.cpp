@@ -1,6 +1,7 @@
 #include "prism/runtime/dsl_frontend.hpp"
 #include "prism/runtime/scene.hpp"
 #include "prism/theme/compiler.hpp"
+#include "support/region_transactions.hpp"
 #include <cassert>
 
 using namespace prism;
@@ -191,7 +192,7 @@ void Lifetime(const char *themes)
     Fixture f;
     f.Open();
     const auto token = f.scene.PopupToken();
-    assert(f.scene.Preflight({{"available", true}}));
+    assert(prism::tests::ApplyBindingsForTest(f.scene, {{"available", true}}));
     f.Present();
     assert(f.scene.PopupToken() == token);
     assert(f.scene.ApplyTheme(theme::LoadTheme(themes, "square", 1, "light")));

@@ -10,6 +10,7 @@
 #include "prism/runtime/owner_task_panel.hpp"
 #include "prism/runtime/scene_snapshot.hpp"
 #include "prism/theme/compiler.hpp"
+#include "support/region_transactions.hpp"
 
 #include <cassert>
 #include <filesystem>
@@ -217,16 +218,17 @@ void DirectBlueprintAndProjection()
                                       "width: 160, height: 44, tooltipDelayMs: $delay")),
                 Shape);
     scene.SetViewport({320, 240});
-    assert(scene.Preflight({{"tip", std::string("Save document")}, {"delay", 650.0}}));
+    assert(prism::tests::ApplyBindingsForTest(
+        scene, {{"tip", std::string("Save document")}, {"delay", 650.0}}));
     const auto tooltip = scene.Children(*scene.root_).back()->id;
     assert(scene.Find(tooltip)->Content().tooltip_delay_ms == 650);
     const auto before = scene.TransactionRevision();
-    assert(!scene.Preflight({{"tip", std::string(257, 'x')}}));
+    assert(!prism::tests::ApplyBindingsForTest(scene, {{"tip", std::string(257, 'x')}}));
     assert(scene.TransactionRevision() == before);
     assert(scene.Children(*scene.Find(tooltip)).front()->Content().text == "Save document");
-    assert(scene.Preflight({{"delay", 0.0}}));
+    assert(prism::tests::ApplyBindingsForTest(scene, {{"delay", 0.0}}));
     assert(scene.Find(tooltip)->Content().tooltip_delay_ms == 0);
-    assert(!scene.Preflight({{"delay", 10001.0}}));
+    assert(!prism::tests::ApplyBindingsForTest(scene, {{"delay", 10001.0}}));
 }
 
 // This exercises the real Scene snapshot and LayoutEngine only. Setting the private

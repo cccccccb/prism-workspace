@@ -1,6 +1,7 @@
 #include "prism/runtime/dsl_frontend.hpp"
 #include "prism/runtime/scene.hpp"
 #include "prism/sdk/module_session.hpp"
+#include "support/region_transactions.hpp"
 #include <cassert>
 #include <functional>
 #include <iostream>
@@ -136,7 +137,7 @@ void Cancellations()
     scene.SetBinding("notifications", false); // ABA change still cancels old capture.
     assert(!Button(scene, false).control_edit);
     Button(scene, true);
-    assert(scene.Preflight({{"notifications", true}}));
+    assert(prism::tests::ApplyBindingsForTest(scene, {{"notifications", true}}));
     assert(!Button(scene, false).control_edit);
     Button(scene, true);
     assert(scene.SetBinding("available", false));

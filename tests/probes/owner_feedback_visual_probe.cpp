@@ -200,7 +200,7 @@ void RenderCase(const std::filesystem::path &root, const std::filesystem::path &
     values.insert_or_assign(
         "__prism_feedback_message",
         Wrap(request.message, Layout(scene, runtime::kOwnerFeedbackMessageRegion), shape));
-    assert(scene.Preflight(values, &diagnostic));
+    assert(prism::tests::ApplyBindingsForTest(scene, values, &diagnostic));
     assert(diagnostic.empty());
     const auto list = scene.Build({1});
     assert(list);
