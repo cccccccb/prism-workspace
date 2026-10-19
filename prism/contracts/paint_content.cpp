@@ -219,12 +219,14 @@ bool PaintPublicationWork::Advance(std::size_t budget,
                     }
                     if (work.dependency_cursor < content.images.size()) {
                         work.images.insert(content.images[work.dependency_cursor++].value);
-                        break;
+                    } else {
+                        const auto font = work.dependency_cursor - content.images.size();
+                        if (font < content.fonts.size()) {
+                            work.fonts.insert(content.fonts[font].value);
+                            ++work.dependency_cursor;
+                        }
                     }
-                    const auto font = work.dependency_cursor - content.images.size();
-                    if (font < content.fonts.size()) {
-                        work.fonts.insert(content.fonts[font].value);
-                        ++work.dependency_cursor;
+                    if (work.dependency_cursor < content.images.size() + content.fonts.size()) {
                         break;
                     }
                 } else if (const auto *image = std::get_if<DrawImage>(command)) {
