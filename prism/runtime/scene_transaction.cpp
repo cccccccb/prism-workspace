@@ -306,6 +306,15 @@ bool Scene::CommitRegions(PreparedRegionTransaction &prepared, const BindingValu
         // Index publication needs no rebuilding or node-table allocation. The
         // subsequent interaction reconciliation still runs on the owner thread.
         CommitValues(changed);
+        // Validation resolved the complete candidate geometry. Consume only the
+        // old layout invalidation; reconciliation below may invalidate it anew.
+        if (plan.viewport_valid) {
+            dirty_ = static_cast<Dirty>(static_cast<unsigned>(dirty_) &
+                                        ~static_cast<unsigned>(Dirty::Layout));
+        }
+        hit_geometry_dirty_ = true;
+        input_snapshot_dirty_ = true;
+        InvalidateTooltipGeometry();
         ReconcileCommittedAnimations(changed);
         for (const auto *node : added) {
             node_records_->PublishPrepared(node->id, *candidate.node_records_, node->id);
@@ -351,7 +360,7 @@ bool Scene::CommitRegions(PreparedRegionTransaction &prepared, const BindingValu
         prepared.state_ = RegionPreparationState::Consumed;
         input_dirty_ = true;
         ++transaction_revision_;
-        Invalidate(Dirty::Layout | Dirty::Paint | Dirty::Composite);
+        Invalidate(Dirty::Paint | Dirty::Composite);
         Success(diagnostic);
         return true;
     } catch (const std::exception &error) {

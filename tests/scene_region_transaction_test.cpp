@@ -890,6 +890,10 @@ void CheckBindingOnlyCandidate()
            scene.RegionId("unchanged") == unchanged);
     assert(scene.Bounds(retained).width == 80);
     assert(input->Find(retained)->bounds.width == 50);
+    assert(!Has(scene.PendingDirty(), Dirty::Layout));
+    const auto layouts = scene.GetRenderStats().layouts;
+    Build(scene);
+    assert(scene.GetRenderStats().layouts == layouts);
 
     const auto committed = scene.TransactionRevision();
     auto cancelled = scene.PrepareBindings({});
