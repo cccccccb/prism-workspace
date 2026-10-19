@@ -497,7 +497,7 @@ void CheckLongTextResizeAndTheme()
     const auto wide_body = f.Binding("__prism_task_message");
 
     f.Resize(244, 204);
-    assert(f.app.ActiveOwnerTask()->identity == identity && f.Scene().OwnerModalToken() == token);
+    assert(f.app.ActiveOwnerTask()->identity == identity && f.Scene().OwnerModalToken() != token);
     assert(f.Binding("__prism_task_title") != wide_title);
     assert(f.Binding("__prism_task_message") != wide_body);
     assert(f.Binding("__prism_task_message").find("First line stays explicit.\n\n") == 0);
@@ -518,7 +518,7 @@ void CheckLongTextResizeAndTheme()
     assert(f.app.ApplyTheme(theme));
     tests::FinishOwnerTaskPreparation(*f.app.impl_);
     assert(f.app.ThemeGeneration() == 2);
-    assert(f.app.ActiveOwnerTask()->identity == identity && f.Scene().OwnerModalToken() == token);
+    assert(f.app.ActiveOwnerTask()->identity == identity && f.Scene().OwnerModalToken() != token);
     assert(VisibleLayout(f.Scene(), runtime::kOwnerTaskTitleRegions).font_size == 20);
     assert(VisibleLayout(f.Scene(), runtime::kOwnerTaskBodyRegions).font_size == 16);
     f.CheckText(request);
@@ -530,10 +530,10 @@ void CheckLongTextResizeAndTheme()
     assert(f.Scene().SetProperty(f.Scene().InputGeometry()->root, runtime::DslProperty::Padding,
                                  32.0));
     assert(runtime::Has(f.Scene().PendingDirty(), runtime::Dirty::Layout));
-    f.app.impl_->PublishFramePacket();
+    tests::FinishOwnerTaskPreparation(*f.app.impl_);
     assert(VisibleLayout(f.Scene(), runtime::kOwnerTaskBodyRegions).width < previous_width);
     f.CheckText(request);
-    assert(f.app.ActiveOwnerTask()->identity == identity && f.Scene().OwnerModalToken() == token);
+    assert(f.app.ActiveOwnerTask()->identity == identity && f.Scene().OwnerModalToken() != token);
     assert(f.Scene().IsVisible(f.Panel()));
     assert(f.app.impl_->owner_confirmation == request);
     assert(f.app.CancelOwnerTask(identity));

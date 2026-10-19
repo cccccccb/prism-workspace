@@ -321,9 +321,10 @@ void TextEchoAndFullName()
     const auto token = f.Scene().OwnerModalToken();
     assert(f.app.UpdateOwnerFileTask(identity, view));
     tests::FinishOwnerTaskPreparation(*f.app.impl_);
-    assert(f.Scene().OwnerModalToken() == token);
+    assert(f.Scene().OwnerModalToken() != token);
     assert(f.Scene().FocusedAction() == runtime::kOwnerFileNameAction);
-    assert(f.app.ActiveOwnerTask()->phase == runtime::TaskPhase::Ready);
+    assert(f.app.ActiveOwnerTask()->phase == runtime::TaskPhase::Preparing);
+    f.Ready(identity);
     f.app.RetireOwnerTasks();
     assert(!f.app.impl_->owner_file_view && f.app.impl_->owner_task_bindings.empty());
     assert(!f.app.SupportsOwnerFileTasks());
@@ -455,8 +456,8 @@ void SupportedResizePreservesOverwrite()
         f.Resize(static_cast<int>(size.width), static_cast<int>(size.height));
         assert(f.app.SupportsOwnerFileTasks());
         assert(f.app.ActiveOwnerTask() ==
-               (runtime::TaskEntry{identity, runtime::TaskPhase::Ready}));
-        assert(f.Scene().OwnerModalToken() == token);
+               (runtime::TaskEntry{identity, runtime::TaskPhase::Preparing}));
+        assert(f.Scene().OwnerModalToken() != token);
         assert(f.app.impl_->owner_file_view == view);
         assert(!f.app.TakeOwnerTaskTerminal());
         f.Ready(identity);

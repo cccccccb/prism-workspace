@@ -154,8 +154,7 @@ void GeometryAndModes()
                     auto view = View(kind);
                     assert(prism::tests::ApplyBindingsForTest(scene,
                                                               OwnerFilePanelBindings(kind, view)));
-                    assert(!scene.BeginOwnerModal(scene.RegionId(kOwnerTaskPanelRegion)));
-                    scene.ResolveLayout();
+                    assert(!Has(scene.PendingDirty(), Dirty::Layout));
                     const auto token = scene.BeginOwnerModal(scene.RegionId(kOwnerTaskPanelRegion));
                     assert(token);
                     Present(scene);

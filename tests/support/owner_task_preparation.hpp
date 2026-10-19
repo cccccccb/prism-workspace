@@ -5,6 +5,7 @@
 namespace prism::tests {
 inline void FinishOwnerTaskPreparation(sdk::ClientApplication::Impl &app)
 {
+    app.PublishFramePacket();
     for (std::size_t turn = 0; app.pending_owner_task && turn < 65536; ++turn) {
         app.ResetUiWorkBudget();
         app.AdvanceOwnerTask();
