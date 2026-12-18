@@ -12,6 +12,7 @@ void ClientApplication::Impl::CommitScene(runtime::UiLoadId load,
 
     CancelCurrentOwnerTask(runtime::TaskCancelReason::UiReplaced);
     ClearOwnerFeedback(true);
+    frame_coordinator.Cancel(*this);
     if (scene) {
         scene->CancelInput();
         CollectGestureEvents();

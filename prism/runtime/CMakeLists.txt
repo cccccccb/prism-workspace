@@ -177,6 +177,7 @@ if(PRISM_ENABLE_GLES AND PRISM_SKIA_ROOT)
         client_application_animation.cpp
         client_application_commands.cpp
         client_application_frame.cpp
+        client_application_frame_build.cpp
         client_application_gesture.cpp
         client_application_control.cpp
         client_application_task.cpp

@@ -3,9 +3,9 @@
 
 #include "client_application_p.hpp"
 
-#include <chrono>
 #include <limits>
 #include <set>
+#include <stdexcept>
 #include <variant>
 
 namespace prism::sdk {
@@ -46,78 +46,7 @@ ClientApplication::Impl::CollectImageUses(const contracts::DisplayList &list) co
     return std::make_shared<const std::vector<runtime::ImageVersion>>(std::move(uses));
 }
 
-std::shared_ptr<const runtime::FramePacket>
-ClientApplication::Impl::CaptureFramePacket(bool pixels, contracts::BufferSize size, double scale,
-                                            int configure_count)
-{
-    if (next_frame_sequence == std::numeric_limits<std::uint64_t>::max()) {
-        throw std::overflow_error("Frame sequence exhausted");
-    }
-
-    runtime::FramePacket packet;
-    packet.sequence = ++next_frame_sequence;
-    packet.ui = installed_ui;
-    packet.theme_generation = theme ? theme->generation : 0;
-    packet.resource_epoch = commands.ResourceEpoch();
-    packet.configure_count = configure_count;
-    packet.buffer_size = size;
-    packet.scale = scale;
-
-    scene->ReconcileForBuild();
-    ReconcileOwnerTask();
-
-    const auto dirty = scene->PendingDirty();
-    const bool needs_pixels = pixels || runtime::Has(dirty, runtime::Dirty::Layout) ||
-                              runtime::Has(dirty, runtime::Dirty::Paint);
-    const bool sample_build =
-        needs_pixels && (!last_list || runtime::Has(dirty, runtime::Dirty::Layout) ||
-                         runtime::Has(dirty, runtime::Dirty::Paint));
-
-    runtime::FrameBuildPublication published;
-    {
-        std::optional<FirstCallTimer> timer;
-        if (sample_build) {
-            timer.emplace(startup_stats.first_submit_build_us, submit_build_sampled);
-        }
-        scene->BeginBuild(contracts::WindowId{1}, BuildFrameOptions(scale, configure_count));
-        while (!scene->BuildReady() && !scene->BuildStale()) {
-            scene->AdvanceBuild(1024, std::chrono::steady_clock::time_point::max());
-        }
-        published = scene->PublishBuild();
-    }
-
-    if (published.display_list) {
-        if (!last_list ||
-            !contracts::SamePaintCommands(last_list->commands, published.display_list->commands)) {
-            last_list =
-                std::make_shared<const contracts::DisplayList>(std::move(*published.display_list));
-        }
-        last_image_uses = CollectImageUses(*last_list);
-    }
-    if (needs_pixels && !last_list) {
-        throw std::runtime_error("Scene has no pixel display list");
-    }
-
-    // Even State-only packets retain the current pixels. A later forced redraw
-    // can consume this same immutable view without returning to the live Scene.
-    packet.display_list = last_list;
-    packet.image_uses = last_image_uses;
-    ApplyPublishedPopupResult(published, packet);
-    packet.surface_effects = scene->SurfaceEffects();
-    packet.input_regions = scene->InputRegions();
-    packet.input_snapshot =
-        published.input_snapshot ? published.input_snapshot : scene->CaptureInputSnapshot();
-    ReconcileOwnerTask();
-    // Record the state sample that produced this packet after preparation.
-    // Submitted input geometry is adopted separately by HandleSubmitted.
-    packet.scene_revision = scene->TransactionRevision();
-    packet.pixels_revision = scene->PixelsRevision();
-    packet.animation_sample = scene->AnimationSample();
-    CaptureOwnerTaskPresentation(packet);
-    return std::make_shared<const runtime::FramePacket>(std::move(packet));
-}
-
-void ClientApplication::Impl::PublishFramePacket(const runtime::FrameOpportunityEvent *opportunity)
+void ClientApplication::Impl::PublishFramePacket()
 {
     if (!scene || !ui_configure_count) {
         return;
@@ -155,7 +84,11 @@ void ClientApplication::Impl::PublishFramePacket(const runtime::FrameOpportunity
         return;
     }
 
-    if (render_owner && !opportunity) {
+    if (render_owner) {
+        if (frame_coordinator.HasOpportunity()) {
+            frame_coordinator.MarkPreparationRequested();
+            return;
+        }
         if (!frame_preparation_pending) {
             if (bridge->render_commands.TryPush(runtime::RenderCommand(runtime::PrepareFrameCommand{
                     installed_ui})) != runtime::QueuePushResult::Accepted) {
@@ -167,13 +100,6 @@ void ClientApplication::Impl::PublishFramePacket(const runtime::FrameOpportunity
         return;
     }
 
-    auto next = CaptureFramePacket(pixels, size, metrics.scale, configure_count);
-    queued_frame = std::move(next);
-    force_frame_capture = false;
-
-    // Build may have started a state transition while reconciling geometry.
-    // Keep the final animation frame queued before deciding to close its gate.
-    SyncAnimationSampling();
+    frame_coordinator.PrepareHeadless(*this, pixels, size, metrics.scale, configure_count);
 }
-
 } // namespace prism::sdk

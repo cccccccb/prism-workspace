@@ -103,8 +103,10 @@ void ClientApplication::Impl::SyncAnimationSampling()
         pending_animation_finish_sequence.reset();
     } else {
         animation_deadline_ns.reset();
-        if (animation_worker_active && (HasUnsubmittedPixels())) {
-            pending_animation_finish_sequence = queued_frame->sequence;
+        if (animation_worker_active && (HasUnsubmittedPixels() || frame_coordinator.Active())) {
+            if (queued_frame) {
+                pending_animation_finish_sequence = queued_frame->sequence;
+            }
             return;
         }
         pending_animation_finish_sequence.reset();
@@ -124,38 +126,12 @@ void ClientApplication::Impl::SyncAnimationSampling()
 
 void ClientApplication::Impl::HandleFrameOpportunity(const runtime::FrameOpportunityEvent &event)
 {
-    if (!scene || (!animation_worker_active && !frame_preparation_pending) ||
-        event.ui != installed_ui || !worker_generation || event.worker != *worker_generation ||
-        event.configure_count != ui_configure_count || !event.id) {
-        return;
-    }
-
-    animation_deadline_ns.reset();
-    const auto now = scene->AnimationNowNs();
-    if (AdvanceAnimations(now)) {
-        InvalidateQueuedFrame();
-    }
-
-    const bool preparation_requested = frame_preparation_pending;
-    PublishFramePacket(&event);
-    frame_preparation_pending = false;
-    auto frame = preparation_requested || HasUnsubmittedPixels() ? queued_frame : nullptr;
-    PushAnimationCommand(*bridge,
-                         runtime::RenderCommand(runtime::PreparedFrameCommand{
-                             event.ui, event.worker, event.configure_count, event.id, frame}));
-
-    if (HasActiveAnimations()) {
-        if (!frame) {
-            animation_deadline_ns = NextAnimationDeadlineNs(now);
-        }
-    } else {
-        SyncAnimationSampling();
-    }
+    frame_coordinator.BeginOpportunity(*this, event);
 }
 
 void ClientApplication::Impl::AdvanceAnimationDeadline()
 {
-    if (!scene || !animation_deadline_ns) {
+    if (!scene || !animation_deadline_ns || frame_coordinator.Active()) {
         return;
     }
 

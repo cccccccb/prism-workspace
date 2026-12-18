@@ -55,6 +55,7 @@ struct ClientConfig {
 // Detached theme preflight candidates are excluded from submitted scene work.
 struct ClientRenderStats {
     std::uint64_t scene_build_attempts{}, scene_builds{}, scene_layouts{};
+    std::uint64_t frame_repreparations{};
     std::uint64_t gpu_render_attempts{}, gpu_render_successes{};
     std::uint64_t swap_attempts{}, swap_successes{};
     std::uint64_t frame_callbacks_done{};
@@ -214,6 +215,7 @@ public:
     void Close();
 
 private:
+    friend class ClientFrameCoordinator;
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

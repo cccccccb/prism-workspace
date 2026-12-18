@@ -182,6 +182,7 @@ void ClientApplication::Impl::FailFrontend()
     ui_load.Cancel();
     DiscardInstall(runtime::UiInstallState::Cancelled);
     ui_presentation.Clear();
+    frame_coordinator.Cancel(*this);
     queued_frame.reset();
     ui_submitted_frame.reset();
     uploaded_image_versions.clear();
@@ -273,10 +274,12 @@ bool ClientApplication::Pump(int timeout_ms, std::span<pollfd> wake_fds)
         app.AdvanceOwnerFeedback();
         app.ReconcileOwnerFeedback();
         app.ReconcileTooltip();
+        app.frame_coordinator.Advance(app);
         app.PublishFramePacket();
         app.AdvanceSceneRetirement();
         if (app.ui_work_turn_started || app.pending_owner_task || app.pending_feedback ||
-            app.owner_feedback_result || app.owner_feedback_action) {
+            app.frame_coordinator.Active() || app.owner_feedback_result ||
+            app.owner_feedback_action) {
             timeout_ms = 0;
         }
 
@@ -326,8 +329,11 @@ bool ClientApplication::Pump(int timeout_ms, std::span<pollfd> wake_fds)
             return false;
         }
         app.AdvanceAnimationDeadline();
+        app.AdvanceOwnerTask();
+        app.AdvanceOwnerFeedback();
         app.ReconcileOwnerFeedback();
         app.ReconcileTooltip();
+        app.frame_coordinator.Advance(app);
         app.PublishFramePacket();
         return true;
     } catch (const std::exception &error) {
@@ -472,6 +478,7 @@ void ClientApplication::Close()
     impl_->DiscardInstall(runtime::UiInstallState::Cancelled);
     impl_->ClearPreloadedImages();
     impl_->ui_presentation.Clear();
+    impl_->frame_coordinator.Cancel(*impl_);
     impl_->queued_frame.reset();
     impl_->ui_submitted_frame.reset();
     impl_->uploaded_image_versions.clear();

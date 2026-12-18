@@ -195,6 +195,7 @@ bool ClientApplication::Impl::ResetRenderBridge() noexcept
         last_processed_window_sequence = 0;
         uploaded_image_versions.clear();
         pending_release_versions.clear();
+        frame_coordinator.Cancel(*this);
         queued_frame.reset();
         ui_submitted_frame.reset();
         ui_root_metadata_frame.reset();

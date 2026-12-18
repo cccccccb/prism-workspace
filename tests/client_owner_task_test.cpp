@@ -153,8 +153,10 @@ struct Fixture {
                            {static_cast<std::uint32_t>(shown->viewport.width),
                             static_cast<std::uint32_t>(shown->viewport.height)},
                            1};
-        const auto frame = impl.CaptureFramePacket(false, impl.ui_metrics.buffer_size,
-                                                   impl.ui_metrics.scale, impl.ui_configure_count);
+        impl.force_frame_capture = true;
+        impl.PublishFramePacket();
+        const auto frame = impl.queued_frame;
+        assert(frame);
         shown = frame->input_snapshot;
         assert(frame->display_list && frame->task_presentation &&
                frame->task_presentation->sample_kind ==

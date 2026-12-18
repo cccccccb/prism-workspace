@@ -1,6 +1,5 @@
 #pragma once
-#include "client_application_install_p.hpp"
-#include "client_render_owner_p.hpp"
+
 #include "prism/render_skia/raster_renderer.hpp"
 #include "prism/runtime/control_value_delivery.hpp"
 #include "prism/runtime/dsl_frontend.hpp"
@@ -18,6 +17,11 @@
 #include "prism/runtime/terminal_signal.hpp"
 #include "prism/runtime/text_shaper.hpp"
 #include "prism/sdk/client_application.hpp"
+
+#include "client_application_frame_build_p.hpp"
+#include "client_application_install_p.hpp"
+#include "client_render_owner_p.hpp"
+
 #include <chrono>
 #include <cstdio>
 #include <deque>
@@ -201,9 +205,7 @@ struct ClientApplication::Impl {
     runtime::BindingValues OwnerPanelDefaults() const;
     std::shared_ptr<const std::vector<runtime::ImageVersion>>
     CollectImageUses(const contracts::DisplayList &list) const;
-    void PublishFramePacket(const runtime::FrameOpportunityEvent *opportunity = nullptr);
-    std::shared_ptr<const runtime::FramePacket>
-    CaptureFramePacket(bool pixels, contracts::BufferSize size, double scale, int configure_count);
+    void PublishFramePacket();
     void HandlePresentation(const platform::PixelPresentation &event);
     void HandleFrameOpportunity(const runtime::FrameOpportunityEvent &event);
     void SyncAnimationSampling();
@@ -348,6 +350,7 @@ struct ClientApplication::Impl {
     std::uint64_t last_processed_window_sequence{};
     bool frame_preparation_pending{};
     bool force_frame_capture{};
+    ClientFrameCoordinator frame_coordinator;
     std::function<bool()> on_close_requested;
     const std::thread::id owner_thread{std::this_thread::get_id()};
     bool close_accept_queued{};

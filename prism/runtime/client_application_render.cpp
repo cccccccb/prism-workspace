@@ -180,6 +180,7 @@ void ClientApplication::Impl::HandleWindowEvent(
                                           *configure)) {
             ResetPopupSurface();
         }
+        frame_coordinator.Cancel(*this);
         ui_metrics = configure->metrics;
         ui_configure_count = configure->configure_count;
         InvalidateOwnerTaskPresentation(runtime::TaskPresentationInterruptReason::GeometryChanged);
