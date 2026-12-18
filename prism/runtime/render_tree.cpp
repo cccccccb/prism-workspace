@@ -18,6 +18,29 @@ bool SameContour(const std::shared_ptr<const contracts::Contour> &a,
     return a == b || (a && b && *a == *b);
 }
 
+static std::uint64_t HashMix64(std::uint64_t seed, std::uint64_t value) noexcept
+{
+    seed ^= value + 0x9e3779b97f4a7c15ULL + (seed << 6U) + (seed >> 2U);
+    return seed;
+}
+
+static std::uint64_t ComputeSubtreeRevision(const RenderTree &tree, const RenderNode &node) noexcept
+{
+    std::uint64_t h = 0xcbf29ce484222325ULL;
+    h = HashMix64(h, node.render_generation);
+    h = HashMix64(h, node.visible ? 1ULL : 0ULL);
+    h = HashMix64(h, node.clip ? 1ULL : 0ULL);
+    h = HashMix64(h, node.presentation_scope ? 1ULL : 0ULL);
+    h = HashMix64(h, node.cache_local_ink ? 1ULL : 0ULL);
+    for (const auto child_id : node.children) {
+        if (child_id && child_id.index < tree.nodes.size() &&
+            tree.nodes[child_id.index].id == child_id) {
+            h = HashMix64(h, tree.nodes[child_id.index].subtree_revision);
+        }
+    }
+    return h ? h : 1ULL;
+}
+
 } // namespace
 
 VisualContent::VisualContent(std::vector<Visual> values)
@@ -76,8 +99,13 @@ RenderNode BuildRenderNode(const SceneSnapshot &snapshot, const SnapshotNode &so
                 source.kind == Kind::ScrollView || source.kind == Kind::TextField ||
                 source.kind == Kind::TextArea;
     node.clip_radius = radius;
-    node.presentation_scope = source.kind == Kind::Visual;
+    node.presentation_scope =
+        source.presentation_scope_override.value_or(source.kind == Kind::Visual);
     node.backdrop_blur = source.style.backdrop_blur;
+    if (source.cache_boundary && source.style.backdrop_blur <= 0 && visible &&
+        source.bounds.width > 0 && source.bounds.height > 0) {
+        node.cache_local_ink = source.bounds;
+    }
     node.presentation = source.presentation;
     node.children = source.children;
     node.source_revision = source.revision;
@@ -192,7 +220,8 @@ RenderTreeBuildWork::RenderTreeBuildWork(const SceneSnapshot &snapshot,
 
 bool RenderTreeBuildWork::Ready() const noexcept
 {
-    return !failed_ && !consumed_ && pending_.empty() && cursor_ == snapshot_.nodes.size();
+    return !failed_ && !consumed_ && pending_.empty() && cursor_ == snapshot_.nodes.size() &&
+           post_cursor_ == post_order_.size();
 }
 
 std::size_t RenderTreeBuildWork::CompletedWork() const noexcept
@@ -212,6 +241,7 @@ bool RenderTreeBuildWork::Advance(std::size_t budget,
                 auto &visit = pending_.back();
                 const auto &node = snapshot_.Get(visit.id);
                 if (visit.child == node.children.size()) {
+                    post_order_.push_back(visit.id.index);
                     pending_.pop_back();
                 } else {
                     const auto child = node.children[visit.child++];
@@ -222,10 +252,14 @@ bool RenderTreeBuildWork::Advance(std::size_t budget,
                     }
                     pending_.push_back({child});
                 }
-            } else {
+            } else if (cursor_ < snapshot_.nodes.size()) {
                 const auto &source = snapshot_.nodes[cursor_++];
                 tree_.nodes.push_back(
                     BuildRenderNode(snapshot_, source, previous_, visible_[source.id.index]));
+            } else {
+                const std::uint32_t idx = post_order_[post_cursor_++];
+                auto &built = tree_.nodes[idx];
+                built.subtree_revision = ComputeSubtreeRevision(tree_, built);
             }
             --budget;
             ++completed_;

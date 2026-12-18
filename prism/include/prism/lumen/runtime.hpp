@@ -1,0 +1,234 @@
+#pragma once
+
+#include "prism/ir/compiled_package_ir.hpp"
+#include "prism/lumen/compiler.hpp"
+
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <variant>
+#include <vector>
+
+namespace prism::runtime {
+struct Blueprint;
+}
+
+#define PRISM_LUMEN_ACTION_CALL_PREFIX "__lumen_call:"
+#define PRISM_LUMEN_LOCAL_MUTATION_PREFIX "__lumen_local:"
+#define PRISM_LUMEN_THEME_TOKEN_PREFIX "@"
+
+namespace prism::lumen {
+
+using RuntimeValue = std::variant<std::monostate, double, bool, std::string, std::uint32_t>;
+
+struct StructRow {
+    std::int64_t key{0};
+    std::string string_key;
+    bool has_string_key{false};
+    std::vector<RuntimeValue> fields;
+
+    bool operator==(const StructRow &) const = default;
+};
+
+struct ListValue {
+    std::vector<StructRow> rows;
+
+    bool operator==(const ListValue &) const = default;
+};
+
+struct KeyedListDiff {
+    std::vector<std::size_t> added_indices;
+    std::vector<std::size_t> updated_indices;
+    std::vector<std::int64_t> removed_keys;
+    bool order_changed{false};
+};
+
+struct ContractSlotSpec {
+    std::string name;
+    ir::ValueType type{ir::ValueType::Void};
+    std::string struct_name;
+};
+
+struct ContractActionSpec {
+    std::string name;
+    std::uint32_t param_count{0};
+};
+
+struct SlotBindResult {
+    bool ok{true};
+    std::string diagnostic;
+    std::size_t bound_slots{0};
+    std::size_t unbound_slots{0};
+    std::size_t bound_actions{0};
+};
+
+struct BatchDelta {
+    ir::ImpactFlags impact{ir::ImpactFlags::None};
+    std::vector<std::uint32_t> dirty_slots;
+    std::vector<std::uint32_t> dirty_chunks;
+    bool structure_changed{false};
+};
+
+struct TypedActionEvent {
+    std::uint32_t ir_action_id{ir::kInvalidIndex};
+    std::uint32_t module_action_index{ir::kInvalidIndex};
+    std::string name;
+    std::vector<RuntimeValue> args;
+};
+
+struct SemanticSnapshotNode {
+    std::uint32_t template_node{ir::kInvalidIndex};
+    ir::A11yRole role{ir::A11yRole::None};
+    std::string label;
+    std::string action_name;
+    bool selected{false};
+};
+
+struct SemanticSnapshot {
+    std::string app_name;
+    std::uint64_t state_revision{0};
+    std::vector<SemanticSnapshotNode> nodes;
+};
+
+class StateStore {
+public:
+    void InitializeForIR(const ir::CompiledPackageIR &ir);
+    void ReplayIntoIR(const ir::CompiledPackageIR &new_ir);
+
+    void BeginBatch() noexcept;
+    std::vector<std::uint32_t> CommitBatch();
+
+    bool SetScalar(std::uint32_t ir_slot_id, RuntimeValue value);
+    bool SetList(std::uint32_t ir_slot_id, ListValue value);
+    bool ApplyJsonPatch(const ir::CompiledPackageIR &ir, std::string_view json_text,
+                        std::string *diagnostic = nullptr);
+
+    const RuntimeValue &Scalar(std::uint32_t ir_slot_id) const;
+    const ListValue &List(std::uint32_t ir_slot_id) const;
+
+    std::uint64_t Revision() const noexcept
+    {
+        return revision_;
+    }
+
+private:
+    void RecordDirty(std::uint32_t ir_slot_id);
+
+    std::vector<std::string> slot_names_;
+    std::vector<ir::ValueType> slot_types_;
+    std::vector<RuntimeValue> scalars_;
+    std::vector<ListValue> lists_;
+    std::unordered_map<std::string, RuntimeValue> named_scalars_;
+    std::unordered_map<std::string, ListValue> named_lists_;
+    std::vector<std::uint32_t> pending_dirty_;
+    std::uint32_t batch_depth_{0};
+    std::uint64_t revision_{0};
+};
+
+class SlotBinder {
+public:
+    void SetModuleSchema(std::vector<ContractSlotSpec> slots,
+                         std::vector<ContractActionSpec> actions);
+
+    SlotBindResult Rebind(const ir::CompiledPackageIR &ir);
+
+    std::uint32_t MapModuleSlot(std::uint32_t local_slot) const noexcept;
+    std::uint32_t MapIrAction(std::uint32_t ir_action) const noexcept;
+
+    bool HasModuleSchema() const noexcept
+    {
+        return !module_slots_.empty() || !module_actions_.empty();
+    }
+
+private:
+    std::vector<ContractSlotSpec> module_slots_;
+    std::vector<ContractActionSpec> module_actions_;
+    std::vector<std::uint32_t> module_to_ir_slot_;
+    std::vector<std::uint32_t> ir_to_module_action_;
+};
+
+class KeyedListReconciler {
+public:
+    KeyedListDiff Reconcile(std::uint32_t list_id, const ListValue &next_rows);
+    void Reset() noexcept;
+
+private:
+    std::unordered_map<std::uint32_t, ListValue> previous_lists_;
+};
+
+struct ExprEvalContext {
+    const ir::CompiledPackageIR &ir;
+    const StateStore &state;
+    const StructRow *item_row{nullptr};
+    double viewport_width{900.0};
+    double viewport_height{640.0};
+};
+
+RuntimeValue EvaluateExpr(const ExprEvalContext &ctx, std::uint32_t expr_index);
+bool EvaluateBoolExpr(const ExprEvalContext &ctx, std::uint32_t expr_index);
+std::string FormatRuntimeValue(const RuntimeValue &value);
+
+class LumenSession {
+public:
+    LumenSession() = default;
+
+    void RegisterModuleSchema(std::vector<ContractSlotSpec> slots,
+                              std::vector<ContractActionSpec> actions);
+
+    SlotBindResult InstallIR(std::shared_ptr<const ir::CompiledPackageIR> ir);
+    SlotBindResult HotReloadSource(std::string_view source, std::string_view uri = "<hot-reload>",
+                                   const CompileOptions &options = {});
+    SlotBindResult HotReloadFile(const std::filesystem::path &entry_path,
+                                 const CompileOptions &options = {});
+
+    void BeginStateBatch() noexcept;
+    bool SetModuleScalar(std::uint32_t local_slot, RuntimeValue value);
+    bool SetModuleList(std::uint32_t local_slot, ListValue value);
+    bool ApplyJsonStatePatch(std::string_view json_text, std::string *diagnostic = nullptr);
+    BatchDelta CommitStateBatch();
+
+    BatchDelta ApplyLocalMutation(std::uint32_t mutation_id, double viewport_width = 900.0,
+                                  double viewport_height = 640.0);
+    std::optional<TypedActionEvent>
+    ResolveActionCall(std::uint32_t action_call_id, const StructRow *item_row = nullptr,
+                      std::optional<std::string_view> edit_text = std::nullopt,
+                      double viewport_width = 900.0, double viewport_height = 640.0) const;
+
+    SemanticSnapshot CaptureSemanticSnapshot(double viewport_width = 900.0,
+                                             double viewport_height = 640.0) const;
+    runtime::Blueprint BuildBlueprint(double viewport_width = 900.0,
+                                      double viewport_height = 640.0) const;
+
+    const std::shared_ptr<const ir::CompiledPackageIR> &ActiveIR() const noexcept
+    {
+        return ir_;
+    }
+
+    const StateStore &State() const noexcept
+    {
+        return state_;
+    }
+
+    std::uint64_t IrGeneration() const noexcept
+    {
+        return ir_generation_;
+    }
+
+private:
+    BatchDelta ComputeDeltaForSlots(std::span<const std::uint32_t> dirty_slots);
+
+    std::shared_ptr<const ir::CompiledPackageIR> ir_;
+    StateStore state_;
+    SlotBinder binder_;
+    KeyedListReconciler reconciler_;
+    std::uint64_t ir_generation_{0};
+};
+
+std::string FormatSemanticSnapshotJson(const SemanticSnapshot &snapshot);
+
+} // namespace prism::lumen

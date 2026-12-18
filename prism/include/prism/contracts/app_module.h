@@ -101,6 +101,37 @@ typedef struct PrismWorkCompletionV1 {
     PrismStringViewV1 detail;
 } PrismWorkCompletionV1;
 
+typedef struct PrismSlotSchemaV1 {
+    PrismStringViewV1 name;
+    uint32_t value_type;
+    PrismStringViewV1 struct_name;
+} PrismSlotSchemaV1;
+
+typedef struct PrismActionSchemaV1 {
+    PrismStringViewV1 name;
+    uint32_t param_count;
+} PrismActionSchemaV1;
+
+typedef struct PrismContractSchemaV1 {
+    uint32_t struct_size;
+    const PrismSlotSchemaV1 *slots;
+    size_t slot_count;
+    const PrismActionSchemaV1 *actions;
+    size_t action_count;
+} PrismContractSchemaV1;
+
+typedef struct PrismListRowV1 {
+    int64_t key;
+    const PrismValueV1 *fields;
+    size_t field_count;
+} PrismListRowV1;
+
+typedef struct PrismListSliceV1 {
+    uint32_t struct_size;
+    const PrismListRowV1 *rows;
+    size_t row_count;
+} PrismListSliceV1;
+
 typedef struct PrismHostApiV1 {
     uint32_t struct_size;
     uint32_t abi_version;
@@ -152,6 +183,12 @@ typedef struct PrismHostApiV1 {
     uint32_t (*feedback_capabilities)(void *);
     PrismFeedbackAdmissionV1 (*show_feedback)(void *, const PrismFeedbackRequestV1 *);
     int32_t (*dismiss_feedback)(void *, uint64_t request_id);
+    /* Optional Lumen late-bound contract and atomic batching tail. */
+    int32_t (*bind_contract)(void *, const PrismContractSchemaV1 *);
+    int32_t (*begin_state_batch)(void *);
+    int32_t (*commit_state_batch)(void *);
+    int32_t (*set_slot_scalar)(void *, uint32_t local_slot, PrismValueV1);
+    int32_t (*set_slot_list)(void *, uint32_t local_slot, const PrismListSliceV1 *);
 } PrismHostApiV1;
 
 typedef struct PrismAppInitV1 {
@@ -273,6 +310,9 @@ typedef struct PrismAppModuleV1 {
     /* Required for feedback submission. Admission and publication are distinct;
      * a failed successor leaves the previous visible request actionable. */
     void (*on_feedback_result)(void *, const PrismFeedbackResultV1 *);
+    /* Optional Lumen typed action dispatch. */
+    void (*on_typed_action)(void *, uint32_t local_action, const PrismValueV1 *args,
+                            size_t arg_count);
 } PrismAppModuleV1;
 
 typedef const PrismAppModuleV1 *(*PrismAppEntryV1)(void);

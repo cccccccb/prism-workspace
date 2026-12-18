@@ -211,6 +211,7 @@ void PaintLayerCache::Capture(Prepared &prepared, SkCanvas &canvas)
 
 void PaintLayerCache::CancelPending() noexcept
 {
+    pending_opens_.clear();
     for (const auto &[index, prepared] : pending_) {
         Retire(prepared.entry);
         ++stats_.build_failures;
@@ -271,6 +272,9 @@ void PaintLayerCache::Prepare(const PreparedPaint &paint, const ResourceTable &r
                     prepared_.emplace(first, Prepared{entry, std::move(candidate)});
                 } else {
                     const auto last = candidate.last;
+                    if (candidate.explicit_opaque_boundary) {
+                        pending_opens_.emplace(first, SkRect::Make(candidate.bounds));
+                    }
                     pending_.emplace(last, Prepared{entry, std::move(candidate)});
                 }
             }
@@ -293,6 +297,13 @@ void PaintLayerCache::Prepare(const PreparedPaint &paint, const ResourceTable &r
 
 std::optional<PaintLayerReplay> PaintLayerCache::Draw(std::size_t index, SkCanvas &canvas)
 {
+    if (auto open = pending_opens_.find(index); open != pending_opens_.end()) {
+        const SkRect bounds = open->second;
+        pending_opens_.erase(open);
+        canvas.saveLayer(&bounds, nullptr);
+        return PaintLayerReplay{index, 1};
+    }
+
     if (auto pending = pending_.find(index); pending != pending_.end()) {
         if (!backing_contract_failed_) {
             Capture(pending->second, canvas);

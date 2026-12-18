@@ -1,6 +1,9 @@
 #include "prism/runtime/display_list_builder.hpp"
+
 #include "paint_builder_state_p.hpp"
+
 #include "prism/contracts/display_list_validation.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -78,93 +81,134 @@ void PushPresentation(const RenderNode &node, contracts::DisplayList &list)
     list.commands.emplace_back(contracts::PushOpacity{value.opacity});
 }
 
-void PopContext(const RenderNode &node, contracts::DisplayList &list)
+static void PopContext(const RenderNode &node, contracts::DisplayList &list)
 {
     if (node.clip) {
         list.commands.emplace_back(contracts::PopClip{});
     }
+
     if (node.presentation_scope) {
         list.commands.emplace_back(contracts::PopOpacity{});
         list.commands.emplace_back(contracts::PopTransform{});
     }
 }
 
-PaintBuilderState::PrimitiveCommands PreparePrimitives(const RenderNode &node,
-                                                       contracts::ResourceId font)
+class VisualPrimitiveEmitter {
+public:
+    VisualPrimitiveEmitter(const RenderNode &node, contracts::ResourceId font) noexcept
+        : node_(node), font_(font)
+    {
+    }
+
+    void operator()(const ShadowVisual &shadow)
+    {
+        EmitShadow(node_, shadow, shadow.inset ? overlays_ : shadows_);
+    }
+
+    void operator()(const BorderVisual &border)
+    {
+        EmitBorder(node_, border, overlays_);
+    }
+
+    void operator()(const TextSelectionVisual &selection)
+    {
+        for (auto rect : selection.rectangles) {
+            rect.x += node_.bounds.x;
+            rect.y += node_.bounds.y;
+            visuals_.commands.emplace_back(contracts::FillRect{rect, selection.color});
+        }
+    }
+
+    void operator()(const RectVisual &rect)
+    {
+        EmitFill(node_, rect, visuals_);
+    }
+
+    void operator()(const RoundedRectVisual &rect)
+    {
+        EmitFill(node_, rect, visuals_);
+    }
+
+    void operator()(const ImageVisual &image)
+    {
+        visuals_.commands.emplace_back(contracts::DrawImage{image.image, node_.bounds, image.fit});
+    }
+
+    void operator()(const IconVisual &icon)
+    {
+        const auto size =
+            std::max(0.0, std::min(node_.bounds.width, node_.bounds.height) - 2 * icon.padding);
+        visuals_.commands.emplace_back(
+            contracts::DrawIcon{icon.icon,
+                                {node_.bounds.x + (node_.bounds.width - size) / 2,
+                                 node_.bounds.y + (node_.bounds.height - size) / 2, size, size},
+                                icon.color});
+    }
+
+    void operator()(const ProgressVisual &progress)
+    {
+        auto bounds = node_.bounds;
+        bounds.width *= progress.value;
+        visuals_.commands.emplace_back(
+            contracts::FillRoundedRect{bounds, progress.radius, progress.color});
+    }
+
+    void operator()(const ToggleVisual &toggle)
+    {
+        const auto radius = std::min(toggle.controls.toggle_track_radius, node_.bounds.height / 2);
+        if (toggle.checked) {
+            visuals_.commands.emplace_back(
+                contracts::FillRoundedRect{node_.bounds, radius, toggle.color});
+        }
+
+        const auto inset = std::min(toggle.controls.toggle_inset,
+                                    std::min(node_.bounds.width, node_.bounds.height) / 2);
+        const auto diameter =
+            std::max(0.0, std::min(node_.bounds.width, node_.bounds.height) - 2 * inset);
+        visuals_.commands.emplace_back(contracts::FillRoundedRect{
+            {node_.bounds.x + (toggle.checked ? node_.bounds.width - diameter - inset : inset),
+             node_.bounds.y + inset, diameter, diameter},
+            std::min(toggle.controls.toggle_knob_radius, diameter / 2),
+            toggle.controls.toggle_knob});
+    }
+
+    void operator()(const TextVisual &text)
+    {
+        contracts::DrawGlyphRun run;
+        run.font = font_;
+        run.color = text.color;
+        run.font_size = text.font_size;
+        run.glyphs = text.shaped.glyphs;
+        for (auto &glyph : run.glyphs) {
+            glyph.origin.x += node_.bounds.x;
+            glyph.origin.y += node_.bounds.y;
+        }
+        visuals_.commands.emplace_back(std::move(run));
+    }
+
+    PaintBuilderState::PrimitiveCommands Take()
+    {
+        return {std::move(shadows_.commands), std::move(visuals_.commands),
+                std::move(overlays_.commands)};
+    }
+
+private:
+    const RenderNode &node_;
+    contracts::ResourceId font_;
+    contracts::DisplayList shadows_;
+    contracts::DisplayList visuals_;
+    contracts::DisplayList overlays_;
+};
+
+static PaintBuilderState::PrimitiveCommands PreparePrimitives(const RenderNode &node,
+                                                              contracts::ResourceId font)
 {
-    contracts::DisplayList list;
+    VisualPrimitiveEmitter emitter(node, font);
     for (const auto &visual : node.visuals.Values()) {
-        if (const auto *shadow = std::get_if<ShadowVisual>(&visual); shadow && !shadow->inset) {
-            EmitShadow(node, *shadow, list);
-        }
+        std::visit(emitter, visual);
     }
-    auto shadows = std::move(list.commands);
-    list.commands.clear();
-    for (const auto &visual : node.visuals.Values()) {
-        if (auto *selection = std::get_if<TextSelectionVisual>(&visual)) {
-            for (auto rect : selection->rectangles) {
-                rect.x += node.bounds.x;
-                rect.y += node.bounds.y;
-                list.commands.emplace_back(contracts::FillRect{rect, selection->color});
-            }
-        } else if (auto *rect = std::get_if<RectVisual>(&visual)) {
-            EmitFill(node, *rect, list);
-        } else if (auto *rect = std::get_if<RoundedRectVisual>(&visual)) {
-            EmitFill(node, *rect, list);
-        } else if (auto *image = std::get_if<ImageVisual>(&visual)) {
-            list.commands.emplace_back(contracts::DrawImage{image->image, node.bounds, image->fit});
-        } else if (auto *icon = std::get_if<IconVisual>(&visual)) {
-            const auto size =
-                std::max(0.0, std::min(node.bounds.width, node.bounds.height) - 2 * icon->padding);
-            list.commands.emplace_back(
-                contracts::DrawIcon{icon->icon,
-                                    {node.bounds.x + (node.bounds.width - size) / 2,
-                                     node.bounds.y + (node.bounds.height - size) / 2, size, size},
-                                    icon->color});
-        } else if (auto *progress = std::get_if<ProgressVisual>(&visual)) {
-            auto bounds = node.bounds;
-            bounds.width *= progress->value;
-            list.commands.emplace_back(
-                contracts::FillRoundedRect{bounds, progress->radius, progress->color});
-        } else if (auto *toggle = std::get_if<ToggleVisual>(&visual)) {
-            const auto radius =
-                std::min(toggle->controls.toggle_track_radius, node.bounds.height / 2);
-            if (toggle->checked) {
-                list.commands.emplace_back(
-                    contracts::FillRoundedRect{node.bounds, radius, toggle->color});
-            }
-            const auto inset = std::min(toggle->controls.toggle_inset,
-                                        std::min(node.bounds.width, node.bounds.height) / 2);
-            const auto diameter =
-                std::max(0.0, std::min(node.bounds.width, node.bounds.height) - 2 * inset);
-            list.commands.emplace_back(contracts::FillRoundedRect{
-                {node.bounds.x + (toggle->checked ? node.bounds.width - diameter - inset : inset),
-                 node.bounds.y + inset, diameter, diameter},
-                std::min(toggle->controls.toggle_knob_radius, diameter / 2),
-                toggle->controls.toggle_knob});
-        } else if (auto *text = std::get_if<TextVisual>(&visual)) {
-            contracts::DrawGlyphRun run;
-            run.font = font;
-            run.color = text->color;
-            run.font_size = text->font_size;
-            run.glyphs = text->shaped.glyphs;
-            for (auto &glyph : run.glyphs) {
-                glyph.origin.x += node.bounds.x;
-                glyph.origin.y += node.bounds.y;
-            }
-            list.commands.emplace_back(std::move(run));
-        }
-    }
-    auto visuals = std::move(list.commands);
-    list.commands.clear();
-    for (const auto &visual : node.visuals.Values()) {
-        if (const auto *shadow = std::get_if<ShadowVisual>(&visual); shadow && shadow->inset) {
-            EmitShadow(node, *shadow, list);
-        } else if (const auto *border = std::get_if<BorderVisual>(&visual)) {
-            EmitBorder(node, *border, list);
-        }
-    }
-    return {std::move(shadows), std::move(visuals), std::move(list.commands)};
+
+    return emitter.Take();
 }
 
 std::vector<contracts::PaintScope> Scopes(const contracts::DisplayList &list)
@@ -210,6 +254,7 @@ struct PaintTraversal {
         if (!tree.paint_state) {
             throw std::invalid_argument("RenderTree has no paint producer");
         }
+
         if (selected) {
             opacity = *selected;
         }
@@ -230,6 +275,26 @@ struct PaintTraversal {
                 pending.pop_back();
                 return 1;
             }
+
+            if (!opacity && state.MatchesSubtree(node, font)) {
+                auto cached = state.GetSubtree(frame.id);
+                std::vector<contracts::PaintScope> scopes;
+                contracts::DisplayList local;
+                PushPresentation(node, local);
+                auto local_scopes = Scopes(local);
+                scopes.insert(scopes.end(), local_scopes.begin(), local_scopes.end());
+                if (node.cache_local_ink && !node.presentation_scope) {
+                    scopes.emplace_back(contracts::PushOpacity{1.0});
+                }
+
+                contracts::DrawCommand command =
+                    contracts::PaintInstance{std::move(cached), std::move(scopes)};
+                pending.pop_back();
+                auto &output = pending.empty() ? result.commands : pending.back().inner.commands;
+                output.push_back(std::move(command));
+                return 1;
+            }
+
             if (!state.MatchesPrimitives(node, font)) {
                 frame.primitive_commands = PreparePrimitives(node, font);
                 frame.phase = Frame::Phase::Primitives;
@@ -241,6 +306,7 @@ struct PaintTraversal {
             }
             return 1;
         }
+
         if (frame.phase == Frame::Phase::Primitives) {
             if (!frame.publication) {
                 frame.publication =
@@ -248,13 +314,16 @@ struct PaintTraversal {
                                        std::move(frame.primitive_commands[frame.cursor]));
                 return 1;
             }
+
             const auto before = frame.publication->CompletedWork();
             if (!frame.publication->Advance(budget, deadline)) {
                 return frame.publication->CompletedWork() - before;
             }
+
             const auto used = std::max<std::size_t>(1, frame.publication->CompletedWork() - before);
             frame.primitives[frame.cursor++] = frame.publication->Result();
             frame.publication.reset();
+
             if (frame.cursor == frame.primitives.size()) {
                 state.RememberPrimitives(node, font, frame.primitives);
                 frame.cursor = 0;
@@ -264,6 +333,7 @@ struct PaintTraversal {
             }
             return used;
         }
+
         if (frame.phase == Frame::Phase::Children) {
             if (frame.cursor < node.children.size()) {
                 if (pending.size() >= 256) {
@@ -281,34 +351,48 @@ struct PaintTraversal {
             }
             return 1;
         }
+
         const auto before = frame.publication->CompletedWork();
         if (!frame.publication->Advance(budget, deadline)) {
             return frame.publication->CompletedWork() - before;
         }
+
         const auto used = std::max<std::size_t>(1, frame.publication->CompletedWork() - before);
         auto content = frame.publication->Result();
         frame.publication.reset();
+
         if (frame.phase == Frame::Phase::Inner) {
             contracts::DisplayList clip;
             if (node.clip) {
                 EmitClip(node, clip);
             }
+
             std::vector<contracts::DrawCommand> outer;
             outer.emplace_back(contracts::PaintInstance{frame.primitives[0], {}});
             outer.emplace_back(contracts::PaintInstance{std::move(content), Scopes(clip)});
-            frame.publication =
-                state.BeginPublish(frame.id, PaintBuilderState::Part::Node, std::move(outer));
+            frame.publication = state.BeginPublish(frame.id, PaintBuilderState::Part::Node,
+                                                   std::move(outer), node.cache_local_ink);
             frame.phase = Frame::Phase::Outer;
             return used;
         }
+
+        if (!opacity) {
+            state.RememberSubtree(node, font, content);
+        }
+
         std::vector<contracts::PaintScope> scopes;
         if (selected && opacity->value < 1) {
             scopes.emplace_back(contracts::PushOpacity{opacity->value});
         }
+
         contracts::DisplayList local;
         PushPresentation(node, local);
         auto local_scopes = Scopes(local);
         scopes.insert(scopes.end(), local_scopes.begin(), local_scopes.end());
+
+        if (node.cache_local_ink && !node.presentation_scope && !(selected && opacity->value < 1)) {
+            scopes.emplace_back(contracts::PushOpacity{1.0});
+        }
         contracts::DrawCommand command =
             contracts::PaintInstance{std::move(content), std::move(scopes)};
         pending.pop_back();
@@ -390,6 +474,7 @@ bool Exportable(const RenderTree &tree, contracts::NodeId id, std::vector<bool> 
     if (!node || visited[id.index] || depth >= 256) {
         return false;
     }
+
     if (!Drawable(*node)) {
         return true;
     }
@@ -472,6 +557,7 @@ bool DisplayListBuildWork::Advance(std::size_t budget,
             --budget;
             ++impl_->traversal.completed;
         }
+
         if (impl_->pruned) {
             impl_->traversal.Advance(budget, deadline);
         }
@@ -571,6 +657,7 @@ DisplayListBuilder::BuildWithSubtreeOpacity(const RenderTree &tree, contracts::N
     if (!std::isfinite(opacity) || opacity < 0 || opacity > 1) {
         throw std::invalid_argument("Subtree opacity must be finite and in [0,1]");
     }
+
     if (!window) {
         return std::nullopt;
     }

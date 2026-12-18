@@ -32,3 +32,13 @@ add_executable(prismc prismc_main.cpp)
 target_link_libraries(prismc PRIVATE prism_lumen)
 target_compile_features(prismc PRIVATE cxx_std_20)
 set_target_properties(prismc PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+
+add_library(prism_lumen_runtime STATIC
+    runtime_expr_vm.cpp
+    runtime_state_binder.cpp
+    runtime_session.cpp
+    runtime_blueprint.cpp
+)
+target_include_directories(prism_lumen_runtime PUBLIC "${CMAKE_CURRENT_LIST_DIR}/../include")
+target_link_libraries(prism_lumen_runtime PUBLIC prism_lumen PRIVATE nlohmann_json::nlohmann_json)
+target_compile_features(prism_lumen_runtime PUBLIC cxx_std_20)

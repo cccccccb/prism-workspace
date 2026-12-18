@@ -137,10 +137,30 @@ struct ManifestDocument {
     std::string version;
     PackageFrontend master;
     std::optional<PackageFrontend> preview;
+    std::optional<LumenUiPackage> lumen_ui;
     std::string module;
-    std::string assets;
+    std::string assets{"assets"};
+    std::vector<std::string> capabilities;
     std::optional<ManifestWindow> window;
 };
+
+static LumenUiPackage ParseLumenUi(const Json &json)
+{
+    Keys(json, {"entry", "preview", "ir_cache"});
+    LumenUiPackage ui;
+    ui.entry = Text(json, "entry");
+    Require(Relative(ui.entry), "Lumen entry path must be relative");
+    if (json.contains("preview")) {
+        ui.preview = Text(json, "preview");
+        Require(Relative(*ui.preview), "Lumen preview path must be relative");
+    }
+
+    if (json.contains("ir_cache")) {
+        ui.ir_cache = Text(json, "ir_cache");
+        Require(Relative(*ui.ir_cache), "Lumen ir_cache path must be relative");
+    }
+    return ui;
+}
 
 void from_json(const Json &json, ManifestWindow &window)
 {
@@ -151,8 +171,8 @@ void from_json(const Json &json, ManifestWindow &window)
 
 void from_json(const Json &json, ManifestDocument &document)
 {
-    Keys(json, {"format_version", "runtime_abi", "app_id", "name", "version", "frontend", "module",
-                "assets", "window"});
+    Keys(json, {"format_version", "runtime_abi", "app_id", "name", "version", "frontend", "ui",
+                "module", "assets", "capabilities", "window"});
     Require(json.at("format_version").is_number_unsigned() &&
                 json.at("format_version") == contracts::kAppPackageVersion,
             "Unsupported package format");
@@ -167,11 +187,40 @@ void from_json(const Json &json, ManifestDocument &document)
     Require(ValidAppId(document.app_id), "Invalid application ID");
     document.name = Text(json, "name");
     document.version = Text(json, "version");
-    ParsePackageFrontends(json.at("frontend"), document.master, document.preview);
-    document.module = Text(json, "module");
-    document.assets = Text(json, "assets");
-    Require(Relative(document.module) && Relative(document.assets),
-            "Package paths must be relative without traversal");
+
+    const bool has_legacy = json.contains("frontend");
+    const bool has_lumen = json.contains("ui");
+    Require(has_legacy || has_lumen, "Manifest requires 'ui' or 'frontend'");
+    if (has_legacy) {
+        ParsePackageFrontends(json.at("frontend"), document.master, document.preview);
+    }
+
+    if (has_lumen) {
+        document.lumen_ui = ParseLumenUi(json.at("ui"));
+    }
+
+    if (json.contains("module")) {
+        document.module = Text(json, "module");
+        Require(Relative(document.module), "Package module path must be relative");
+    } else {
+        Require(has_lumen, "Legacy manifest requires 'module'");
+    }
+
+    if (json.contains("assets")) {
+        document.assets = Text(json, "assets");
+        Require(Relative(document.assets), "Package assets path must be relative");
+    }
+
+    if (json.contains("capabilities")) {
+        const auto &caps = json.at("capabilities");
+        Require(caps.is_array() && caps.size() <= 64, "Invalid capabilities list");
+        for (const auto &entry : caps) {
+            Require(entry.is_string() && !entry.get_ref<const std::string &>().empty(),
+                    "Capability name must be a non-empty string");
+            document.capabilities.push_back(entry.get<std::string>());
+        }
+    }
+
     if (json.contains("window")) {
         document.window = json.at("window").get<ManifestWindow>();
     }
@@ -185,8 +234,10 @@ AppManifest ToManifest(const ManifestDocument &document)
     manifest.version = document.version;
     manifest.master = document.master;
     manifest.preview = document.preview;
+    manifest.lumen_ui = document.lumen_ui;
     manifest.module = document.module;
     manifest.assets = document.assets;
+    manifest.capabilities = document.capabilities;
     if (document.window) {
         manifest.width = document.window->width;
         manifest.height = document.window->height;
@@ -228,8 +279,14 @@ static AppPackage LoadPackageChecked(const std::filesystem::path &directory)
     Require(!input.bad(), "Cannot read package manifest");
     text.resize(static_cast<std::size_t>(input.gcount()));
     package.manifest = ParseManifest(text);
-    package.module = Resolve(package.root, package.manifest.module, false);
-    package.assets = Resolve(package.root, package.manifest.assets, true);
+    if (!package.manifest.module.empty()) {
+        package.module = Resolve(package.root, package.manifest.module, false);
+    }
+    if (std::filesystem::exists(package.root / package.manifest.assets)) {
+        package.assets = Resolve(package.root, package.manifest.assets, true);
+    } else if (!package.manifest.lumen_ui) {
+        package.assets = Resolve(package.root, package.manifest.assets, true);
+    }
     return package;
 }
 

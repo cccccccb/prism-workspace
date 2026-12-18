@@ -444,6 +444,8 @@ SnapshotNode Scene::CaptureSnapshotNode(std::size_t index, SnapshotMode mode) co
     item.intrinsic_size = node->Content().intrinsic_size;
     item.image_ready = node->Content().image_ready;
     item.bounds = node->layout.bounds;
+    item.presentation_scope_override = node->Content().presentation_scope_override;
+    item.cache_boundary = node->Content().cache_boundary;
     item.contour_source = node->Content().contour_source;
     item.contour = node->Content().contour;
     item.contour_spec = node->Content().contour_spec;

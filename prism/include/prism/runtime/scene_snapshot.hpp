@@ -38,6 +38,8 @@ struct SnapshotNode {
     contracts::LogicalRect text_caret{};
     std::vector<contracts::NodeId> children;
     std::uint64_t revision{0};
+    std::optional<bool> presentation_scope_override;
+    bool cache_boundary{false};
 };
 
 struct SceneSnapshot {

@@ -106,6 +106,8 @@ struct RenderNode {
     std::vector<contracts::NodeId> children;
     std::uint64_t source_revision{0};
     std::uint64_t render_generation{0};
+    std::uint64_t subtree_revision{0};
+    std::optional<contracts::LogicalRect> cache_local_ink;
 };
 
 class PaintBuilderState;
@@ -141,7 +143,8 @@ private:
     RenderTree tree_;
     std::vector<bool> visible_;
     std::vector<Visit> pending_;
-    std::size_t cursor_{}, completed_{};
+    std::vector<std::uint32_t> post_order_;
+    std::size_t cursor_{}, post_cursor_{}, completed_{};
     bool failed_{}, consumed_{};
 };
 

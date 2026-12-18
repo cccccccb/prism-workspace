@@ -67,6 +67,7 @@ private:
     PaintCacheStats stats_;
     Entries entries_, retired_;
     std::map<std::size_t, Prepared> prepared_;
+    std::map<std::size_t, SkRect> pending_opens_;
     std::map<std::size_t, Prepared> pending_;
     std::uint64_t frame_{};
     bool backing_contract_failed_{};

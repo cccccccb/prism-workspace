@@ -176,7 +176,13 @@ std::map<std::size_t, PaintLayerCandidate> Boundaries(const contracts::PaintComm
         const auto &scopes = range.instance->scopes;
         for (std::size_t i = 0; i < scopes.size(); ++i) {
             const auto *opacity = std::get_if<contracts::PushOpacity>(&scopes[i]);
-            if (!opacity || opacity->opacity <= 0 || opacity->opacity >= 1) {
+            if (!opacity || opacity->opacity <= 0) {
+                continue;
+            }
+
+            const bool opaque_boundary = opacity->opacity >= 1 && range.instance->content &&
+                                         range.instance->content->local_ink.has_value();
+            if (opacity->opacity >= 1 && !opaque_boundary) {
                 continue;
             }
             PaintLayerCandidate candidate;
@@ -185,6 +191,7 @@ std::map<std::size_t, PaintLayerCandidate> Boundaries(const contracts::PaintComm
             candidate.first = range.begin + i;
             candidate.last = range.end - i - 1;
             candidate.opacity = static_cast<float>(opacity->opacity);
+            candidate.explicit_opaque_boundary = opaque_boundary;
             candidate.opacity_count =
                 opacity_prefix[candidate.last + 1] - opacity_prefix[candidate.first];
             result.emplace(candidate.first, std::move(candidate));
@@ -230,9 +237,18 @@ std::vector<PaintLayerCandidate> PlanPaintLayers(const contracts::PaintCommandVi
             auto candidate = std::move(found->second);
             ++stats.candidates;
             const auto body = commands.subspan(i + 1, candidate.last - i - 1);
+            std::optional<SkRect> boundary_hint = hints[opacity_prefix[i]];
+            if (candidate.explicit_opaque_boundary && candidate.instance->content &&
+                candidate.instance->content->local_ink) {
+                const auto &ink = *candidate.instance->content->local_ink;
+                boundary_hint = SkRect::MakeXYWH(
+                    static_cast<SkScalar>(ink.x), static_cast<SkScalar>(ink.y),
+                    static_cast<SkScalar>(ink.width), static_cast<SkScalar>(ink.height));
+            }
+
             if (!state.visible || state.isolation || !IntegerTranslation(state.matrix) ||
                 !FullInk(body, resources, candidate, work) ||
-                !RasterOrigin(state, hints[opacity_prefix[i]], coverage, candidate) ||
+                !RasterOrigin(state, boundary_hint, coverage, candidate) ||
                 (candidate.draws < options.minimum_draws &&
                  candidate.glyphs < options.minimum_glyphs)) {
                 ++stats.policy_bypasses;

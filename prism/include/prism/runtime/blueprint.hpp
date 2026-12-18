@@ -99,6 +99,8 @@ struct Blueprint {
     std::shared_ptr<const ComponentModelContract> model_contract;
     std::shared_ptr<const ComponentTrace> component_trace;
     std::optional<ComponentNodeOrigin> origin;
+    std::optional<bool> presentation_scope_override;
+    bool cache_boundary{false};
 };
 
 } // namespace prism::runtime

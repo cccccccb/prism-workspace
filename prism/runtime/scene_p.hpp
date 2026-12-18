@@ -40,6 +40,8 @@ struct Scene::NodeValues {
     Kind kind{Kind::Box};
     std::string region;
     bool region_mounted{false};
+    std::optional<bool> presentation_scope_override;
+    bool cache_boundary{false};
     std::optional<GestureSpec> gesture;
     std::shared_ptr<const std::vector<StateRule>> resolved_state_rules;
     VisualPresentation presentation{};

@@ -1,0 +1,393 @@
+#include "prism/lumen/runtime.hpp"
+
+#include "prism/runtime/blueprint.hpp"
+
+#include <array>
+#include <optional>
+#include <string>
+#include <utility>
+#include <variant>
+
+namespace prism::lumen {
+
+namespace {
+
+constexpr std::array<std::pair<ir::ControlKind, runtime::Kind>, 27> kControlKindMap = {{
+    {ir::ControlKind::Card, runtime::Kind::Box},
+    {ir::ControlKind::VStack, runtime::Kind::Column},
+    {ir::ControlKind::HStack, runtime::Kind::Row},
+    {ir::ControlKind::Grid, runtime::Kind::Column},
+    {ir::ControlKind::Text, runtime::Kind::Text},
+    {ir::ControlKind::Image, runtime::Kind::Image},
+    {ir::ControlKind::Icon, runtime::Kind::Icon},
+    {ir::ControlKind::IconButton, runtime::Kind::IconButton},
+    {ir::ControlKind::Progress, runtime::Kind::Progress},
+    {ir::ControlKind::Toggle, runtime::Kind::Toggle},
+    {ir::ControlKind::Checkbox, runtime::Kind::Checkbox},
+    {ir::ControlKind::RadioGroup, runtime::Kind::RadioGroup},
+    {ir::ControlKind::Radio, runtime::Kind::Radio},
+    {ir::ControlKind::SegmentGroup, runtime::Kind::SegmentGroup},
+    {ir::ControlKind::Segment, runtime::Kind::Segment},
+    {ir::ControlKind::Slider, runtime::Kind::Slider},
+    {ir::ControlKind::Separator, runtime::Kind::Separator},
+    {ir::ControlKind::InteractionTarget, runtime::Kind::InteractionTarget},
+    {ir::ControlKind::Visual, runtime::Kind::Visual},
+    {ir::ControlKind::TextField, runtime::Kind::TextField},
+    {ir::ControlKind::TextArea, runtime::Kind::TextArea},
+    {ir::ControlKind::ScrollView, runtime::Kind::ScrollView},
+    {ir::ControlKind::Popup, runtime::Kind::Popup},
+    {ir::ControlKind::Menu, runtime::Kind::Menu},
+    {ir::ControlKind::MenuItem, runtime::Kind::MenuItem},
+    {ir::ControlKind::MenuBack, runtime::Kind::MenuBack},
+    {ir::ControlKind::Tooltip, runtime::Kind::Tooltip},
+}};
+
+constexpr std::array<std::pair<ir::PropId, runtime::DslProperty>, 53> kPropMap = {{
+    {ir::PropId::Width, runtime::DslProperty::Width},
+    {ir::PropId::Height, runtime::DslProperty::Height},
+    {ir::PropId::Flex, runtime::DslProperty::Flex},
+    {ir::PropId::Spacing, runtime::DslProperty::Spacing},
+    {ir::PropId::Padding, runtime::DslProperty::Padding},
+    {ir::PropId::PaddingX, runtime::DslProperty::PaddingX},
+    {ir::PropId::PaddingY, runtime::DslProperty::PaddingY},
+    {ir::PropId::Inset, runtime::DslProperty::Inset},
+    {ir::PropId::CornerRadius, runtime::DslProperty::Radius},
+    {ir::PropId::Clip, runtime::DslProperty::Clip},
+    {ir::PropId::Align, runtime::DslProperty::Align},
+    {ir::PropId::Justify, runtime::DslProperty::Justify},
+    {ir::PropId::Anchor, runtime::DslProperty::Anchor},
+    {ir::PropId::Overflow, runtime::DslProperty::Overflow},
+    {ir::PropId::Background, runtime::DslProperty::Background},
+    {ir::PropId::Foreground, runtime::DslProperty::Foreground},
+    {ir::PropId::BorderWidth, runtime::DslProperty::BorderWidth},
+    {ir::PropId::BorderColor, runtime::DslProperty::BorderColor},
+    {ir::PropId::ShadowBlur, runtime::DslProperty::ShadowBlur},
+    {ir::PropId::ShadowY, runtime::DslProperty::ShadowY},
+    {ir::PropId::ShadowColor, runtime::DslProperty::ShadowColor},
+    {ir::PropId::InnerShadowBlur, runtime::DslProperty::InnerShadowBlur},
+    {ir::PropId::InnerShadowY, runtime::DslProperty::InnerShadowY},
+    {ir::PropId::InnerShadowColor, runtime::DslProperty::InnerShadowColor},
+    {ir::PropId::BackdropBlur, runtime::DslProperty::BackdropBlur},
+    {ir::PropId::Material, runtime::DslProperty::Material},
+    {ir::PropId::InputShape, runtime::DslProperty::InputShape},
+    {ir::PropId::Font, runtime::DslProperty::Font},
+    {ir::PropId::LineHeight, runtime::DslProperty::LineHeight},
+    {ir::PropId::Text, runtime::DslProperty::Text},
+    {ir::PropId::Icon, runtime::DslProperty::Icon},
+    {ir::PropId::ImageFit, runtime::DslProperty::ImageFit},
+    {ir::PropId::Value, runtime::DslProperty::Value},
+    {ir::PropId::Checked, runtime::DslProperty::Checked},
+    {ir::PropId::Visible, runtime::DslProperty::Visible},
+    {ir::PropId::Enabled, runtime::DslProperty::Enabled},
+    {ir::PropId::SelectedKey, runtime::DslProperty::SelectedKey},
+    {ir::PropId::OptionKey, runtime::DslProperty::OptionKey},
+    {ir::PropId::Minimum, runtime::DslProperty::Minimum},
+    {ir::PropId::Maximum, runtime::DslProperty::Maximum},
+    {ir::PropId::Step, runtime::DslProperty::Step},
+    {ir::PropId::SliderPart, runtime::DslProperty::SliderPart},
+    {ir::PropId::ScrollSpeed, runtime::DslProperty::ScrollSpeed},
+    {ir::PropId::ScrollPart, runtime::DslProperty::ScrollPart},
+    {ir::PropId::Opacity, runtime::DslProperty::Opacity},
+    {ir::PropId::TranslateX, runtime::DslProperty::TranslateX},
+    {ir::PropId::TranslateY, runtime::DslProperty::TranslateY},
+    {ir::PropId::ScaleX, runtime::DslProperty::ScaleX},
+    {ir::PropId::ScaleY, runtime::DslProperty::ScaleY},
+    {ir::PropId::OriginX, runtime::DslProperty::OriginX},
+    {ir::PropId::OriginY, runtime::DslProperty::OriginY},
+    {ir::PropId::Action, runtime::DslProperty::Action},
+    {ir::PropId::OnEdit, runtime::DslProperty::Action},
+}};
+
+constexpr std::array<std::pair<ir::StateTrigger, runtime::StateCondition>, 7> kTriggerMap = {{
+    {ir::StateTrigger::Hovered, runtime::StateCondition::Hovered},
+    {ir::StateTrigger::Pressed, runtime::StateCondition::Pressed},
+    {ir::StateTrigger::Focused, runtime::StateCondition::Focused},
+    {ir::StateTrigger::FocusVisible, runtime::StateCondition::FocusVisible},
+    {ir::StateTrigger::Dragging, runtime::StateCondition::Dragging},
+    {ir::StateTrigger::Selected, runtime::StateCondition::Selected},
+    {ir::StateTrigger::Disabled, runtime::StateCondition::Disabled},
+}};
+
+static runtime::Kind MapControlKind(ir::ControlKind kind) noexcept
+{
+    for (const auto &[src, dst] : kControlKindMap) {
+        if (src == kind) {
+            return dst;
+        }
+    }
+    return runtime::Kind::Box;
+}
+
+static std::optional<runtime::DslProperty> MapPropId(ir::PropId id) noexcept
+{
+    for (const auto &[src, dst] : kPropMap) {
+        if (src == id) {
+            return dst;
+        }
+    }
+    return std::nullopt;
+}
+
+static contracts::Color UnpackColor(std::uint32_t rgba) noexcept
+{
+    return {static_cast<std::uint8_t>((rgba >> 24U) & 0xFFU),
+            static_cast<std::uint8_t>((rgba >> 16U) & 0xFFU),
+            static_cast<std::uint8_t>((rgba >> 8U) & 0xFFU),
+            static_cast<std::uint8_t>(rgba & 0xFFU)};
+}
+
+class RuntimeValuePropApplier {
+public:
+    RuntimeValuePropApplier(runtime::Blueprint &bp, runtime::DslProperty prop) noexcept
+        : bp_(bp), prop_(prop)
+    {
+    }
+
+    void operator()(std::monostate) const noexcept
+    {
+    }
+
+    void operator()(double n) const
+    {
+        bp_.properties.push_back({prop_, n});
+    }
+
+    void operator()(bool b) const
+    {
+        bp_.properties.push_back({prop_, b});
+    }
+
+    void operator()(const std::string &s) const
+    {
+        bp_.properties.push_back({prop_, s});
+    }
+
+    void operator()(std::uint32_t rgba) const
+    {
+        bp_.properties.push_back({prop_, UnpackColor(rgba)});
+    }
+
+private:
+    runtime::Blueprint &bp_;
+    runtime::DslProperty prop_;
+};
+
+class BlueprintMaterializer {
+public:
+    BlueprintMaterializer(const ir::CompiledPackageIR &ir, const StateStore &state,
+                          double viewport_width, double viewport_height)
+        : ir_(ir), state_(state), viewport_width_(viewport_width), viewport_height_(viewport_height)
+    {
+    }
+
+    runtime::Blueprint Materialize(std::uint32_t node_id, const StructRow *item_row)
+    {
+        const auto &node = ir_.nodes.at(node_id);
+        runtime::Blueprint bp;
+        bp.kind = MapControlKind(node.kind);
+        bp.presentation_scope_override = node.needs_presentation_scope;
+
+        if (node.chunk_id < ir_.chunks.size()) {
+            const auto &chunk = ir_.chunks[node.chunk_id];
+            if (chunk.root_node == node_id && chunk.cache_hint != ir::CacheEligibility::None) {
+                bp.cache_boundary = true;
+            }
+        }
+
+        if (node.preset_id < ir_.presets.size()) {
+            ApplyPreset(bp, ir_.presets[node.preset_id]);
+        }
+
+        for (std::uint32_t i = 0; i < node.static_props.count; ++i) {
+            ApplyStaticProp(bp, ir_.static_props[node.static_props.offset + i]);
+        }
+
+        const ExprEvalContext ctx{ir_, state_, item_row, viewport_width_, viewport_height_};
+        for (std::uint32_t i = 0; i < node.dynamic_bindings.count; ++i) {
+            const auto &dyn = ir_.dyn_bindings[node.dynamic_bindings.offset + i];
+            const auto mapped = MapPropId(dyn.prop);
+            if (!mapped) {
+                continue;
+            }
+            const RuntimeValue value = EvaluateExpr(ctx, dyn.expr_index);
+            ApplyRuntimeValue(bp, *mapped, value);
+        }
+
+        for (std::uint32_t i = 0; i < node.transitions.count; ++i) {
+            const auto &tr = ir_.transitions[node.transitions.offset + i];
+            if (const auto mapped = MapPropId(tr.prop)) {
+                runtime::TransitionSpec spec;
+                spec.property = *mapped;
+                spec.motion = std::string(ir_.String(tr.motion_name));
+                bp.transitions.push_back(std::move(spec));
+            }
+        }
+
+        if (node.kind == ir::ControlKind::Slot) {
+            MountRegionSlot(bp, node);
+            return bp;
+        }
+
+        for (std::uint32_t child = node.first_child; child != ir::kInvalidIndex;
+             child = ir_.nodes[child].next_sibling) {
+            AppendChildNode(bp, child, item_row);
+        }
+
+        return bp;
+    }
+
+private:
+    void ApplyPreset(runtime::Blueprint &bp, const ir::PresetDesc &preset)
+    {
+        for (std::uint32_t i = 0; i < preset.base_props.count; ++i) {
+            ApplyStaticProp(bp, ir_.preset_props[preset.base_props.offset + i]);
+        }
+
+        for (std::uint32_t i = 0; i < preset.state_overrides.count; ++i) {
+            const auto &ov = ir_.state_overrides[preset.state_overrides.offset + i];
+            runtime::StateRule rule;
+            for (const auto &[src, dst] : kTriggerMap) {
+                if (src == ov.trigger) {
+                    rule.condition = dst;
+                    break;
+                }
+            }
+            for (std::uint32_t p = 0; p < ov.props.count; ++p) {
+                const auto &assign = ir_.preset_props[ov.props.offset + p];
+                const auto mapped = MapPropId(assign.prop);
+                if (!mapped) {
+                    continue;
+                }
+
+                if (assign.value.kind == ir::ValueKind::ThemeToken) {
+                    rule.theme_refs.push_back(
+                        {std::string(ir_.String({assign.value.u32_a, assign.value.u32_b})),
+                         *mapped});
+                } else if (assign.value.kind == ir::ValueKind::Number) {
+                    rule.properties.push_back({*mapped, assign.value.number_value});
+                } else if (assign.value.kind == ir::ValueKind::Color) {
+                    rule.properties.push_back({*mapped, UnpackColor(assign.value.u32_a)});
+                }
+            }
+            bp.state_rules.push_back(std::move(rule));
+        }
+
+        for (std::uint32_t i = 0; i < preset.transitions.count; ++i) {
+            const auto &tr = ir_.transitions[preset.transitions.offset + i];
+            if (const auto mapped = MapPropId(tr.prop)) {
+                runtime::TransitionSpec spec;
+                spec.property = *mapped;
+                spec.motion = std::string(ir_.String(tr.motion_name));
+                bp.transitions.push_back(std::move(spec));
+            }
+        }
+    }
+
+    void ApplyStaticProp(runtime::Blueprint &bp, const ir::PropAssign &assign)
+    {
+        const auto mapped = MapPropId(assign.prop);
+        if (!mapped) {
+            return;
+        }
+        const auto &val = assign.value;
+        if (val.kind == ir::ValueKind::ThemeToken) {
+            bp.theme_refs.push_back({std::string(ir_.String({val.u32_a, val.u32_b})), *mapped});
+        } else if (val.kind == ir::ValueKind::Number) {
+            bp.properties.push_back({*mapped, val.number_value});
+        } else if (val.kind == ir::ValueKind::Bool) {
+            bp.properties.push_back({*mapped, val.u32_a != 0U});
+        } else if (val.kind == ir::ValueKind::String) {
+            bp.properties.push_back({*mapped, std::string(ir_.String({val.u32_a, val.u32_b}))});
+        } else if (val.kind == ir::ValueKind::Color) {
+            bp.properties.push_back({*mapped, UnpackColor(val.u32_a)});
+        } else if (val.kind == ir::ValueKind::ActionCall) {
+            bp.properties.push_back(
+                {*mapped, std::string(PRISM_LUMEN_ACTION_CALL_PREFIX) + std::to_string(val.u32_a)});
+        } else if (val.kind == ir::ValueKind::LocalMutation) {
+            bp.properties.push_back({*mapped, std::string(PRISM_LUMEN_LOCAL_MUTATION_PREFIX) +
+                                                  std::to_string(val.u32_a)});
+        }
+    }
+
+    static void ApplyRuntimeValue(runtime::Blueprint &bp, runtime::DslProperty prop,
+                                  const RuntimeValue &val)
+    {
+        std::visit(RuntimeValuePropApplier(bp, prop), val);
+    }
+
+    void MountRegionSlot(runtime::Blueprint &bp, const ir::TemplateNode &slot_node)
+    {
+        for (std::uint32_t i = 0; i < slot_node.static_props.count; ++i) {
+            const auto &assign = ir_.static_props[slot_node.static_props.offset + i];
+            if (assign.prop == ir::PropId::SlotTarget && assign.value.u32_a < ir_.regions.size()) {
+                const auto &region = ir_.regions[assign.value.u32_a];
+                bp.region = std::string(ir_.String(region.name));
+                if (region.root_node != ir::kInvalidIndex) {
+                    bp.region_mounted = true;
+                    bp.children.push_back(Materialize(region.root_node, nullptr));
+                }
+            }
+        }
+    }
+
+    void AppendChildNode(runtime::Blueprint &parent_bp, std::uint32_t child_id,
+                         const StructRow *item_row)
+    {
+        const auto &child = ir_.nodes[child_id];
+        if (child.kind == ir::ControlKind::Conditional &&
+            child.control_flow_index < ir_.conditionals.size()) {
+            const auto &cond = ir_.conditionals[child.control_flow_index];
+            const ExprEvalContext ctx{ir_, state_, item_row, viewport_width_, viewport_height_};
+            const bool taken = EvaluateBoolExpr(ctx, cond.condition_expr);
+            const auto range = taken ? cond.then_children : cond.else_children;
+            for (std::uint32_t n = range.offset; n < range.offset + range.count; ++n) {
+                if (ir_.nodes[n].parent == child_id) {
+                    AppendChildNode(parent_bp, n, item_row);
+                }
+            }
+            return;
+        }
+
+        if (child.kind == ir::ControlKind::KeyedList &&
+            child.control_flow_index < ir_.keyed_lists.size()) {
+            const auto &list_desc = ir_.keyed_lists[child.control_flow_index];
+            const auto &rows = state_.List(list_desc.source_slot).rows;
+            const std::size_t limit = std::min<std::size_t>(rows.size(), list_desc.max_items);
+            for (std::size_t i = 0; i < limit; ++i) {
+                const StructRow &row = rows[i];
+                if (list_desc.filter_expr != ir::kInvalidIndex) {
+                    const ExprEvalContext ctx{ir_, state_, &row, viewport_width_, viewport_height_};
+                    if (!EvaluateBoolExpr(ctx, list_desc.filter_expr)) {
+                        continue;
+                    }
+                }
+
+                if (list_desc.template_root != ir::kInvalidIndex) {
+                    parent_bp.children.push_back(Materialize(list_desc.template_root, &row));
+                }
+            }
+            return;
+        }
+
+        parent_bp.children.push_back(Materialize(child_id, item_row));
+    }
+
+    const ir::CompiledPackageIR &ir_;
+    const StateStore &state_;
+    double viewport_width_;
+    double viewport_height_;
+};
+
+} // namespace
+
+runtime::Blueprint LumenSession::BuildBlueprint(double viewport_width, double viewport_height) const
+{
+    if (!ir_ || ir_->root_node == ir::kInvalidIndex) {
+        return {};
+    }
+
+    BlueprintMaterializer materializer(*ir_, state_, viewport_width, viewport_height);
+    return materializer.Materialize(ir_->root_node, nullptr);
+}
+
+} // namespace prism::lumen

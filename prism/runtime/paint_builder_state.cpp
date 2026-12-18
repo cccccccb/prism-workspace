@@ -60,6 +60,28 @@ bool PaintBuilderState::MatchesPrimitives(const RenderNode &node, contracts::Res
            entry.source->visuals == node.visuals;
 }
 
+bool PaintBuilderState::MatchesSubtree(const RenderNode &node, contracts::ResourceId font)
+{
+    const auto &entry = Find(node.id);
+    return node.subtree_revision != 0 && entry.cached_node_content &&
+           entry.cached_subtree_revision == node.subtree_revision &&
+           entry.cached_subtree_font == font;
+}
+
+std::shared_ptr<const contracts::PaintContent> PaintBuilderState::GetSubtree(contracts::NodeId id)
+{
+    return Find(id).cached_node_content;
+}
+
+void PaintBuilderState::RememberSubtree(const RenderNode &node, contracts::ResourceId font,
+                                        std::shared_ptr<const contracts::PaintContent> content)
+{
+    auto &entry = Find(node.id);
+    entry.cached_subtree_revision = node.subtree_revision;
+    entry.cached_subtree_font = font;
+    entry.cached_node_content = std::move(content);
+}
+
 const PaintBuilderState::Primitives &PaintBuilderState::GetPrimitives(contracts::NodeId id)
 {
     return Find(id).primitives;
@@ -81,14 +103,15 @@ void PaintBuilderState::SetPrimitives(const RenderNode &node, contracts::Resourc
 
 std::unique_ptr<contracts::PaintPublicationWork>
 PaintBuilderState::BeginPublish(contracts::NodeId node, Part part,
-                                std::vector<contracts::DrawCommand> commands)
+                                std::vector<contracts::DrawCommand> commands,
+                                std::optional<contracts::LogicalRect> local_ink)
 {
     const auto index = static_cast<std::size_t>(part);
     if (index >= static_cast<std::size_t>(Part::Count)) {
         throw std::invalid_argument("Invalid paint part");
     }
     return std::make_unique<contracts::PaintPublicationWork>(pool_, Find(node).ids[index],
-                                                             std::move(commands));
+                                                             std::move(commands), local_ink);
 }
 
 void PaintBuilderState::RememberPrimitives(const RenderNode &node, contracts::ResourceId font,

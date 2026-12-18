@@ -16,6 +16,7 @@ struct PaintLayerCandidate {
     SkIRect bounds{};
     std::size_t first{}, last{}, opacity_count{}, draws{}, glyphs{};
     float opacity{};
+    bool explicit_opaque_boundary{false};
 };
 
 // Candidates are existing opacity isolation boundaries, never arbitrary paint

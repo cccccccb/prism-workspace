@@ -16,6 +16,12 @@
 #include <string_view>
 #include <thread>
 
+namespace prism::lumen {
+class LumenSession;
+struct TypedActionEvent;
+struct BatchDelta;
+} // namespace prism::lumen
+
 namespace prism::sdk {
 struct ModuleSessionLimits {
     std::size_t outstanding{16};
@@ -66,6 +72,9 @@ public:
     ModuleSession &operator=(const ModuleSession &) = delete;
     bool Start();
     void Action(std::string_view action);
+    void AttachLumenSession(lumen::LumenSession *session,
+                            std::function<void(const lumen::BatchDelta &)> on_batch = {});
+    void DeliverTypedAction(const lumen::TypedActionEvent &event);
     bool RequestClose();
     // Deferred completion only. Never consume inside a module close callback.
     std::optional<bool> ConsumeCloseDecision() noexcept;
@@ -123,6 +132,11 @@ private:
     static uint32_t FeedbackCapabilities(void *) noexcept;
     static PrismFeedbackAdmissionV1 ShowFeedback(void *, const PrismFeedbackRequestV1 *) noexcept;
     static int32_t DismissFeedback(void *, uint64_t request_id) noexcept;
+    static int32_t BindContract(void *, const PrismContractSchemaV1 *) noexcept;
+    static int32_t BeginStateBatch(void *) noexcept;
+    static int32_t CommitStateBatch(void *) noexcept;
+    static int32_t SetSlotScalar(void *, uint32_t local_slot, PrismValueV1) noexcept;
+    static int32_t SetSlotList(void *, uint32_t local_slot, const PrismListSliceV1 *) noexcept;
     void DispatchControlResults();
     void DisconnectControl();
     bool OnOwnerThread() const noexcept;
@@ -169,6 +183,8 @@ private:
     std::unique_ptr<ModuleFeedbackState> feedback_;
     std::string start_diagnostic_;
     std::uint64_t create_duration_ns_{};
+    lumen::LumenSession *lumen_session_{};
+    std::function<void(const lumen::BatchDelta &)> lumen_batch_sink_;
 };
 
 std::uint64_t MonotonicNs();

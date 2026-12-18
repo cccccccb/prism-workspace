@@ -18,6 +18,10 @@ public:
     using Primitives = std::array<std::shared_ptr<const contracts::PaintContent>, 3>;
 
     bool MatchesPrimitives(const RenderNode &, contracts::ResourceId font);
+    bool MatchesSubtree(const RenderNode &, contracts::ResourceId font);
+    std::shared_ptr<const contracts::PaintContent> GetSubtree(contracts::NodeId);
+    void RememberSubtree(const RenderNode &, contracts::ResourceId,
+                         std::shared_ptr<const contracts::PaintContent>);
     const Primitives &GetPrimitives(contracts::NodeId);
     void SetPrimitives(const RenderNode &, contracts::ResourceId font, PrimitiveCommands);
     std::shared_ptr<const contracts::PaintContent> Publish(contracts::NodeId, Part,
@@ -26,7 +30,8 @@ public:
     PublishRange(contracts::NodeId parent, std::size_t begin, std::size_t end,
                  std::vector<contracts::DrawCommand>);
     std::unique_ptr<contracts::PaintPublicationWork>
-        BeginPublish(contracts::NodeId, Part, std::vector<contracts::DrawCommand>);
+    BeginPublish(contracts::NodeId, Part, std::vector<contracts::DrawCommand>,
+                 std::optional<contracts::LogicalRect> local_ink = {});
     void RememberPrimitives(const RenderNode &, contracts::ResourceId, Primitives);
     using RangeKey = std::tuple<std::uint32_t, std::uint32_t, std::size_t, std::size_t>;
 
@@ -52,6 +57,9 @@ private:
         std::array<contracts::PaintContentId, static_cast<std::size_t>(Part::Count)> ids{};
         std::optional<PrimitiveSource> source;
         Primitives primitives;
+        std::uint64_t cached_subtree_revision{0};
+        contracts::ResourceId cached_subtree_font{};
+        std::shared_ptr<const contracts::PaintContent> cached_node_content;
     };
 
     Entry &Find(contracts::NodeId);

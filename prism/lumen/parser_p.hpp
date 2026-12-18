@@ -64,6 +64,18 @@ private:
     ExprPtr ParseUnary();
     ExprPtr ParsePostfix();
     ExprPtr ParsePrimary();
+    ExprPtr ParseNumberPrimary();
+    ExprPtr ParseStringPrimary();
+    ExprPtr ParseColorPrimary();
+    ExprPtr ParseThemePrimary();
+    ExprPtr ParseEnvPrimary();
+    ExprPtr ParseEnumPrimary();
+    ExprPtr ParseParenPrimary();
+    ExprPtr ParseListPrimary();
+    ExprPtr ParseIdentPrimary();
+    ExprPtr ParseBoolPrimary();
+    ExprPtr ParseAssetPrimary();
+    ExprPtr ParseBuiltinRootPrimary();
     ExprPtr ParseStringInterp();
     ExprPtr ParseLocalMutation(ir::LocalMutationKind kind);
 

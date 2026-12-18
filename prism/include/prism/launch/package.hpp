@@ -33,14 +33,22 @@ struct PackageFrontend {
     std::vector<PackageResource> resources;
 };
 
+struct LumenUiPackage {
+    std::string entry;
+    std::optional<std::string> preview;
+    std::optional<std::string> ir_cache;
+};
+
 struct AppManifest {
     std::string app_id;
     std::string name;
     std::string version;
     PackageFrontend master;
     std::optional<PackageFrontend> preview;
+    std::optional<LumenUiPackage> lumen_ui;
     std::string module;
     std::string assets;
+    std::vector<std::string> capabilities;
     int width{640};
     int height{400};
 };

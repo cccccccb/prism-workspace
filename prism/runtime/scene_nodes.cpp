@@ -141,6 +141,8 @@ Scene::Node *Scene::MakeShallowNode(Blueprint blueprint, std::size_t depth,
     }
     node->EditContent().region = std::move(blueprint.region);
     node->EditContent().region_mounted = blueprint.region_mounted;
+    node->EditContent().presentation_scope_override = blueprint.presentation_scope_override;
+    node->EditContent().cache_boundary = blueprint.cache_boundary;
     if (!node->Content().region.empty()) {
         if (node->Content().kind != Kind::Box ||
             !regions_.emplace(node->Content().region, node->id).second) {
@@ -264,6 +266,8 @@ Blueprint Scene::CurrentBlueprint(const Node &node) const
     }
     result.region = node.Content().region;
     result.region_mounted = node.Content().region_mounted;
+    result.presentation_scope_override = node.Content().presentation_scope_override;
+    result.cache_boundary = node.Content().cache_boundary;
     result.bindings = node.Content().descriptor->bindings;
     result.transitions = node.Content().descriptor->transitions;
     result.state_rules = node.Content().descriptor->state_rules;

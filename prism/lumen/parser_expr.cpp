@@ -1,5 +1,8 @@
 #include "parser_p.hpp"
 
+#include <array>
+#include <utility>
+
 namespace prism::lumen {
 
 namespace {
@@ -188,75 +191,134 @@ ExprPtr LumenParser::ParsePostfix()
     return expr;
 }
 
+ExprPtr LumenParser::ParseNumberPrimary()
+{
+    const Token num = Advance();
+    return MakeExpr(LiteralExpr{num.number_value, false}, num.span);
+}
+
+ExprPtr LumenParser::ParseStringPrimary()
+{
+    const Token str = Advance();
+    return MakeExpr(LiteralExpr{str.text, false}, str.span);
+}
+
+ExprPtr LumenParser::ParseColorPrimary()
+{
+    const Token color = Advance();
+    return MakeExpr(LiteralExpr{color.color_rgba, true}, color.span);
+}
+
+ExprPtr LumenParser::ParseThemePrimary()
+{
+    const Token theme = Advance();
+    return MakeExpr(ThemeTokenExpr{theme.text}, theme.span);
+}
+
+ExprPtr LumenParser::ParseEnvPrimary()
+{
+    const Token env = Advance();
+    return MakeExpr(EnvExpr{env.env_source}, env.span);
+}
+
+ExprPtr LumenParser::ParseEnumPrimary()
+{
+    const Token en = Advance();
+    return MakeExpr(EnumLiteralExpr{en.text}, en.span);
+}
+
+ExprPtr LumenParser::ParseParenPrimary()
+{
+    Advance(); // '('
+    ExprPtr inner = ParseExpr();
+    Expect(TokenKind::CloseParen, "Expected ')'");
+    return inner;
+}
+
+ExprPtr LumenParser::ParseListPrimary()
+{
+    const Token open = Advance(); // '['
+    std::vector<ExprPtr> elements;
+    while (!Check(TokenKind::CloseBracket) && !Check(TokenKind::EndOfFile)) {
+        elements.push_back(ParseExpr());
+        if (!Match(TokenKind::Comma)) {
+            break;
+        }
+    }
+
+    const Token close = Expect(TokenKind::CloseBracket, "Expected ']'");
+    return MakeExpr(ListLiteralExpr{std::move(elements)},
+                    {origin_.id, open.span.begin, close.span.end});
+}
+
+ExprPtr LumenParser::ParseIdentPrimary()
+{
+    const Token ident = Advance();
+    return MakeExpr(IdentExpr{ident.text}, ident.span);
+}
+
+ExprPtr LumenParser::ParseBoolPrimary()
+{
+    const Token tok = Advance();
+    return MakeExpr(LiteralExpr{tok.keyword == Keyword::True, false}, tok.span);
+}
+
+ExprPtr LumenParser::ParseAssetPrimary()
+{
+    const Token tok = Advance();
+    Expect(TokenKind::OpenParen, "Expected '(' after 'asset'");
+    const Token path = Expect(TokenKind::StringLiteral, "Expected asset path string");
+    const Token close = Expect(TokenKind::CloseParen, "Expected ')' after asset path");
+    return MakeExpr(AssetExpr{path.text}, {origin_.id, tok.span.begin, close.span.end});
+}
+
+ExprPtr LumenParser::ParseBuiltinRootPrimary()
+{
+    const Token tok = Advance();
+    const BuiltinRoot root =
+        tok.keyword == Keyword::State ? BuiltinRoot::State : BuiltinRoot::Actions;
+    return MakeExpr(BuiltinRootExpr{root}, tok.span);
+}
+
 ExprPtr LumenParser::ParsePrimary()
 {
+    using PrimaryHandler = ExprPtr (LumenParser::*)();
+
+    static constexpr std::array<std::pair<TokenKind, PrimaryHandler>, 10> kTokenHandlers = {{
+        {TokenKind::NumberLiteral, &LumenParser::ParseNumberPrimary},
+        {TokenKind::StringLiteral, &LumenParser::ParseStringPrimary},
+        {TokenKind::StringInterpHead, &LumenParser::ParseStringInterp},
+        {TokenKind::ColorLiteral, &LumenParser::ParseColorPrimary},
+        {TokenKind::ThemeToken, &LumenParser::ParseThemePrimary},
+        {TokenKind::EnvToken, &LumenParser::ParseEnvPrimary},
+        {TokenKind::EnumLiteral, &LumenParser::ParseEnumPrimary},
+        {TokenKind::OpenParen, &LumenParser::ParseParenPrimary},
+        {TokenKind::OpenBracket, &LumenParser::ParseListPrimary},
+        {TokenKind::Identifier, &LumenParser::ParseIdentPrimary},
+    }};
+
+    static constexpr std::array<std::pair<Keyword, PrimaryHandler>, 5> kKeywordHandlers = {{
+        {Keyword::True, &LumenParser::ParseBoolPrimary},
+        {Keyword::False, &LumenParser::ParseBoolPrimary},
+        {Keyword::Asset, &LumenParser::ParseAssetPrimary},
+        {Keyword::State, &LumenParser::ParseBuiltinRootPrimary},
+        {Keyword::Actions, &LumenParser::ParseBuiltinRootPrimary},
+    }};
+
     const Token &tok = Peek();
 
-    if (tok.kind == TokenKind::NumberLiteral) {
-        const Token num = Advance();
-        return MakeExpr(LiteralExpr{num.number_value, false}, num.span);
-    }
-    if (tok.kind == TokenKind::StringLiteral) {
-        const Token str = Advance();
-        return MakeExpr(LiteralExpr{str.text, false}, str.span);
-    }
-    if (tok.kind == TokenKind::StringInterpHead) {
-        return ParseStringInterp();
-    }
-    if (tok.kind == TokenKind::ColorLiteral) {
-        const Token color = Advance();
-        return MakeExpr(LiteralExpr{color.color_rgba, true}, color.span);
-    }
-    if (tok.kind == TokenKind::ThemeToken) {
-        const Token theme = Advance();
-        return MakeExpr(ThemeTokenExpr{theme.text}, theme.span);
-    }
-    if (tok.kind == TokenKind::EnvToken) {
-        const Token env = Advance();
-        return MakeExpr(EnvExpr{env.env_source}, env.span);
-    }
-    if (tok.kind == TokenKind::EnumLiteral) {
-        const Token en = Advance();
-        return MakeExpr(EnumLiteralExpr{en.text}, en.span);
-    }
-    if (MatchKeyword(Keyword::True)) {
-        return MakeExpr(LiteralExpr{true, false}, tok.span);
-    }
-    if (MatchKeyword(Keyword::False)) {
-        return MakeExpr(LiteralExpr{false, false}, tok.span);
-    }
-    if (MatchKeyword(Keyword::Asset)) {
-        Expect(TokenKind::OpenParen, "Expected '(' after 'asset'");
-        const Token path = Expect(TokenKind::StringLiteral, "Expected asset path string");
-        const Token close = Expect(TokenKind::CloseParen, "Expected ')' after asset path");
-        return MakeExpr(AssetExpr{path.text}, {origin_.id, tok.span.begin, close.span.end});
-    }
-    if (Match(TokenKind::OpenParen)) {
-        ExprPtr inner = ParseExpr();
-        Expect(TokenKind::CloseParen, "Expected ')'");
-        return inner;
-    }
-    if (Match(TokenKind::OpenBracket)) {
-        std::vector<ExprPtr> elements;
-        while (!Check(TokenKind::CloseBracket) && !Check(TokenKind::EndOfFile)) {
-            elements.push_back(ParseExpr());
-            if (!Match(TokenKind::Comma)) {
-                break;
+    if (tok.kind == TokenKind::Keyword) {
+        for (const auto &[kw, handler] : kKeywordHandlers) {
+            if (tok.keyword == kw) {
+                return (this->*handler)();
             }
         }
-        const Token close = Expect(TokenKind::CloseBracket, "Expected ']'");
-        return MakeExpr(ListLiteralExpr{std::move(elements)},
-                        {origin_.id, tok.span.begin, close.span.end});
     }
-    if (MatchKeyword(Keyword::State)) {
-        return MakeExpr(BuiltinRootExpr{BuiltinRoot::State}, tok.span);
-    }
-    if (MatchKeyword(Keyword::Actions)) {
-        return MakeExpr(BuiltinRootExpr{BuiltinRoot::Actions}, tok.span);
-    }
-    if (tok.kind == TokenKind::Identifier) {
-        const Token ident = Advance();
-        return MakeExpr(IdentExpr{ident.text}, ident.span);
+
+    for (const auto &[kind, handler] : kTokenHandlers) {
+        if (tok.kind == kind) {
+            return (this->*handler)();
+        }
     }
 
     ErrorAt(tok, "Expected expression, got '" + tok.text + "'");
