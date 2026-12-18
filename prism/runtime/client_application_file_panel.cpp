@@ -77,6 +77,14 @@ void RetainProjectedText(runtime::BindingValues &next, const runtime::BindingVal
     }
 }
 
+static bool SemanticChange(const runtime::OwnerFilePanelView &before,
+                           const runtime::OwnerFilePanelView &after)
+{
+    return before.rows != after.rows || before.directory != after.directory ||
+           before.page_caption != after.page_caption || before.overwrite != after.overwrite ||
+           before.loading != after.loading;
+}
+
 bool ContainsBounds(const contracts::LogicalRect &outer, const contracts::LogicalRect &inner)
 {
     return std::isfinite(inner.x) && std::isfinite(inner.y) && std::isfinite(inner.width) &&
@@ -339,9 +347,11 @@ bool ClientApplication::UpdateOwnerFileTask(runtime::TaskIdentity identity,
                         app.owner_file_view->status, view.status);
     RetainProjectedText(values, app.owner_task_bindings, "__prism_task_file_selected_caption",
                         app.owner_file_view->selected_caption, view.selected_caption);
+    const bool refresh = (app.pending_owner_task && app.pending_owner_task->refresh_scope) ||
+                         SemanticChange(*app.owner_file_view, view);
     app.owner_file_view = view;
     app.pending_owner_task.reset();
-    app.UpdateOwnerTaskProjection();
+    app.UpdateOwnerTaskProjection(refresh);
     if (app.pending_owner_task) {
         app.pending_owner_task->bindings = std::move(values);
     }

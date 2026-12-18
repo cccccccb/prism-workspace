@@ -124,10 +124,19 @@ void ClientRenderOwner::QueuePopupEvent(const platform::WaylandPopupEvent &event
 {
     try {
         if (const auto *ready = std::get_if<platform::WaylandPopupFrameReady>(&event)) {
-            if (ready->target == popup_.Target() && animation_sampling_active_ &&
-                !window_.FrameCallbackPending() && !popup_.FrameCallbackPending() &&
-                !frame_opportunity_ && !approved_frame_ && !animation_sample_answered_) {
-                IssueFrameOpportunity();
+            if (ready->target == popup_.Target() && !window_.FrameCallbackPending() &&
+                !popup_.FrameCallbackPending() && !frame_opportunity_) {
+                if (frame_preparation_pending_) {
+                    if (processed_event_sequence_ == issued_event_sequence_ &&
+                        commands_.Size() == 0) {
+                        IssueFrameOpportunity();
+                    } else {
+                        window_.RequestUpdate(true);
+                    }
+                } else if (animation_sampling_active_ && !approved_frame_ &&
+                           !animation_sample_answered_) {
+                    IssueFrameOpportunity();
+                }
             }
             return;
         }

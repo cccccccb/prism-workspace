@@ -41,6 +41,8 @@ private:
         double scale{1.0};
         std::uint64_t theme_generation{};
         std::uint64_t resource_epoch{};
+        std::optional<runtime::PopupSurfaceIdentity> popup_configure_identity;
+        std::shared_ptr<const runtime::PopupSurfaceRequest> rejected_popup_request;
         bool pixels{};
         bool preparation_requested{};
         bool started{};

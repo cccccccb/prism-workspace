@@ -99,19 +99,33 @@ void FrameBuildPublisher::FinalizePopupPublication(Scene::BuildPreparation &work
         const bool revisions_changed =
             work.popup_request->scene_revision != scene_.transaction_revision_ ||
             work.popup_request->pixels_revision != scene_.pixels_revision_;
+        const std::uint64_t input_version =
+            work.popup_source->input ? work.popup_source->input->version : 0;
+        const bool input_version_changed =
+            work.popup_plan && work.popup_plan->input_snapshot && input_version &&
+            work.popup_plan->input_snapshot->version != input_version;
         if (revisions_changed) {
             work.popup_request->scene_revision = scene_.transaction_revision_;
             work.popup_request->pixels_revision = scene_.pixels_revision_;
             work.popup_source->metadata.scene_revision = scene_.transaction_revision_;
             work.popup_source->metadata.pixels_revision = scene_.pixels_revision_;
-            if (work.popup_plan && work.popup_plan->prepared) {
+        }
+        if ((revisions_changed || input_version_changed) && work.popup_plan &&
+            work.popup_plan->prepared) {
+            auto updated = std::make_shared<PopupSurfacePrepared>(*work.popup_plan->prepared);
+            if (revisions_changed) {
                 work.popup_plan->request.scene_revision = scene_.transaction_revision_;
                 work.popup_plan->request.pixels_revision = scene_.pixels_revision_;
-                auto updated = std::make_shared<PopupSurfacePrepared>(*work.popup_plan->prepared);
                 updated->values.request.scene_revision = scene_.transaction_revision_;
                 updated->values.request.pixels_revision = scene_.pixels_revision_;
-                work.popup_plan->prepared = std::move(updated);
             }
+            if (input_version_changed) {
+                auto snapshot = std::make_shared<InputSnapshot>(*work.popup_plan->input_snapshot);
+                snapshot->version = input_version;
+                work.popup_plan->input_snapshot = snapshot;
+                updated->values.input_snapshot = std::move(snapshot);
+            }
+            work.popup_plan->prepared = std::move(updated);
         }
         scene_.popup_surface_source_ = std::move(work.popup_source);
         publication.popup_surface_request = std::move(work.popup_request);

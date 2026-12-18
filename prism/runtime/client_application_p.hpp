@@ -175,7 +175,7 @@ struct ClientApplication::Impl {
     void PublishOwnerTaskChange();
     struct PendingOwnerTask;
     std::optional<runtime::TaskIdentity> QueueOwnerTask(runtime::BindingValues);
-    void UpdateOwnerTaskProjection();
+    void UpdateOwnerTaskProjection(bool refresh_scope = true);
     void AdvanceOwnerTask();
     bool AdvanceTaskProjection(PendingOwnerTask &);
     bool OpenOwnerTaskScope(runtime::TaskIdentity, std::string_view, std::uint64_t seat = 0);
@@ -271,6 +271,7 @@ struct ClientApplication::Impl {
             Ready
         };
         Phase phase{Phase::Construct};
+        bool refresh_scope{true};
         runtime::BindingValues bindings, values;
         std::unique_ptr<runtime::PreparedRegionTransaction> preparation;
     };

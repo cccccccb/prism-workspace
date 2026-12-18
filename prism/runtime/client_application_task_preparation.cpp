@@ -25,7 +25,7 @@ ClientApplication::Impl::QueueOwnerTask(runtime::BindingValues values)
     return identity;
 }
 
-void ClientApplication::Impl::UpdateOwnerTaskProjection()
+void ClientApplication::Impl::UpdateOwnerTaskProjection(bool refresh_scope)
 {
     if (pending_owner_task || !scene || !owner_tasks || (!owner_confirmation && !owner_file_view)) {
         return;
@@ -34,16 +34,22 @@ void ClientApplication::Impl::UpdateOwnerTaskProjection()
     if (!active) {
         return;
     }
-    // Reject old submitted pictures while a new projection is pending. Closing
-    // the existing scope gate also cancels streams begun on its older controls.
-    if (owner_task_scope) {
-        scene->SetOwnerModalInputReady(owner_task_scope->token, false);
-        InvalidateOwnerTaskPresentation(runtime::TaskPresentationInterruptReason::GeometryChanged);
+
+    const bool close_gate = refresh_scope || !owner_task_scope;
+    if (close_gate) {
+        // Reject old submitted pictures while a new projection is pending. Closing
+        // the existing scope gate also cancels streams begun on its older controls.
+        if (owner_task_scope) {
+            scene->SetOwnerModalInputReady(owner_task_scope->token, false);
+            InvalidateOwnerTaskPresentation(
+                runtime::TaskPresentationInterruptReason::GeometryChanged);
+        }
+        owner_tasks->Reprepare(active->identity);
     }
-    owner_tasks->Reprepare(active->identity);
     pending_owner_task.emplace();
     pending_owner_task->identity = active->identity;
     pending_owner_task->ui = installed_ui;
+    pending_owner_task->refresh_scope = close_gate;
     pending_owner_task->bindings = owner_task_bindings;
 }
 
@@ -153,9 +159,11 @@ void ClientApplication::Impl::AdvanceOwnerTask()
             return;
         }
         owner_task_bindings.swap(pending.bindings);
-        const bool published = owner_task_scope
-                                   ? RefreshOwnerTaskScope(identity)
-                                   : OpenOwnerTaskScope(identity, runtime::kOwnerTaskPanelRegion);
+        const bool published =
+            !owner_task_scope ? OpenOwnerTaskScope(identity, runtime::kOwnerTaskPanelRegion)
+            : pending.refresh_scope
+                ? RefreshOwnerTaskScope(identity)
+                : (owner_task_scope->identity == identity && owner_task_scope->ui == installed_ui);
         if (!published) {
             throw std::runtime_error("Task modal publication failed");
         }

@@ -90,10 +90,14 @@ bool ClientFrameCoordinator::TargetIdentityChanged(const ClientApplication::Impl
 {
     const auto theme_generation = app.theme ? app.theme->generation : 0;
     const auto resource_epoch = app.commands.ResourceEpoch();
+    const std::optional<runtime::PopupSurfaceIdentity> popup_identity =
+        app.popup_configuration ? std::optional(app.popup_configuration->identity) : std::nullopt;
     return app.ui_metrics.buffer_size.width != pending.buffer_size.width ||
            app.ui_metrics.buffer_size.height != pending.buffer_size.height ||
            app.ui_metrics.scale != pending.scale || theme_generation != pending.theme_generation ||
-           resource_epoch != pending.resource_epoch;
+           resource_epoch != pending.resource_epoch ||
+           popup_identity != pending.popup_configure_identity ||
+           app.rejected_popup_request != pending.rejected_popup_request;
 }
 
 void ClientFrameCoordinator::RefreshTargetFromApp(const ClientApplication::Impl &app,
@@ -104,6 +108,9 @@ void ClientFrameCoordinator::RefreshTargetFromApp(const ClientApplication::Impl 
     pending.scale = app.ui_metrics.scale;
     pending.theme_generation = app.theme ? app.theme->generation : 0;
     pending.resource_epoch = app.commands.ResourceEpoch();
+    pending.popup_configure_identity =
+        app.popup_configuration ? std::optional(app.popup_configuration->identity) : std::nullopt;
+    pending.rejected_popup_request = app.rejected_popup_request;
     pending.pixels = ComputeNeedsPixels(app, pending.buffer_size, pending.scale);
 }
 
@@ -175,7 +182,7 @@ bool ClientFrameCoordinator::StartSceneBuild(ClientApplication::Impl &app)
     app.ReconcileOwnerFeedback();
     if ((app.owner_confirmation || app.owner_file_view) &&
         runtime::Has(app.scene->PendingDirty(), runtime::Dirty::Layout)) {
-        app.UpdateOwnerTaskProjection();
+        app.UpdateOwnerTaskProjection(false);
     }
     if (app.pending_owner_task) {
         return false;
@@ -281,7 +288,7 @@ void ClientFrameCoordinator::Advance(ClientApplication::Impl &app)
         app.ReconcileOwnerFeedback();
         if ((app.owner_confirmation || app.owner_file_view) &&
             runtime::Has(app.scene->PendingDirty(), runtime::Dirty::Layout)) {
-            app.UpdateOwnerTaskProjection();
+            app.UpdateOwnerTaskProjection(false);
         }
         if (app.pending_owner_task) {
             return;
@@ -303,13 +310,11 @@ void ClientFrameCoordinator::Advance(ClientApplication::Impl &app)
         }
     }
 
+    static constexpr std::size_t kFrameBuildBatch = 1024;
     app.EnsureUiWorkBudget();
     while (!app.scene->BuildReady() && !app.scene->BuildStale() &&
-           app.owner_turn_nodes < app.config.install_limits.nodes_per_turn &&
            std::chrono::steady_clock::now() < app.owner_turn_deadline) {
-        const auto available = app.config.install_limits.nodes_per_turn - app.owner_turn_nodes;
-        const auto used = app.scene->AdvanceBuild(available, app.owner_turn_deadline);
-        app.owner_turn_nodes += used;
+        const auto used = app.scene->AdvanceBuild(kFrameBuildBatch, app.owner_turn_deadline);
         if (!used) {
             break;
         }
