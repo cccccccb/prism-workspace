@@ -3,11 +3,7 @@
 #include "prism/runtime/popup_surface.hpp"
 
 namespace prism::sdk {
-inline bool SameChildSurfaceIntent(const runtime::PopupSurfaceRequest &a,
-                                   const runtime::PopupSurfaceRequest &b) noexcept
-{
-    return runtime::SameChildSurfaceIntent(a, b);
-}
+using runtime::SameChildSurfaceIntent;
 
 inline bool ChildParentConfigureMatches(const runtime::PopupSurfaceRequest &request,
                                         std::uint64_t configure_generation,
