@@ -188,6 +188,94 @@ bool PopupSurfaceController::PopulateGeometry(const SceneSnapshot &snapshot,
            kPopulators[index](snapshot, popup, parent_window_geometry, request);
 }
 
+std::optional<PopupSurfaceRequest> PopupSurfaceController::BuildPreparedRequest(
+    const Scene &scene, const std::shared_ptr<const SceneSnapshot> &snapshot,
+    const std::shared_ptr<const InputSnapshot> &input, contracts::WindowId window,
+    std::uint64_t parent_configure_generation, contracts::LogicalRect parent_window_geometry,
+    std::shared_ptr<PopupSurfaceSource> &source_out)
+{
+    source_out.reset();
+    const auto *popup = scene.Find(scene.NativeSurfaceRoot());
+    if (!popup || !scene.IsVisible(*popup) || !scene.IsEnabled(*popup) ||
+        !parent_configure_generation || !IntegerRect(parent_window_geometry) || !snapshot ||
+        !input) {
+        return std::nullopt;
+    }
+
+    const auto &prepared = snapshot->Get(popup->id);
+    if (!prepared.style.visible || prepared.bounds.width <= 0 || prepared.bounds.height <= 0) {
+        return std::nullopt;
+    }
+
+    const bool dialog = scene.OwnerModalToken() != 0;
+    PopupSurfaceRequest request;
+    request.kind = dialog ? ChildSurfaceKind::Dialog : ChildSurfaceKind::Popup;
+    request.scene = scene.input_scene_id_;
+    request.popup_token = scene.NativeSurfaceToken();
+    request.active_node = popup->id;
+    request.trigger = dialog ? contracts::NodeId{} : popup->runtime.popup_anchor;
+    request.parent_configure_generation = parent_configure_generation;
+    request.scene_revision = scene.transaction_revision_;
+    request.pixels_revision = scene.pixels_revision_;
+    request.theme_generation = scene.ThemeGeneration();
+    request.requires_backdrop = RequiresBackdrop(*snapshot, popup->id);
+    request.parent_window_geometry = parent_window_geometry;
+    if (!PopulateGeometry(*snapshot, *popup, parent_window_geometry, request)) {
+        return std::nullopt;
+    }
+
+    auto source = std::make_shared<PopupSurfaceSource>();
+    source->metadata = request;
+    source->snapshot = snapshot;
+    source->input = input;
+    source->window = window;
+    CollectSubtreeControls(scene, *popup, source->controls);
+    request.source = source;
+    source_out = std::move(source);
+    return request;
+}
+
+std::optional<PopupSurfacePlan>
+PopupSurfaceController::PrepareFromSource(const Scene &scene, const PopupSurfaceRequest &request,
+                                          const PopupSurfaceConfigure &configure,
+                                          std::string *diagnostic)
+{
+    if (diagnostic) {
+        diagnostic->clear();
+    }
+
+    try {
+        const auto *popup = scene.Find(scene.NativeSurfaceRoot());
+        const auto kind =
+            scene.OwnerModalToken() ? ChildSurfaceKind::Dialog : ChildSurfaceKind::Popup;
+        if (request.kind != kind || !request.source || !request.source->snapshot ||
+            !request.source->input ||
+            !scene.CurrentOwnerModalSnapshot(request.source->input.get()) ||
+            request.source->metadata != Metadata(request) || !popup ||
+            popup->id != request.active_node ||
+            (kind == ChildSurfaceKind::Popup && popup->runtime.popup_anchor != request.trigger) ||
+            request.scene != scene.input_scene_id_ ||
+            request.popup_token != scene.NativeSurfaceToken() || !scene.IsVisible(*popup) ||
+            !scene.IsEnabled(*popup) || !configure.parent_configure_generation ||
+            (kind == ChildSurfaceKind::Popup &&
+             configure.parent_configure_generation != request.parent_configure_generation) ||
+            configure.parent_configure_generation > request.parent_configure_generation ||
+            !configure.configure_generation || !IntegerRect(configure.window_bounds)) {
+            throw std::invalid_argument("Stale or invalid popup surface configure source");
+        }
+
+        return PreparePopupSurfaceValues(request, configure, scene.shaper_, scene.font_,
+                                         scene.popup_surface_prepared_.get());
+    } catch (const std::bad_alloc &) {
+        throw;
+    } catch (const std::exception &error) {
+        if (diagnostic) {
+            *diagnostic = error.what();
+        }
+        return std::nullopt;
+    }
+}
+
 std::optional<PopupSurfaceRequest>
 PopupSurfaceController::CaptureRequest(Scene &scene, std::uint64_t parent_configure_generation,
                                        contracts::LogicalRect parent_window_geometry)

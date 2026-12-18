@@ -1,6 +1,9 @@
-#include "client_application_p.hpp"
 #include "prism/contracts/paint_content.hpp"
 #include "prism/runtime/popup_surface.hpp"
+
+#include "client_application_p.hpp"
+
+#include <chrono>
 #include <limits>
 #include <set>
 #include <variant>
@@ -60,54 +63,50 @@ ClientApplication::Impl::CaptureFramePacket(bool pixels, contracts::BufferSize s
     packet.buffer_size = size;
     packet.scale = scale;
 
-    if (pixels || runtime::Has(scene->PendingDirty(), runtime::Dirty::Layout) ||
-        runtime::Has(scene->PendingDirty(), runtime::Dirty::Paint)) {
-        const auto dirty = scene->PendingDirty();
-        if (!last_list || runtime::Has(dirty, runtime::Dirty::Layout) ||
-            runtime::Has(dirty, runtime::Dirty::Paint)) {
-            std::optional<contracts::DisplayList> next;
-            {
-                FirstCallTimer timer(startup_stats.first_submit_build_us, submit_build_sampled);
-                next = scene->Build(contracts::WindowId{1});
-            }
-            if (next) {
-                if (!last_list ||
-                    !contracts::SamePaintCommands(last_list->commands, next->commands)) {
-                    last_list = std::make_shared<const contracts::DisplayList>(std::move(*next));
-                }
-                last_image_uses = CollectImageUses(*last_list);
-            }
+    scene->ReconcileForBuild();
+    ReconcileOwnerTask();
+
+    const auto dirty = scene->PendingDirty();
+    const bool needs_pixels = pixels || runtime::Has(dirty, runtime::Dirty::Layout) ||
+                              runtime::Has(dirty, runtime::Dirty::Paint);
+    const bool sample_build =
+        needs_pixels && (!last_list || runtime::Has(dirty, runtime::Dirty::Layout) ||
+                         runtime::Has(dirty, runtime::Dirty::Paint));
+
+    runtime::FrameBuildPublication published;
+    {
+        std::optional<FirstCallTimer> timer;
+        if (sample_build) {
+            timer.emplace(startup_stats.first_submit_build_us, submit_build_sampled);
         }
-        if (!last_list) {
-            throw std::runtime_error("Scene has no pixel display list");
+        scene->BeginBuild(contracts::WindowId{1}, BuildFrameOptions(scale, configure_count));
+        while (!scene->BuildReady() && !scene->BuildStale()) {
+            scene->AdvanceBuild(1024, std::chrono::steady_clock::time_point::max());
         }
+        published = scene->PublishBuild();
+    }
+
+    if (published.display_list) {
+        if (!last_list ||
+            !contracts::SamePaintCommands(last_list->commands, published.display_list->commands)) {
+            last_list =
+                std::make_shared<const contracts::DisplayList>(std::move(*published.display_list));
+        }
+        last_image_uses = CollectImageUses(*last_list);
+    }
+    if (needs_pixels && !last_list) {
+        throw std::runtime_error("Scene has no pixel display list");
     }
 
     // Even State-only packets retain the current pixels. A later forced redraw
     // can consume this same immutable view without returning to the live Scene.
     packet.display_list = last_list;
     packet.image_uses = last_image_uses;
-    // Build can retire a modal scope. Hide its shared provider before capturing
-    // the final pixels and input, rather than labeling an older sample Closed.
-    ReconcileOwnerTask();
-    CapturePopupFrame(packet);
-    // A rejected native export can revoke an earlier adoption. Resolve its
-    // restored root fallback before publishing this same immutable sample.
-    if (runtime::Has(scene->PendingDirty(), runtime::Dirty::Layout) ||
-        runtime::Has(scene->PendingDirty(), runtime::Dirty::Paint)) {
-        if (auto next = scene->Build(contracts::WindowId{1})) {
-            if (!last_list || !contracts::SamePaintCommands(last_list->commands, next->commands)) {
-                last_list = std::make_shared<const contracts::DisplayList>(std::move(*next));
-            }
-            last_image_uses = CollectImageUses(*last_list);
-        }
-        packet.display_list = last_list;
-        packet.image_uses = last_image_uses;
-        CapturePopupFrame(packet);
-    }
+    ApplyPublishedPopupResult(published, packet);
     packet.surface_effects = scene->SurfaceEffects();
     packet.input_regions = scene->InputRegions();
-    packet.input_snapshot = scene->CaptureInputSnapshot();
+    packet.input_snapshot =
+        published.input_snapshot ? published.input_snapshot : scene->CaptureInputSnapshot();
     ReconcileOwnerTask();
     // Record the state sample that produced this packet after preparation.
     // Submitted input geometry is adopted separately by HandleSubmitted.

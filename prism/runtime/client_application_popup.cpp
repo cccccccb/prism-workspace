@@ -200,46 +200,61 @@ void ClientApplication::Impl::HandlePopupSubmitted(const runtime::PopupSubmitted
     }
 }
 
-void ClientApplication::Impl::CapturePopupFrame(runtime::FramePacket &packet)
+runtime::FrameBuildOptions ClientApplication::Impl::BuildFrameOptions(double scale,
+                                                                      int configure_count) const
+{
+    runtime::FrameBuildOptions options;
+    runtime::FrameBuildPopupConfig popup;
+    popup.parent_configure_generation =
+        configure_count > 0 ? static_cast<std::uint64_t>(configure_count) : 0;
+    popup.scale = scale;
+    popup.rejected_request = rejected_popup_request;
+    if (popup_configuration && worker_generation &&
+        ValidNativeIdentity(popup_configuration->identity, *worker_generation) &&
+        popup_configuration->request) {
+        popup.has_configure = true;
+        popup.identity = popup_configuration->identity;
+        popup.configure = popup_configuration->configure;
+        popup.configured_request = popup_configuration->request;
+    }
+    options.popup = std::move(popup);
+    return options;
+}
+
+void ClientApplication::Impl::ApplyPublishedPopupResult(runtime::FrameBuildPublication &published,
+                                                        runtime::FramePacket &packet)
 {
     packet.popup_surface_request.reset();
     packet.popup_surface_frame.reset();
     packet.popup_surface_excluded = {};
-    auto request = scene->CapturePopupSurfaceRequest(packet.configure_count);
-    if (!request || packet.scale != 1.0) {
-        if (scene->HasPopupSurfacePresentation()) {
-            scene->RevokePopupSurface(ui_popup_submitted_identity);
-            ui_popup_submitted_frame.reset();
-            ui_popup_submitted_identity = {};
-        }
-        return;
+
+    if (published.popup_adoption_revoked) {
+        ui_popup_submitted_frame.reset();
+        ui_popup_submitted_identity = {};
     }
-    if (rejected_popup_request && SameChildSurfaceIntent(*request, *rejected_popup_request) &&
-        request->theme_generation == rejected_popup_request->theme_generation) {
-        return;
-    }
-    rejected_popup_request.reset();
-    if (scene->HasPopupSurfacePresentation()) {
-        packet.popup_surface_excluded = ui_popup_submitted_identity;
-    }
-    packet.popup_surface_request =
-        std::make_shared<const runtime::PopupSurfaceRequest>(std::move(*request));
-    if (!popup_configuration || !worker_generation ||
-        !ValidNativeIdentity(popup_configuration->identity, *worker_generation) ||
-        !popup_configuration->request ||
-        !SameChildSurfaceIntent(*packet.popup_surface_request, *popup_configuration->request)) {
+
+    if (published.popup_fallback_rejected && published.rejected_popup_identity) {
+        std::fprintf(stderr, "[prism-sdk] native popup fallback: %s\n",
+                     published.popup_diagnostic.c_str());
+        RejectPopup(*published.rejected_popup_identity);
         return;
     }
 
-    std::string diagnostic;
-    auto plan = scene->PreparePopupSurface(*packet.popup_surface_request,
-                                           popup_configuration->configure, &diagnostic);
-    if (!plan) {
-        std::fprintf(stderr, "[prism-sdk] native popup fallback: %s\n", diagnostic.c_str());
-        RejectPopup(popup_configuration->identity);
-        packet.popup_surface_request.reset();
+    if (!published.popup_surface_request) {
         return;
     }
+
+    rejected_popup_request.reset();
+    if (published.separate_surface_excluded) {
+        packet.popup_surface_excluded = ui_popup_submitted_identity;
+    }
+    packet.popup_surface_request = std::make_shared<const runtime::PopupSurfaceRequest>(
+        std::move(*published.popup_surface_request));
+
+    if (!published.popup_surface_plan || !popup_configuration || !worker_generation) {
+        return;
+    }
+
     runtime::PopupFramePacket frame;
     frame.ui = packet.ui;
     frame.worker = *worker_generation;
@@ -247,8 +262,9 @@ void ClientApplication::Impl::CapturePopupFrame(runtime::FramePacket &packet)
     frame.identity.submission_sequence = 0;
     frame.sequence = packet.sequence;
     frame.resource_epoch = packet.resource_epoch;
-    frame.image_uses = CollectImageUses(*plan->display_list);
-    frame.plan = std::make_shared<const runtime::PopupSurfacePlan>(std::move(*plan));
+    frame.image_uses = CollectImageUses(*published.popup_surface_plan->display_list);
+    frame.plan =
+        std::make_shared<const runtime::PopupSurfacePlan>(std::move(*published.popup_surface_plan));
     packet.popup_surface_frame =
         std::make_shared<const runtime::PopupFramePacket>(std::move(frame));
 }

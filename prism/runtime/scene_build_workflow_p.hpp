@@ -29,14 +29,18 @@ private:
     std::size_t RunInputGeometry(std::size_t, std::chrono::steady_clock::time_point);
     std::size_t RunPresentation(std::size_t, std::chrono::steady_clock::time_point);
     std::size_t RunText(std::size_t, std::chrono::steady_clock::time_point);
-    std::size_t RunInputSnapshot(std::size_t, std::chrono::steady_clock::time_point);
     std::size_t RunScrollOffsets(std::size_t, std::chrono::steady_clock::time_point);
     std::size_t RunScroll(std::size_t, std::chrono::steady_clock::time_point);
     std::size_t RunSlider(std::size_t, std::chrono::steady_clock::time_point);
+    std::size_t RunInputSnapshot(std::size_t, std::chrono::steady_clock::time_point);
+    std::size_t RunPopupSurface(std::size_t, std::chrono::steady_clock::time_point);
+    std::size_t RunRootInputSnapshot(std::size_t, std::chrono::steady_clock::time_point);
     std::size_t RunRenderStart(std::size_t, std::chrono::steady_clock::time_point);
     std::size_t RunRender(std::size_t, std::chrono::steady_clock::time_point);
     std::size_t RunPaintStart(std::size_t, std::chrono::steady_clock::time_point);
     std::size_t RunPaint(std::size_t, std::chrono::steady_clock::time_point);
+
+    bool EscalatePopupFallback();
 
     const Scene &scene_;
     Scene::BuildPreparation &work_;

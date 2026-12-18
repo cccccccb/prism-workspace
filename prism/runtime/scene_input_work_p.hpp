@@ -17,8 +17,13 @@ struct Scene::PreparedInputSnapshots {
     bool root_changed{};
     bool detached{};
     std::shared_ptr<const InputSnapshot> reused_full;
-    std::optional<InputSnapshot> pending_full;
+    std::shared_ptr<InputSnapshot> pending_full;
     std::optional<InputSnapshot> pending_root;
+
+    std::shared_ptr<const InputSnapshot> FullSnapshot() const noexcept
+    {
+        return pending_full ? std::shared_ptr<const InputSnapshot>(pending_full) : reused_full;
+    }
 };
 
 struct Scene::RootInputSnapshotWork {
@@ -60,6 +65,7 @@ struct Scene::InputSnapshotWork {
         bool detached{};
         contracts::NodeId excluded{};
         bool force_root{};
+        bool include_root{true};
     };
 
     InputSnapshotWork(const Scene &owner, const SceneSnapshot *resolved_snapshot, Options options);

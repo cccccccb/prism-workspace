@@ -1,9 +1,11 @@
 #include "scene_build_workflow_p.hpp"
 #include "scene_contour_p.hpp"
 #include "scene_p.hpp"
+#include "scene_popup_surface_p.hpp"
 #include "scene_projected_input_p.hpp"
 
 #include <array>
+#include <cmath>
 #include <stdexcept>
 #include <utility>
 
@@ -46,8 +48,9 @@ std::size_t FrameBuildWorkflow::Advance(std::size_t budget,
         &FrameBuildWorkflow::RunContours,      &FrameBuildWorkflow::RunAttachedContours,
         &FrameBuildWorkflow::RunFloating,      &FrameBuildWorkflow::RunInputGeometry,
         &FrameBuildWorkflow::RunPresentation,  &FrameBuildWorkflow::RunText,
-        &FrameBuildWorkflow::RunInputSnapshot, &FrameBuildWorkflow::RunScrollOffsets,
-        &FrameBuildWorkflow::RunScroll,        &FrameBuildWorkflow::RunSlider,
+        &FrameBuildWorkflow::RunScrollOffsets, &FrameBuildWorkflow::RunScroll,
+        &FrameBuildWorkflow::RunSlider,        &FrameBuildWorkflow::RunInputSnapshot,
+        &FrameBuildWorkflow::RunPopupSurface,  &FrameBuildWorkflow::RunRootInputSnapshot,
         &FrameBuildWorkflow::RunRenderStart,   &FrameBuildWorkflow::RunRender,
         &FrameBuildWorkflow::RunPaintStart,    &FrameBuildWorkflow::RunPaint,
     };
@@ -74,6 +77,40 @@ std::size_t FrameBuildWorkflow::Advance(std::size_t budget,
     return completed;
 }
 
+bool FrameBuildWorkflow::EscalatePopupFallback()
+{
+    if (!work_.revoke_popup_adoption || work_.popup_fallback_rebuilt) {
+        return false;
+    }
+    work_.popup_fallback_rebuilt = true;
+
+    if (work_.input_only) {
+        work_.input_only = false;
+        work_.layout_changed = true;
+        work_.snapshot = {};
+        work_.projected_states.clear();
+        work_.text_updates.clear();
+        work_.prepared_input = {};
+        work_.popup_snapshot_view.reset();
+        work_.Next(Phase::Start);
+        return true;
+    }
+
+    const bool adopted_scroll_changed =
+        scene_.popup_surface_adoption_ && !scene_.popup_surface_adoption_->scroll_offsets.empty();
+    if (!work_.layout_changed && adopted_scroll_changed) {
+        work_.layout_changed = true;
+        work_.projected_states.clear();
+        work_.text_updates.clear();
+        work_.prepared_input = {};
+        work_.popup_snapshot_view.reset();
+        work_.Next(Phase::LayoutStart);
+        return true;
+    }
+
+    return false;
+}
+
 std::size_t FrameBuildWorkflow::RunStart(std::size_t, std::chrono::steady_clock::time_point)
 {
     if (!scene_.root_ || !work_.window || !scene_detail::ValidSize(scene_.viewport_)) {
@@ -81,13 +118,16 @@ std::size_t FrameBuildWorkflow::RunStart(std::size_t, std::chrono::steady_clock:
         work_.Next(Phase::Done);
         return 1;
     }
-    if (!Has(scene_.dirty_, Dirty::Layout) && !Has(scene_.dirty_, Dirty::Paint)) {
+    if (!work_.popup_fallback_rebuilt && !Has(scene_.dirty_, Dirty::Layout) &&
+        !Has(scene_.dirty_, Dirty::Paint)) {
         work_.input_only = true;
+        work_.native_root = scene_.NativeSurfaceRoot();
+        work_.separate_surface = scene_.HasPopupSurfacePresentation();
         work_.Next(Phase::InputSnapshot);
         return 1;
     }
 
-    work_.layout_changed = Has(scene_.dirty_, Dirty::Layout);
+    work_.layout_changed = work_.popup_fallback_rebuilt || Has(scene_.dirty_, Dirty::Layout);
     work_.snapshot.root = scene_.root_->id;
     if (scene_.theme_) {
         work_.snapshot.controls = scene_.theme_->controls;
@@ -181,7 +221,8 @@ std::size_t FrameBuildWorkflow::RunInputGeometry(std::size_t, std::chrono::stead
 {
     work_.native_root =
         work_.close_popup_unavailable ? contracts::NodeId{} : scene_.NativeSurfaceRoot();
-    work_.separate_surface = !work_.close_popup_unavailable && scene_.HasPopupSurfacePresentation();
+    work_.separate_surface = !work_.close_popup_unavailable && !work_.revoke_popup_adoption &&
+                             scene_.HasPopupSurfacePresentation();
     if (work_.source.hit_geometry_dirty || work_.source.state_styles_dirty ||
         work_.close_popup_unavailable) {
         ProjectedInputEvaluator evaluator(scene_, work_);
@@ -230,38 +271,9 @@ std::size_t FrameBuildWorkflow::RunText(std::size_t, std::chrono::steady_clock::
             }
         }
     } else {
-        work_.Next(Phase::InputSnapshot);
+        work_.Next(Phase::ScrollOffsets);
     }
     return 1;
-}
-
-std::size_t FrameBuildWorkflow::RunInputSnapshot(std::size_t budget,
-                                                 std::chrono::steady_clock::time_point deadline)
-{
-    if (!work_.input) {
-        const bool input_dirty = work_.source.input_snapshot_dirty ||
-                                 work_.source.hit_geometry_dirty || work_.layout_changed ||
-                                 work_.close_popup_unavailable || work_.hide_tooltip_unavailable;
-        const bool detached =
-            !work_.close_popup_unavailable && scene_.HasPopupSurfacePresentation();
-        const auto excluded =
-            work_.close_popup_unavailable ? contracts::NodeId{} : scene_.NativeSurfaceRoot();
-        work_.input = std::make_unique<Scene::InputSnapshotWork>(
-            scene_, work_.input_only ? nullptr : &work_.snapshot,
-            Scene::InputSnapshotWork::Options{input_dirty, work_.close_popup_unavailable,
-                                              work_.hide_tooltip_unavailable, detached, excluded,
-                                              false});
-    }
-
-    const auto before = work_.input->completed;
-    const bool ready = work_.input->Advance(budget, deadline);
-    const auto used = work_.input->completed - before;
-    if (ready) {
-        work_.prepared_input = work_.input->Take();
-        work_.input.reset();
-        work_.Next(work_.input_only ? Phase::Done : Phase::ScrollOffsets);
-    }
-    return used;
 }
 
 std::size_t FrameBuildWorkflow::RunScrollOffsets(std::size_t, std::chrono::steady_clock::time_point)
@@ -286,19 +298,182 @@ std::size_t FrameBuildWorkflow::RunSlider(std::size_t, std::chrono::steady_clock
     if (work_.cursor < scene_.nodes_.size()) {
         scene_.ApplySliderVisualsNode(work_.snapshot, scene_.nodes_[work_.cursor++]);
     } else {
-        work_.Next(Phase::RenderStart);
+        work_.Next(Phase::InputSnapshot);
     }
     return 1;
 }
 
-std::size_t FrameBuildWorkflow::RunRenderStart(std::size_t, std::chrono::steady_clock::time_point)
+std::size_t FrameBuildWorkflow::RunInputSnapshot(std::size_t budget,
+                                                 std::chrono::steady_clock::time_point deadline)
+{
+    if (!work_.input) {
+        const bool metadata_refresh =
+            work_.input_only && work_.options.popup &&
+            scene_.popup_snapshot_revision_ != scene_.transaction_revision_;
+        const bool input_dirty = work_.source.input_snapshot_dirty ||
+                                 work_.source.hit_geometry_dirty || work_.layout_changed ||
+                                 work_.close_popup_unavailable || work_.hide_tooltip_unavailable ||
+                                 metadata_refresh;
+        work_.input = std::make_unique<Scene::InputSnapshotWork>(
+            scene_, work_.input_only ? nullptr : &work_.snapshot,
+            Scene::InputSnapshotWork::Options{input_dirty,
+                                              work_.close_popup_unavailable,
+                                              work_.hide_tooltip_unavailable,
+                                              false,
+                                              {},
+                                              false,
+                                              false});
+    }
+
+    const auto before = work_.input->completed;
+    const bool ready = work_.input->Advance(budget, deadline);
+    const auto used = work_.input->completed - before;
+    if (ready) {
+        work_.prepared_input = work_.input->Take();
+        work_.input.reset();
+        work_.Next(Phase::PopupSurface);
+    }
+    return used;
+}
+
+std::size_t FrameBuildWorkflow::RunPopupSurface(std::size_t, std::chrono::steady_clock::time_point)
 {
     work_.native_root =
         work_.close_popup_unavailable ? contracts::NodeId{} : scene_.NativeSurfaceRoot();
-    work_.separate_surface = !work_.close_popup_unavailable && scene_.HasPopupSurfacePresentation();
+    work_.separate_surface = !work_.close_popup_unavailable && !work_.revoke_popup_adoption &&
+                             scene_.HasPopupSurfacePresentation();
+
+    if (!work_.options.popup || work_.popup_fallback_rejected) {
+        work_.Next(Phase::RootInputSnapshot);
+        return 1;
+    }
+
+    const auto &popup_config = *work_.options.popup;
+    if (work_.close_popup_unavailable || !work_.native_root || popup_config.scale != 1.0) {
+        if (scene_.HasPopupSurfacePresentation()) {
+            work_.revoke_popup_adoption = true;
+            work_.separate_surface = false;
+            if (EscalatePopupFallback()) {
+                return 1;
+            }
+        }
+        work_.Next(Phase::RootInputSnapshot);
+        return 1;
+    }
+
+    std::shared_ptr<const SceneSnapshot> source_snapshot;
+    if (!work_.input_only) {
+        work_.popup_snapshot_view = std::make_shared<const SceneSnapshot>(work_.snapshot);
+        source_snapshot = work_.popup_snapshot_view;
+    } else if (scene_.popup_snapshot_ &&
+               scene_.popup_snapshot_pixels_revision_ == scene_.pixels_revision_) {
+        if (scene_.popup_snapshot_revision_ != scene_.transaction_revision_) {
+            auto snapshot = scene_.CaptureSnapshot(Scene::SnapshotMode::Resolved);
+            scene_.ApplyScrollVisuals(snapshot);
+            scene_.ApplySliderVisuals(snapshot);
+            work_.popup_snapshot_view = std::make_shared<const SceneSnapshot>(std::move(snapshot));
+            work_.popup_metadata_refreshed = true;
+            source_snapshot = work_.popup_snapshot_view;
+        } else {
+            source_snapshot = scene_.popup_snapshot_;
+        }
+    }
+
+    const contracts::LogicalRect parent_window_geometry{0, 0, std::ceil(scene_.viewport_.width),
+                                                        std::ceil(scene_.viewport_.height)};
+    const auto full_input = work_.prepared_input.FullSnapshot();
+    const auto window_id = work_.input_only ? scene_.popup_snapshot_window_ : work_.window;
+    std::shared_ptr<PopupSurfaceSource> source;
+    auto request = PopupSurfaceController::BuildPreparedRequest(
+        scene_, source_snapshot, full_input, window_id, popup_config.parent_configure_generation,
+        parent_window_geometry, source);
+    if (!request) {
+        if (scene_.HasPopupSurfacePresentation()) {
+            work_.revoke_popup_adoption = true;
+            work_.separate_surface = false;
+            if (EscalatePopupFallback()) {
+                return 1;
+            }
+        }
+        work_.Next(Phase::RootInputSnapshot);
+        return 1;
+    }
+
+    work_.popup_parent_configure_generation = popup_config.parent_configure_generation;
+    if (popup_config.rejected_request &&
+        SameChildSurfaceIntent(*request, *popup_config.rejected_request) &&
+        request->theme_generation == popup_config.rejected_request->theme_generation) {
+        if (scene_.HasPopupSurfacePresentation()) {
+            work_.revoke_popup_adoption = true;
+            work_.separate_surface = false;
+            if (EscalatePopupFallback()) {
+                return 1;
+            }
+        }
+        work_.Next(Phase::RootInputSnapshot);
+        return 1;
+    }
+
+    work_.popup_request = std::move(*request);
+    work_.popup_source = std::move(source);
+
+    if (popup_config.has_configure && popup_config.configured_request &&
+        SameChildSurfaceIntent(*work_.popup_request, *popup_config.configured_request)) {
+        std::string diagnostic;
+        auto plan = PopupSurfaceController::PrepareFromSource(scene_, *work_.popup_request,
+                                                              popup_config.configure, &diagnostic);
+        if (plan) {
+            work_.popup_plan = std::move(*plan);
+        } else {
+            work_.popup_fallback_rejected = true;
+            work_.rejected_popup_identity = popup_config.identity;
+            work_.popup_diagnostic = std::move(diagnostic);
+            work_.popup_request.reset();
+            work_.popup_source.reset();
+            if (scene_.HasPopupSurfacePresentation()) {
+                work_.revoke_popup_adoption = true;
+                work_.separate_surface = false;
+                if (EscalatePopupFallback()) {
+                    return 1;
+                }
+            }
+        }
+    }
+
+    work_.Next(Phase::RootInputSnapshot);
+    return 1;
+}
+
+std::size_t FrameBuildWorkflow::RunRootInputSnapshot(std::size_t budget,
+                                                     std::chrono::steady_clock::time_point deadline)
+{
+    if (!work_.root_input) {
+        const auto full = work_.prepared_input.FullSnapshot();
+        const auto excluded = work_.separate_surface ? work_.native_root : contracts::NodeId{};
+        work_.root_input = std::make_unique<Scene::RootInputSnapshotWork>(
+            scene_, full.get(), work_.prepared_input.reused_full, work_.prepared_input.full_changed,
+            Scene::RootInputSnapshotWork::Options{work_.revoke_popup_adoption,
+                                                  work_.separate_surface, excluded});
+    }
+
+    const auto before = work_.root_input->completed;
+    const bool ready = work_.root_input->Advance(budget, deadline);
+    const auto used = work_.root_input->completed - before;
+    if (ready) {
+        auto pending_full = std::move(work_.prepared_input.pending_full);
+        work_.prepared_input = work_.root_input->Take();
+        work_.prepared_input.pending_full = std::move(pending_full);
+        work_.root_input.reset();
+        work_.Next(work_.input_only ? Phase::Done : Phase::RenderStart);
+    }
+    return used;
+}
+
+std::size_t FrameBuildWorkflow::RunRenderStart(std::size_t, std::chrono::steady_clock::time_point)
+{
     work_.native_visible =
         work_.native_root ? work_.snapshot.Get(work_.native_root).style.visible : false;
-    if (work_.separate_surface) {
+    if (work_.separate_surface && work_.native_root) {
         work_.snapshot.Get(work_.native_root).style.visible = false;
     }
     work_.previous_render_tree = scene_.render_tree_;
@@ -324,7 +499,7 @@ std::size_t FrameBuildWorkflow::RunRender(std::size_t budget,
 
 std::size_t FrameBuildWorkflow::RunPaintStart(std::size_t, std::chrono::steady_clock::time_point)
 {
-    if (work_.separate_surface) {
+    if (work_.separate_surface && work_.native_root) {
         work_.snapshot.Get(work_.native_root).style.visible = work_.native_visible;
     }
     work_.paint_state = scene_.paint_state_ ? scene_.paint_state_ : MakePaintBuilderState();
@@ -374,10 +549,11 @@ Scene::FrameBuildSourceIdentity Scene::CaptureBuildSourceIdentity() const noexce
     return identity;
 }
 
-void Scene::BeginBuild(contracts::WindowId window)
+void Scene::BeginBuild(contracts::WindowId window, FrameBuildOptions options)
 {
     auto work = std::make_unique<BuildPreparation>();
     work->window = window;
+    work->options = std::move(options);
     work->source = CaptureBuildSourceIdentity();
     build_preparation_ = std::move(work);
 }

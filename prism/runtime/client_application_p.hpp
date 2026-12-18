@@ -148,7 +148,9 @@ struct ClientApplication::Impl {
     void HandlePopupClosed(const runtime::PopupClosedEvent &event);
     void HandlePopupInput(const runtime::PopupInputEvent &event);
     void HandlePopupSubmitted(const runtime::PopupSubmittedEvent &event);
-    void CapturePopupFrame(runtime::FramePacket &packet);
+    runtime::FrameBuildOptions BuildFrameOptions(double scale, int configure_count) const;
+    void ApplyPublishedPopupResult(runtime::FrameBuildPublication &published,
+                                   runtime::FramePacket &packet);
     void RejectPopup(const runtime::PopupSurfaceIdentity &identity);
     void ResetPopupSurface();
     void CompleteInteractionResult(const runtime::InteractionResult &result,

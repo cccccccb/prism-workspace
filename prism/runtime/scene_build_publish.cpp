@@ -1,4 +1,4 @@
-#include "scene_build_p.hpp"
+#include "scene_build_publish_p.hpp"
 #include "scene_p.hpp"
 
 #include <algorithm>
@@ -7,6 +7,209 @@
 #include <utility>
 
 namespace prism::runtime {
+FrameBuildPublisher::FrameBuildPublisher(Scene &scene) noexcept : scene_(scene)
+{
+}
+
+void FrameBuildPublisher::ApplySnapshotGeometry(const Scene::BuildPreparation &work)
+{
+    for (const auto &item : work.snapshot.nodes) {
+        if (work.layout_changed) {
+            scene_.ApplyResolvedLayoutNode(item);
+        }
+        if (!item.id) {
+            continue;
+        }
+        const auto *node = scene_.Find(item.id);
+        if (!node) {
+            continue;
+        }
+        const auto &content = node->Content();
+        if (content.contour != item.contour || content.contour_request != item.contour_request ||
+            content.contour_prepared != item.contour_prepared ||
+            content.popup_placement != item.popup_placement) {
+            auto &changed = scene_.EditNode(item.id)->EditContent();
+            changed.contour = item.contour;
+            changed.contour_request = item.contour_request;
+            changed.contour_prepared = item.contour_prepared;
+            changed.popup_placement = item.popup_placement;
+        }
+    }
+    if (work.layout_changed) {
+        ++scene_.layout_count_;
+        scene_.input_dirty_ = true;
+    }
+}
+
+void FrameBuildPublisher::ApplyFloatingDecisions(const Scene::BuildPreparation &work)
+{
+    if (work.close_popup_unavailable && scene_.active_popup_) {
+        scene_.ClosePopup(PopupCloseReason::Unavailable);
+    }
+    if (work.hide_tooltip_unavailable && scene_.active_tooltip_) {
+        scene_.HideTooltip(true);
+    }
+}
+
+void FrameBuildPublisher::ReconcileInteractionGeometry()
+{
+    if (scene_.hit_geometry_dirty_) {
+        scene_.PrepareInputGeometry();
+        scene_.RefreshInputGeometry();
+        scene_.ResolveInteractionStyles();
+        scene_.hit_geometry_dirty_ = false;
+    } else if (scene_.state_styles_dirty_) {
+        scene_.ResolveInteractionStyles();
+    }
+}
+
+void FrameBuildPublisher::RevokeAdoptedPopupWithoutDirty()
+{
+    if (!scene_.popup_surface_adoption_) {
+        return;
+    }
+
+    const auto trusted = scene_.popup_surface_adoption_->trusted_input;
+    for (const auto &[index, offset] : scene_.popup_surface_adoption_->scroll_offsets) {
+        if (index < scene_.nodes_.size() && scene_.nodes_[index] &&
+            scene_.nodes_[index]->Content().kind == Kind::ScrollView &&
+            scene_.popup_surface_adoption_->plan.input_snapshot->Find(scene_.nodes_[index]->id)) {
+            scene_.EditNode(scene_.nodes_[index]->id)->layout.scroll_offset = offset;
+        }
+    }
+    if (const auto *popup = scene_.Find(scene_.popup_surface_adoption_->plan.request.active_node)) {
+        scene_.CancelScrolledInput(*popup);
+    }
+    std::erase_if(scene_.input_state_->pointers,
+                  [&trusted](const Scene::InputState::Pointer &pointer) {
+                      return pointer.snapshot == trusted;
+                  });
+    scene_.popup_surface_adoption_.reset();
+    scene_.input_dirty_ = true;
+}
+
+void FrameBuildPublisher::FinalizePopupPublication(Scene::BuildPreparation &work,
+                                                   FrameBuildPublication &publication)
+{
+    if (work.popup_parent_configure_generation) {
+        scene_.popup_parent_configure_generation_ = work.popup_parent_configure_generation;
+    }
+
+    if (work.popup_source && work.popup_request) {
+        const bool revisions_changed =
+            work.popup_request->scene_revision != scene_.transaction_revision_ ||
+            work.popup_request->pixels_revision != scene_.pixels_revision_;
+        if (revisions_changed) {
+            work.popup_request->scene_revision = scene_.transaction_revision_;
+            work.popup_request->pixels_revision = scene_.pixels_revision_;
+            work.popup_source->metadata.scene_revision = scene_.transaction_revision_;
+            work.popup_source->metadata.pixels_revision = scene_.pixels_revision_;
+            if (work.popup_plan && work.popup_plan->prepared) {
+                work.popup_plan->request.scene_revision = scene_.transaction_revision_;
+                work.popup_plan->request.pixels_revision = scene_.pixels_revision_;
+                auto updated = std::make_shared<PopupSurfacePrepared>(*work.popup_plan->prepared);
+                updated->values.request.scene_revision = scene_.transaction_revision_;
+                updated->values.request.pixels_revision = scene_.pixels_revision_;
+                work.popup_plan->prepared = std::move(updated);
+            }
+        }
+        scene_.popup_surface_source_ = std::move(work.popup_source);
+        publication.popup_surface_request = std::move(work.popup_request);
+    } else if (!work.input_only || work.popup_metadata_refreshed || work.revoke_popup_adoption) {
+        scene_.popup_surface_source_.reset();
+    }
+
+    if (work.popup_plan) {
+        scene_.popup_surface_prepared_ = work.popup_plan->prepared;
+        ++scene_.popup_surface_preparation_stats_.preparations;
+        if (work.popup_plan->prepared && work.popup_plan->prepared->layout_reused) {
+            ++scene_.popup_surface_preparation_stats_.layout_reuses;
+        } else {
+            ++scene_.popup_surface_preparation_stats_.layouts;
+        }
+        publication.popup_surface_plan = std::move(work.popup_plan);
+    }
+
+    publication.separate_surface_excluded = work.separate_surface && !work.revoke_popup_adoption;
+    publication.popup_adoption_revoked = work.revoke_popup_adoption;
+    publication.popup_fallback_rejected = work.popup_fallback_rejected;
+    publication.rejected_popup_identity = work.rejected_popup_identity;
+    publication.popup_diagnostic = std::move(work.popup_diagnostic);
+}
+
+FrameBuildPublication FrameBuildPublisher::Publish()
+{
+    if (!scene_.build_preparation_ || scene_.build_preparation_->failed) {
+        throw std::logic_error("Scene build is not ready");
+    }
+    if (scene_.build_preparation_->stale || !scene_.IsBuildCurrent()) {
+        scene_.build_preparation_.reset();
+        return {};
+    }
+    if (scene_.build_preparation_->phase != Scene::BuildPreparation::Phase::Done) {
+        throw std::logic_error("Scene build is not ready");
+    }
+
+    auto work = std::move(scene_.build_preparation_);
+    ++scene_.build_calls_;
+
+    FrameBuildPublication publication;
+    if (work->empty_scene) {
+        publication.status = FrameBuildPublishStatus::Empty;
+        return publication;
+    }
+
+    if (work->input_only) {
+        if (work->revoke_popup_adoption) {
+            RevokeAdoptedPopupWithoutDirty();
+        }
+        scene_.ApplyPreparedInputSnapshots(std::move(work->prepared_input));
+        if (work->popup_metadata_refreshed && work->popup_snapshot_view) {
+            scene_.popup_snapshot_ = std::move(work->popup_snapshot_view);
+            scene_.popup_snapshot_revision_ = scene_.transaction_revision_;
+        }
+        FinalizePopupPublication(*work, publication);
+        publication.status = FrameBuildPublishStatus::InputOnly;
+        publication.input_snapshot = scene_.InputGeometry();
+        return publication;
+    }
+
+    ApplySnapshotGeometry(*work);
+    for (auto &update : work->text_updates) {
+        scene_.ApplyTextVisualUpdate(std::move(update));
+    }
+    ApplyFloatingDecisions(*work);
+    if (work->revoke_popup_adoption) {
+        RevokeAdoptedPopupWithoutDirty();
+    }
+    ReconcileInteractionGeometry();
+    scene_.ApplyPreparedInputSnapshots(std::move(work->prepared_input));
+
+    if (!scene_.paint_state_ && work->paint_state) {
+        scene_.paint_state_ = std::move(work->paint_state);
+    }
+    if (work->native_root) {
+        scene_.popup_snapshot_ =
+            work->popup_snapshot_view
+                ? std::move(work->popup_snapshot_view)
+                : std::make_shared<const SceneSnapshot>(std::move(work->snapshot));
+    } else {
+        scene_.popup_snapshot_.reset();
+    }
+    scene_.render_tree_ = std::move(work->next);
+    scene_.popup_snapshot_window_ = work->window;
+    scene_.popup_snapshot_revision_ = scene_.transaction_revision_;
+    scene_.popup_snapshot_pixels_revision_ = scene_.pixels_revision_;
+    ++scene_.generation_;
+    scene_.dirty_ = Has(scene_.dirty_, Dirty::Composite) ? Dirty::Composite : Dirty::None;
+
+    FinalizePopupPublication(*work, publication);
+    publication.status = FrameBuildPublishStatus::Published;
+    publication.display_list = std::move(work->result);
+    publication.input_snapshot = scene_.InputGeometry();
+    return publication;
+}
+
 void Scene::ReconcileForBuild()
 {
     ReconcileTooltipAvailability();
@@ -31,7 +234,7 @@ void Scene::ApplyPreparedInputSnapshots(PreparedInputSnapshots prepared)
             throw std::overflow_error("Scene input snapshot version exhausted");
         }
         prepared.pending_full->version = ++input_snapshot_version_;
-        full_snapshot = std::make_shared<const InputSnapshot>(std::move(*prepared.pending_full));
+        full_snapshot = std::move(prepared.pending_full);
     }
 
     if (prepared.passthrough) {
@@ -63,96 +266,15 @@ void Scene::ApplyPreparedInputSnapshots(PreparedInputSnapshots prepared)
     input_snapshot_dirty_ = false;
 }
 
-std::optional<contracts::DisplayList> Scene::PublishBuild()
+FrameBuildPublication Scene::PublishBuild()
 {
-    if (!build_preparation_ || build_preparation_->failed) {
-        throw std::logic_error("Scene build is not ready");
-    }
-    if (build_preparation_->stale || !IsBuildCurrent()) {
-        build_preparation_.reset();
-        return std::nullopt;
-    }
-    if (build_preparation_->phase != BuildPreparation::Phase::Done) {
-        throw std::logic_error("Scene build is not ready");
-    }
-
-    auto work = std::move(build_preparation_);
-    ++build_calls_;
-    if (work->empty_scene) {
-        return std::nullopt;
-    }
-    if (work->input_only) {
-        ApplyPreparedInputSnapshots(std::move(work->prepared_input));
-        return std::nullopt;
-    }
-
-    for (const auto &item : work->snapshot.nodes) {
-        if (work->layout_changed) {
-            ApplyResolvedLayoutNode(item);
-        }
-        if (!item.id) {
-            continue;
-        }
-        const auto *node = Find(item.id);
-        if (!node) {
-            continue;
-        }
-        const auto &content = node->Content();
-        if (content.contour != item.contour || content.contour_request != item.contour_request ||
-            content.contour_prepared != item.contour_prepared ||
-            content.popup_placement != item.popup_placement) {
-            auto &changed = EditNode(item.id)->EditContent();
-            changed.contour = item.contour;
-            changed.contour_request = item.contour_request;
-            changed.contour_prepared = item.contour_prepared;
-            changed.popup_placement = item.popup_placement;
-        }
-    }
-    if (work->layout_changed) {
-        ++layout_count_;
-        input_dirty_ = true;
-    }
-
-    for (auto &update : work->text_updates) {
-        ApplyTextVisualUpdate(std::move(update));
-    }
-
-    if (work->close_popup_unavailable && active_popup_) {
-        ClosePopup(PopupCloseReason::Unavailable);
-    }
-    if (work->hide_tooltip_unavailable && active_tooltip_) {
-        HideTooltip(true);
-    }
-
-    if (hit_geometry_dirty_) {
-        PrepareInputGeometry();
-        RefreshInputGeometry();
-        ResolveInteractionStyles();
-        hit_geometry_dirty_ = false;
-    } else if (state_styles_dirty_) {
-        ResolveInteractionStyles();
-    }
-
-    ApplyPreparedInputSnapshots(std::move(work->prepared_input));
-
-    if (!paint_state_ && work->paint_state) {
-        paint_state_ = std::move(work->paint_state);
-    }
-    popup_snapshot_ = work->native_root
-                          ? std::make_shared<const SceneSnapshot>(std::move(work->snapshot))
-                          : std::shared_ptr<const SceneSnapshot>{};
-    render_tree_ = std::move(work->next);
-    popup_surface_source_.reset();
-    popup_snapshot_window_ = work->window;
-    popup_snapshot_revision_ = transaction_revision_;
-    popup_snapshot_pixels_revision_ = pixels_revision_;
-    ++generation_;
-    dirty_ = Has(dirty_, Dirty::Composite) ? Dirty::Composite : Dirty::None;
-    return std::move(work->result);
+    FrameBuildPublisher publisher(*this);
+    return publisher.Publish();
 }
 
 std::optional<contracts::DisplayList> Scene::TakeBuild()
 {
-    return PublishBuild();
+    auto published = PublishBuild();
+    return std::move(published.display_list);
 }
 } // namespace prism::runtime

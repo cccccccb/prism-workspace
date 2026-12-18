@@ -1,13 +1,16 @@
 #pragma once
 
 #include "prism/runtime/display_list_builder.hpp"
+#include "prism/runtime/frame_build.hpp"
 #include "prism/runtime/layout_engine.hpp"
 
+#include "popup_surface_p.hpp"
 #include "scene_input_work_p.hpp"
 #include "scene_text_preparation_p.hpp"
 
 #include <memory>
 #include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -58,10 +61,12 @@ struct Scene::BuildPreparation {
         InputGeometry,
         Presentation,
         Text,
-        InputSnapshot,
         ScrollOffsets,
         Scroll,
         Slider,
+        InputSnapshot,
+        PopupSurface,
+        RootInputSnapshot,
         RenderStart,
         Render,
         PaintStart,
@@ -71,17 +76,27 @@ struct Scene::BuildPreparation {
     Phase phase{Phase::Start};
     std::size_t cursor{};
     contracts::WindowId window;
+    FrameBuildOptions options{};
     FrameBuildSourceIdentity source{};
     bool input_only{}, empty_scene{}, layout_changed{}, separate_surface{}, native_visible{};
     bool close_popup_unavailable{}, hide_tooltip_unavailable{};
-    bool failed{}, stale{};
+    bool revoke_popup_adoption{}, popup_fallback_rejected{}, popup_fallback_rebuilt{};
+    bool popup_metadata_refreshed{}, failed{}, stale{};
     std::uint64_t close_popup_token{};
+    std::uint64_t popup_parent_configure_generation{};
     contracts::NodeId hide_tooltip_node{};
     contracts::NodeId native_root;
     SceneSnapshot snapshot;
+    std::shared_ptr<const SceneSnapshot> popup_snapshot_view;
+    std::shared_ptr<PopupSurfaceSource> popup_source;
+    std::optional<PopupSurfaceRequest> popup_request;
+    std::optional<PopupSurfacePlan> popup_plan;
+    std::optional<PopupSurfaceIdentity> rejected_popup_identity;
+    std::string popup_diagnostic;
     std::vector<std::pair<contracts::NodeId, InteractionState>> projected_states;
     std::vector<PreparedTextVisualUpdate> text_updates;
     std::unique_ptr<InputSnapshotWork> input;
+    std::unique_ptr<RootInputSnapshotWork> root_input;
     PreparedInputSnapshots prepared_input;
     std::unique_ptr<LayoutWork> layout;
     std::shared_ptr<const RenderTree> previous_render_tree;

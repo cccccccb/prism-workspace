@@ -177,6 +177,22 @@ private:
             throw std::overflow_error("Scene input snapshot version exhausted");
         }
 
+        if (!work_.options_.include_root) {
+            work_.result = {};
+            work_.result.valid = full_changed || work_.previous != nullptr;
+            work_.result.passthrough = true;
+            work_.result.full_changed = full_changed;
+            work_.result.detached = work_.options_.detached;
+            if (full_changed) {
+                work_.result.pending_full =
+                    std::make_shared<InputSnapshot>(std::move(work_.snapshot));
+            } else {
+                work_.result.reused_full = work_.previous;
+            }
+            work_.phase = Phase::Done;
+            return 1;
+        }
+
         const InputSnapshot *root_source = full_changed ? &work_.snapshot : work_.previous.get();
         auto reused_full = full_changed ? std::shared_ptr<const InputSnapshot>{} : work_.previous;
         work_.root = std::make_unique<Scene::RootInputSnapshotWork>(
@@ -198,7 +214,7 @@ private:
 
         work_.result = work_.root->Take();
         if (work_.options_.dirty && work_.changed) {
-            work_.result.pending_full = std::move(work_.snapshot);
+            work_.result.pending_full = std::make_shared<InputSnapshot>(std::move(work_.snapshot));
         }
         work_.phase = Phase::Done;
         return used;

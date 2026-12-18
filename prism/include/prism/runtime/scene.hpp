@@ -8,6 +8,7 @@
 #include "prism/runtime/animation_sample.hpp"
 #include "prism/runtime/blueprint.hpp"
 #include "prism/runtime/control_value.hpp"
+#include "prism/runtime/frame_build.hpp"
 #include "prism/runtime/input_snapshot.hpp"
 #include "prism/runtime/owner_modal.hpp"
 #include "prism/runtime/popup.hpp"
@@ -353,11 +354,20 @@ public:
     bool SetPointer(contracts::LogicalPoint point);
     bool FocusNext();
     std::optional<std::string> FocusedAction() const;
+    void ReconcileForBuild();
+    void BeginBuild(contracts::WindowId, FrameBuildOptions options = {});
+    std::size_t AdvanceBuild(std::size_t, std::chrono::steady_clock::time_point);
+    bool BuildReady() const noexcept;
+    bool BuildStale() const noexcept;
+    bool IsBuildCurrent() const noexcept;
+    void CancelBuild() noexcept;
+    FrameBuildPublication PublishBuild();
 
 private:
     friend class SceneConstruction;
     friend class PreparedRegionTransaction;
     friend class FrameBuildWorkflow;
+    friend class FrameBuildPublisher;
     friend class PopupSurfaceController;
     friend class SnapshotHitTester;
     friend class ProjectedStateAccumulator;
@@ -384,14 +394,6 @@ private:
     struct PreparedInputSnapshots;
     struct BuildPreparation;
     std::unique_ptr<BuildPreparation> build_preparation_;
-    void ReconcileForBuild();
-    void BeginBuild(contracts::WindowId);
-    std::size_t AdvanceBuild(std::size_t, std::chrono::steady_clock::time_point);
-    bool BuildReady() const noexcept;
-    bool BuildStale() const noexcept;
-    bool IsBuildCurrent() const noexcept;
-    void CancelBuild() noexcept;
-    std::optional<contracts::DisplayList> PublishBuild();
     std::optional<contracts::DisplayList> TakeBuild();
     FrameBuildSourceIdentity CaptureBuildSourceIdentity() const noexcept;
     void ApplyPreparedInputSnapshots(PreparedInputSnapshots);

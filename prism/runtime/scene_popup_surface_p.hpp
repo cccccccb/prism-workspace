@@ -7,6 +7,7 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -22,6 +23,18 @@ public:
                                                    const PopupSurfaceRequest &request,
                                                    const PopupSurfaceConfigure &configure,
                                                    std::string *diagnostic);
+
+    static std::optional<PopupSurfaceRequest>
+    BuildPreparedRequest(const Scene &scene, const std::shared_ptr<const SceneSnapshot> &snapshot,
+                         const std::shared_ptr<const InputSnapshot> &input,
+                         contracts::WindowId window, std::uint64_t parent_configure_generation,
+                         contracts::LogicalRect parent_window_geometry,
+                         std::shared_ptr<PopupSurfaceSource> &source_out);
+
+    static std::optional<PopupSurfacePlan> PrepareFromSource(const Scene &scene,
+                                                             const PopupSurfaceRequest &request,
+                                                             const PopupSurfaceConfigure &configure,
+                                                             std::string *diagnostic);
 
 private:
     struct ControlDescriptor {
