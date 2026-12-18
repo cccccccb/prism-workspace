@@ -7,6 +7,7 @@
 #include <memory>
 #include <span>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 namespace prism::app {
@@ -28,6 +29,23 @@ concept HasOnTextEdit =
 
 template <typename T>
 concept HasOnTick = requires(T &obj, std::uint64_t ns) { obj.Tick(ns); };
+
+template <typename T>
+concept HasOnLaunchEvent = requires(T &obj, const PrismLaunchEventV1 &e) { obj.LaunchEvent(e); };
+
+template <typename T>
+concept HasOnInstanceEvent =
+    requires(T &obj, const PrismInstanceEventV1 &e) { obj.InstanceEvent(e); };
+
+template <typename T>
+concept HasOnGesture = requires(T &obj, const PrismGestureEventV1 &e) { obj.Gesture(e); };
+
+template <typename T>
+concept HasOnLayoutState = requires(T &obj, const PrismLayoutStateV1 &s) { obj.LayoutState(s); };
+
+template <typename T>
+concept HasOnLayoutControlResult =
+    requires(T &obj, const PrismLayoutControlResultV1 &r) { obj.ControlResult(r); };
 
 template <typename T>
 concept HasOnWorkCompleted = requires(T &obj, const PrismWorkCompletionV1 &c) { obj.Complete(c); };
@@ -120,7 +138,21 @@ public:
             if (!BindContractIfSupported(init->host)) {
                 return nullptr;
             }
-            auto instance = std::make_unique<ModuleT>(init->host);
+
+            std::unique_ptr<ModuleT> instance;
+            if constexpr (std::is_constructible_v<ModuleT, const PrismHostApiV1 *,
+                                                  std::string_view>) {
+                const bool has_assets = init->struct_size >= offsetof(PrismAppInitV1, assets_root) +
+                                                                 sizeof(init->assets_root) &&
+                                        init->assets_root.data != nullptr;
+                const std::string_view assets =
+                    has_assets ? std::string_view(init->assets_root.data, init->assets_root.size)
+                               : std::string_view{};
+                instance = std::make_unique<ModuleT>(init->host, assets);
+            } else {
+                instance = std::make_unique<ModuleT>(init->host);
+            }
+
             Ready(init->host);
             return instance.release();
         } catch (...) {
@@ -176,6 +208,76 @@ public:
             auto *self = static_cast<ModuleT *>(raw);
             try {
                 self->Tick(now_ns);
+            } catch (...) {
+                RecoverIfSupported(self);
+            }
+        }
+    }
+
+    static void OnLaunchEvent(void *raw, const PrismLaunchEventV1 *event) noexcept
+    {
+        if constexpr (HasOnLaunchEvent<ModuleT>) {
+            auto *self = static_cast<ModuleT *>(raw);
+            try {
+                if (event && event->struct_size >= sizeof(*event)) {
+                    self->LaunchEvent(*event);
+                }
+            } catch (...) {
+                RecoverIfSupported(self);
+            }
+        }
+    }
+
+    static void OnInstanceEvent(void *raw, const PrismInstanceEventV1 *event) noexcept
+    {
+        if constexpr (HasOnInstanceEvent<ModuleT>) {
+            auto *self = static_cast<ModuleT *>(raw);
+            try {
+                if (event && event->struct_size >= sizeof(*event)) {
+                    self->InstanceEvent(*event);
+                }
+            } catch (...) {
+                RecoverIfSupported(self);
+            }
+        }
+    }
+
+    static void OnGesture(void *raw, const PrismGestureEventV1 *event) noexcept
+    {
+        if constexpr (HasOnGesture<ModuleT>) {
+            auto *self = static_cast<ModuleT *>(raw);
+            try {
+                if (event && event->struct_size >= sizeof(*event)) {
+                    self->Gesture(*event);
+                }
+            } catch (...) {
+                RecoverIfSupported(self);
+            }
+        }
+    }
+
+    static void OnLayoutState(void *raw, const PrismLayoutStateV1 *state) noexcept
+    {
+        if constexpr (HasOnLayoutState<ModuleT>) {
+            auto *self = static_cast<ModuleT *>(raw);
+            try {
+                if (state && state->struct_size >= offsetof(PrismLayoutStateV1, boundaries_size)) {
+                    self->LayoutState(*state);
+                }
+            } catch (...) {
+                RecoverIfSupported(self);
+            }
+        }
+    }
+
+    static void OnLayoutControlResult(void *raw, const PrismLayoutControlResultV1 *result) noexcept
+    {
+        if constexpr (HasOnLayoutControlResult<ModuleT>) {
+            auto *self = static_cast<ModuleT *>(raw);
+            try {
+                if (result && result->struct_size >= sizeof(*result)) {
+                    self->ControlResult(*result);
+                }
             } catch (...) {
                 RecoverIfSupported(self);
             }
@@ -327,13 +429,14 @@ public:
             .destroy = &Destroy,
             .on_action = HasOnAction<ModuleT> ? &OnAction : nullptr,
             .on_tick = HasOnTick<ModuleT> ? &OnTick : nullptr,
-            .on_launch_event = nullptr,
-            .on_instance_event = nullptr,
+            .on_launch_event = HasOnLaunchEvent<ModuleT> ? &OnLaunchEvent : nullptr,
+            .on_instance_event = HasOnInstanceEvent<ModuleT> ? &OnInstanceEvent : nullptr,
             .on_theme_event = HasOnThemeEvent<ModuleT> ? &OnThemeEvent : nullptr,
             .on_work_completed = HasOnWorkCompleted<ModuleT> ? &OnWorkCompleted : nullptr,
-            .on_gesture = nullptr,
-            .on_layout_state = nullptr,
-            .on_layout_control_result = nullptr,
+            .on_gesture = HasOnGesture<ModuleT> ? &OnGesture : nullptr,
+            .on_layout_state = HasOnLayoutState<ModuleT> ? &OnLayoutState : nullptr,
+            .on_layout_control_result =
+                HasOnLayoutControlResult<ModuleT> ? &OnLayoutControlResult : nullptr,
             .on_text_edit = HasOnTextEdit<ModuleT> ? &OnTextEdit : nullptr,
             .on_close_requested = HasOnLegacyClose<ModuleT> ? &OnLegacyClose : nullptr,
             .on_control_value = HasOnControlValue<ModuleT> ? &OnControlValue : nullptr,

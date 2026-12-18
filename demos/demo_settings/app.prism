@@ -1,0 +1,199 @@
+use ./ui/presets { NavItem, ActionChip, MetricCard }
+
+app SystemSettings {
+    state {
+        page: number = 0
+        cpu_usage: number = 0
+        memory_usage: number = 0
+        cpu_usage_text: string = "—"
+        mem_usage_text: string = "—"
+        gpu_usage_text: string = "—"
+        monitoring_active: bool = true
+        sampling_ms: number = 1000
+        selected_theme: string = "glass"
+        selected_scheme: string = "dark"
+        theme_status: string = ""
+        host_summary: string = ""
+    }
+
+    actions {
+        select_page(page: number)
+        refresh_metrics()
+        toggle_monitoring()
+        reset_monitoring()
+        set_interval(ms: number)
+        select_theme(id: string)
+        select_scheme(scheme: string)
+        dismiss_error()
+    }
+
+    layout {
+        Card(material: "window", padding: @window_padding, clip: true, a11y.role: .window,
+             a11y.label: "System Settings") {
+            HStack(spacing: 12) {
+                Card(width: 180, padding: 10, cornerRadius: 12, material: "panel") {
+                    VStack(spacing: 6) {
+                        Text("Settings", font: 16, foreground: @text, height: 28)
+                        InteractionTarget(action: actions.select_page(0), a11y.role: .tab,
+                                          a11y.label: "Performance",
+                                          a11y.selected: state.page == 0) {
+                            HStack(preset: NavItem, spacing: 8) {
+                                Icon(.activity, width: 16, height: 16, foreground: @accent)
+                                Text("Performance", font: 13, foreground: @text)
+                            }
+                        }
+                        InteractionTarget(action: actions.select_page(1), a11y.role: .tab,
+                                          a11y.label: "Appearance",
+                                          a11y.selected: state.page == 1) {
+                            HStack(preset: NavItem, spacing: 8) {
+                                Icon(.brush, width: 16, height: 16, foreground: @accent)
+                                Text("Appearance", font: 13, foreground: @text)
+                            }
+                        }
+                        InteractionTarget(action: actions.select_page(2), a11y.role: .tab,
+                                          a11y.label: "System",
+                                          a11y.selected: state.page == 2) {
+                            HStack(preset: NavItem, spacing: 8) {
+                                Icon(.monitor, width: 16, height: 16, foreground: @accent)
+                                Text("System", font: 13, foreground: @text)
+                            }
+                        }
+                    }
+                }
+                VStack(flex: 1, spacing: 12) {
+                    if (state.theme_status != "") {
+                        Card(height: 36, paddingX: 12, cornerRadius: 8, background: @accentSoft) {
+                            HStack(align: .center, justify: .spaceBetween) {
+                                Text(state.theme_status, font: 12, foreground: @text)
+                                IconButton(.close, action: actions.dismiss_error(), width: 24,
+                                           height: 24, foreground: @text, a11y.label: "Dismiss")
+                            }
+                        }
+                    }
+
+                    if (state.page == 0) {
+                        VStack(spacing: 10) {
+                            HStack(spacing: 8, align: .center) {
+                                Text("Live Telemetry", font: 16, foreground: @text, flex: 1)
+                                InteractionTarget(action: actions.refresh_metrics(),
+                                                  a11y.label: "Refresh") {
+                                    Card(preset: ActionChip) {
+                                        Text("Refresh", font: 12, foreground: @text)
+                                    }
+                                }
+                                InteractionTarget(action: actions.reset_monitoring(),
+                                                  a11y.label: "Reset Monitoring") {
+                                    Card(preset: ActionChip) {
+                                        Text("Reset", font: 12, foreground: @text)
+                                    }
+                                }
+                                Toggle(checked: state.monitoring_active,
+                                       action: actions.toggle_monitoring(), width: 42, height: 22,
+                                       a11y.label: "Monitoring")
+                            }
+                            Card(preset: MetricCard) {
+                                VStack(spacing: 6) {
+                                    HStack(justify: .spaceBetween) {
+                                        Text("CPU", font: 13, foreground: @mutedText)
+                                        Text(state.cpu_usage_text, font: 14, foreground: @text)
+                                    }
+                                    Progress(state.cpu_usage, height: 6)
+                                }
+                            }
+                            Card(preset: MetricCard) {
+                                VStack(spacing: 6) {
+                                    HStack(justify: .spaceBetween) {
+                                        Text("Memory", font: 13, foreground: @mutedText)
+                                        Text(state.mem_usage_text, font: 14, foreground: @text)
+                                    }
+                                    Progress(state.memory_usage, height: 6)
+                                }
+                            }
+                            Card(preset: MetricCard) {
+                                HStack(justify: .spaceBetween) {
+                                    Text("GPU & Thermal", font: 13, foreground: @mutedText)
+                                    Text(state.gpu_usage_text, font: 14, foreground: @text)
+                                }
+                            }
+                            HStack(spacing: 8) {
+                                InteractionTarget(action: actions.set_interval(500),
+                                                  a11y.label: "500ms") {
+                                    Card(preset: ActionChip) {
+                                        Text("500 ms", font: 12, foreground: @text)
+                                    }
+                                }
+                                InteractionTarget(action: actions.set_interval(1000),
+                                                  a11y.label: "1000ms") {
+                                    Card(preset: ActionChip) {
+                                        Text("1 s", font: 12, foreground: @text)
+                                    }
+                                }
+                                InteractionTarget(action: actions.set_interval(2000),
+                                                  a11y.label: "2000ms") {
+                                    Card(preset: ActionChip) {
+                                        Text("2 s", font: 12, foreground: @text)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (state.page == 1) {
+                        VStack(spacing: 12) {
+                            Text("Appearance & Theme", font: 16, foreground: @text)
+                            HStack(spacing: 8) {
+                                InteractionTarget(action: actions.select_theme("glass"),
+                                                  a11y.label: "Glass Theme") {
+                                    Card(preset: ActionChip) {
+                                        Text("Glass", font: 12, foreground: @text)
+                                    }
+                                }
+                                InteractionTarget(action: actions.select_theme("translucent"),
+                                                  a11y.label: "Translucent Theme") {
+                                    Card(preset: ActionChip) {
+                                        Text("Translucent", font: 12, foreground: @text)
+                                    }
+                                }
+                                InteractionTarget(action: actions.select_theme("transparent"),
+                                                  a11y.label: "Transparent Theme") {
+                                    Card(preset: ActionChip) {
+                                        Text("Transparent", font: 12, foreground: @text)
+                                    }
+                                }
+                                InteractionTarget(action: actions.select_theme("square"),
+                                                  a11y.label: "Square Theme") {
+                                    Card(preset: ActionChip) {
+                                        Text("Square", font: 12, foreground: @text)
+                                    }
+                                }
+                            }
+                            HStack(spacing: 8) {
+                                InteractionTarget(action: actions.select_scheme("dark"),
+                                                  a11y.label: "Dark Scheme") {
+                                    Card(preset: ActionChip) {
+                                        Text("Dark", font: 12, foreground: @text)
+                                    }
+                                }
+                                InteractionTarget(action: actions.select_scheme("light"),
+                                                  a11y.label: "Light Scheme") {
+                                    Card(preset: ActionChip) {
+                                        Text("Light", font: 12, foreground: @text)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (state.page == 2) {
+                        Card(preset: MetricCard) {
+                            VStack(spacing: 8) {
+                                Text("Prism Desktop System", font: 16, foreground: @text)
+                                Text(state.host_summary, font: 13, foreground: @mutedText)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

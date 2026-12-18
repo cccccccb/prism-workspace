@@ -21,59 +21,62 @@ add_compile_options(
 )
 
 # Global dependencies
-find_package(PkgConfig REQUIRED)
-pkg_check_modules(WAYLAND_SERVER REQUIRED wayland-server)
-pkg_check_modules(WAYLAND_CLIENT REQUIRED wayland-client)
-pkg_check_modules(DRM REQUIRED libdrm)
-pkg_check_modules(EGL REQUIRED egl)
-pkg_check_modules(GBM REQUIRED gbm)
-pkg_check_modules(LIBINPUT REQUIRED libinput)
-pkg_check_modules(UDEV REQUIRED libudev)
-pkg_check_modules(PIXMAN REQUIRED pixman-1)
-pkg_check_modules(XKBCOMMON REQUIRED xkbcommon)
-pkg_check_modules(WLROOTS REQUIRED IMPORTED_TARGET wlroots-0.18)
-find_path(WLROOTS_HEADER_ROOT wlr/types/wlr_scene.h
-    HINTS ${WLROOTS_INCLUDE_DIRS} NO_DEFAULT_PATH REQUIRED)
-pkg_check_modules(WAYLAND_PROTOCOLS REQUIRED wayland-protocols)
-pkg_get_variable(WAYLAND_PROTOCOLS_DIR wayland-protocols pkgdatadir)
-find_program(WAYLAND_SCANNER wayland-scanner REQUIRED)
-
-add_compile_definitions(WLR_USE_UNSTABLE)
+option(PRISM_BUILD_COMPOSITOR "Build Wayland compositor, protocols, and WSI targets" ON)
+option(PRISM_ENABLE_GLES "Build Skia Ganesh GLES backend" OFF)
 
 find_package(Threads REQUIRED)
 find_package(nlohmann_json 3.11 REQUIRED)
 include(CTest)
-option(PRISM_ENABLE_GLES "Build Skia Ganesh GLES backend" OFF)
+
+if(PRISM_BUILD_COMPOSITOR)
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(WAYLAND_SERVER REQUIRED wayland-server)
+    pkg_check_modules(WAYLAND_CLIENT REQUIRED wayland-client)
+    pkg_check_modules(DRM REQUIRED libdrm)
+    pkg_check_modules(EGL REQUIRED egl)
+    pkg_check_modules(GBM REQUIRED gbm)
+    pkg_check_modules(LIBINPUT REQUIRED libinput)
+    pkg_check_modules(UDEV REQUIRED libudev)
+    pkg_check_modules(PIXMAN REQUIRED pixman-1)
+    pkg_check_modules(XKBCOMMON REQUIRED xkbcommon)
+    pkg_check_modules(WLROOTS REQUIRED IMPORTED_TARGET wlroots-0.18)
+    find_path(WLROOTS_HEADER_ROOT wlr/types/wlr_scene.h
+        HINTS ${WLROOTS_INCLUDE_DIRS} NO_DEFAULT_PATH REQUIRED)
+    pkg_check_modules(WAYLAND_PROTOCOLS REQUIRED wayland-protocols)
+    pkg_get_variable(WAYLAND_PROTOCOLS_DIR wayland-protocols pkgdatadir)
+    find_program(WAYLAND_SCANNER wayland-scanner REQUIRED)
+    add_compile_definitions(WLR_USE_UNSTABLE)
+endif()
 
 # 1. Core Framework Subdirectory
 add_subdirectory(prism/contracts)
 add_subdirectory(prism/animation)
 add_subdirectory(prism/theme)
 add_subdirectory(prism/launch)
-add_subdirectory(prism/platform/protocols)
-add_subdirectory(prism/platform/wayland_client)
+if(PRISM_BUILD_COMPOSITOR)
+    add_subdirectory(prism/platform/protocols)
+    add_subdirectory(prism/platform/wayland_client)
+endif()
 add_subdirectory(prism/runtime)
 add_subdirectory(prism/lumen)
 add_subdirectory(prism/svc)
-add_subdirectory(prism/render_skia)
-add_subdirectory(prism)
-add_subdirectory(prism/host)
-add_subdirectory(prism/launcher_runtime)
+if(PRISM_BUILD_COMPOSITOR)
+    add_subdirectory(prism/render_skia)
+    add_subdirectory(prism)
+    add_subdirectory(prism/host)
+    add_subdirectory(prism/launcher_runtime)
+endif()
 include(cmake/PrismAppPackage.cmake)
 
-# 2. Demos Subdirectory
-if(TARGET prism_client_app)
-    add_subdirectory(demos)
-endif()
+# 2. Demos Subdirectory (pure Lumen + business modules)
+add_subdirectory(demos)
 
-# 3. Pure business modules and their DSL/assets packages
-if(TARGET prism_client_app)
-    add_subdirectory(prism-desktop)
-    add_subdirectory(prism-topbar)
-    add_subdirectory(prism-dock)
-    add_subdirectory(prism-layout-controls)
-    add_subdirectory(prism-notepad)
-endif()
+# 3. Pure business modules and their Lumen/assets packages
+add_subdirectory(prism-desktop)
+add_subdirectory(prism-topbar)
+add_subdirectory(prism-dock)
+add_subdirectory(prism-layout-controls)
+add_subdirectory(prism-notepad)
 
 # 4. Tests and manual diagnostics are excluded from production builds.
 if(BUILD_TESTING)
@@ -96,16 +99,17 @@ endif()
 include(GNUInstallDirs)
 
 # Install platform binaries
-install(TARGETS
-    prism-wm
-    prism-launcher
-    prism-session-runtime
-    prism-invoker
-    prism-msg
-    prism-resource-pack
-    prism-frontend
-    prismc
-    prismd
+set(PRISM_INSTALL_BINS prismc prismd)
+if(PRISM_BUILD_COMPOSITOR)
+    list(APPEND PRISM_INSTALL_BINS
+        prism-wm
+        prism-launcher
+        prism-session-runtime
+        prism-invoker
+        prism-msg
+    )
+endif()
+install(TARGETS ${PRISM_INSTALL_BINS}
     DESTINATION ${CMAKE_INSTALL_BINDIR}
 )
 

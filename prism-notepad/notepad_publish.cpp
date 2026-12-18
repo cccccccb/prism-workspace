@@ -1,7 +1,11 @@
 #include "notepad.hpp"
+
 #include <algorithm>
+#include <string>
+#include <vector>
 
 namespace prism::notepad {
+
 void Notepad::String(std::string_view key, std::string_view text)
 {
     PrismValueV1 value{};
@@ -32,40 +36,45 @@ void Notepad::Publish()
     const bool available = !busy_ && !request_id_ && !close_id_ && closing_ == NoDocument;
     const auto total = std::count_if(documents_.begin(), documents_.end(),
                                      [](const Document &doc) { return doc.used; });
-    tab_page_ = std::min(tab_page_, static_cast<std::size_t>((total - 1) / 2));
-    std::size_t count = 0;
+    const std::size_t max_page = total > 0 ? static_cast<std::size_t>((total - 1) / 2) : 0;
+    tab_page_ = std::min(tab_page_, max_page);
+
+    std::vector<std::string> owned_labels;
+    owned_labels.reserve(documents_.size());
+    std::vector<DocItem> doc_items;
+    doc_items.reserve(documents_.size());
+
+    std::size_t rank = 0;
     for (std::size_t i = 0; i < documents_.size(); ++i) {
-        const auto &document = documents_[i];
-        const auto suffix = std::to_string(i);
-        Boolean("tab_" + suffix, document.used && count / 2 == tab_page_ && normal);
-        count += document.used;
-        Boolean("active_" + suffix, document.used && i == active_ && normal);
-        Boolean("used_" + suffix, document.used);
-        Boolean("selected_" + suffix, document.used && i == active_);
-        String("text_" + suffix, document.text);
-        String("label_" + suffix, (document.Dirty() ? "● " : "") + document.title);
+        const auto &doc = documents_[i];
+        if (!doc.used) {
+            continue;
+        }
+
+        const bool in_page = (rank / 2 == tab_page_) && normal;
+        ++rank;
+        owned_labels.push_back((doc.Dirty() ? "● " : "") + doc.title);
+        doc_items.push_back({static_cast<double>(i), owned_labels.back(), doc.text, doc.Dirty(),
+                             i == active_ && normal, in_page});
     }
 
-    const auto &document = documents_[active_];
-    String("title", (document.Dirty() ? "● " : "") + document.title);
-    String("path", document.path);
-    String("status", message_);
-    String("details",
-           std::to_string(count) + "/8 documents · " + std::to_string(document.text.size()) +
-               " bytes · " +
-               std::to_string(1 + std::count(document.text.begin(), document.text.end(), '\n')) +
-               " lines" + (document.Dirty() ? " · Unsaved" : ""));
-    String("summary",
-           std::to_string(1 + std::count(document.text.begin(), document.text.end(), '\n')) +
-               " lines · " + (document.Dirty() ? "Unsaved" : "UTF-8"));
-    Boolean("normal", normal);
-    Boolean("available", available);
-    Boolean("editable", available || (busy_ && saving_));
-    Boolean("pages", total > 2);
-    Boolean("documents", list_);
-    Boolean("busy", busy_);
-    Number("list_opacity", list_ ? 1 : 0);
-    Number("list_offset", list_ ? 0 : 6);
-    Number("activity_opacity", busy_ ? 1 : 0);
+    const auto &active_doc = documents_[active_];
+    const std::string title = (active_doc.Dirty() ? "● " : "") + active_doc.title;
+    const std::string summary =
+        std::to_string(1 + std::count(active_doc.text.begin(), active_doc.text.end(), '\n')) +
+        " lines · " + (active_doc.Dirty() ? "Unsaved" : "UTF-8");
+
+    const auto batch = writer_.Batch();
+    writer_.SetTitle(title);
+    writer_.SetPath(active_doc.path);
+    writer_.SetStatus(message_);
+    writer_.SetSummary(summary);
+    writer_.SetDocs(doc_items);
+    writer_.SetShowDocList(list_);
+    writer_.SetBusy(busy_);
+    writer_.SetAvailable(available);
+    writer_.SetEditable(available || (busy_ && saving_));
+    writer_.SetHasPages(total > 2);
 }
+
 } // namespace prism::notepad

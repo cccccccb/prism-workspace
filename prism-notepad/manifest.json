@@ -4,63 +4,21 @@
   "app_id": "prism_notepad",
   "name": "Notepad",
   "version": "0.1.0",
+  "ui": {
+    "entry": "app.prism",
+    "preview": "preview.prism",
+    "ir_cache": "app.pir"
+  },
   "module": "notepad.so",
   "assets": "assets",
+  "capabilities": [
+    "settings.read",
+    "settings.write",
+    "fs.read",
+    "fs.write"
+  ],
   "window": {
     "width": 900,
     "height": 640
-  },
-  "frontend": {
-    "master": {
-      "application": "App.prism_notepad",
-      "provider": "app",
-      "root": "",
-      "entry": "master.prism#Default",
-      "kind": "loading",
-      "requires": [
-        "Prism.Controls",
-        "Prism.Core",
-        "Prism.Loading"
-      ],
-      "sources": [
-        {
-          "id": "app",
-          "kind": "directory",
-          "path": "."
-        }
-      ],
-      "modules": [],
-      "resources": [
-        {
-          "authority": "App.prism_notepad",
-          "source": "assets"
-        }
-      ]
-    },
-    "preview": {
-      "application": "App.prism_notepad",
-      "provider": "app",
-      "root": "",
-      "entry": "preview.prism#Default",
-      "kind": "view",
-      "requires": [
-        "Prism.Controls",
-        "Prism.Core"
-      ],
-      "sources": [
-        {
-          "id": "app",
-          "kind": "directory",
-          "path": "."
-        }
-      ],
-      "modules": [],
-      "resources": [
-        {
-          "authority": "App.prism_notepad",
-          "source": "assets"
-        }
-      ]
-    }
   }
 }

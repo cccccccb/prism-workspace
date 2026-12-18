@@ -1,14 +1,161 @@
 #include "notepad.hpp"
+
 #include "prism/runtime/text_buffer.hpp"
+
 #include <algorithm>
+#include <array>
 #include <limits>
+#include <utility>
 
 namespace prism::notepad {
-Notepad::Notepad(const PrismHostApiV1 *host) : host_(host)
+
+Notepad::Notepad(const PrismHostApiV1 *host) : host_(host), writer_(host), services_(host)
 {
     New();
     message_ = "Ready";
     Publish();
+}
+
+void Notepad::OnServiceReply(const PrismServiceReplyV1 &reply)
+{
+    services_.OnServiceReply(reply);
+}
+
+void Notepad::OnServiceEvent(const PrismServiceEventV1 &event)
+{
+    services_.OnServiceEvent(event);
+}
+
+void Notepad::HandleTypedEditDoc(std::span<const PrismValueV1> args)
+{
+    EditDocPayload payload{};
+    if (!Contract::Decoder::DecodeEditDoc(args, payload)) {
+        return;
+    }
+
+    const auto index = static_cast<std::size_t>(payload.id);
+    if (index >= documents_.size() || !documents_[index].used ||
+        !runtime::TextBuffer::Valid(payload.text)) {
+        return;
+    }
+
+    const bool saving_editor = busy_ && saving_ && index == pending_document_;
+    if (request_id_ || (!saving_editor && (busy_ || close_id_ || closing_ != NoDocument))) {
+        return;
+    }
+
+    documents_[index].text = std::string(payload.text);
+    Publish();
+}
+
+void Notepad::HandleTypedNewDoc(std::span<const PrismValueV1>)
+{
+    New();
+    Publish();
+}
+
+void Notepad::HandleTypedOpenPanel(std::span<const PrismValueV1>)
+{
+    RequestFile(false);
+    Publish();
+}
+
+void Notepad::HandleTypedSave(std::span<const PrismValueV1>)
+{
+    if (documents_[active_].path.empty()) {
+        RequestFile(true);
+    } else {
+        StartWork(true, documents_[active_].path);
+    }
+    Publish();
+}
+
+void Notepad::HandleTypedSaveAs(std::span<const PrismValueV1>)
+{
+    RequestFile(true);
+    Publish();
+}
+
+void Notepad::HandleTypedToggleDocs(std::span<const PrismValueV1>)
+{
+    list_ = !list_;
+    Publish();
+}
+
+void Notepad::HandleTypedCancelDocs(std::span<const PrismValueV1>)
+{
+    list_ = false;
+    Publish();
+}
+
+void Notepad::HandleTypedPagePrev(std::span<const PrismValueV1>)
+{
+    const auto count = std::count_if(documents_.begin(), documents_.end(),
+                                     [](const Document &doc) { return doc.used; });
+    const auto pages = static_cast<std::size_t>(std::max<std::ptrdiff_t>(1, (count + 1) / 2));
+    tab_page_ = (tab_page_ + pages - 1) % pages;
+    Publish();
+}
+
+void Notepad::HandleTypedPageNext(std::span<const PrismValueV1>)
+{
+    const auto count = std::count_if(documents_.begin(), documents_.end(),
+                                     [](const Document &doc) { return doc.used; });
+    const auto pages = static_cast<std::size_t>(std::max<std::ptrdiff_t>(1, (count + 1) / 2));
+    tab_page_ = (tab_page_ + 1) % pages;
+    Publish();
+}
+
+void Notepad::HandleTypedSelectDoc(std::span<const PrismValueV1> args)
+{
+    SelectDocPayload payload{};
+    if (Contract::Decoder::DecodeSelectDoc(args, payload)) {
+        Select(static_cast<std::size_t>(payload.id));
+    }
+    Publish();
+}
+
+void Notepad::HandleTypedCloseDoc(std::span<const PrismValueV1> args)
+{
+    CloseDocPayload payload{};
+    if (Contract::Decoder::DecodeCloseDoc(args, payload)) {
+        CloseDocument(static_cast<std::size_t>(payload.id));
+    }
+    Publish();
+}
+
+void Notepad::OnTypedAction(std::uint32_t action_id, std::span<const PrismValueV1> args)
+{
+    using ActionHandler = void (Notepad::*)(std::span<const PrismValueV1>);
+    static constexpr std::array<std::pair<LocalAction, ActionHandler>, 10> kHandlers = {{
+        {LocalAction::NewDoc, &Notepad::HandleTypedNewDoc},
+        {LocalAction::OpenPanel, &Notepad::HandleTypedOpenPanel},
+        {LocalAction::Save, &Notepad::HandleTypedSave},
+        {LocalAction::SaveAs, &Notepad::HandleTypedSaveAs},
+        {LocalAction::ToggleDocs, &Notepad::HandleTypedToggleDocs},
+        {LocalAction::CancelDocs, &Notepad::HandleTypedCancelDocs},
+        {LocalAction::PagePrev, &Notepad::HandleTypedPagePrev},
+        {LocalAction::PageNext, &Notepad::HandleTypedPageNext},
+        {LocalAction::SelectDoc, &Notepad::HandleTypedSelectDoc},
+        {LocalAction::CloseDoc, &Notepad::HandleTypedCloseDoc},
+    }};
+
+    const auto action = static_cast<LocalAction>(action_id);
+    if (action == LocalAction::EditDoc) {
+        HandleTypedEditDoc(args);
+        return;
+    }
+
+    if (busy_ || request_id_ || close_id_ || closing_ != NoDocument) {
+        return;
+    }
+
+    for (const auto &[key, handler] : kHandlers) {
+        if (key == action) {
+            (this->*handler)(args);
+            return;
+        }
+    }
 }
 
 void Notepad::Select(std::size_t index)

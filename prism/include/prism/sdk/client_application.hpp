@@ -121,6 +121,10 @@ public:
                       runtime::LoadDiagnostic *diagnostic = nullptr);
     bool ReplaceUiPrepared(runtime::UiLoadId load, const runtime::PreparedComponent &prepared,
                            runtime::LoadDiagnostic *diagnostic = nullptr);
+    bool OpenBlueprint(runtime::UiLoadId load, runtime::Blueprint blueprint,
+                       std::string *diagnostic = nullptr);
+    bool ReplaceBlueprint(runtime::UiLoadId load, runtime::Blueprint blueprint,
+                          std::string *diagnostic = nullptr);
     bool StartPreparedInstall(runtime::UiLoadId load, const runtime::PreparedComponent &prepared,
                               runtime::LoadDiagnostic *diagnostic = nullptr);
     bool StartRegionInstall(runtime::UiLoadId load,

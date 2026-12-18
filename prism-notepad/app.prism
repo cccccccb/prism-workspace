@@ -1,0 +1,58 @@
+use ./ui/toolbar as Toolbar
+use ./ui/editor as Editor
+use ./ui/status as Status
+
+pub struct DocItem {
+    id: number
+    label: string
+    text: string
+    dirty: bool
+    active: bool
+    in_tab_page: bool
+}
+
+app Notepad {
+    state {
+        title: string = ""
+        path: string = ""
+        status: string = ""
+        summary: string = ""
+        docs: list<DocItem> = []
+        show_doc_list: bool = false
+        busy: bool = false
+        available: bool = true
+        editable: bool = true
+        has_pages: bool = false
+        local compact_mode: bool = false
+    }
+
+    actions {
+        new_doc()
+        open_panel()
+        save()
+        save_as()
+        toggle_docs()
+        cancel_docs()
+        page_prev()
+        page_next()
+        select_doc(id: number)
+        close_doc(id: number)
+        edit_doc(id: number, text: string)
+    }
+
+    regions {
+        toolbar: Toolbar.View @critical
+        editor:  Editor.View  @critical
+        status:  Status.View  @critical
+    }
+
+    layout {
+        Card(material: "window", padding: @window_padding, clip: true, a11y.role: .window, a11y.label: "Notepad") {
+            VStack(spacing: 8) {
+                Slot(toolbar, height: 76, visible: !state.show_doc_list)
+                Slot(editor, flex: 1)
+                Slot(status, height: 18)
+            }
+        }
+    }
+}

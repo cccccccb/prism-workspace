@@ -169,4 +169,103 @@ bool ClientApplication::Impl::InstallScene(runtime::UiLoadId load,
     return true;
 }
 
+void ClientApplication::Impl::LinkBlueprintImages(runtime::Blueprint &node,
+                                                  std::set<std::uint64_t> &images)
+{
+    for (auto &prop : node.properties) {
+        if (prop.id != runtime::DslProperty::Source) {
+            continue;
+        }
+
+        if (const auto *uri = std::get_if<std::string>(&prop.value); uri && !uri->empty()) {
+            runtime::PreparedImage req;
+            req.uri = *uri;
+            prop.value = RequestImage(images, req);
+        }
+    }
+
+    for (auto &child : node.children) {
+        LinkBlueprintImages(child, images);
+    }
+}
+
+bool ClientApplication::Impl::InstallBlueprint(runtime::UiLoadId load, runtime::Blueprint blueprint,
+                                               std::string *diagnostic)
+{
+    auto &app = *this;
+    if (!app.ui_load.Current(load) || app.closed || app.failed || app.install) {
+        if (diagnostic) {
+            *diagnostic = "UI load is cancelled, superseded, or busy";
+        }
+        return false;
+    }
+
+    std::set<std::uint64_t> images;
+    try {
+        LinkBlueprintImages(blueprint, images);
+
+        runtime::ValidateOwnerTaskApplication(blueprint);
+        runtime::ValidateOwnerFeedbackApplication(blueprint);
+        if (app.owner_task_panel_template || app.owner_file_panel_template ||
+            app.owner_feedback_panel_template) {
+            blueprint = app.ComposeOwnerPanels(std::move(blueprint));
+        }
+
+        auto next = std::make_unique<runtime::Scene>(
+            std::move(blueprint), std::bind_front(&Impl::ShapeText, this), app.shaper.FontId(),
+            app.theme, app.binding_values);
+        next->SetViewport(app.ui_configure_count
+                              ? app.ui_metrics.logical_size
+                              : contracts::LogicalSize{static_cast<double>(app.config.width),
+                                                       static_cast<double>(app.config.height)});
+
+        for (auto value : images) {
+            const contracts::ResourceId id{value};
+            if (app.resources.State(id) == runtime::ImageState::Failed) {
+                throw std::runtime_error("Package image unavailable");
+            }
+
+            if (const auto *image = app.resources.Get(id)) {
+                if (!app.RegisterImage(id) ||
+                    !next->ImageReady(id, {static_cast<double>(image->width),
+                                           static_cast<double>(image->height)})) {
+                    throw std::runtime_error("Cached image registration failed");
+                }
+            }
+        }
+
+        auto bindings = app.binding_values;
+        if ((app.owner_task_panel_template || app.owner_file_panel_template ||
+             app.owner_feedback_panel_template) &&
+            (runtime::HasOwnerTaskPanel(*next) || runtime::HasOwnerFeedbackPanel(*next))) {
+            for (const auto &[key, value] : app.OwnerPanelDefaults()) {
+                bindings.insert_or_assign(key, value);
+            }
+        }
+
+        std::string failure;
+        if (!next->PrepareDetached(bindings, &failure)) {
+            throw std::runtime_error(failure);
+        }
+
+        app.CommitScene(load, std::move(next), std::move(images));
+    } catch (const std::exception &error) {
+        for (auto value : images) {
+            if (!app.scene_images.contains(value) && !app.preloaded_images.contains(value)) {
+                app.DropImage({value});
+            }
+        }
+
+        if (diagnostic) {
+            *diagnostic = error.what();
+        }
+        return false;
+    }
+
+    if (diagnostic) {
+        diagnostic->clear();
+    }
+    return true;
+}
+
 } // namespace prism::sdk

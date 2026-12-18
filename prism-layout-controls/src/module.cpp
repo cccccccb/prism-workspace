@@ -1,28 +1,40 @@
-#include "prism/app/module_support.hpp"
+#include "layout_controls_contract.hpp"
+
+#include "prism/app/module_adapter.hpp"
+
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
 
-namespace {
-constexpr std::string_view boundaryGestureAction = "boundary:resize";
+namespace prism::layout_controls {
 
-bool SupportsLayout(const PrismHostApiV1 *host)
+namespace {
+
+#define PRISM_LC_GESTURE_BOUNDARY "boundary:resize"
+#define PRISM_LC_GESTURE_FULLSCREEN "window:fullscreen"
+#define PRISM_LC_GESTURE_HORIZONTAL "window:horizontal"
+#define PRISM_LC_GESTURE_VERTICAL "window:vertical"
+#define PRISM_LC_ICON_FULLSCREEN "fullscreen"
+#define PRISM_LC_ICON_RESTORE "restore"
+
+static bool SupportsLayout(const PrismHostApiV1 *host) noexcept
 {
-    return host->struct_size >=
+    return host &&
+           host->struct_size >=
                offsetof(PrismHostApiV1, control_gesture) + sizeof(host->control_gesture) &&
            host->subscribe_layout && host->control_gesture;
 }
 
-bool SameIdentity(const PrismLayoutTargetV1 &first, const PrismLayoutTargetV1 &second)
+static bool SameIdentity(const PrismLayoutTargetV1 &first,
+                         const PrismLayoutTargetV1 &second) noexcept
 {
-    // Live resizing advances layout_revision. The WM owns session invalidation
-    // for external geometry changes, while the module retains the Begin target.
     return first.wm_session == second.wm_session && first.output == second.output &&
            first.workspace == second.workspace && first.root == second.root &&
            first.boundary == second.boundary && first.topology_revision == second.topology_revision;
 }
 
-const PrismLayoutBoundaryV1 *SelectedBoundary(const PrismLayoutStateV1 &state)
+static const PrismLayoutBoundaryV1 *SelectedBoundary(const PrismLayoutStateV1 &state) noexcept
 {
     if (state.struct_size <
             offsetof(PrismLayoutStateV1, control_handle) + sizeof(state.control_handle) ||
@@ -39,11 +51,12 @@ const PrismLayoutBoundaryV1 *SelectedBoundary(const PrismLayoutStateV1 &state)
             return &boundary;
         }
     }
+
     return nullptr;
 }
 
-PrismLayoutTargetV1 Target(const PrismLayoutStateV1 &state, std::uint64_t workspace_id,
-                          std::uint64_t boundary_id)
+static PrismLayoutTargetV1 FindTarget(const PrismLayoutStateV1 &state, std::uint64_t workspace_id,
+                                      std::uint64_t boundary_id) noexcept
 {
     if (!workspace_id) {
         return {};
@@ -64,128 +77,103 @@ PrismLayoutTargetV1 Target(const PrismLayoutStateV1 &state, std::uint64_t worksp
             }
         }
     }
+
     return {};
 }
 
-struct LayoutControls {
-    const PrismHostApiV1 *host;
-    std::uint64_t subscription{};
-    std::uint64_t session{};
-    std::uint64_t revision{};
-    PrismLayoutTargetV1 target{};
-    std::uint64_t active_gesture{};
-    PrismLayoutTargetV1 gesture_target{};
-    bool gesture_ended{};
-    std::uint64_t window_node{}, gesture_node{};
-    PrismLayoutIntentV1 window_intent{PRISM_LAYOUT_INTENT_NONE_V1};
-    PrismLayoutIntentV1 gesture_intent{PRISM_LAYOUT_INTENT_NONE_V1};
-    double button_x{};
+} // namespace
 
-    bool Initialize()
+class LayoutControlsModule {
+public:
+    explicit LayoutControlsModule(const PrismHostApiV1 *host) : host_(host), writer_(host)
     {
-        if (!prism::app::Boolean(host, "handle_visible", false) ||
-            !prism::app::Number(host, "handle_width", 4) ||
-            !prism::app::Number(host, "handle_height", 32)) {
-            return false;
+        {
+            const auto batch = writer_.Batch();
+            writer_.SetHandleVisible(false);
+            writer_.SetHandleWidth(4.0);
+            writer_.SetHandleHeight(32.0);
+            writer_.SetWindowVisible(false);
+            writer_.SetSplitEnabled(false);
+            writer_.SetSplitOpacity(0.35);
+            writer_.SetFullscreenIcon(PRISM_LC_ICON_FULLSCREEN);
         }
 
-        prism::app::Boolean(host, "window_visible", false);
-        prism::app::Boolean(host, "split_enabled", false);
-        prism::app::Number(host, "split_opacity", 0.35);
-        prism::app::Text(host, "fullscreen_icon", "fullscreen");
-        if (SupportsLayout(host)) {
-            subscription = host->subscribe_layout(host->context, 1);
+        if (SupportsLayout(host_)) {
+            subscription_ = host_->subscribe_layout(host_->context, 1);
         }
-        return prism::app::Ready(host);
-    }
-
-    void ClearGesture()
-    {
-        active_gesture = 0;
-        gesture_target = {};
-        gesture_ended = false;
-        gesture_node = 0;
-        gesture_intent = PRISM_LAYOUT_INTENT_NONE_V1;
-    }
-
-    void CancelGesture()
-    {
-        if (active_gesture && !gesture_ended) {
-            PrismLayoutCommandV1 command{};
-            command.struct_size = sizeof(command);
-            command.gesture_id = active_gesture;
-            command.phase = PRISM_GESTURE_CANCEL_V1;
-            host->control_gesture(host->context, &command);
-        }
-        ClearGesture();
-    }
-
-    void Hide()
-    {
-        CancelGesture();
-        target = {};
-        window_node = 0;
-        prism::app::Boolean(host, "window_visible", false);
-        prism::app::Boolean(host, "handle_visible", false);
     }
 
     void LayoutState(const PrismLayoutStateV1 &state)
     {
         constexpr auto required =
             offsetof(PrismLayoutStateV1, boundaries_size) + sizeof(state.boundaries_size);
-        if (state.struct_size < required || !subscription ||
-            state.subscription_id != subscription) {
+        if (state.struct_size < required || !subscription_ ||
+            state.subscription_id != subscription_) {
             return;
         }
+
         if (state.status != 0) {
             Hide();
-            session = revision = 0;
+            session_ = 0;
+            revision_ = 0;
             return;
         }
-        if (state.wm_session == session && state.revision <= revision) {
+
+        if (state.wm_session == session_ && state.revision <= revision_) {
             return;
         }
 
         const auto *boundary = SelectedBoundary(state);
-        const PrismLayoutNodeV1 *selected{};
-        if (state.struct_size >= offsetof(PrismLayoutStateV1, control_handle) + sizeof(state.control_handle) &&
-            state.control_handle && state.control_handle->struct_size >= sizeof(*state.control_handle) &&
+        const PrismLayoutNodeV1 *selected = nullptr;
+        if (state.struct_size >=
+                offsetof(PrismLayoutStateV1, control_handle) + sizeof(state.control_handle) &&
+            state.control_handle &&
+            state.control_handle->struct_size >= sizeof(*state.control_handle) &&
             state.control_handle->visible && state.control_handle->node) {
             for (std::size_t i = 0; i < state.nodes_size; ++i) {
-                if (state.nodes[i].id == state.control_handle->node && state.nodes[i].visible && state.nodes[i].kind == 1) {
+                if (state.nodes[i].id == state.control_handle->node && state.nodes[i].visible &&
+                    state.nodes[i].kind == 1) {
                     selected = &state.nodes[i];
                     break;
                 }
             }
         }
-        const auto next = Target(state, selected ? selected->workspace : boundary ? boundary->workspace : 0,
-                                 boundary ? boundary->id : 0);
-        const auto next_node = selected ? selected->id : 0;
-        if (active_gesture && !gesture_ended &&
-            (!SameIdentity(gesture_target, next) || gesture_node != next_node)) {
+
+        const std::uint64_t ws_id = selected ? selected->workspace : (boundary ? boundary->workspace : 0);
+        const auto next = FindTarget(state, ws_id, boundary ? boundary->id : 0);
+        const std::uint64_t next_node = selected ? selected->id : 0;
+
+        if (active_gesture_ && !gesture_ended_ &&
+            (!SameIdentity(gesture_target_, next) || gesture_node_ != next_node)) {
             CancelGesture();
         }
-        window_node = next_node;
-        window_intent = selected && selected->fullscreen ? PRISM_LAYOUT_EXIT_WINDOW_FULLSCREEN_V1
-                                                          : PRISM_LAYOUT_ENTER_WINDOW_FULLSCREEN_V1;
+
+        window_node_ = next_node;
+        window_intent_ = (selected && selected->fullscreen) ? PRISM_LAYOUT_EXIT_WINDOW_FULLSCREEN_V1
+                                                            : PRISM_LAYOUT_ENTER_WINDOW_FULLSCREEN_V1;
         bool split = false;
         if (selected && !selected->fullscreen) {
             for (std::size_t i = 0; i < state.nodes_size; ++i) {
-                split |= state.nodes[i].id == selected->parent && state.nodes[i].children_size > 1;
+                split = split ||
+                        (state.nodes[i].id == selected->parent && state.nodes[i].children_size > 1);
             }
         }
-        prism::app::Boolean(host, "window_visible", window_node != 0);
-        prism::app::Boolean(host, "split_enabled", split);
-        prism::app::Number(host, "split_opacity", split ? 1.0 : 0.35);
-        prism::app::Text(host, "fullscreen_icon", selected && selected->fullscreen ? "restore" : "fullscreen");
-        target = next;
-        session = state.wm_session;
-        revision = state.revision;
-        if (target.wm_session && boundary) {
-            prism::app::Number(host, "handle_width", boundary->axis == 0 ? 4 : 32);
-            prism::app::Number(host, "handle_height", boundary->axis == 0 ? 32 : 4);
+
+        target_ = next;
+        session_ = state.wm_session;
+        revision_ = state.revision;
+
+        const auto batch = writer_.Batch();
+        writer_.SetWindowVisible(window_node_ != 0);
+        writer_.SetSplitEnabled(split);
+        writer_.SetSplitOpacity(split ? 1.0 : 0.35);
+        writer_.SetFullscreenIcon((selected && selected->fullscreen) ? PRISM_LC_ICON_RESTORE
+                                                                     : PRISM_LC_ICON_FULLSCREEN);
+        if (target_.wm_session && boundary) {
+            writer_.SetHandleWidth(boundary->axis == 0 ? 4.0 : 32.0);
+            writer_.SetHandleHeight(boundary->axis == 0 ? 32.0 : 4.0);
         }
-        prism::app::Boolean(host, "handle_visible", target.wm_session != 0 && !window_node);
+        writer_.SetHandleVisible(target_.wm_session != 0 && !window_node_);
     }
 
     void Gesture(const PrismGestureEventV1 &event)
@@ -195,45 +183,58 @@ struct LayoutControls {
         }
 
         const std::string_view action(event.action, event.action_size);
-        const bool window = action == "window:fullscreen" || action == "window:horizontal" || action == "window:vertical";
-        if (!window && action != boundaryGestureAction) {
+        const bool is_window = action == PRISM_LC_GESTURE_FULLSCREEN ||
+                               action == PRISM_LC_GESTURE_HORIZONTAL ||
+                               action == PRISM_LC_GESTURE_VERTICAL;
+        if (!is_window && action != PRISM_LC_GESTURE_BOUNDARY) {
             return;
         }
+
         PrismLayoutCommandV1 command{};
         command.struct_size = sizeof(command);
         command.gesture_id = event.gesture_id;
         command.phase = event.phase;
-        command.operation = window ? PRISM_LAYOUT_WINDOW_GESTURE_V1 : PRISM_LAYOUT_BOUNDARY_GESTURE_V1;
+        command.operation =
+            is_window ? PRISM_LAYOUT_WINDOW_GESTURE_V1 : PRISM_LAYOUT_BOUNDARY_GESTURE_V1;
+
         if (event.phase == PRISM_GESTURE_BEGIN_V1) {
-            if (!target.wm_session || active_gesture || window != bool(window_node)) {
+            if (!target_.wm_session || active_gesture_ || is_window != (window_node_ != 0)) {
                 return;
             }
-            command.target = target;
-            command.node = window_node;
-            if (host->control_gesture(host->context, &command) == 0) {
-                active_gesture = event.gesture_id;
-                gesture_target = target;
-                gesture_node = window_node;
-                gesture_intent = action == "window:horizontal" ? PRISM_LAYOUT_SPLIT_HORIZONTAL_V1
-                                   : action == "window:vertical" ? PRISM_LAYOUT_SPLIT_VERTICAL_V1 : window_intent;
-                button_x = action == "window:horizontal" ? 60 : action == "window:vertical" ? 112 : 8;
-                gesture_ended = false;
+
+            command.target = target_;
+            command.node = window_node_;
+            if (host_->control_gesture(host_->context, &command) == 0) {
+                active_gesture_ = event.gesture_id;
+                gesture_target_ = target_;
+                gesture_node_ = window_node_;
+                gesture_intent_ = action == PRISM_LC_GESTURE_HORIZONTAL
+                                      ? PRISM_LAYOUT_SPLIT_HORIZONTAL_V1
+                                  : action == PRISM_LC_GESTURE_VERTICAL
+                                      ? PRISM_LAYOUT_SPLIT_VERTICAL_V1
+                                      : window_intent_;
+                button_x_ = action == PRISM_LC_GESTURE_HORIZONTAL ? 60.0
+                            : action == PRISM_LC_GESTURE_VERTICAL ? 112.0
+                                                                  : 8.0;
+                gesture_ended_ = false;
             }
             return;
         }
-        if (event.gesture_id != active_gesture) {
+
+        if (event.gesture_id != active_gesture_) {
             return;
         }
 
         if (event.phase == PRISM_GESTURE_END_V1) {
-            if (window && (event.position.x < button_x || event.position.x >= button_x + 48 ||
-                           event.position.y < 8 || event.position.y >= 48)) {
+            if (is_window && (event.position.x < button_x_ || event.position.x >= button_x_ + 48.0 ||
+                              event.position.y < 8.0 || event.position.y >= 48.0)) {
                 command.phase = PRISM_GESTURE_CANCEL_V1;
             } else {
-                command.intent = window ? gesture_intent : PRISM_LAYOUT_APPLY_BOUNDARY_V1;
+                command.intent = is_window ? gesture_intent_ : PRISM_LAYOUT_APPLY_BOUNDARY_V1;
             }
-            gesture_ended = true;
-            if (host->control_gesture(host->context, &command) != 0) {
+
+            gesture_ended_ = true;
+            if (host_->control_gesture(host_->context, &command) != 0) {
                 ClearGesture();
             }
         } else if (event.phase == PRISM_GESTURE_CANCEL_V1) {
@@ -243,75 +244,65 @@ struct LayoutControls {
 
     void ControlResult(const PrismLayoutControlResultV1 &result)
     {
-        if (result.struct_size < sizeof(result) || result.gesture_id != active_gesture) {
+        if (result.struct_size < sizeof(result) || result.gesture_id != active_gesture_) {
             return;
         }
+
         if (result.status == PRISM_LAYOUT_ENDED_V1 || result.status == PRISM_LAYOUT_CANCELLED_V1 ||
             result.status == PRISM_LAYOUT_REJECTED_V1) {
             ClearGesture();
         }
     }
+
+private:
+    void ClearGesture() noexcept
+    {
+        active_gesture_ = 0;
+        gesture_target_ = {};
+        gesture_ended_ = false;
+        gesture_node_ = 0;
+        gesture_intent_ = PRISM_LAYOUT_INTENT_NONE_V1;
+    }
+
+    void CancelGesture() noexcept
+    {
+        if (active_gesture_ && !gesture_ended_ && SupportsLayout(host_)) {
+            PrismLayoutCommandV1 command{};
+            command.struct_size = sizeof(command);
+            command.gesture_id = active_gesture_;
+            command.phase = PRISM_GESTURE_CANCEL_V1;
+            host_->control_gesture(host_->context, &command);
+        }
+        ClearGesture();
+    }
+
+    void Hide()
+    {
+        CancelGesture();
+        target_ = {};
+        window_node_ = 0;
+        const auto batch = writer_.Batch();
+        writer_.SetWindowVisible(false);
+        writer_.SetHandleVisible(false);
+    }
+
+    const PrismHostApiV1 *host_{nullptr};
+    Contract::Writer writer_;
+    std::uint64_t subscription_{0};
+    std::uint64_t session_{0};
+    std::uint64_t revision_{0};
+    PrismLayoutTargetV1 target_{};
+    std::uint64_t active_gesture_{0};
+    PrismLayoutTargetV1 gesture_target_{};
+    bool gesture_ended_{false};
+    std::uint64_t window_node_{0};
+    std::uint64_t gesture_node_{0};
+    PrismLayoutIntentV1 window_intent_{PRISM_LAYOUT_INTENT_NONE_V1};
+    PrismLayoutIntentV1 gesture_intent_{PRISM_LAYOUT_INTENT_NONE_V1};
+    double button_x_{0.0};
 };
 
-void *Create(const PrismAppInitV1 *init) noexcept
-{
-    if (!prism::app::ValidHost(init)) {
-        return nullptr;
-    }
+} // namespace prism::layout_controls
 
-    LayoutControls *item = nullptr;
-    try {
-        item = new LayoutControls{init->host};
-        if (item->Initialize()) {
-            return item;
-        }
-    } catch (...) {
-    }
-
-    delete item;
-    return nullptr;
-}
-
-void Destroy(void *instance) noexcept
-{
-    delete static_cast<LayoutControls *>(instance);
-}
-
-void Gesture(void *instance, const PrismGestureEventV1 *event) noexcept
-{
-    if (!event) {
-        return;
-    }
-    try {
-        static_cast<LayoutControls *>(instance)->Gesture(*event);
-    } catch (...) {
-    }
-}
-
-void LayoutState(void *instance, const PrismLayoutStateV1 *state) noexcept
-{
-    if (!state) {
-        return;
-    }
-    try {
-        static_cast<LayoutControls *>(instance)->LayoutState(*state);
-    } catch (...) {
-    }
-}
-
-void ControlResult(void *instance, const PrismLayoutControlResultV1 *result) noexcept
-{
-    if (result) {
-        static_cast<LayoutControls *>(instance)->ControlResult(*result);
-    }
-}
-
-const PrismAppModuleV1 api{sizeof(api), PRISM_APP_ABI_V1, Create,       Destroy, nullptr,
-                           nullptr,     nullptr,          nullptr,      nullptr, nullptr,
-                           Gesture,     LayoutState,      ControlResult};
-} // namespace
-
-extern "C" PRISM_APP_EXPORT const PrismAppModuleV1 *prism_app_module_v1()
-{
-    return &api;
-}
+PRISM_REGISTER_MODULE(prism::layout_controls::LayoutControlsModule,
+                      prism::layout_controls::Contract)

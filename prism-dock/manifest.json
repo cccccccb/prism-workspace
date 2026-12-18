@@ -4,37 +4,18 @@
   "app_id": "prism_dock",
   "name": "Prism Dock",
   "version": "0.1.0",
+  "ui": {
+    "entry": "ui/dock.prism",
+    "ir_cache": "app.pir"
+  },
   "module": "dock.so",
   "assets": "assets",
+  "capabilities": [
+    "apps.read",
+    "apps.launch"
+  ],
   "window": {
     "width": 620,
     "height": 100
-  },
-  "frontend": {
-    "master": {
-      "application": "App.prism_dock",
-      "provider": "app",
-      "root": "",
-      "entry": "master.prism#Default",
-      "kind": "view",
-      "requires": [
-        "Prism.Controls",
-        "Prism.Core"
-      ],
-      "sources": [
-        {
-          "id": "app",
-          "kind": "directory",
-          "path": "."
-        }
-      ],
-      "modules": [],
-      "resources": [
-        {
-          "authority": "App.prism_dock",
-          "source": "assets"
-        }
-      ]
-    }
   }
 }

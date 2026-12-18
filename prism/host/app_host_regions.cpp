@@ -5,6 +5,10 @@ using namespace host_detail;
 
 void AppHost::Impl::TakeRegionCompletions()
 {
+    if (!master_loader) {
+        return;
+    }
+
     while (auto completion = master_loader->TakeRegionCompletion()) {
         if (completion->load != ui.master_load || failed || closed) {
             continue;

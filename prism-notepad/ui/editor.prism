@@ -1,121 +1,35 @@
-import Prism.Controls as U;
-import Prism.Core as C;
+use ./presets { HoverSurface, IconBtn }
 
-export document Default(active_0: C.Boolean, active_1: C.Boolean, active_2: C.Boolean, active_3: C.Boolean, active_4: C.Boolean, active_5: C.Boolean, active_6: C.Boolean, active_7: C.Boolean, available: C.Boolean, documents: C.Boolean, editable: C.Boolean, label_0: C.String, label_1: C.String, label_2: C.String, label_3: C.String, label_4: C.String, label_5: C.String, label_6: C.String, label_7: C.String, text_0: C.String, text_1: C.String, text_2: C.String, text_3: C.String, text_4: C.String, text_5: C.String, text_6: C.String, text_7: C.String, used_0: C.Boolean, used_1: C.Boolean, used_2: C.Boolean, used_3: C.Boolean, used_4: C.Boolean, used_5: C.Boolean, used_6: C.Boolean, used_7: C.Boolean) {
-U.Card(material: "card", background: "@surfaceRaised", cornerRadius: 12, clip: true) {
-    U.TextArea($text_0, enabled: $editable, action: "edit:0", visible: $active_0, padding: 12, font: "@font_body", foreground: "@text", clip: true)
-    U.TextArea($text_1, enabled: $editable, action: "edit:1", visible: $active_1, padding: 12, font: "@font_body", foreground: "@text", clip: true)
-    U.TextArea($text_2, enabled: $editable, action: "edit:2", visible: $active_2, padding: 12, font: "@font_body", foreground: "@text", clip: true)
-    U.TextArea($text_3, enabled: $editable, action: "edit:3", visible: $active_3, padding: 12, font: "@font_body", foreground: "@text", clip: true)
-    U.TextArea($text_4, enabled: $editable, action: "edit:4", visible: $active_4, padding: 12, font: "@font_body", foreground: "@text", clip: true)
-    U.TextArea($text_5, enabled: $editable, action: "edit:5", visible: $active_5, padding: 12, font: "@font_body", foreground: "@text", clip: true)
-    U.TextArea($text_6, enabled: $editable, action: "edit:6", visible: $active_6, padding: 12, font: "@font_body", foreground: "@text", clip: true)
-    U.TextArea($text_7, enabled: $editable, action: "edit:7", visible: $active_7, padding: 12, font: "@font_body", foreground: "@text", clip: true)
-U.VStack(enabled: $available, visible: $documents, padding: 4, spacing: 2) {
-U.HStack(height: 24, spacing: 4, align: "center") {
-U.Text("Documents", flex: 1, font: "@font_body", foreground: "@text")
-U.InteractionTarget(width: 24, height: 24, action: "save-as", cornerRadius: 8) {
-        U.Visual(background: "@none", cornerRadius: 8, align: "center", justify: "center") { U.Icon("save", width: 18, height: 18, foreground: "@text") }
-            .state(when: "hovered", scope: "target", background: "@hover")
-            .state(when: "pressed", scope: "target", background: "@accentSoft", scaleX: 0.95, scaleY: 0.95)
-            .transition(property: "background", motion: "control.feedback")
-            .transition(property: "scaleX", motion: "control.feedback")
-            .transition(property: "scaleY", motion: "control.feedback")
-        U.Visual(cornerRadius: 8, borderWidth: 1.5, borderColor: "@accent", opacity: 0)
-            .state(when: "focusVisible", scope: "target", opacity: 1)
-            .transition(property: "opacity", motion: "control.feedback")
-    }U.InteractionTarget(width: 24, height: 24, action: "cancel", cornerRadius: 8) {
-        U.Visual(background: "@none", cornerRadius: 8, align: "center", justify: "center") { U.Icon("close", width: 18, height: 18, foreground: "@text") }
-            .state(when: "hovered", scope: "target", background: "@hover")
-            .state(when: "pressed", scope: "target", background: "@accentSoft", scaleX: 0.95, scaleY: 0.95)
-            .transition(property: "background", motion: "control.feedback")
-            .transition(property: "scaleX", motion: "control.feedback")
-            .transition(property: "scaleY", motion: "control.feedback")
-        U.Visual(cornerRadius: 8, borderWidth: 1.5, borderColor: "@accent", opacity: 0)
-            .state(when: "focusVisible", scope: "target", opacity: 1)
-            .transition(property: "opacity", motion: "control.feedback")
-    }}
-U.HStack(height: 26, spacing: 4) {
-U.InteractionTarget(flex: 1, height: 26, visible: $used_0, action: "select:0") {
-U.Visual(background: "@controlTint", paddingX: 4, cornerRadius: 6, justify: "center") {
-U.Text($label_0, font: "@font_caption", foreground: "@text", overflow: "clip")
-}
-.state(when: "hovered", scope: "target", background: "@hover")
-.transition(property: "background", motion: "control.feedback")
-U.Visual(borderWidth: 1, borderColor: "@accent", opacity: 0, cornerRadius: 6)
-.state(when: "focusVisible", scope: "target", opacity: 1)
-}
-U.InteractionTarget(flex: 1, height: 26, visible: $used_1, action: "select:1") {
-U.Visual(background: "@controlTint", paddingX: 4, cornerRadius: 6, justify: "center") {
-U.Text($label_1, font: "@font_caption", foreground: "@text", overflow: "clip")
-}
-.state(when: "hovered", scope: "target", background: "@hover")
-.transition(property: "background", motion: "control.feedback")
-U.Visual(borderWidth: 1, borderColor: "@accent", opacity: 0, cornerRadius: 6)
-.state(when: "focusVisible", scope: "target", opacity: 1)
-}
-}
-U.HStack(height: 26, spacing: 4) {
-U.InteractionTarget(flex: 1, height: 26, visible: $used_2, action: "select:2") {
-U.Visual(background: "@controlTint", paddingX: 4, cornerRadius: 6, justify: "center") {
-U.Text($label_2, font: "@font_caption", foreground: "@text", overflow: "clip")
-}
-.state(when: "hovered", scope: "target", background: "@hover")
-.transition(property: "background", motion: "control.feedback")
-U.Visual(borderWidth: 1, borderColor: "@accent", opacity: 0, cornerRadius: 6)
-.state(when: "focusVisible", scope: "target", opacity: 1)
-}
-U.InteractionTarget(flex: 1, height: 26, visible: $used_3, action: "select:3") {
-U.Visual(background: "@controlTint", paddingX: 4, cornerRadius: 6, justify: "center") {
-U.Text($label_3, font: "@font_caption", foreground: "@text", overflow: "clip")
-}
-.state(when: "hovered", scope: "target", background: "@hover")
-.transition(property: "background", motion: "control.feedback")
-U.Visual(borderWidth: 1, borderColor: "@accent", opacity: 0, cornerRadius: 6)
-.state(when: "focusVisible", scope: "target", opacity: 1)
-}
-}
-U.HStack(height: 26, spacing: 4) {
-U.InteractionTarget(flex: 1, height: 26, visible: $used_4, action: "select:4") {
-U.Visual(background: "@controlTint", paddingX: 4, cornerRadius: 6, justify: "center") {
-U.Text($label_4, font: "@font_caption", foreground: "@text", overflow: "clip")
-}
-.state(when: "hovered", scope: "target", background: "@hover")
-.transition(property: "background", motion: "control.feedback")
-U.Visual(borderWidth: 1, borderColor: "@accent", opacity: 0, cornerRadius: 6)
-.state(when: "focusVisible", scope: "target", opacity: 1)
-}
-U.InteractionTarget(flex: 1, height: 26, visible: $used_5, action: "select:5") {
-U.Visual(background: "@controlTint", paddingX: 4, cornerRadius: 6, justify: "center") {
-U.Text($label_5, font: "@font_caption", foreground: "@text", overflow: "clip")
-}
-.state(when: "hovered", scope: "target", background: "@hover")
-.transition(property: "background", motion: "control.feedback")
-U.Visual(borderWidth: 1, borderColor: "@accent", opacity: 0, cornerRadius: 6)
-.state(when: "focusVisible", scope: "target", opacity: 1)
-}
-}
-U.HStack(height: 26, spacing: 4) {
-U.InteractionTarget(flex: 1, height: 26, visible: $used_6, action: "select:6") {
-U.Visual(background: "@controlTint", paddingX: 4, cornerRadius: 6, justify: "center") {
-U.Text($label_6, font: "@font_caption", foreground: "@text", overflow: "clip")
-}
-.state(when: "hovered", scope: "target", background: "@hover")
-.transition(property: "background", motion: "control.feedback")
-U.Visual(borderWidth: 1, borderColor: "@accent", opacity: 0, cornerRadius: 6)
-.state(when: "focusVisible", scope: "target", opacity: 1)
-}
-U.InteractionTarget(flex: 1, height: 26, visible: $used_7, action: "select:7") {
-U.Visual(background: "@controlTint", paddingX: 4, cornerRadius: 6, justify: "center") {
-U.Text($label_7, font: "@font_caption", foreground: "@text", overflow: "clip")
-}
-.state(when: "hovered", scope: "target", background: "@hover")
-.transition(property: "background", motion: "control.feedback")
-U.Visual(borderWidth: 1, borderColor: "@accent", opacity: 0, cornerRadius: 6)
-.state(when: "focusVisible", scope: "target", opacity: 1)
-}
-}
-}
-}
-
+pub view View {
+    Card(material: "card", background: @surfaceRaised, cornerRadius: 12, clip: true) {
+        for doc in state.docs key doc.id {
+            TextArea(
+                doc.text,
+                enabled: state.editable,
+                visible: doc.active && !state.show_doc_list,
+                onEdit: actions.edit_doc(doc.id),
+                padding: 12, font: @font_body, foreground: @text, clip: true,
+                a11y.label: doc.label
+            )
+        }
+        if (state.show_doc_list) {
+            VStack(enabled: state.available, padding: 4, spacing: 4, a11y.role: .list, a11y.label: "Documents") {
+                HStack(height: 24, spacing: 4, align: .center) {
+                    Text("Documents", flex: 1, font: @font_body, foreground: @text)
+                    IconBtn(icon: .save, action: actions.save_as(), width: 24, height: 24, label: "Save as")
+                    IconBtn(icon: .close, action: actions.cancel_docs(), width: 24, height: 24, label: "Close documents")
+                }
+                Grid(columns: 2, rowHeight: 26, spacing: 4) {
+                    for doc in state.docs key doc.id {
+                        InteractionTarget(height: 26, action: actions.select_doc(doc.id), a11y.role: .listitem, a11y.label: doc.label) {
+                            Visual(preset: HoverSurface, background: @controlTint, paddingX: 4, cornerRadius: 6) {
+                                Text(doc.dirty ? "● ${doc.label}" : doc.label,
+                                     font: @font_caption, foreground: @text, overflow: .clip)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

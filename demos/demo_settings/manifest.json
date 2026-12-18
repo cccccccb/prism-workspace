@@ -2,39 +2,21 @@
   "format_version": 1,
   "runtime_abi": 1,
   "app_id": "demo_settings",
-  "name": "Prism System Preferences",
+  "name": "System Settings",
   "version": "0.1.0",
+  "ui": {
+    "entry": "app.prism",
+    "ir_cache": "app.pir"
+  },
   "module": "settings.so",
   "assets": "assets",
+  "capabilities": [
+    "settings.read",
+    "settings.write",
+    "system.info"
+  ],
   "window": {
-    "width": 960,
-    "height": 720
-  },
-  "frontend": {
-    "master": {
-      "application": "App.demo_settings",
-      "provider": "app",
-      "root": "",
-      "entry": "master.prism#Default",
-      "kind": "view",
-      "requires": [
-        "Prism.Controls",
-        "Prism.Core"
-      ],
-      "sources": [
-        {
-          "id": "app",
-          "kind": "directory",
-          "path": "."
-        }
-      ],
-      "modules": [],
-      "resources": [
-        {
-          "authority": "App.demo_settings",
-          "source": "assets"
-        }
-      ]
-    }
+    "width": 760,
+    "height": 520
   }
 }

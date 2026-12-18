@@ -1,0 +1,33 @@
+pub preset NavItem {
+    height: 36
+    paddingX: 12
+    cornerRadius: 8
+    background: @none
+    align: .center
+
+    on hovered { background: @hover }
+    on pressed { background: @accentSoft }
+
+    motion (background): "control.feedback"
+    focusRing { cornerRadius: 8, borderWidth: 1.5, borderColor: @accent }
+}
+
+pub preset ActionChip {
+    height: 32
+    paddingX: 12
+    cornerRadius: 8
+    background: @controlTint
+    align: .center
+    justify: .center
+
+    on hovered { background: @hover }
+    on pressed { background: @accentSoft }
+
+    motion (background): "control.feedback"
+}
+
+pub preset MetricCard {
+    padding: 14
+    cornerRadius: 12
+    material: "card"
+}

@@ -1,0 +1,37 @@
+pub preset GhostBtn {
+    cornerRadius: 8
+    background: @none
+    align: .center
+    justify: .center
+    on hovered { background: @hover }
+    on pressed { background: @accentSoft, scale: 0.95 }
+    motion (background, scale): "control.feedback"
+    focusRing { cornerRadius: 8, borderWidth: 1.5, borderColor: @accent, motion: "control.feedback" }
+}
+
+pub preset HoverSurface {
+    cornerRadius: 8
+    justify: .center
+    on hovered { background: @hover }
+    motion (background): "control.feedback"
+    focusRing { cornerRadius: 8, borderWidth: 1.5, borderColor: @accent }
+}
+
+pub component IconBtn(
+    icon: icon,
+    action: ActionRef,
+    width: number = 32,
+    height: number = 32,
+    iconSize: number = 18,
+    label: string = "",
+    tooltip: string = "",
+    visible: bool = true,
+) {
+    InteractionTarget(width: width, height: height, action: action, cornerRadius: 8,
+                      visible: visible, a11y.label: label != "" ? label : tooltip,
+                      tooltip: tooltip) {
+        Visual(preset: GhostBtn) {
+            Icon(icon, width: iconSize, height: iconSize, foreground: @text)
+        }
+    }
+}

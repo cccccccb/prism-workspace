@@ -1,143 +1,106 @@
-#include "prism/app/module_support.hpp"
+#include "dock_contract.hpp"
+
+#include "prism/app/backend_sdk.hpp"
+#include "prism/app/module_adapter.hpp"
 #include "prism/contracts/launch.hpp"
+
+#include <array>
+#include <cstdint>
 #include <map>
 #include <string>
+#include <string_view>
+
+namespace prism::dock {
 
 namespace {
+
+#define PRISM_DOCK_APP_PLAYER "demo_player"
+#define PRISM_DOCK_APP_SETTINGS "demo_settings"
+#define PRISM_DOCK_APP_NOTEPAD "prism_notepad"
+#define PRISM_DOCK_ICON_REFRESH "refresh"
+#define PRISM_DOCK_ICON_CHECK "check"
+#define PRISM_DOCK_ICON_ERROR "error"
+
 enum class Feedback { None, Pending, Complete, Failed };
 
 struct RequestState {
-    std::uint64_t id{};
-    bool presented{}, ready{};
+    std::uint64_t id{0};
+    bool presented{false};
+    bool ready{false};
     Feedback feedback{Feedback::None};
 };
 
-struct Dock {
-    const PrismHostApiV1 *host;
-    std::map<std::uint64_t, std::string> windows;
-    RequestState music, settings;
+static std::string_view FeedbackIcon(Feedback fb) noexcept
+{
+    if (fb == Feedback::Failed) {
+        return PRISM_DOCK_ICON_ERROR;
+    }
 
-    bool Update()
+    if (fb == Feedback::Complete) {
+        return PRISM_DOCK_ICON_CHECK;
+    }
+
+    return PRISM_DOCK_ICON_REFRESH;
+}
+
+} // namespace
+
+class DockModule {
+public:
+    explicit DockModule(const PrismHostApiV1 *host) : host_(host), writer_(host), services_(host)
     {
-        bool music_running = false, settings_running = false;
-        // The stable instance ID deduplicates snapshots/events and preserves
-        // the group until the last mapped instance of that application stops.
-        for (const auto &[id, app] : windows) {
-            music_running = music_running || app == "demo_player";
-            settings_running = settings_running || app == "demo_settings";
+        if (host_ &&
+            host_->struct_size >= offsetof(PrismHostApiV1, subscribe_instances) +
+                                      sizeof(host_->subscribe_instances) &&
+            host_->subscribe_instances) {
+            host_->subscribe_instances(host_->context);
         }
 
-        bool accepted = prism::app::Boolean(host, "music_visible", music_running);
-        accepted = prism::app::Boolean(host, "settings_visible", settings_running) && accepted;
-        accepted =
-            prism::app::Boolean(host, "running_visible", music_running || settings_running) &&
-            accepted;
-
-        for (const auto &[prefix, state] :
-             {std::pair{"music", &music}, std::pair{"settings", &settings}}) {
-            const auto icon = state->feedback == Feedback::Failed     ? "error"
-                              : state->feedback == Feedback::Complete ? "check"
-                                                                      : "refresh";
-            accepted =
-                prism::app::Text(host, std::string(prefix) + "_feedback_icon", icon) && accepted;
-            accepted = prism::app::Boolean(host, std::string(prefix) + "_feedback_visible",
-                                           state->feedback != Feedback::None) &&
-                       accepted;
-        }
-
-        return accepted;
-    }
-};
-
-void *Create(const PrismAppInitV1 *init) noexcept
-{
-    if (!prism::app::ValidHost(init) ||
-        init->host->struct_size < offsetof(PrismHostApiV1, subscribe_instances) +
-                                      sizeof(init->host->subscribe_instances) ||
-        !init->host->launch_app || !init->host->subscribe_instances) {
-        return nullptr;
+        Publish();
     }
 
-    Dock *dock = nullptr;
-    try {
-        dock = new Dock{init->host, {}, {}, {}};
-        if (dock->Update() && init->host->subscribe_instances(init->host->context) &&
-            prism::app::Ready(init->host)) {
-            return dock;
-        }
-    } catch (...) {
-    }
-
-    delete dock;
-    return nullptr;
-}
-
-void Destroy(void *instance) noexcept
-{
-    delete static_cast<Dock *>(instance);
-}
-
-void Action(void *instance, PrismStringViewV1 value) noexcept
-{
-    try {
-        auto &dock = *static_cast<Dock *>(instance);
-        const std::string_view action(value.data, value.size);
-
-        std::string_view app;
-        RequestState *state{};
-        if (action == "app:launch:music") {
-            app = "demo_player";
-            state = &dock.music;
-        } else if (action == "app:launch:settings") {
-            app = "demo_settings";
-            state = &dock.settings;
-        } else {
+    void OnTypedAction(std::uint32_t action_id, std::span<const PrismValueV1> args)
+    {
+        if (static_cast<LocalAction>(action_id) != LocalAction::LaunchApp) {
             return;
         }
-        *state = {};
-        state->id = dock.host->launch_app(dock.host->context, {app.data(), app.size()});
-        state->feedback = state->id ? Feedback::Pending : Feedback::Failed;
-        dock.Update();
-    } catch (...) {
-    }
-}
 
-void Instances(void *instance, const PrismInstanceEventV1 *event) noexcept
-{
-    try {
-        if (!event || event->struct_size < sizeof(*event)) {
+        LaunchAppPayload payload{};
+        if (!Contract::Decoder::DecodeLaunchApp(args, payload)) {
             return;
         }
-        auto &dock = *static_cast<Dock *>(instance);
-        if (event->change == 0) {
-            dock.windows.clear();
-        } else if (event->change == 1) {
-            dock.windows[event->instance_id] = std::string(event->app_id.data, event->app_id.size);
-        } else if (event->change == 2) {
-            dock.windows.erase(event->instance_id);
-        }
-        dock.Update();
-    } catch (...) {
-    }
-}
 
-void LaunchEvent(void *instance, const PrismLaunchEventV1 *event) noexcept
-{
-    try {
-        if (!event || event->struct_size < sizeof(*event) || !event->request_id) {
+        LaunchById(payload.app_id);
+    }
+
+    void InstanceEvent(const PrismInstanceEventV1 &event)
+    {
+        if (event.change == 0) {
+            windows_.clear();
+        } else if (event.change == 1) {
+            windows_[event.instance_id] = std::string(event.app_id.data, event.app_id.size);
+        } else if (event.change == 2) {
+            windows_.erase(event.instance_id);
+        }
+
+        Publish();
+    }
+
+    void LaunchEvent(const PrismLaunchEventV1 &event)
+    {
+        if (!event.request_id) {
             return;
         }
-        auto &dock = *static_cast<Dock *>(instance);
-        const std::string_view app(event->app_id.data, event->app_id.size);
-        auto *state = app == "demo_player"     ? &dock.music
-                      : app == "demo_settings" ? &dock.settings
-                                               : nullptr;
-        if (!state || event->request_id != state->id) {
+
+        const std::string_view app(event.app_id.data, event.app_id.size);
+        RequestState *state = FindRequestState(app);
+        if (!state || event.request_id != state->id) {
             return;
         }
+
         using prism::contracts::LaunchMilestone;
-        const auto milestone = static_cast<LaunchMilestone>(event->milestone);
-        if (event->error_code || milestone == LaunchMilestone::Failed) {
+        const auto milestone = static_cast<LaunchMilestone>(event.milestone);
+        if (event.error_code || milestone == LaunchMilestone::Failed) {
             state->feedback = Feedback::Failed;
         } else if (milestone == LaunchMilestone::Exited) {
             state->feedback = Feedback::None;
@@ -145,25 +108,94 @@ void LaunchEvent(void *instance, const PrismLaunchEventV1 *event) noexcept
             if (milestone == LaunchMilestone::FirstPresented) {
                 state->presented = true;
             }
+
             if (milestone == LaunchMilestone::BackendReady) {
                 state->ready = true;
             }
+
             if (milestone == LaunchMilestone::Activated || (state->presented && state->ready)) {
                 state->feedback = Feedback::Complete;
             }
         }
-        // Accepted only preserves Pending; it cannot create a running group or
-        // a completion badge. Running groups come exclusively from Instances.
-        dock.Update();
-    } catch (...) {
+
+        Publish();
     }
-}
 
-const PrismAppModuleV1 api{sizeof(api), PRISM_APP_ABI_V1, Create,    Destroy, Action,
-                           nullptr,     LaunchEvent,      Instances, nullptr};
-} // namespace
+    void OnServiceReply(const PrismServiceReplyV1 &reply)
+    {
+        services_.OnServiceReply(reply);
+    }
 
-extern "C" PRISM_APP_EXPORT const PrismAppModuleV1 *prism_app_module_v1()
-{
-    return &api;
-}
+    void OnServiceEvent(const PrismServiceEventV1 &event)
+    {
+        services_.OnServiceEvent(event);
+    }
+
+private:
+    RequestState *FindRequestState(std::string_view app_id) noexcept
+    {
+        if (app_id == PRISM_DOCK_APP_PLAYER) {
+            return &music_;
+        }
+
+        if (app_id == PRISM_DOCK_APP_SETTINGS) {
+            return &settings_;
+        }
+
+        if (app_id == PRISM_DOCK_APP_NOTEPAD) {
+            return &notepad_;
+        }
+
+        return nullptr;
+    }
+
+    void LaunchById(std::string_view app_id)
+    {
+        RequestState *state = FindRequestState(app_id);
+        if (!state || !host_ || !host_->launch_app) {
+            return;
+        }
+
+        *state = {};
+        state->id = host_->launch_app(host_->context, {app_id.data(), app_id.size()});
+        state->feedback = state->id ? Feedback::Pending : Feedback::Failed;
+        Publish();
+    }
+
+    void Publish()
+    {
+        bool music_running = false;
+        bool settings_running = false;
+        bool notepad_running = false;
+        for (const auto &[id, app] : windows_) {
+            (void)id;
+            music_running = music_running || (app == PRISM_DOCK_APP_PLAYER);
+            settings_running = settings_running || (app == PRISM_DOCK_APP_SETTINGS);
+            notepad_running = notepad_running || (app == PRISM_DOCK_APP_NOTEPAD);
+        }
+
+        const auto batch = writer_.Batch();
+        writer_.SetMusicVisible(music_running);
+        writer_.SetSettingsVisible(settings_running);
+        writer_.SetNotepadVisible(notepad_running);
+        writer_.SetRunningVisible(music_running || settings_running || notepad_running);
+        writer_.SetMusicFeedbackIcon(FeedbackIcon(music_.feedback));
+        writer_.SetMusicFeedbackVisible(music_.feedback != Feedback::None);
+        writer_.SetSettingsFeedbackIcon(FeedbackIcon(settings_.feedback));
+        writer_.SetSettingsFeedbackVisible(settings_.feedback != Feedback::None);
+        writer_.SetNotepadFeedbackIcon(FeedbackIcon(notepad_.feedback));
+        writer_.SetNotepadFeedbackVisible(notepad_.feedback != Feedback::None);
+    }
+
+    const PrismHostApiV1 *host_{nullptr};
+    Contract::Writer writer_;
+    prism::app::ServiceClient services_;
+    std::map<std::uint64_t, std::string> windows_;
+    RequestState music_;
+    RequestState settings_;
+    RequestState notepad_;
+};
+
+} // namespace prism::dock
+
+PRISM_REGISTER_MODULE(prism::dock::DockModule, prism::dock::Contract)

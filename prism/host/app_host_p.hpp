@@ -1,4 +1,5 @@
 #pragma once
+#include "app_host_lumen_p.hpp"
 #include "file_task_state_p.hpp"
 #include "prism/host/event_wait.hpp"
 #include "prism/launch/error.hpp"
@@ -70,6 +71,7 @@ struct AppHost::Impl {
 
     HostConfig config;
     std::unique_ptr<ClientApplication> frontend;
+    std::unique_ptr<AppHostLumenController> lumen;
     std::unique_ptr<ModuleSession> business;
     std::unique_ptr<ModuleSession> prepared_business;
     std::unique_ptr<LaunchClient> launches;

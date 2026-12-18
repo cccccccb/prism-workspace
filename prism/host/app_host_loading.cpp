@@ -67,6 +67,10 @@ void AppHost::Impl::UiSubmitted(runtime::UiLoadId load)
 
 void AppHost::Impl::TakeMasterCompletion()
 {
+    if (!master_loader) {
+        return;
+    }
+
     try {
         while (auto completion = master_loader->TakeCompletion()) {
             if (completion->load != ui.master_load || master_preparation_failure || failed ||

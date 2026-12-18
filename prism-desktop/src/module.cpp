@@ -1,24 +1,16 @@
-#include "prism/app/module_support.hpp"
+#include "desktop_contract.hpp"
 
-namespace {
-void *Create(const PrismAppInitV1 *init) noexcept
-{
-    if (!prism::app::ValidHost(init) || !prism::app::Ready(init->host)) {
-        return nullptr;
+#include "prism/app/module_adapter.hpp"
+
+namespace prism::desktop {
+
+class DesktopModule {
+public:
+    explicit DesktopModule(const PrismHostApiV1 *) noexcept
+    {
     }
+};
 
-    return const_cast<PrismHostApiV1 *>(init->host);
-}
+} // namespace prism::desktop
 
-void Destroy(void *) noexcept
-{
-}
-
-const PrismAppModuleV1 api{sizeof(api), PRISM_APP_ABI_V1, Create,  Destroy, nullptr,
-                           nullptr,     nullptr,          nullptr, nullptr};
-} // namespace
-
-extern "C" PRISM_APP_EXPORT const PrismAppModuleV1 *prism_app_module_v1()
-{
-    return &api;
-}
+PRISM_REGISTER_MODULE(prism::desktop::DesktopModule, prism::desktop::Contract)

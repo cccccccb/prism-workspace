@@ -171,8 +171,37 @@ bool AppHost::Bind(const launch::AppPackage &package, bool deferred_presentation
             return self.Fail(contracts::LaunchError::RuntimeFailed,
                              "Frontend window configuration failed");
         }
-        self.master_loader = std::make_unique<runtime::MasterLoadSession>(self.scheduler);
         self.frontend->OnUiSubmitted(std::bind_front(&Impl::UiSubmitted, &self));
+
+        if (package.manifest.lumen_ui) {
+            self.lumen = std::make_unique<AppHostLumenController>();
+            std::string diag;
+            if (!self.lumen->LoadPackage(package, &diag)) {
+                return self.Fail(contracts::LaunchError::InvalidPackage, std::move(diag));
+            }
+
+            if (!package.module.empty()) {
+                self.PrepareBusiness();
+                self.lumen->AttachSession(*self.prepared_business, package);
+                if (!self.StartBusiness()) {
+                    return false;
+                }
+            }
+
+            const auto load = self.frontend->BeginUiLoad();
+            self.ui.master_load = load;
+            if (!self.frontend->OpenBlueprint(
+                    load, self.lumen->BuildBlueprint(manifest.width, manifest.height), &diag)) {
+                return self.Fail(contracts::LaunchError::RuntimeFailed, std::move(diag));
+            }
+
+            self.window_open = true;
+            self.ui.master_prepared = true;
+            self.master_install_started = true;
+            return true;
+        }
+
+        self.master_loader = std::make_unique<runtime::MasterLoadSession>(self.scheduler);
 
         // Master-only packages use the same completion/installation pipeline.
         // Bind does not read or parse their UI, and Pump can wait on control FDs
@@ -242,7 +271,16 @@ bool AppHost::Pump(int timeout, std::span<pollfd> wake_fds)
         self.DispatchBusinessWork();
 
         if (self.business) {
+            self.business->PumpServices();
             self.business->Tick(MonotonicNs());
+        }
+
+        if (self.lumen && self.lumen->HasPendingUpdate() && self.window_open) {
+            std::string diag;
+            if (!self.lumen->FlushPendingBlueprint(*self.frontend, self.package->manifest.width,
+                                                   self.package->manifest.height, &diag)) {
+                return self.Fail(contracts::LaunchError::RuntimeFailed, std::move(diag));
+            }
         }
         self.AdvanceOwnerTask();
         self.AdvanceOwnerFeedback();
@@ -266,7 +304,13 @@ bool AppHost::Pump(int timeout, std::span<pollfd> wake_fds)
         for (auto &fd : descriptors) {
             fd.revents = 0;
         }
-        descriptors.push_back({self.master_loader->Fd(), POLLIN, 0});
+        if (self.master_loader) {
+            descriptors.push_back({self.master_loader->Fd(), POLLIN, 0});
+        }
+
+        if (self.business && self.business->ServiceFd() >= 0) {
+            descriptors.push_back({self.business->ServiceFd(), POLLIN, 0});
+        }
         for (const auto &panel : self.shared_panels) {
             if (panel.loader) {
                 descriptors.push_back({panel.loader->Fd(), POLLIN, 0});

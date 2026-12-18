@@ -4,37 +4,15 @@
   "app_id": "prism_layout_controls",
   "name": "Prism Layout Controls",
   "version": "0.1.0",
+  "ui": {
+    "entry": "ui/handle.prism",
+    "ir_cache": "app.pir"
+  },
   "module": "layout_controls.so",
   "assets": "assets",
+  "capabilities": [],
   "window": {
     "width": 48,
     "height": 48
-  },
-  "frontend": {
-    "master": {
-      "application": "App.prism_layout_controls",
-      "provider": "app",
-      "root": "",
-      "entry": "master.prism#Default",
-      "kind": "view",
-      "requires": [
-        "Prism.Controls",
-        "Prism.Core"
-      ],
-      "sources": [
-        {
-          "id": "app",
-          "kind": "directory",
-          "path": "."
-        }
-      ],
-      "modules": [],
-      "resources": [
-        {
-          "authority": "App.prism_layout_controls",
-          "source": "assets"
-        }
-      ]
-    }
   }
 }

@@ -43,7 +43,7 @@ constexpr std::array<std::pair<ir::ControlKind, runtime::Kind>, 28> kControlKind
     {ir::ControlKind::VideoSurface, runtime::Kind::Box},
 }};
 
-constexpr std::array<std::pair<ir::PropId, runtime::DslProperty>, 55> kPropMap = {{
+constexpr std::array<std::pair<ir::PropId, runtime::DslProperty>, 58> kPropMap = {{
     {ir::PropId::Width, runtime::DslProperty::Width},
     {ir::PropId::Height, runtime::DslProperty::Height},
     {ir::PropId::Flex, runtime::DslProperty::Flex},
@@ -75,6 +75,7 @@ constexpr std::array<std::pair<ir::PropId, runtime::DslProperty>, 55> kPropMap =
     {ir::PropId::LineHeight, runtime::DslProperty::LineHeight},
     {ir::PropId::Text, runtime::DslProperty::Text},
     {ir::PropId::Icon, runtime::DslProperty::Icon},
+    {ir::PropId::Source, runtime::DslProperty::Source},
     {ir::PropId::ImageFit, runtime::DslProperty::ImageFit},
     {ir::PropId::Value, runtime::DslProperty::Value},
     {ir::PropId::Checked, runtime::DslProperty::Checked},
@@ -99,6 +100,8 @@ constexpr std::array<std::pair<ir::PropId, runtime::DslProperty>, 55> kPropMap =
     {ir::PropId::OnEdit, runtime::DslProperty::Action},
     {ir::PropId::OnChange, runtime::DslProperty::Action},
     {ir::PropId::OnCommit, runtime::DslProperty::Action},
+    {ir::PropId::PopupFor, runtime::DslProperty::PopupFor},
+    {ir::PropId::TooltipDelayMs, runtime::DslProperty::TooltipDelayMs},
 }};
 
 constexpr std::array<std::pair<ir::StateTrigger, runtime::StateCondition>, 7> kTriggerMap = {{
@@ -219,10 +222,7 @@ public:
         for (std::uint32_t i = 0; i < node.transitions.count; ++i) {
             const auto &tr = ir_.transitions[node.transitions.offset + i];
             if (const auto mapped = MapPropId(tr.prop)) {
-                runtime::TransitionSpec spec;
-                spec.property = *mapped;
-                spec.motion = std::string(ir_.String(tr.motion_name));
-                bp.transitions.push_back(std::move(spec));
+                AddTransition(bp, *mapped, std::string(ir_.String(tr.motion_name)));
             }
         }
 
@@ -278,20 +278,55 @@ private:
         for (std::uint32_t i = 0; i < preset.transitions.count; ++i) {
             const auto &tr = ir_.transitions[preset.transitions.offset + i];
             if (const auto mapped = MapPropId(tr.prop)) {
-                runtime::TransitionSpec spec;
-                spec.property = *mapped;
-                spec.motion = std::string(ir_.String(tr.motion_name));
-                bp.transitions.push_back(std::move(spec));
+                AddTransition(bp, *mapped, std::string(ir_.String(tr.motion_name)));
             }
         }
     }
 
+    static void AddTransition(runtime::Blueprint &bp, runtime::DslProperty prop, std::string motion)
+    {
+        for (auto &existing : bp.transitions) {
+            if (existing.property == prop) {
+                existing.duration_ms = 0;
+                existing.easing = animation::Easing::Linear;
+                existing.motion = std::move(motion);
+                return;
+            }
+        }
+
+        runtime::TransitionSpec spec{};
+        spec.property = prop;
+        spec.duration_ms = 0;
+        spec.easing = animation::Easing::Linear;
+        spec.motion = std::move(motion);
+        bp.transitions.push_back(std::move(spec));
+    }
+
     void ApplyStaticProp(runtime::Blueprint &bp, const ir::PropAssign &assign)
     {
+        if (assign.prop == ir::PropId::GestureAction &&
+            assign.value.kind == ir::ValueKind::String) {
+            if (!bp.gesture) {
+                bp.gesture = runtime::GestureSpec{};
+            }
+            bp.gesture->action = std::string(ir_.String({assign.value.u32_a, assign.value.u32_b}));
+            return;
+        }
+
+        if (assign.prop == ir::PropId::GestureThreshold &&
+            assign.value.kind == ir::ValueKind::Number) {
+            if (!bp.gesture) {
+                bp.gesture = runtime::GestureSpec{};
+            }
+            bp.gesture->threshold = assign.value.number_value;
+            return;
+        }
+
         const auto mapped = MapPropId(assign.prop);
         if (!mapped) {
             return;
         }
+
         const auto &val = assign.value;
         if (val.kind == ir::ValueKind::ThemeToken) {
             bp.theme_refs.push_back({std::string(ir_.String({val.u32_a, val.u32_b})), *mapped});
@@ -303,6 +338,12 @@ private:
             bp.properties.push_back({*mapped, std::string(ir_.String({val.u32_a, val.u32_b}))});
         } else if (val.kind == ir::ValueKind::Color) {
             bp.properties.push_back({*mapped, UnpackColor(val.u32_a)});
+        } else if (val.kind == ir::ValueKind::AssetId && val.u32_a < ir_.assets.size()) {
+            const auto &asset = ir_.assets[val.u32_a];
+            const auto uri = asset.resolved_relative_path.length > 0
+                                 ? ir_.String(asset.resolved_relative_path)
+                                 : ir_.String(asset.logical_path);
+            bp.properties.push_back({*mapped, std::string(uri)});
         } else if (val.kind == ir::ValueKind::ActionCall) {
             bp.properties.push_back(
                 {*mapped, std::string(PRISM_LUMEN_ACTION_CALL_PREFIX) + std::to_string(val.u32_a)});

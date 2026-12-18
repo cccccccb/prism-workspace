@@ -34,6 +34,10 @@ target_link_libraries(prism_backend_sdk PUBLIC
     prism_svc
 )
 
+set_target_properties(prism_svc prism_backend_sdk PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
+)
+
 add_executable(prismd
     prismd_main.cpp
 )

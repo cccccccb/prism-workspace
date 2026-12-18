@@ -1,81 +1,200 @@
 #include "metrics.hpp"
-#include "prism/app/module_support.hpp"
+#include "settings_contract.hpp"
+
+#include "prism/app/backend_sdk.hpp"
+#include "prism/app/module_adapter.hpp"
+
+#include <array>
+#include <cstdint>
 #include <iomanip>
 #include <sstream>
 #include <string>
+#include <string_view>
+#include <utility>
+
+namespace prism::settings {
 
 namespace {
+
 constexpr std::uint32_t kResetMonitoringChoice = 1;
 
-std::string_view View(PrismStringViewV1 value)
+static std::string_view View(PrismStringViewV1 value) noexcept
 {
     return value.data ? std::string_view(value.data, value.size) : std::string_view{};
 }
 
-std::string Fixed(double value, unsigned precision = 0)
+static std::string Fixed(double value, unsigned precision = 0)
 {
     std::ostringstream text;
     text << std::fixed << std::setprecision(precision) << value;
     return text.str();
 }
 
-struct Settings {
-    const PrismHostApiV1 *host;
-    prism::settings::LinuxMetrics sampler{};
-    std::uint64_t theme_request{}, theme_generation{}, interval_ns{1000000000ULL};
-    std::uint64_t reset_request{};
-    bool monitoring{true};
+} // namespace
 
-    bool Selection(std::string_view id)
+class SettingsModule {
+public:
+    explicit SettingsModule(const PrismHostApiV1 *host)
+        : host_(host), writer_(host), services_(host), settings_svc_(services_),
+          system_svc_(services_)
     {
-        return prism::app::Boolean(host, "theme_glass_selected", id == "glass") &&
-               prism::app::Boolean(host, "theme_translucent_selected", id == "translucent") &&
-               prism::app::Boolean(host, "theme_transparent_selected", id == "transparent") &&
-               prism::app::Boolean(host, "theme_square_selected", id == "square");
-    }
+        PublishStatic();
+        SampleAndPublish();
+        Schedule();
 
-    bool SchemeSelection(std::string_view scheme)
-    {
-        return prism::app::Boolean(host, "scheme_light_selected", scheme == "light") &&
-               prism::app::Boolean(host, "scheme_dark_selected", scheme == "dark");
-    }
-
-    bool Page(int page)
-    {
-        return prism::app::Boolean(host, "page_performance", page == 0) &&
-               prism::app::Boolean(host, "page_appearance", page == 1) &&
-               prism::app::Boolean(host, "page_system", page == 3);
-    }
-
-    bool Error(std::string_view detail = {})
-    {
-        return prism::app::Text(host, "theme_status", detail) &&
-               prism::app::Boolean(host, "theme_error_visible", !detail.empty()) &&
-               prism::app::Boolean(host, "theme_normal", detail.empty());
-    }
-
-    bool Interval(std::uint64_t interval)
-    {
-        interval_ns = interval;
-        return prism::app::Boolean(host, "interval_500_selected", interval == 500000000ULL) &&
-               prism::app::Boolean(host, "interval_1000_selected", interval == 1000000000ULL) &&
-               prism::app::Boolean(host, "interval_2000_selected", interval == 2000000000ULL);
-    }
-
-    bool Schedule()
-    {
-        return !monitoring || prism::app::Tick(host, interval_ns);
-    }
-
-    bool RequestMonitoringReset()
-    {
-        if (reset_request) {
-            return true;
+        theme_request_ = prism::app::SelectTheme(host_, {});
+        if (!theme_request_) {
+            SetError("Theme unavailable");
         }
-        if (host->struct_size < offsetof(PrismHostApiV1, cancel_task) + sizeof(host->cancel_task) ||
-            !host->task_capabilities || !host->request_task || !host->cancel_task ||
-            !(host->task_capabilities(host->context) & PRISM_TASK_CAP_CONFIRMATION_V1)) {
-            return Error("Confirmation is unavailable in this session");
+
+        if (services_.Available()) {
+            info_call_ = system_svc_.GetInfo(HostInfoReceiver{this});
+        }
+    }
+
+    void OnTypedAction(std::uint32_t action_id, std::span<const PrismValueV1> args)
+    {
+        static constexpr std::array<std::pair<LocalAction, ActionHandler>, 8> kHandlers = {{
+            {LocalAction::SelectPage, &SettingsModule::HandleSelectPage},
+            {LocalAction::RefreshMetrics, &SettingsModule::HandleRefresh},
+            {LocalAction::ToggleMonitoring, &SettingsModule::HandleToggleMonitoring},
+            {LocalAction::ResetMonitoring, &SettingsModule::HandleResetMonitoring},
+            {LocalAction::SetInterval, &SettingsModule::HandleSetInterval},
+            {LocalAction::SelectTheme, &SettingsModule::HandleSelectTheme},
+            {LocalAction::SelectScheme, &SettingsModule::HandleSelectScheme},
+            {LocalAction::DismissError, &SettingsModule::HandleDismissError},
+        }};
+
+        const auto action = static_cast<LocalAction>(action_id);
+        for (const auto &[key, handler] : kHandlers) {
+            if (key == action) {
+                (this->*handler)(args);
+                return;
+            }
+        }
+    }
+
+    void Tick(std::uint64_t)
+    {
+        if (monitoring_) {
+            SampleAndPublish();
+            Schedule();
+        }
+    }
+
+    void ThemeEvent(const PrismThemeEventV1 &event)
+    {
+        constexpr auto base_size = offsetof(PrismThemeEventV1, color_scheme);
+        if (event.status == 2) {
+            if (event.request_id == theme_request_) {
+                const auto detail = View(event.detail);
+                SetError(detail.empty() ? "Appearance change rejected" : detail);
+            }
+            return;
+        }
+
+        if (event.status > 1 || event.generation < theme_generation_) {
+            return;
+        }
+
+        theme_generation_ = event.generation;
+        selected_theme_ = std::string(View(event.id));
+        selected_scheme_ = event.struct_size >= base_size + sizeof(event.color_scheme)
+                               ? std::string(View(event.color_scheme))
+                               : std::string("dark");
+        theme_status_.clear();
+        PublishStatic();
+    }
+
+    void TaskComplete(const PrismTaskResultV1 &result)
+    {
+        if (!reset_request_ || result.request_id != reset_request_ ||
+            result.outcome > PRISM_TASK_FAILED_V1 ||
+            (result.outcome == PRISM_TASK_SUCCEEDED_V1 &&
+             result.choice_id != kResetMonitoringChoice)) {
+            return;
+        }
+
+        reset_request_ = 0;
+        if (result.outcome == PRISM_TASK_SUCCEEDED_V1) {
+            monitoring_ = true;
+            interval_ms_ = 1000;
+            sampler_.ResetCpu();
+            theme_status_.clear();
+            PublishStatic();
+            SampleAndPublish();
+            Schedule();
+        } else if (result.outcome == PRISM_TASK_FAILED_V1) {
+            SetError("Monitoring reset could not open. Please try again");
+        }
+    }
+
+    void OnServiceReply(const PrismServiceReplyV1 &reply)
+    {
+        services_.OnServiceReply(reply);
+    }
+
+    void OnServiceEvent(const PrismServiceEventV1 &event)
+    {
+        services_.OnServiceEvent(event);
+    }
+
+private:
+    using ActionHandler = void (SettingsModule::*)(std::span<const PrismValueV1>);
+
+    struct HostInfoReceiver {
+        SettingsModule *self{nullptr};
+
+        void operator()(prism::app::ServiceResult<prism::svc::SystemInfoReplyDto> res) const
+        {
+            if (!self || !res.Ok()) {
+                return;
+            }
+            self->host_summary_ = res.value.hostname + " · " + res.value.architecture + " · " +
+                                  std::to_string(res.value.cpu_cores) + " cores · " +
+                                  res.value.kernel_release;
+            self->PublishStatic();
+        }
+    };
+
+    void HandleSelectPage(std::span<const PrismValueV1> args)
+    {
+        SelectPagePayload payload{};
+        if (Contract::Decoder::DecodeSelectPage(args, payload)) {
+            page_ = payload.page;
+            PublishStatic();
+        }
+    }
+
+    void HandleRefresh(std::span<const PrismValueV1>)
+    {
+        SampleAndPublish();
+    }
+
+    void HandleToggleMonitoring(std::span<const PrismValueV1>)
+    {
+        monitoring_ = !monitoring_;
+        sampler_.ResetCpu();
+        PublishStatic();
+        if (monitoring_) {
+            SampleAndPublish();
+            Schedule();
+        }
+    }
+
+    void HandleResetMonitoring(std::span<const PrismValueV1>)
+    {
+        if (reset_request_) {
+            return;
+        }
+
+        if (!host_ ||
+            host_->struct_size <
+                offsetof(PrismHostApiV1, cancel_task) + sizeof(host_->cancel_task) ||
+            !host_->task_capabilities || !host_->request_task ||
+            !(host_->task_capabilities(host_->context) & PRISM_TASK_CAP_CONFIRMATION_V1)) {
+            SetError("Confirmation is unavailable in this session");
+            return;
         }
 
         const PrismTaskChoiceV1 choice{sizeof(choice),
@@ -91,33 +210,95 @@ struct Settings {
             &choice,
             1,
             nullptr};
-        reset_request = host->request_task(host->context, &request);
-        if (!reset_request) {
-            return Error("Unable to open confirmation. Please try again");
+        reset_request_ = host_->request_task(host_->context, &request);
+        if (!reset_request_) {
+            SetError("Unable to open confirmation. Please try again");
         }
-        return true;
     }
 
-    bool ResetMonitoring()
+    void HandleSetInterval(std::span<const PrismValueV1> args)
     {
-        monitoring = true;
-        sampler.ResetCpu();
-
-        if (!prism::app::Boolean(host, "monitoring_active", true) || !Interval(1000000000ULL) ||
-            !Metrics() || !Schedule()) {
-            return Error("Unable to restore monitoring. Please try again");
+        SetIntervalPayload payload{};
+        if (!Contract::Decoder::DecodeSetInterval(args, payload)) {
+            return;
         }
-        return Error();
+
+        interval_ms_ = static_cast<std::uint64_t>(payload.ms);
+        PublishStatic();
+        Schedule();
+
+        if (services_.Available()) {
+            persist_call_ = settings_svc_.Set("app.demo_settings.sampling_ms",
+                                              std::to_string(interval_ms_), {});
+        }
     }
 
-    bool Metrics()
+    void HandleSelectTheme(std::span<const PrismValueV1> args)
     {
-        const auto sample = sampler.Sample();
-        const auto cpu = sample.cpu_usage ? Fixed(*sample.cpu_usage * 100) + "%" : "—";
+        SelectThemePayload payload{};
+        if (!Contract::Decoder::DecodeSelectTheme(args, payload)) {
+            return;
+        }
+
+        theme_status_.clear();
+        theme_request_ = prism::app::SelectTheme(host_, payload.id);
+        if (!theme_request_) {
+            SetError("Theme unavailable");
+        }
+    }
+
+    void HandleSelectScheme(std::span<const PrismValueV1> args)
+    {
+        SelectSchemePayload payload{};
+        if (!Contract::Decoder::DecodeSelectScheme(args, payload)) {
+            return;
+        }
+
+        theme_status_.clear();
+        theme_request_ = prism::app::SelectColorScheme(host_, payload.scheme);
+        if (!theme_request_) {
+            SetError("Color scheme unavailable");
+        }
+    }
+
+    void HandleDismissError(std::span<const PrismValueV1>)
+    {
+        SetError({});
+    }
+
+    void SetError(std::string_view detail)
+    {
+        theme_status_ = std::string(detail);
+        PublishStatic();
+    }
+
+    void Schedule()
+    {
+        if (monitoring_) {
+            prism::app::Tick(host_, interval_ms_ * 1000000ULL);
+        }
+    }
+
+    void PublishStatic()
+    {
+        const auto batch = writer_.Batch();
+        writer_.SetPage(page_);
+        writer_.SetMonitoringActive(monitoring_);
+        writer_.SetSamplingMs(static_cast<double>(interval_ms_));
+        writer_.SetSelectedTheme(selected_theme_);
+        writer_.SetSelectedScheme(selected_scheme_);
+        writer_.SetThemeStatus(theme_status_);
+        writer_.SetHostSummary(host_summary_);
+    }
+
+    void SampleAndPublish()
+    {
+        const auto sample = sampler_.Sample();
+        const std::string cpu = sample.cpu_usage ? Fixed(*sample.cpu_usage * 100.0) + "%" : "—";
 
         std::string memory = "—";
         std::string gpu = "—";
-        double memory_usage{};
+        double memory_usage = 0.0;
         if (sample.memory) {
             memory_usage = static_cast<double>(sample.memory->used_kib) / sample.memory->total_kib;
             memory = Fixed(sample.memory->used_kib / 1048576.0, 1) + " / " +
@@ -125,198 +306,47 @@ struct Settings {
         }
 
         if (sample.gpu_busy) {
-            gpu = Fixed(*sample.gpu_busy * 100) + "%";
-        }
-        if (sample.gpu_frequency_hz) {
-            if (gpu == "—") {
-                gpu.clear();
-            } else {
-                gpu += " · ";
-            }
-            gpu += Fixed(*sample.gpu_frequency_hz / 1000000.0) + " MHz";
-        }
-        if (sample.gpu_temperature_c) {
-            if (gpu == "—") {
-                gpu.clear();
-            } else {
-                gpu += " · ";
-            }
-            gpu += Fixed(*sample.gpu_temperature_c) + "°C";
+            gpu = Fixed(*sample.gpu_busy * 100.0) + "%";
         }
 
-        return prism::app::Number(host, "cpu_usage", sample.cpu_usage.value_or(0)) &&
-               prism::app::Number(host, "memory_usage", memory_usage) &&
-               prism::app::Text(host, "cpu_usage_text", cpu) &&
-               prism::app::Text(host, "mem_usage_text", memory) &&
-               prism::app::Text(host, "gpu_usage_text", gpu);
+        if (sample.gpu_frequency_hz) {
+            gpu = (gpu == "—" ? std::string{} : gpu + " · ") +
+                  Fixed(*sample.gpu_frequency_hz / 1000000.0) + " MHz";
+        }
+
+        if (sample.gpu_temperature_c) {
+            gpu = (gpu == "—" ? std::string{} : gpu + " · ") + Fixed(*sample.gpu_temperature_c) +
+                  "°C";
+        }
+
+        const auto batch = writer_.Batch();
+        writer_.SetCpuUsage(sample.cpu_usage.value_or(0.0));
+        writer_.SetMemoryUsage(memory_usage);
+        writer_.SetCpuUsageText(cpu);
+        writer_.SetMemUsageText(memory);
+        writer_.SetGpuUsageText(gpu);
     }
+
+    const PrismHostApiV1 *host_{nullptr};
+    Contract::Writer writer_;
+    prism::app::ServiceClient services_;
+    prism::app::SettingsClient settings_svc_;
+    prism::app::SystemClient system_svc_;
+    prism::app::CallGuard info_call_;
+    prism::app::CallGuard persist_call_;
+    LinuxMetrics sampler_;
+    double page_{0.0};
+    std::uint64_t theme_request_{0};
+    std::uint64_t theme_generation_{0};
+    std::uint64_t interval_ms_{1000};
+    std::uint64_t reset_request_{0};
+    bool monitoring_{true};
+    std::string selected_theme_{"glass"};
+    std::string selected_scheme_{"dark"};
+    std::string theme_status_;
+    std::string host_summary_{"Prism Desktop · Linux"};
 };
 
-void *Create(const PrismAppInitV1 *init) noexcept
-{
-    if (!prism::app::ValidHost(init)) {
-        return nullptr;
-    }
+} // namespace prism::settings
 
-    Settings *settings = nullptr;
-    try {
-        settings = new Settings{init->host};
-        if (settings->Selection({}) && settings->SchemeSelection({}) && settings->Page(0) &&
-            settings->Error() && settings->Interval(settings->interval_ns) &&
-            prism::app::Boolean(init->host, "monitoring_active", true) && settings->Metrics() &&
-            settings->Schedule()) {
-            settings->theme_request = prism::app::SelectTheme(init->host, {});
-            if (!settings->theme_request) {
-                settings->Error("Theme unavailable");
-            }
-            if (prism::app::Ready(init->host)) {
-                return settings;
-            }
-        }
-    } catch (...) {
-    }
-
-    delete settings;
-    return nullptr;
-}
-
-void Destroy(void *instance) noexcept
-{
-    delete static_cast<Settings *>(instance);
-}
-
-void Action(void *instance, PrismStringViewV1 value) noexcept
-{
-    try {
-        auto &settings = *static_cast<Settings *>(instance);
-        const auto action = View(value);
-
-        if (action == "error:dismiss") {
-            settings.Error();
-        } else if (action == "sys:refresh") {
-            settings.Metrics(); // A manual sample does not move the periodic deadline.
-        } else if (action == "monitor:reset") {
-            settings.RequestMonitoringReset();
-        } else if (action == "page:performance") {
-            settings.Page(0);
-        } else if (action == "page:appearance") {
-            settings.Page(1);
-        } else if (action == "page:system") {
-            settings.Page(3);
-        } else if (action == "monitor:toggle") {
-            settings.monitoring = !settings.monitoring;
-            prism::app::Boolean(settings.host, "monitoring_active", settings.monitoring);
-            settings.sampler.ResetCpu();
-            if (settings.monitoring) {
-                settings.Metrics();
-                settings.Schedule();
-            }
-            // One previously scheduled callback may arrive while paused; Tick
-            // consumes it without file/ioctl reads or scheduling another tick.
-        } else if (action == "sampling:500" || action == "sampling:1000" ||
-                   action == "sampling:2000") {
-            const auto interval = action == "sampling:500"    ? 500000000ULL
-                                  : action == "sampling:1000" ? 1000000000ULL
-                                                              : 2000000000ULL;
-            settings.Interval(interval);
-            settings.Schedule();
-        } else if (action == "theme:glass" || action == "theme:translucent" ||
-                   action == "theme:transparent" || action == "theme:square") {
-            settings.Error();
-            settings.theme_request = prism::app::SelectTheme(settings.host, action.substr(6));
-            if (!settings.theme_request) {
-                settings.Error("Theme unavailable");
-            }
-        } else if (action == "appearance:light" || action == "appearance:dark") {
-            settings.Error();
-            settings.theme_request =
-                prism::app::SelectColorScheme(settings.host, action.substr(11));
-            if (!settings.theme_request) {
-                settings.Error("Color scheme unavailable");
-            }
-        }
-    } catch (...) {
-    }
-}
-
-void Tick(void *instance, std::uint64_t) noexcept
-{
-    try {
-        auto &settings = *static_cast<Settings *>(instance);
-        if (settings.monitoring) {
-            settings.Metrics();
-            settings.Schedule();
-        }
-    } catch (...) {
-    }
-}
-
-void ThemeEvent(void *instance, const PrismThemeEventV1 *event) noexcept
-{
-    try {
-        constexpr auto base_size = offsetof(PrismThemeEventV1, color_scheme);
-        if (!event || event->struct_size < base_size) {
-            return;
-        }
-
-        auto &settings = *static_cast<Settings *>(instance);
-        if (event->status == 2) {
-            if (event->request_id == settings.theme_request) {
-                settings.Error(View(event->detail).empty() ? "Appearance change rejected"
-                                                           : View(event->detail));
-            }
-            return;
-        }
-        if (event->status > 1 || event->generation < settings.theme_generation) {
-            return;
-        }
-
-        settings.theme_generation = event->generation;
-        settings.Selection(View(event->id));
-        const auto scheme = event->struct_size >= base_size + sizeof(event->color_scheme)
-                                ? View(event->color_scheme)
-                                : "dark";
-        // Selection is confirmed by the platform event, never guessed on click.
-        settings.SchemeSelection(scheme);
-        settings.Error();
-    } catch (...) {
-    }
-}
-
-void TaskCompleted(void *instance, const PrismTaskResultV1 *result) noexcept
-{
-    try {
-        constexpr auto confirmation_size =
-            offsetof(PrismTaskResultV1, diagnostic) + sizeof(PrismTaskResultV1::diagnostic);
-        if (!instance || !result || result->struct_size < confirmation_size) {
-            return;
-        }
-        auto &settings = *static_cast<Settings *>(instance);
-        if (!settings.reset_request || result->request_id != settings.reset_request ||
-            result->outcome > PRISM_TASK_FAILED_V1 ||
-            (result->outcome == PRISM_TASK_SUCCEEDED_V1 &&
-             result->choice_id != kResetMonitoringChoice)) {
-            return;
-        }
-
-        settings.reset_request = 0;
-        if (result->outcome == PRISM_TASK_SUCCEEDED_V1) {
-            settings.ResetMonitoring();
-        } else if (result->outcome == PRISM_TASK_FAILED_V1) {
-            settings.Error("Monitoring reset could not open. Please try again");
-        }
-        // Cancel keeps monitoring and its existing one-shot sampling schedule.
-    } catch (...) {
-    }
-}
-
-const PrismAppModuleV1 api{sizeof(api), PRISM_APP_ABI_V1, Create,  Destroy,    Action,
-                           Tick,        nullptr,          nullptr, ThemeEvent, nullptr,
-                           nullptr,     nullptr,          nullptr, nullptr,    nullptr,
-                           nullptr,     TaskCompleted};
-} // namespace
-
-extern "C" PRISM_APP_EXPORT const PrismAppModuleV1 *prism_app_module_v1()
-{
-    return &api;
-}
+PRISM_REGISTER_MODULE(prism::settings::SettingsModule, prism::settings::Contract)

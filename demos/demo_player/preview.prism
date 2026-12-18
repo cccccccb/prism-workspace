@@ -1,16 +1,10 @@
-import resource "res://App.demo_player/cover_1.png" as Asset1;
-import Prism.Controls as U;
-import Prism.Core as C;
-
-export document Default {
-U.Card(padding: "@window_padding", material: "window", clip: true) {
-    U.VStack(spacing: 10, justify: "center", align: "center") {
-        U.Card(width: 80, height: 80, justify: "center", align: "center", material: "album", cornerRadius: 16, clip: true) {
-            U.Image(Asset1, width: 80, height: 80, fit: "cover", clip: true, cornerRadius: 16)
+app PrismPlayerPreview {
+    layout {
+        Card(material: "window", padding: @window_padding, align: .center, justify: .center) {
+            VStack(spacing: 8, align: .center) {
+                Icon(.music, width: 32, height: 32, foreground: @accent)
+                Text("Loading Media Player…", font: 14, foreground: @mutedText)
+            }
         }
-        U.Text("Prism Music Studio", height: 22, font: "@font_title", foreground: "@text")
-        U.Text("Preparing catalogue", height: 14, font: "@font_caption", foreground: "@mutedText")
     }
-}
-
 }

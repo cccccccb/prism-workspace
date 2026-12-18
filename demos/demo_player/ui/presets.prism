@@ -1,0 +1,27 @@
+pub preset TransportBtn {
+    width: 36
+    height: 36
+    cornerRadius: 18
+    background: @controlTint
+    align: .center
+    justify: .center
+
+    on hovered { background: @hover }
+    on pressed { background: @accentSoft, scale: 0.94 }
+
+    motion (background, scale): "control.feedback"
+    focusRing { cornerRadius: 18, borderWidth: 1.5, borderColor: @accent }
+}
+
+pub preset TrackRow {
+    height: 44
+    paddingX: 12
+    cornerRadius: 8
+    background: @none
+    align: .center
+
+    on hovered { background: @hover }
+    on pressed { background: @accentSoft }
+
+    motion (background): "control.feedback"
+}

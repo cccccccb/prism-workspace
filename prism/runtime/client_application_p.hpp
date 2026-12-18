@@ -98,6 +98,9 @@ struct ClientApplication::Impl {
 
     bool InstallScene(runtime::UiLoadId load, const runtime::PreparedComponent &prepared,
                       runtime::LoadDiagnostic *diagnostic);
+    bool InstallBlueprint(runtime::UiLoadId load, runtime::Blueprint blueprint,
+                          std::string *diagnostic);
+    void LinkBlueprintImages(runtime::Blueprint &node, std::set<std::uint64_t> &images);
     void ReleaseUnusedImages(const std::set<std::uint64_t> &keep);
     void ClearPreloadedImages();
     void DiscardInstall(runtime::UiInstallState state);

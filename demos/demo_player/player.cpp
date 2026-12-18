@@ -1,280 +1,315 @@
 #include "player.hpp"
+
 #include "prism/app/module_support.hpp"
-#include <exception>
+
 #include <nlohmann/json.hpp>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
 #include <utility>
+#include <vector>
 
 namespace prism::music {
-Player::Player(const PrismHostApiV1 *host, std::string assets_root)
-    : host_(host), assets_root_(std::move(assets_root))
+
+namespace {
+
+constexpr std::uint64_t kCatalogReserveBytes = 1024ULL * 1024ULL;
+constexpr std::uint64_t kCatalogMaxResultBytes = 512ULL * 1024ULL;
+constexpr std::uint64_t kPlaybackTickNs = 250000000ULL; // 4 Hz UI progress updates
+
+} // namespace
+
+Player::Player(const PrismHostApiV1 *host, std::string_view assets_root)
+    : host_(host), assets_root_(assets_root), writer_(host), services_(host), audio_svc_(services_),
+      media_svc_(services_)
 {
+    LoadCatalogue();
+    Publish();
+    ScheduleTick();
 }
 
-bool Player::Text(std::string_view key, std::string_view text)
+void Player::OnTypedAction(std::uint32_t action_id, std::span<const PrismValueV1> args)
 {
-    return prism::app::Text(host_, key, text);
-}
+    using prism::player::LocalAction;
+    static constexpr std::array<std::pair<LocalAction, ActionHandler>, 11> kHandlers = {{
+        {LocalAction::TogglePlay, &Player::HandleTogglePlay},
+        {LocalAction::PrevTrack, &Player::HandlePrevTrack},
+        {LocalAction::NextTrack, &Player::HandleNextTrack},
+        {LocalAction::ToggleRepeat, &Player::HandleToggleRepeat},
+        {LocalAction::ToggleFavorite, &Player::HandleToggleFavorite},
+        {LocalAction::ToggleLibrary, &Player::HandleToggleLibrary},
+        {LocalAction::ToggleVideoMode, &Player::HandleToggleVideoMode},
+        {LocalAction::PreviewSeek, &Player::HandlePreviewSeek},
+        {LocalAction::CommitSeek, &Player::HandleCommitSeek},
+        {LocalAction::SetVolume, &Player::HandleSetVolume},
+        {LocalAction::SelectTrack, &Player::HandleSelectTrack},
+    }};
 
-bool Player::Boolean(std::string_view key, bool value)
-{
-    return prism::app::Boolean(host_, key, value);
-}
-
-bool Player::Number(std::string_view key, double value)
-{
-    return prism::app::Number(host_, key, value);
-}
-
-std::string Player::Time(std::uint32_t seconds)
-{
-    const auto remainder = seconds % 60;
-    return std::to_string(seconds / 60) + ":" + (remainder < 10 ? "0" : "") +
-           std::to_string(remainder);
-}
-
-bool Player::Progress()
-{
-    const auto duration =
-        catalogue_.tracks.empty() ? 0 : catalogue_.tracks[track_].duration_seconds;
-    return Text("playback_elapsed", Time(static_cast<std::uint32_t>(progress_ * duration))) &&
-           Text("playback_duration", Time(duration)) &&
-           Number("playback_progress", catalogue_.tracks.empty() ? 0 : progress_);
-}
-
-bool Player::PublishTrack()
-{
-    const bool is1 = track_ == 0;
-    const bool is2 = track_ == 1;
-    const bool is3 = track_ == 2;
-    Boolean("track_1_active", is1);
-    Boolean("track_2_active", is2);
-    Boolean("track_3_active", is3);
-    Number("volume_level", volume_);
-    Text("volume_icon", volume_ > 0.05 ? "volume" : "close");
-    Boolean("repeat_active", repeat_);
-    Boolean("repeat_inactive", !repeat_);
-    if (catalogue_.tracks.empty()) {
-        Boolean("favorite_active", false);
-        Boolean("favorite_inactive", true);
-        return Text("track_title", "Preparing library") && Text("track_artist", "") && Progress();
-    }
-    const auto &track = catalogue_.tracks[track_];
-    Boolean("favorite_active", track.favorite);
-    Boolean("favorite_inactive", !track.favorite);
-    return Text("track_title", track.title) && Text("track_artist", track.artist) && Progress();
-}
-
-bool Player::PublishRows()
-{
-    row_count_ = 0;
-    for (std::size_t index = 0; index < catalogue_.tracks.size(); ++index) {
-        if (!favorites_ || catalogue_.tracks[index].favorite) {
-            rows_[row_count_++] = index;
-        }
-    }
-    Boolean("library_empty", row_count_ == 0);
-    Text("library_heading", favorites_ ? "Favorites" : "Library");
-    Text("library_count", std::to_string(row_count_) + (row_count_ == 1 ? " track" : " tracks"));
-    if (catalogue_valid_) {
-        Text("catalog_status",
-             row_count_ == 0 ? (favorites_ ? "No favorites yet" : "No tracks") : "Library ready");
-    }
-    for (std::size_t row = 0; row < MaxTracks; ++row) {
-        const auto suffix = std::to_string(row + 1);
-        const bool exists = row < row_count_;
-        const Track *track = exists ? &catalogue_.tracks[rows_[row]] : nullptr;
-        Boolean("library_selected_" + suffix, exists && rows_[row] == track_);
-        for (std::size_t cover = 0; cover < MaxTracks; ++cover) {
-            Boolean("library_cover_" + suffix + "_" + std::to_string(cover + 1),
-                    exists && rows_[row] == cover);
-        }
-        if (!Boolean("library_row_" + suffix, exists) ||
-            !Text("library_title_" + suffix, track ? track->title : "") ||
-            !Text("library_artist_" + suffix, track ? track->artist : "") ||
-            !Text("library_duration_" + suffix, track ? Time(track->duration_seconds) : "")) {
-            return false;
-        }
-    }
-    return true;
-}
-
-bool Player::PublishPage()
-{
-    return Boolean("all_library_selected", library_ && !favorites_) &&
-           Boolean("favorites_selected", library_ && favorites_) &&
-           Boolean("artwork_visible", !library_) && Boolean("library_visible", library_) &&
-           Boolean("metadata_visible", !library_) &&
-           Number("transport_height", library_ ? 60 : 104) && PublishRows();
-}
-
-bool Player::Error(std::string_view message)
-{
-    pending_ = false;
-    playing_ = false;
-    catalogue_valid_ = false;
-    return Boolean("catalog_pending", false) && Boolean("catalog_error", true) &&
-           Boolean("catalog_ready", false) && Text("playback_icon", "play") &&
-           Text("catalog_status", "Library error: " + std::string(message));
-}
-
-bool Player::Load()
-{
-    if (pending_) {
-        return true;
-    }
-    const auto request = nlohmann::json(CatalogueRequest{assets_root_}).dump();
-    PrismWorkRequestV1 job{};
-    job.struct_size = sizeof(job);
-    job.task_id = CatalogueTaskId;
-    job.priority = PRISM_WORK_CRITICAL_V1;
-    job.reserve_bytes = 1024 * 1024;
-    job.max_result_bytes = 16 * 1024;
-    job.input = {reinterpret_cast<const std::uint8_t *>(request.data()), request.size()};
-    job.work = PrepareCatalogue;
-    const auto submitted = host_->submit_work(host_->context, &job);
-    if (submitted != PRISM_WORK_ACCEPTED_V1) {
-        return Error(submitted == PRISM_WORK_BUSY_V1 ? "Preparation queue is busy; retry"
-                                                     : "Cannot queue catalogue preparation");
-    }
-
-    pending_ = true;
-    playing_ = false;
-    return Boolean("catalog_pending", true) && Boolean("catalog_error", false) &&
-           Boolean("catalog_ready", false) && Text("catalog_status", "Loading library") &&
-           Text("playback_icon", "play");
-}
-
-bool Player::Initialize()
-{
-    return PublishPage() && PublishTrack() && Load();
-}
-
-void Player::Completed(const PrismWorkCompletionV1 &completion)
-{
-    if (completion.task_id != CatalogueTaskId || !pending_) {
-        return;
-    }
-    pending_ = false;
-    if (completion.status != PRISM_WORK_SUCCEEDED_V1) {
-        Error(completion.status == PRISM_WORK_CANCELLED_V1 ? "Preparation cancelled; retry"
-                                                           : "Preparation failed; retry");
-        return;
-    }
-    if (!completion.result.data && completion.result.size) {
-        Error("Invalid catalogue result");
-        return;
-    }
-
-    const std::string_view bytes(reinterpret_cast<const char *>(completion.result.data),
-                                 completion.result.size);
-    CatalogueResult result;
-    try {
-        result = DecodeCatalogueResult(bytes);
-    } catch (const std::exception &) {
-        Error("Invalid catalogue result");
-        return;
-    }
-    if (!result.ok) {
-        Error(result.error);
-        return;
-    }
-    catalogue_ = std::move(result.catalogue);
-    catalogue_valid_ = true;
-    track_ = 0;
-    progress_ = 0.42;
-    if (!PublishTrack() || !PublishPage() || !Boolean("catalog_pending", false) ||
-        !Boolean("catalog_error", false) || !Boolean("catalog_ready", true) ||
-        !Text("catalog_status", "Library ready") || !Text("playback_icon", "play")) {
-        Error("Cannot apply catalogue bindings");
-        return;
-    }
-    if (!ready_) {
-        if (!prism::app::Ready(host_)) {
-            Error("Host rejected catalogue readiness");
+    const auto action = static_cast<LocalAction>(action_id);
+    for (const auto &[key, handler] : kHandlers) {
+        if (key == action) {
+            (this->*handler)(args);
             return;
         }
-        ready_ = true;
     }
 }
 
-bool Player::Schedule()
+void Player::Tick(std::uint64_t)
 {
-    return prism::app::Tick(host_, 500000000ULL);
-}
-
-void Player::Select(std::size_t index)
-{
-    track_ = index;
-    progress_ = 0;
-    PublishTrack();
-    PublishRows();
-}
-
-void Player::Action(std::string_view action)
-{
-    if (action == "player:retry") {
-        Load();
-    } else if (action == "nav:now_playing") {
-        library_ = false;
-        favorites_ = false;
-        PublishPage();
-    } else if (action == "nav:library" || action == "nav:favorites") {
-        library_ = true;
-        favorites_ = action == "nav:favorites";
-        PublishPage();
-    } else if (action == "player:favorite") {
-        if (catalogue_valid_ && track_ < catalogue_.tracks.size()) {
-            catalogue_.tracks[track_].favorite = !catalogue_.tracks[track_].favorite;
-            PublishTrack();
-            PublishRows();
+    if (playing_ && catalogue_valid_ && !catalogue_.tracks.empty()) {
+        const auto duration =
+            std::max<std::uint32_t>(1, catalogue_.tracks[track_].duration_seconds);
+        progress_ += 0.25 / static_cast<double>(duration);
+        if (progress_ >= 1.0) {
+            if (repeat_) {
+                progress_ = 0.0;
+            } else {
+                track_ = (track_ + 1) % catalogue_.tracks.size();
+                progress_ = 0.0;
+            }
         }
-    } else if (action == "player:repeat") {
-        repeat_ = !repeat_;
-        Boolean("repeat_active", repeat_);
-        Boolean("repeat_inactive", !repeat_);
-    } else if (action == "player:volume_toggle") {
-        volume_ = volume_ > 0.05 ? 0.0 : 0.8;
-        Number("volume_level", volume_);
-        Text("volume_icon", volume_ > 0.05 ? "volume" : "close");
-    } else if (pending_ || !catalogue_valid_) {
-        return;
-    } else if (action == "player:toggle") {
-        playing_ = !playing_;
-        Text("playback_icon", playing_ ? "pause" : "play");
-        if (playing_) {
-            Schedule();
-        }
-    } else if (action == "player:next" || action == "player:previous") {
-        const auto count = catalogue_.tracks.size();
-        Select((track_ + (action == "player:next" ? 1 : count - 1)) % count);
-    } else if (action == "library:track:1" || action == "library:track:2" ||
-               action == "library:track:3") {
-        const auto row = static_cast<std::size_t>(action.back() - '1');
-        if (row < row_count_) {
-            Select(rows_[row]);
-        }
+        Publish();
     }
+
+    ScheduleTick();
 }
 
-void Player::Tick()
+void Player::Complete(const PrismWorkCompletionV1 &completion)
 {
-    if (!playing_ || pending_ || !catalogue_valid_) {
+    if (completion.task_id != CatalogueTaskId) {
         return;
     }
-    // This demo advances UI progress; it does not decode or output audio.
-    if (progress_ + 0.02 > 1.0) {
-        if (repeat_) {
-            progress_ = 0;
+
+    pending_ = false;
+    if (completion.status == PRISM_WORK_SUCCEEDED_V1 && completion.result.data &&
+        completion.result.size > 0) {
+        const std::string_view bytes(reinterpret_cast<const char *>(completion.result.data),
+                                     completion.result.size);
+        const auto decoded = DecodeCatalogueResult(bytes);
+        if (decoded.ok && !decoded.catalogue.tracks.empty()) {
+            catalogue_ = decoded.catalogue;
+            catalogue_valid_ = true;
+            track_ = 0;
+            status_.clear();
         } else {
-            const auto count = catalogue_.tracks.size();
-            track_ = (track_ + 1) % count;
-            progress_ = 0;
-            PublishTrack();
+            status_ = decoded.error.empty() ? "Invalid catalog" : decoded.error;
         }
-    } else {
-        progress_ += 0.02;
     }
-    Progress();
-    Schedule();
+
+    Publish();
 }
+
+void Player::OnServiceReply(const PrismServiceReplyV1 &reply)
+{
+    services_.OnServiceReply(reply);
+}
+
+void Player::OnServiceEvent(const PrismServiceEventV1 &event)
+{
+    services_.OnServiceEvent(event);
+}
+
+void Player::HandleTogglePlay(std::span<const PrismValueV1>)
+{
+    playing_ = !playing_;
+    Publish();
+}
+
+void Player::HandlePrevTrack(std::span<const PrismValueV1>)
+{
+    if (!catalogue_valid_ || catalogue_.tracks.empty()) {
+        return;
+    }
+
+    track_ = (track_ + catalogue_.tracks.size() - 1) % catalogue_.tracks.size();
+    progress_ = 0.0;
+    Publish();
+}
+
+void Player::HandleNextTrack(std::span<const PrismValueV1>)
+{
+    if (!catalogue_valid_ || catalogue_.tracks.empty()) {
+        return;
+    }
+
+    track_ = (track_ + 1) % catalogue_.tracks.size();
+    progress_ = 0.0;
+    Publish();
+}
+
+void Player::HandleToggleRepeat(std::span<const PrismValueV1>)
+{
+    repeat_ = !repeat_;
+    Publish();
+}
+
+void Player::HandleToggleFavorite(std::span<const PrismValueV1>)
+{
+    if (!catalogue_valid_ || track_ >= catalogue_.tracks.size()) {
+        return;
+    }
+
+    catalogue_.tracks[track_].favorite = !catalogue_.tracks[track_].favorite;
+    Publish();
+}
+
+void Player::HandleToggleLibrary(std::span<const PrismValueV1>)
+{
+    library_ = !library_;
+    if (library_) {
+        video_mode_ = false;
+    }
+    Publish();
+}
+
+void Player::HandleToggleVideoMode(std::span<const PrismValueV1>)
+{
+    video_mode_ = !video_mode_;
+    if (video_mode_) {
+        library_ = false;
+        if (services_.Available()) {
+            media_call_ = media_svc_.Open({"prism://demo/sample", false, true}, {});
+        }
+    }
+    Publish();
+}
+
+void Player::HandlePreviewSeek(std::span<const PrismValueV1> args)
+{
+    prism::player::PreviewSeekPayload payload{};
+    if (!prism::player::Contract::Decoder::DecodePreviewSeek(args, payload)) {
+        return;
+    }
+
+    progress_ = std::clamp(payload.pos, 0.0, 1.0);
+    Publish();
+}
+
+void Player::HandleCommitSeek(std::span<const PrismValueV1> args)
+{
+    prism::player::CommitSeekPayload payload{};
+    if (!prism::player::Contract::Decoder::DecodeCommitSeek(args, payload)) {
+        return;
+    }
+
+    progress_ = std::clamp(payload.pos, 0.0, 1.0);
+    Publish();
+}
+
+void Player::HandleSetVolume(std::span<const PrismValueV1> args)
+{
+    prism::player::SetVolumePayload payload{};
+    if (!prism::player::Contract::Decoder::DecodeSetVolume(args, payload)) {
+        return;
+    }
+
+    volume_ = std::clamp(payload.vol, 0.0, 1.0);
+    if (services_.Available()) {
+        audio_call_ = audio_svc_.SetVolume(volume_, {});
+    }
+    Publish();
+}
+
+void Player::HandleSelectTrack(std::span<const PrismValueV1> args)
+{
+    prism::player::SelectTrackPayload payload{};
+    if (!prism::player::Contract::Decoder::DecodeSelectTrack(args, payload)) {
+        return;
+    }
+
+    const auto idx = static_cast<std::size_t>(payload.id);
+    if (catalogue_valid_ && idx < catalogue_.tracks.size()) {
+        track_ = idx;
+        progress_ = 0.0;
+        playing_ = true;
+        library_ = false;
+        Publish();
+    }
+}
+
+bool Player::LoadCatalogue()
+{
+    if (!host_ || !host_->submit_work || assets_root_.empty()) {
+        return false;
+    }
+
+    const std::string request_json = nlohmann::json(CatalogueRequest{assets_root_}).dump();
+
+    PrismWorkRequestV1 req{};
+    req.struct_size = sizeof(req);
+    req.task_id = CatalogueTaskId;
+    req.priority = PRISM_WORK_CRITICAL_V1;
+    req.reserve_bytes = kCatalogReserveBytes;
+    req.max_result_bytes = kCatalogMaxResultBytes;
+    req.input = {reinterpret_cast<const std::uint8_t *>(request_json.data()), request_json.size()};
+    req.work = &PrepareCatalogue;
+
+    pending_ = (host_->submit_work(host_->context, &req) == PRISM_WORK_ACCEPTED_V1);
+    return pending_;
+}
+
+void Player::ScheduleTick()
+{
+    prism::app::Tick(host_, kPlaybackTickNs);
+}
+
+std::string Player::FormatTime(std::uint32_t seconds)
+{
+    const std::uint32_t mins = seconds / 60;
+    const std::uint32_t secs = seconds % 60;
+    return std::to_string(mins) + ":" + (secs < 10 ? "0" : "") + std::to_string(secs);
+}
+
+void Player::Publish()
+{
+    std::string title = "Prism Media";
+    std::string artist = pending_ ? "Loading library…" : "Ready";
+    std::string cover = "cover_1.png";
+    std::uint32_t duration_sec = 210;
+    bool fav = false;
+
+    std::vector<std::string> owned_durations;
+    std::vector<prism::player::TrackItem> items;
+
+    if (catalogue_valid_ && !catalogue_.tracks.empty()) {
+        const auto &cur = catalogue_.tracks[track_];
+        title = cur.title;
+        artist = cur.artist;
+        cover = "cover_" + std::to_string((track_ % 3) + 1) + ".png";
+        duration_sec = cur.duration_seconds;
+        fav = cur.favorite;
+
+        owned_durations.reserve(catalogue_.tracks.size());
+        items.reserve(catalogue_.tracks.size());
+        for (std::size_t i = 0; i < catalogue_.tracks.size(); ++i) {
+            const auto &t = catalogue_.tracks[i];
+            owned_durations.push_back(FormatTime(t.duration_seconds));
+            items.push_back({static_cast<double>(i), t.title, t.artist, owned_durations.back(),
+                             i == track_, t.favorite});
+        }
+    }
+
+    const auto elapsed_sec =
+        static_cast<std::uint32_t>(std::round(progress_ * static_cast<double>(duration_sec)));
+    const std::string elapsed = FormatTime(elapsed_sec);
+    const std::string total = FormatTime(duration_sec);
+
+    const auto batch = writer_.Batch();
+    writer_.SetVideoMode(video_mode_);
+    writer_.SetTitle(title);
+    writer_.SetArtist(artist);
+    writer_.SetCoverUri(cover);
+    writer_.SetElapsedText(elapsed);
+    writer_.SetDurationText(total);
+    writer_.SetProgress(progress_);
+    writer_.SetVolume(volume_);
+    writer_.SetPlaying(playing_);
+    writer_.SetRepeatOn(repeat_);
+    writer_.SetFavorite(fav);
+    writer_.SetShowLibrary(library_);
+    writer_.SetStatus(status_);
+    writer_.SetTracks(items);
+}
+
 } // namespace prism::music

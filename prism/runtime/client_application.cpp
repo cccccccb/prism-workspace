@@ -114,6 +114,64 @@ bool ClientApplication::ReplaceUiPrepared(runtime::UiLoadId load,
     return true;
 }
 
+bool ClientApplication::OpenBlueprint(runtime::UiLoadId load, runtime::Blueprint blueprint,
+                                      std::string *diagnostic)
+{
+    auto &app = *impl_;
+    if (app.opened_once || app.closed || app.failed || !app.shaper.Ready() ||
+        !app.commands.Ready() || app.config.app_id.empty()) {
+        if (diagnostic) {
+            *diagnostic = "Frontend cannot open a new window";
+        }
+        return false;
+    }
+
+    if (!app.InstallBlueprint(load, std::move(blueprint), diagnostic)) {
+        return false;
+    }
+
+    runtime::LoadDiagnostic load_diag;
+    if (!app.OpenWindow(&load_diag, {})) {
+        if (app.scene) {
+            AddSceneStats(app.render_stats, app.scene->GetRenderStats());
+        }
+        app.CloseRenderWorker();
+        app.ui_metrics = {};
+        app.ui_configure_count = 0;
+        app.scene.reset();
+        app.installed_ui = {};
+        if (diagnostic) {
+            *diagnostic = load_diag.message;
+        }
+        return false;
+    }
+
+    app.opened_once = true;
+    app.PublishFramePacket();
+    app.DeliverInteractionEvents();
+    return true;
+}
+
+bool ClientApplication::ReplaceBlueprint(runtime::UiLoadId load, runtime::Blueprint blueprint,
+                                         std::string *diagnostic)
+{
+    auto &app = *impl_;
+    if (!app.opened_once || !app.scene) {
+        if (diagnostic) {
+            *diagnostic = "UI replacement requires an open frontend";
+        }
+        return false;
+    }
+
+    if (!app.InstallBlueprint(load, std::move(blueprint), diagnostic)) {
+        return false;
+    }
+
+    app.PublishFramePacket();
+    app.DeliverInteractionEvents();
+    return true;
+}
+
 bool ClientApplication::OpenPrepared(runtime::UiLoadId load,
                                      const runtime::PreparedComponent &prepared,
                                      runtime::LoadDiagnostic *diagnostic)

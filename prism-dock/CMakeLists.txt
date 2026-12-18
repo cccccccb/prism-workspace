@@ -1,1 +1,9 @@
-prism_app_package(prism_dock_module prism_dock src/module.cpp ui/dock.prism dock)
+prism_add_lumen_app(
+    TARGET prism_dock_module
+    APP_ID prism_dock
+    MODULE_NAME dock
+    ENTRY_PRISM ui/dock.prism
+    CONTRACT_NAMESPACE prism::dock
+    CONTRACT_HEADER dock_contract.hpp
+    SOURCES src/module.cpp
+)

@@ -1,0 +1,156 @@
+use ./ui/presets { TransportBtn, TrackRow }
+
+pub struct TrackItem {
+    id: number
+    title: string
+    artist: string
+    duration: string
+    active: bool
+    favorite: bool
+}
+
+app PrismPlayer {
+    state {
+        stream_id: string = ""
+        video_mode: bool = false
+        title: string = "Prism Media"
+        artist: string = "Ready"
+        cover_uri: string = "cover_1.png"
+        elapsed_text: string = "0:00"
+        duration_text: string = "3:30"
+        progress: number = 0.0
+        volume: number = 0.8
+        playing: bool = false
+        repeat_on: bool = false
+        favorite: bool = false
+        show_library: bool = false
+        status: string = ""
+        tracks: list<TrackItem> = []
+    }
+
+    actions {
+        toggle_play()
+        prev_track()
+        next_track()
+        toggle_repeat()
+        toggle_favorite()
+        toggle_library()
+        toggle_video_mode()
+        preview_seek(pos: number)
+        commit_seek(pos: number)
+        set_volume(vol: number)
+        select_track(id: number)
+    }
+
+    layout {
+        Card(material: "window", padding: @window_padding, clip: true, a11y.role: .window,
+             a11y.label: "Media Player") {
+            VStack(spacing: 12) {
+                HStack(height: 36, align: .center, justify: .spaceBetween) {
+                    Text(state.title, font: 16, foreground: @text, flex: 1)
+                    HStack(spacing: 8) {
+                        InteractionTarget(action: actions.toggle_video_mode(),
+                                          a11y.label: "Toggle Video Surface") {
+                            Card(preset: TransportBtn) {
+                                Icon(.monitor, width: 16, height: 16, foreground: @text)
+                            }
+                        }
+                        InteractionTarget(action: actions.toggle_library(),
+                                          a11y.label: "Toggle Library") {
+                            Card(preset: TransportBtn) {
+                                Icon(.layers, width: 16, height: 16, foreground: @text)
+                            }
+                        }
+                    }
+                }
+
+                if (state.video_mode) {
+                    Card(flex: 1, cornerRadius: 12, clip: true, material: "card") {
+                        VideoSurface(stream: state.stream_id, fit: .contain, flex: 1)
+                    }
+                }
+
+                if (!state.video_mode && !state.show_library) {
+                    Card(flex: 1, padding: 16, cornerRadius: 12, material: "card",
+                         align: .center, justify: .center) {
+                        VStack(spacing: 10, align: .center) {
+                            Image(asset("cover_1.png"), width: 140, height: 140, fit: .cover)
+                            Text(state.title, font: 18, foreground: @text)
+                            Text(state.artist, font: 13, foreground: @mutedText)
+                        }
+                    }
+                }
+
+                if (!state.video_mode && state.show_library) {
+                    ScrollView(flex: 1) {
+                        VStack(spacing: 4) {
+                            for track in state.tracks key track.id {
+                                InteractionTarget(action: actions.select_track(track.id),
+                                                  a11y.role: .listitem, a11y.label: track.title,
+                                                  a11y.selected: track.active) {
+                                    HStack(preset: TrackRow, justify: .spaceBetween) {
+                                        VStack(spacing: 2, flex: 1) {
+                                            Text(track.title, font: 14, foreground: @text)
+                                            Text(track.artist, font: 11, foreground: @mutedText)
+                                        }
+                                        Text(track.duration, font: 12, foreground: @mutedText)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                VStack(spacing: 6) {
+                    Slider(value: state.progress, minimum: 0, maximum: 1,
+                           onChange: actions.preview_seek(),
+                           onCommit: actions.commit_seek(),
+                           height: 20, a11y.label: "Playback Progress")
+                    HStack(justify: .spaceBetween) {
+                        Text(state.elapsed_text, font: 11, foreground: @mutedText)
+                        Text(state.duration_text, font: 11, foreground: @mutedText)
+                    }
+                }
+
+                HStack(height: 44, align: .center, justify: .spaceBetween) {
+                    HStack(spacing: 8, align: .center) {
+                        InteractionTarget(action: actions.prev_track(), a11y.label: "Previous") {
+                            Card(preset: TransportBtn) {
+                                Icon(.previous, width: 16, height: 16, foreground: @text)
+                            }
+                        }
+                        InteractionTarget(action: actions.toggle_play(), a11y.label: "Play Pause") {
+                            Card(preset: TransportBtn) {
+                                Icon(state.playing ? .pause : .play, width: 18, height: 18,
+                                     foreground: @accent)
+                            }
+                        }
+                        InteractionTarget(action: actions.next_track(), a11y.label: "Next") {
+                            Card(preset: TransportBtn) {
+                                Icon(.next, width: 16, height: 16, foreground: @text)
+                            }
+                        }
+                        InteractionTarget(action: actions.toggle_repeat(), a11y.label: "Repeat") {
+                            Card(preset: TransportBtn) {
+                                Icon(.repeat, width: 16, height: 16, foreground: @mutedText)
+                            }
+                        }
+                        InteractionTarget(action: actions.toggle_favorite(),
+                                          a11y.label: "Favorite") {
+                            Card(preset: TransportBtn) {
+                                Icon(state.favorite ? .heart : .heart_outline, width: 16,
+                                     height: 16, foreground: @accent)
+                            }
+                        }
+                    }
+                    HStack(width: 140, spacing: 8, align: .center) {
+                        Icon(.volume, width: 16, height: 16, foreground: @mutedText)
+                        Slider(value: state.volume, minimum: 0, maximum: 1,
+                               onCommit: actions.set_volume(), height: 18, flex: 1,
+                               a11y.label: "Volume")
+                    }
+                }
+            }
+        }
+    }
+}

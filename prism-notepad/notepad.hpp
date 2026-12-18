@@ -1,8 +1,13 @@
 #pragma once
 #include "files.hpp"
+#include "notepad_contract.hpp"
+
+#include "prism/app/backend_sdk.hpp"
 #include "prism/contracts/app_close.h"
 #include "prism/contracts/app_feedback.h"
+
 #include <array>
+#include <span>
 
 namespace prism::notepad {
 struct Document {
@@ -20,6 +25,9 @@ struct Document {
 class Notepad {
 public:
     explicit Notepad(const PrismHostApiV1 *host);
+    void OnTypedAction(std::uint32_t action_id, std::span<const PrismValueV1> args);
+    void OnServiceReply(const PrismServiceReplyV1 &reply);
+    void OnServiceEvent(const PrismServiceEventV1 &event);
     void Action(std::string_view);
     void Edit(std::string_view, std::string_view);
     void Complete(const PrismWorkCompletionV1 &);
@@ -45,6 +53,17 @@ private:
 
     void New();
     void CloseDocument(std::size_t);
+    void HandleTypedNewDoc(std::span<const PrismValueV1>);
+    void HandleTypedOpenPanel(std::span<const PrismValueV1>);
+    void HandleTypedSave(std::span<const PrismValueV1>);
+    void HandleTypedSaveAs(std::span<const PrismValueV1>);
+    void HandleTypedToggleDocs(std::span<const PrismValueV1>);
+    void HandleTypedCancelDocs(std::span<const PrismValueV1>);
+    void HandleTypedPagePrev(std::span<const PrismValueV1>);
+    void HandleTypedPageNext(std::span<const PrismValueV1>);
+    void HandleTypedSelectDoc(std::span<const PrismValueV1>);
+    void HandleTypedCloseDoc(std::span<const PrismValueV1>);
+    void HandleTypedEditDoc(std::span<const PrismValueV1>);
     void Remove(std::size_t);
     void Select(std::size_t);
     bool RequestFile(bool save, std::string_view hint = {});
@@ -68,6 +87,8 @@ private:
     void ShowSavedFeedback() noexcept;
 
     const PrismHostApiV1 *host_;
+    Contract::Writer writer_;
+    prism::app::ServiceClient services_;
     std::array<Document, 8> documents_;
     std::array<bool, 8> discard_approved_{};
     std::array<std::string, 8> discard_snapshots_;

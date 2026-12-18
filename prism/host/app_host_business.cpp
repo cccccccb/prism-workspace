@@ -95,6 +95,11 @@ void AppHost::Impl::AdvanceCloseDecision()
 
 void AppHost::Impl::HandleControlValue(const runtime::ControlEdit &edit)
 {
+    if (lumen && lumen->HandleControlValue(edit, business.get(), package->manifest.width,
+                                           package->manifest.height)) {
+        return;
+    }
+
     if (business) {
         business->ControlValue(edit);
     }
@@ -106,6 +111,12 @@ void AppHost::Impl::HandleTextEdit(std::string_view action, std::string_view tex
         runtime::IsOwnerFeedbackReservedName(action)) {
         return;
     }
+
+    if (lumen && lumen->HandleTextEdit(action, text, business.get(), package->manifest.width,
+                                       package->manifest.height)) {
+        return;
+    }
+
     if (business) {
         business->TextEdit(action, text);
     }
@@ -113,8 +124,16 @@ void AppHost::Impl::HandleTextEdit(std::string_view action, std::string_view tex
 
 void AppHost::Impl::HandleAction(std::string_view action)
 {
-    if (!HandleOwnerTaskAction(action) && !runtime::IsOwnerFeedbackReservedName(action) &&
-        business) {
+    if (HandleOwnerTaskAction(action) || runtime::IsOwnerFeedbackReservedName(action)) {
+        return;
+    }
+
+    if (lumen && lumen->HandleAction(action, business.get(), package->manifest.width,
+                                     package->manifest.height)) {
+        return;
+    }
+
+    if (business) {
         business->Action(action);
     }
 }

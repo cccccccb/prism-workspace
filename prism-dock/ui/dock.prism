@@ -1,74 +1,127 @@
-import Prism.Controls as U;
-import Prism.Core as C;
+preset DockIndicator {
+    width: @dock_indicator_width
+    height: @indicator_height
+    cornerRadius: @indicator_radius
+    background: @indicator
 
-export document Default(music_feedback_icon: C.Icon = C.Icon.grid, music_feedback_visible: C.Boolean = false, music_visible: C.Boolean = false, running_visible: C.Boolean = false, settings_feedback_icon: C.Icon = C.Icon.grid, settings_feedback_visible: C.Boolean = false, settings_visible: C.Boolean = false) {
-U.Card(height: "@shell_bottom_height", padding: "@dock_bottom_inset") {
-    U.HStack(height: "@dock_height", anchor: "center", spacing: "@dock_group_spacing",
-           paddingX: "@dock_padding", paddingY: "@dock_padding_y", align: "center",
-           justify: "center", material: "panel") {
-        U.VStack(width: "@dock_icon_size", height: "@dock_slot_height", align: "center") {
-            U.Card(width: "@dock_icon_size", height: "@dock_icon_size", padding: "@dock_icon_padding",
-                 material: "dockTile", align: "center", justify: "center") {
-                U.Icon("grid", width: "@icon_size", height: "@icon_size", foreground: "@appCenter")
-            }
-        }
-        U.Separator(width: 1, height: "@dock_separator_height", background: "@divider")
-        U.HStack(width: "@dock_fixed_group_width", height: "@dock_slot_height",
-               spacing: "@dock_spacing", align: "center") {
-            U.VStack(width: "@dock_icon_size", height: "@dock_slot_height", align: "center") {
-                U.Card(width: "@dock_icon_size", height: "@dock_icon_size", justify: "end") {
-                    U.IconButton("music", "app:launch:music", width: "@dock_icon_size", height: "@dock_icon_size",
-                               padding: "@dock_icon_padding", material: "dockTile", foreground: "@musicAccent")
-                    U.Icon($music_feedback_icon, width: "@dock_feedback_size", height: "@dock_feedback_size",
-                         anchor: "right", visible: $music_feedback_visible, foreground: "@appCenter")
-                }
-            }
-            U.VStack(width: "@dock_icon_size", height: "@dock_slot_height", align: "center") {
-                U.Card(width: "@dock_icon_size", height: "@dock_icon_size", justify: "end") {
-                    U.IconButton("settings", "app:launch:settings", width: "@dock_icon_size", height: "@dock_icon_size",
-                               padding: "@dock_icon_padding", material: "dockTile", foreground: "@settingsAccent")
-                    U.Icon($settings_feedback_icon, width: "@dock_feedback_size", height: "@dock_feedback_size",
-                         anchor: "right", visible: $settings_feedback_visible, foreground: "@appCenter")
-                }
-            }
-        }
-        U.Separator(width: 1, height: "@dock_separator_height", visible: $running_visible, background: "@divider")
-        U.HStack(height: "@dock_slot_height", spacing: "@dock_spacing", align: "center",
-               justify: "center", visible: $running_visible) {
-            U.InteractionTarget(width: "@dock_icon_size", height: "@dock_slot_height",
-                              action: "app:launch:music", visible: $music_visible) {
-                U.VStack(spacing: "@dock_indicator_gap", align: "center") {
-                    U.Card(width: "@dock_icon_size", height: "@dock_icon_size", padding: "@dock_icon_padding",
-                         material: "dockTile", align: "center", justify: "center") {
-                        U.Icon("music", foreground: "@musicAccent")
+    on hovered      { scaleX: 1.15 }
+    on pressed      { scaleX: 0.90 }
+    on focusVisible { background: @accent }
+
+    motion (scaleX, background): "control.feedback"
+}
+
+app PrismDock {
+    state {
+        music_visible: bool = false
+        settings_visible: bool = false
+        notepad_visible: bool = false
+        running_visible: bool = false
+        music_feedback_icon: string = "refresh"
+        music_feedback_visible: bool = false
+        settings_feedback_icon: string = "refresh"
+        settings_feedback_visible: bool = false
+        notepad_feedback_icon: string = "refresh"
+        notepad_feedback_visible: bool = false
+    }
+
+    actions {
+        launch_app(app_id: string)
+    }
+
+    layout {
+        Card(height: @shell_bottom_height, padding: @dock_bottom_inset,
+             a11y.role: .toolbar, a11y.label: "Dock") {
+            HStack(height: @dock_height, anchor: .center, spacing: @dock_group_spacing,
+                   paddingX: @dock_padding, paddingY: @dock_padding_y, align: .center,
+                   justify: .center, material: "panel") {
+                VStack(width: @dock_icon_size, height: @dock_slot_height, align: .center) {
+                    Card(width: @dock_icon_size, height: @dock_icon_size,
+                         padding: @dock_icon_padding, material: "dockTile", align: .center,
+                         justify: .center) {
+                        Icon(.grid, width: @icon_size, height: @icon_size, foreground: @appCenter)
                     }
-                    U.Visual(width: "@dock_indicator_width", height: "@indicator_height",
-                           cornerRadius: "@indicator_radius", background: "@indicator")
-                        .state(when: "hovered", scope: "target", scaleX: 1.15)
-                        .state(when: "pressed", scope: "target", scaleX: 0.90)
-                        .state(when: "focusVisible", scope: "target", background: "@accent")
-                        .transition(property: "scaleX", durationMs: 140, easing: "easeOutCubic")
-                        .transition(property: "background", durationMs: 120, easing: "easeOutCubic")
                 }
-            }
-            U.InteractionTarget(width: "@dock_icon_size", height: "@dock_slot_height",
-                              action: "app:launch:settings", visible: $settings_visible) {
-                U.VStack(spacing: "@dock_indicator_gap", align: "center") {
-                    U.Card(width: "@dock_icon_size", height: "@dock_icon_size", padding: "@dock_icon_padding",
-                         material: "dockTile", align: "center", justify: "center") {
-                        U.Icon("settings", foreground: "@settingsAccent")
+                Separator(width: 1, height: @dock_separator_height, background: @divider)
+                HStack(height: @dock_slot_height, spacing: @dock_spacing, align: .center) {
+                    VStack(width: @dock_icon_size, height: @dock_slot_height, align: .center) {
+                        Card(width: @dock_icon_size, height: @dock_icon_size, justify: .end) {
+                            IconButton(.music, action: actions.launch_app("demo_player"),
+                                       width: @dock_icon_size, height: @dock_icon_size,
+                                       padding: @dock_icon_padding, material: "dockTile",
+                                       foreground: @musicAccent, a11y.label: "Music Player")
+                            Icon(state.music_feedback_icon, width: @dock_feedback_size,
+                                 height: @dock_feedback_size, anchor: .right,
+                                 visible: state.music_feedback_visible, foreground: @appCenter)
+                        }
                     }
-                    U.Visual(width: "@dock_indicator_width", height: "@indicator_height",
-                           cornerRadius: "@indicator_radius", background: "@indicator")
-                        .state(when: "hovered", scope: "target", scaleX: 1.15)
-                        .state(when: "pressed", scope: "target", scaleX: 0.90)
-                        .state(when: "focusVisible", scope: "target", background: "@accent")
-                        .transition(property: "scaleX", durationMs: 140, easing: "easeOutCubic")
-                        .transition(property: "background", durationMs: 120, easing: "easeOutCubic")
+                    VStack(width: @dock_icon_size, height: @dock_slot_height, align: .center) {
+                        Card(width: @dock_icon_size, height: @dock_icon_size, justify: .end) {
+                            IconButton(.settings, action: actions.launch_app("demo_settings"),
+                                       width: @dock_icon_size, height: @dock_icon_size,
+                                       padding: @dock_icon_padding, material: "dockTile",
+                                       foreground: @settingsAccent, a11y.label: "Settings")
+                            Icon(state.settings_feedback_icon, width: @dock_feedback_size,
+                                 height: @dock_feedback_size, anchor: .right,
+                                 visible: state.settings_feedback_visible, foreground: @appCenter)
+                        }
+                    }
+                    VStack(width: @dock_icon_size, height: @dock_slot_height, align: .center) {
+                        Card(width: @dock_icon_size, height: @dock_icon_size, justify: .end) {
+                            IconButton(.document, action: actions.launch_app("prism_notepad"),
+                                       width: @dock_icon_size, height: @dock_icon_size,
+                                       padding: @dock_icon_padding, material: "dockTile",
+                                       foreground: @accent, a11y.label: "Notepad")
+                            Icon(state.notepad_feedback_icon, width: @dock_feedback_size,
+                                 height: @dock_feedback_size, anchor: .right,
+                                 visible: state.notepad_feedback_visible, foreground: @appCenter)
+                        }
+                    }
+                }
+                Separator(width: 1, height: @dock_separator_height,
+                          visible: state.running_visible, background: @divider)
+                HStack(height: @dock_slot_height, spacing: @dock_spacing, align: .center,
+                       justify: .center, visible: state.running_visible) {
+                    InteractionTarget(width: @dock_icon_size, height: @dock_slot_height,
+                                      action: actions.launch_app("demo_player"),
+                                      visible: state.music_visible, a11y.label: "Running Music") {
+                        VStack(spacing: @dock_indicator_gap, align: .center) {
+                            Card(width: @dock_icon_size, height: @dock_icon_size,
+                                 padding: @dock_icon_padding, material: "dockTile",
+                                 align: .center, justify: .center) {
+                                Icon(.music, foreground: @musicAccent)
+                            }
+                            Visual(preset: DockIndicator)
+                        }
+                    }
+                    InteractionTarget(width: @dock_icon_size, height: @dock_slot_height,
+                                      action: actions.launch_app("demo_settings"),
+                                      visible: state.settings_visible,
+                                      a11y.label: "Running Settings") {
+                        VStack(spacing: @dock_indicator_gap, align: .center) {
+                            Card(width: @dock_icon_size, height: @dock_icon_size,
+                                 padding: @dock_icon_padding, material: "dockTile",
+                                 align: .center, justify: .center) {
+                                Icon(.settings, foreground: @settingsAccent)
+                            }
+                            Visual(preset: DockIndicator)
+                        }
+                    }
+                    InteractionTarget(width: @dock_icon_size, height: @dock_slot_height,
+                                      action: actions.launch_app("prism_notepad"),
+                                      visible: state.notepad_visible,
+                                      a11y.label: "Running Notepad") {
+                        VStack(spacing: @dock_indicator_gap, align: .center) {
+                            Card(width: @dock_icon_size, height: @dock_icon_size,
+                                 padding: @dock_icon_padding, material: "dockTile",
+                                 align: .center, justify: .center) {
+                                Icon(.document, foreground: @accent)
+                            }
+                            Visual(preset: DockIndicator)
+                        }
+                    }
                 }
             }
         }
     }
-}
-
 }

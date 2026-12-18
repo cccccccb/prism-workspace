@@ -249,8 +249,6 @@ add_library(prism_resource_pack STATIC resource_pack.cpp resource_pack_storage.c
     resource_pack_format.cpp resource_pack_json.cpp resource_pack_builder.cpp)
 target_link_libraries(prism_resource_pack PUBLIC prism_dsl_module)
 target_compile_features(prism_resource_pack PUBLIC cxx_std_20)
-add_executable(prism-resource-pack ../src/pack/resource_main.cpp)
-target_link_libraries(prism-resource-pack PRIVATE prism_resource_pack nlohmann_json::nlohmann_json)
 
 # Unified CPU candidate boundary; production Host/author entry migration follows.
 add_library(prism_frontend_compilation STATIC frontend_compilation.cpp frontend_candidate.cpp)

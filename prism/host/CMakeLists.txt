@@ -19,14 +19,10 @@ if(TARGET prism_client_app)
         app_host_file_work.cpp
         app_host_preview.cpp
         app_host_loading.cpp
+        app_host_lumen.cpp
         app_host_regions.cpp)
     target_link_libraries(prism_app_host_runtime PUBLIC prism_client_app prism_ui_loader prism_module_session prism_launch_client prism_theme_compiler prism_file_task_model prism_package_frontend)
     add_executable(prism-app-host main.cpp worker.cpp)
     target_link_libraries(prism-app-host PRIVATE prism_app_host_runtime)
     install(TARGETS prism-app-host DESTINATION bin)
 endif()
-
-# CPU author checks share the package/task/domain frontend; no UI or compositor linkage.
-add_executable(prism-frontend ../src/tools/prism_frontend.cpp)
-target_link_libraries(prism-frontend PRIVATE prism_package_frontend prism_load_plan prism_theme_compiler nlohmann_json::nlohmann_json)
-set_target_properties(prism-frontend PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")

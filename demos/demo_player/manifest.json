@@ -2,65 +2,23 @@
   "format_version": 1,
   "runtime_abi": 1,
   "app_id": "demo_player",
-  "name": "Prism Music Studio",
+  "name": "Music & Media Player",
   "version": "0.1.0",
+  "ui": {
+    "entry": "app.prism",
+    "preview": "preview.prism",
+    "ir_cache": "app.pir"
+  },
   "module": "player.so",
   "assets": "assets",
+  "capabilities": [
+    "settings.read",
+    "settings.write",
+    "audio.control",
+    "media.playback"
+  ],
   "window": {
-    "width": 960,
-    "height": 720
-  },
-  "frontend": {
-    "master": {
-      "application": "App.demo_player",
-      "provider": "app",
-      "root": "",
-      "entry": "master.prism#Default",
-      "kind": "loading",
-      "requires": [
-        "Prism.Controls",
-        "Prism.Core",
-        "Prism.Loading"
-      ],
-      "sources": [
-        {
-          "id": "app",
-          "kind": "directory",
-          "path": "."
-        }
-      ],
-      "modules": [],
-      "resources": [
-        {
-          "authority": "App.demo_player",
-          "source": "assets"
-        }
-      ]
-    },
-    "preview": {
-      "application": "App.demo_player",
-      "provider": "app",
-      "root": "",
-      "entry": "preview.prism#Default",
-      "kind": "view",
-      "requires": [
-        "Prism.Controls",
-        "Prism.Core"
-      ],
-      "sources": [
-        {
-          "id": "app",
-          "kind": "directory",
-          "path": "."
-        }
-      ],
-      "modules": [],
-      "resources": [
-        {
-          "authority": "App.demo_player",
-          "source": "assets"
-        }
-      ]
-    }
+    "width": 720,
+    "height": 480
   }
 }
