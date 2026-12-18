@@ -610,12 +610,16 @@ std::uint32_t IrLowerer::RegisterActionCall(const CallExpr &call, const EvalScop
 
     const std::uint32_t action_id = it->second;
     const auto &action_desc = ir_.actions[action_id];
-    const bool allow_implicit_edit_text =
+    const auto last_param_type =
+        action_desc.params.count > 0
+            ? ir_.action_params[action_desc.params.offset + action_desc.params.count - 1].type
+            : ir::ValueType::Void;
+    const bool allow_implicit_control_value =
         call.args.size() + 1 == action_desc.params.count &&
-        ir_.action_params[action_desc.params.offset + action_desc.params.count - 1].type ==
-            ir::ValueType::String;
+        (last_param_type == ir::ValueType::String || last_param_type == ir::ValueType::Number ||
+         last_param_type == ir::ValueType::Bool);
 
-    if (call.args.size() != action_desc.params.count && !allow_implicit_edit_text) {
+    if (call.args.size() != action_desc.params.count && !allow_implicit_control_value) {
         Error(scope.module_id, span, "Action '" + member->member + "' argument count mismatch");
     }
 

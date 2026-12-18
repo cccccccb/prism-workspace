@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <unordered_set>
 #include <utility>
 
 namespace prism::lumen {
@@ -232,6 +233,58 @@ LumenSession::ResolveActionCall(std::uint32_t action_call_id, const StructRow *i
     }
 
     return event;
+}
+
+std::optional<TypedActionEvent>
+LumenSession::ResolveControlActionCall(std::uint32_t action_call_id,
+                                       const RuntimeValue &control_value, const StructRow *item_row,
+                                       double viewport_width, double viewport_height) const
+{
+    auto event =
+        ResolveActionCall(action_call_id, item_row, std::nullopt, viewport_width, viewport_height);
+    if (!event) {
+        return std::nullopt;
+    }
+
+    event->args.push_back(control_value);
+    return event;
+}
+
+std::vector<NodePropPatch> LumenSession::EvaluateDirtyPatches(const BatchDelta &delta,
+                                                              double viewport_width,
+                                                              double viewport_height) const
+{
+    std::vector<NodePropPatch> patches;
+    if (!ir_ || delta.structure_changed || delta.dirty_slots.empty()) {
+        return patches;
+    }
+
+    const ExprEvalContext ctx{*ir_, state_, nullptr, viewport_width, viewport_height};
+    std::unordered_set<std::uint64_t> seen_bindings;
+
+    for (const std::uint32_t slot_id : delta.dirty_slots) {
+        const auto begin = std::lower_bound(
+            ir_->slot_deps.begin(), ir_->slot_deps.end(), slot_id,
+            [](const ir::SlotDepEdge &edge, std::uint32_t key) { return edge.slot_id < key; });
+
+        for (auto it = begin; it != ir_->slot_deps.end() && it->slot_id == slot_id; ++it) {
+            if (it->binding_index >= ir_->dyn_bindings.size()) {
+                continue;
+            }
+
+            const std::uint64_t dedup_key =
+                (static_cast<std::uint64_t>(it->template_node) << 32U) | it->binding_index;
+            if (!seen_bindings.insert(dedup_key).second) {
+                continue;
+            }
+
+            const auto &binding = ir_->dyn_bindings[it->binding_index];
+            patches.push_back(
+                {it->template_node, binding.prop, EvaluateExpr(ctx, binding.expr_index)});
+        }
+    }
+
+    return patches;
 }
 
 BatchDelta LumenSession::ComputeDeltaForSlots(std::span<const std::uint32_t> dirty_slots)

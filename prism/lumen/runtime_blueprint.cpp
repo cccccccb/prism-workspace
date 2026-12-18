@@ -12,7 +12,7 @@ namespace prism::lumen {
 
 namespace {
 
-constexpr std::array<std::pair<ir::ControlKind, runtime::Kind>, 27> kControlKindMap = {{
+constexpr std::array<std::pair<ir::ControlKind, runtime::Kind>, 28> kControlKindMap = {{
     {ir::ControlKind::Card, runtime::Kind::Box},
     {ir::ControlKind::VStack, runtime::Kind::Column},
     {ir::ControlKind::HStack, runtime::Kind::Row},
@@ -40,9 +40,10 @@ constexpr std::array<std::pair<ir::ControlKind, runtime::Kind>, 27> kControlKind
     {ir::ControlKind::MenuItem, runtime::Kind::MenuItem},
     {ir::ControlKind::MenuBack, runtime::Kind::MenuBack},
     {ir::ControlKind::Tooltip, runtime::Kind::Tooltip},
+    {ir::ControlKind::VideoSurface, runtime::Kind::Box},
 }};
 
-constexpr std::array<std::pair<ir::PropId, runtime::DslProperty>, 53> kPropMap = {{
+constexpr std::array<std::pair<ir::PropId, runtime::DslProperty>, 55> kPropMap = {{
     {ir::PropId::Width, runtime::DslProperty::Width},
     {ir::PropId::Height, runtime::DslProperty::Height},
     {ir::PropId::Flex, runtime::DslProperty::Flex},
@@ -96,6 +97,8 @@ constexpr std::array<std::pair<ir::PropId, runtime::DslProperty>, 53> kPropMap =
     {ir::PropId::OriginY, runtime::DslProperty::OriginY},
     {ir::PropId::Action, runtime::DslProperty::Action},
     {ir::PropId::OnEdit, runtime::DslProperty::Action},
+    {ir::PropId::OnChange, runtime::DslProperty::Action},
+    {ir::PropId::OnCommit, runtime::DslProperty::Action},
 }};
 
 constexpr std::array<std::pair<ir::StateTrigger, runtime::StateCondition>, 7> kTriggerMap = {{

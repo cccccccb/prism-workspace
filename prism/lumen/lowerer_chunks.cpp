@@ -1,6 +1,7 @@
 #include "lowerer_p.hpp"
 
 #include <algorithm>
+#include <array>
 #include <tuple>
 
 namespace prism::lumen {
@@ -48,9 +49,10 @@ class ChunkPartitioner {
 public:
     ChunkPartitioner(ir::CompiledPackageIR &ir, const std::vector<std::uint32_t> &subtree_nodes,
                      const std::vector<std::uint16_t> &subtree_draws,
-                     const std::vector<bool> &subtree_text_input)
+                     const std::vector<bool> &subtree_text_input,
+                     const std::vector<bool> &subtree_video_surface)
         : ir_(ir), subtree_nodes_(subtree_nodes), subtree_draws_(subtree_draws),
-          subtree_text_input_(subtree_text_input)
+          subtree_text_input_(subtree_text_input), subtree_video_surface_(subtree_video_surface)
     {
     }
 
@@ -58,14 +60,15 @@ public:
     {
         auto &node = ir_.nodes[node_id];
         const bool is_root = node.parent == ir::kInvalidIndex;
-        const bool is_static_hoist =
-            !inside_static_chunk && !is_root && node.purity != ir::Purity::Dynamic &&
-            subtree_draws_[node_id] >= 2U && !node.has_backdrop && !subtree_text_input_[node_id];
+        const bool uncacheable =
+            node.has_backdrop || subtree_text_input_[node_id] || subtree_video_surface_[node_id];
+        const bool is_static_hoist = !inside_static_chunk && !is_root &&
+                                     node.purity != ir::Purity::Dynamic &&
+                                     subtree_draws_[node_id] >= 2U && !uncacheable;
         const bool is_isolated_container =
             !inside_static_chunk &&
             (is_root || node.kind == ir::ControlKind::KeyedList ||
-             (node.kind == ir::ControlKind::Card && subtree_draws_[node_id] >= 4U &&
-              !node.has_backdrop && !subtree_text_input_[node_id]));
+             (node.kind == ir::ControlKind::Card && subtree_draws_[node_id] >= 4U && !uncacheable));
 
         std::uint32_t chunk_id = active_chunk;
         bool child_inside_static = inside_static_chunk;
@@ -87,8 +90,11 @@ private:
     {
         const std::uint32_t chunk_id = static_cast<std::uint32_t>(ir_.chunks.size());
 
+        // Never admit VideoSurface (zero-copy wl_subsurface / DMA-BUF) into Skia PaintLayerCache.
+        const bool uncacheable =
+            node.has_backdrop || subtree_text_input_[node_id] || subtree_video_surface_[node_id];
         ir::CacheEligibility eligibility = ir::CacheEligibility::None;
-        if (!node.has_backdrop && !subtree_text_input_[node_id]) {
+        if (!uncacheable) {
             if (node.purity != ir::Purity::Dynamic && subtree_draws_[node_id] >= 2U) {
                 eligibility = ir::CacheEligibility::StaticChunk;
             } else if (subtree_draws_[node_id] >= 4U) {
@@ -106,6 +112,7 @@ private:
     const std::vector<std::uint32_t> &subtree_nodes_;
     const std::vector<std::uint16_t> &subtree_draws_;
     const std::vector<bool> &subtree_text_input_;
+    const std::vector<bool> &subtree_video_surface_;
 };
 
 } // namespace
@@ -128,6 +135,7 @@ void IrLowerer::ComputeNodePurityAndFlags()
         if (node_uses_theme_[node_id]) {
             purity = CombinePurity(purity, ir::Purity::ThemeOnly);
         }
+
         if (node.preset_id != ir::kInvalidIndex) {
             const auto &preset = ir_.presets[node.preset_id];
             if (preset.state_overrides.count > 0 || preset.focus_ring.enabled) {
@@ -136,9 +144,11 @@ void IrLowerer::ComputeNodePurityAndFlags()
                 purity = CombinePurity(purity, ir::Purity::ThemeOnly);
             }
         }
+
         if (node.dynamic_bindings.count > 0 || node_reads_viewport_[node_id] ||
             node.kind == ir::ControlKind::Conditional || node.kind == ir::ControlKind::KeyedList ||
-            node.kind == ir::ControlKind::TextArea || node.kind == ir::ControlKind::TextField) {
+            node.kind == ir::ControlKind::TextArea || node.kind == ir::ControlKind::TextField ||
+            node.kind == ir::ControlKind::VideoSurface) {
             purity = ir::Purity::Dynamic;
         }
 
@@ -157,6 +167,7 @@ void IrLowerer::BuildChunks()
     std::vector<std::uint32_t> subtree_nodes(ir_.nodes.size(), 1U);
     std::vector<std::uint16_t> subtree_draws(ir_.nodes.size(), 0U);
     std::vector<bool> subtree_text_input(ir_.nodes.size(), false);
+    std::vector<bool> subtree_video_surface(ir_.nodes.size(), false);
 
     for (std::size_t idx = ir_.nodes.size(); idx > 0; --idx) {
         const std::uint32_t node_id = static_cast<std::uint32_t>(idx - 1);
@@ -165,6 +176,7 @@ void IrLowerer::BuildChunks()
 
         std::uint16_t draws = desc ? desc->base_draw_estimate : 0U;
         bool has_input = desc ? desc->text_input : false;
+        bool has_video = node.kind == ir::ControlKind::VideoSurface;
         std::uint32_t count = 1U;
 
         for (std::uint32_t child = node.first_child; child != ir::kInvalidIndex;
@@ -173,14 +185,17 @@ void IrLowerer::BuildChunks()
             draws = static_cast<std::uint16_t>(
                 std::min<std::uint32_t>(65535U, draws + subtree_draws[child]));
             has_input = has_input || subtree_text_input[child];
+            has_video = has_video || subtree_video_surface[child];
         }
 
         subtree_nodes[node_id] = count;
         subtree_draws[node_id] = draws;
         subtree_text_input[node_id] = has_input;
+        subtree_video_surface[node_id] = has_video;
     }
 
-    ChunkPartitioner partitioner(ir_, subtree_nodes, subtree_draws, subtree_text_input);
+    ChunkPartitioner partitioner(ir_, subtree_nodes, subtree_draws, subtree_text_input,
+                                 subtree_video_surface);
     if (ir_.root_node != ir::kInvalidIndex) {
         partitioner.Partition(ir_.root_node, ir::kInvalidIndex, false);
     }
@@ -250,12 +265,19 @@ void IrLowerer::BuildSemanticProjection()
             sem.static_label = {tip->value.u32_a, tip->value.u32_b};
         }
 
-        if (const auto *action_prop = FindStaticProp(ir_, node_id, ir::PropId::Action);
-            action_prop && action_prop->value.kind == ir::ValueKind::ActionCall) {
-            sem.action_call_index = action_prop->value.u32_a;
-        } else if (const auto *edit_prop = FindStaticProp(ir_, node_id, ir::PropId::OnEdit);
-                   edit_prop && edit_prop->value.kind == ir::ValueKind::ActionCall) {
-            sem.action_call_index = edit_prop->value.u32_a;
+        static constexpr std::array<ir::PropId, 4> kSemanticActionProps = {
+            ir::PropId::Action,
+            ir::PropId::OnCommit,
+            ir::PropId::OnEdit,
+            ir::PropId::OnChange,
+        };
+
+        for (const ir::PropId prop : kSemanticActionProps) {
+            const auto *action_prop = FindStaticProp(ir_, node_id, prop);
+            if (action_prop && action_prop->value.kind == ir::ValueKind::ActionCall) {
+                sem.action_call_index = action_prop->value.u32_a;
+                break;
+            }
         }
 
         if (const auto *sel_dyn = FindDynamicProp(ir_, node_id, ir::PropId::A11ySelected)) {

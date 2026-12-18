@@ -90,6 +90,7 @@ enum class ControlKind : std::uint8_t {
     MenuItem,
     MenuBack,
     Tooltip,
+    VideoSurface,
     Slot,
     Conditional,
     KeyedList,
@@ -164,6 +165,9 @@ enum class PropId : std::uint16_t {
     A11yValue,
     A11ySelected,
     A11yExpose,
+    StreamId,
+    OnChange,
+    OnCommit,
     Count,
 };
 

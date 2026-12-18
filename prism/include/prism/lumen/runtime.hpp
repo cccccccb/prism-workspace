@@ -74,6 +74,12 @@ struct BatchDelta {
     bool structure_changed{false};
 };
 
+struct NodePropPatch {
+    std::uint32_t template_node{ir::kInvalidIndex};
+    ir::PropId prop{ir::PropId::Width};
+    RuntimeValue value;
+};
+
 struct TypedActionEvent {
     std::uint32_t ir_action_id{ir::kInvalidIndex};
     std::uint32_t module_action_index{ir::kInvalidIndex};
@@ -198,6 +204,15 @@ public:
     ResolveActionCall(std::uint32_t action_call_id, const StructRow *item_row = nullptr,
                       std::optional<std::string_view> edit_text = std::nullopt,
                       double viewport_width = 900.0, double viewport_height = 640.0) const;
+    std::optional<TypedActionEvent> ResolveControlActionCall(std::uint32_t action_call_id,
+                                                             const RuntimeValue &control_value,
+                                                             const StructRow *item_row = nullptr,
+                                                             double viewport_width = 900.0,
+                                                             double viewport_height = 640.0) const;
+
+    std::vector<NodePropPatch> EvaluateDirtyPatches(const BatchDelta &delta,
+                                                    double viewport_width = 900.0,
+                                                    double viewport_height = 640.0) const;
 
     SemanticSnapshot CaptureSemanticSnapshot(double viewport_width = 900.0,
                                              double viewport_height = 640.0) const;

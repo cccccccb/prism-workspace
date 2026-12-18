@@ -13,7 +13,7 @@ using ir::PropId;
 using ir::StateTrigger;
 using ir::ValueType;
 
-constexpr std::array<ControlDescriptor, 28> kControls = {{
+constexpr std::array<ControlDescriptor, 29> kControls = {{
     {"Card", ControlKind::Card, std::nullopt, A11yRole::None, false, false, 1},
     {"VStack", ControlKind::VStack, std::nullopt, A11yRole::None, false, false, 0},
     {"HStack", ControlKind::HStack, std::nullopt, A11yRole::None, false, false, 0},
@@ -42,10 +42,11 @@ constexpr std::array<ControlDescriptor, 28> kControls = {{
     {"MenuItem", ControlKind::MenuItem, PropId::Text, A11yRole::MenuItem, true, false, 2},
     {"MenuBack", ControlKind::MenuBack, PropId::Text, A11yRole::MenuItem, true, false, 2},
     {"Tooltip", ControlKind::Tooltip, PropId::Tooltip, A11yRole::None, false, false, 2},
+    {"VideoSurface", ControlKind::VideoSurface, PropId::StreamId, A11yRole::None, false, false, 0},
     {"Slot", ControlKind::Slot, PropId::SlotTarget, A11yRole::None, false, false, 0},
 }};
 
-constexpr std::array<PropDescriptor, 67> kProps = {{
+constexpr std::array<PropDescriptor, 70> kProps = {{
     {"width", PropId::Width, ValueType::Number, EnumDomain::None, ImpactFlags::FullLayout, false},
     {"height", PropId::Height, ValueType::Number, EnumDomain::None, ImpactFlags::FullLayout, false},
     {"flex", PropId::Flex, ValueType::Number, EnumDomain::None, ImpactFlags::FullLayout, false},
@@ -104,6 +105,8 @@ constexpr std::array<PropDescriptor, 67> kProps = {{
     {"text", PropId::Text, ValueType::String, EnumDomain::None, ImpactFlags::LocalLayout, false},
     {"icon", PropId::Icon, ValueType::Icon, EnumDomain::Icon, ImpactFlags::PaintOnly, false},
     {"src", PropId::Source, ValueType::Asset, EnumDomain::None, ImpactFlags::PaintOnly, false},
+    {"stream", PropId::StreamId, ValueType::String, EnumDomain::None, ImpactFlags::PaintOnly,
+     false},
     {"fit", PropId::ImageFit, ValueType::Enum, EnumDomain::ImageFit, ImpactFlags::PaintOnly, false},
     {"value", PropId::Value, ValueType::Number, EnumDomain::None, ImpactFlags::PaintOnly, false},
     {"checked", PropId::Checked, ValueType::Bool, EnumDomain::None, ImpactFlags::PaintOnly, false},
@@ -143,6 +146,10 @@ constexpr std::array<PropDescriptor, 67> kProps = {{
      false},
     {"onEdit", PropId::OnEdit, ValueType::ActionRef, EnumDomain::None, ImpactFlags::InputGeometry,
      false},
+    {"onChange", PropId::OnChange, ValueType::ActionRef, EnumDomain::None,
+     ImpactFlags::InputGeometry, false},
+    {"onCommit", PropId::OnCommit, ValueType::ActionRef, EnumDomain::None,
+     ImpactFlags::InputGeometry, false},
     {"tooltip", PropId::Tooltip, ValueType::String, EnumDomain::None, ImpactFlags::SemanticOnly,
      false},
     {"tooltipDelayMs", PropId::TooltipDelayMs, ValueType::Number, EnumDomain::None,
