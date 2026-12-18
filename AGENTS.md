@@ -43,3 +43,15 @@ Protect the current build and its complete manifest, toolchains/SDKs, source/tes
 evidence and original logs/traces. Verify a retained archive before deleting a duplicate payload;
 archive and verify unique historical debug artifacts before removing their expanded copies.
 Never apply this cleanup to Pi, Windows backups, repository history or source test files.
+
+## Testing Guidelines
+
+禁止过度防御性测试，测试仅在用户强调更新大版本是才编写全量测试用例，禁止小功能修改，小需求变更调整原有测试用例，
+也禁止未调整版本号时的用例增加和删除，所有测试用例创建和验证都需要经过用户允许。进行大版本调整时，测试用例需重写
+摒弃并删除原有所有用例，验证文档和数据内容，用最简单，最有效的测试用例方式重写。避免增加一个新功能就增加一堆用例
+
+## 特殊规范
+
+不要把用户许诺和强调的部分写进本文件，本文件的修改需要经过用户同意，避免增加未经许可的内容。
+
+
