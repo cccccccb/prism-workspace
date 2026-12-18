@@ -1,7 +1,8 @@
-#include "popup_surface_p.hpp"
 #include "scene_p.hpp"
+#include "scene_popup_surface_p.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <memory>
 #include <new>
@@ -9,8 +10,7 @@
 #include <utility>
 
 namespace prism::runtime {
-namespace {
-bool IntegerRect(const contracts::LogicalRect &rect)
+static bool IntegerRect(const contracts::LogicalRect &rect)
 {
     return std::isfinite(rect.x) && std::isfinite(rect.y) && std::isfinite(rect.width) &&
            std::isfinite(rect.height) && std::floor(rect.x) == rect.x &&
@@ -20,13 +20,13 @@ bool IntegerRect(const contracts::LogicalRect &rect)
            rect.height <= 4096;
 }
 
-PopupSurfaceRequest Metadata(PopupSurfaceRequest request)
+static PopupSurfaceRequest Metadata(PopupSurfaceRequest request)
 {
     request.source.reset();
     return request;
 }
 
-bool RequiresBackdrop(const SceneSnapshot &snapshot, contracts::NodeId id)
+static bool RequiresBackdrop(const SceneSnapshot &snapshot, contracts::NodeId id)
 {
     const auto &node = snapshot.Get(id);
     if (!node.style.visible) {
@@ -42,7 +42,276 @@ bool RequiresBackdrop(const SceneSnapshot &snapshot, contracts::NodeId id)
     }
     return false;
 }
-} // namespace
+
+constexpr std::array<PopupSurfaceController::ControlDescriptor, PopupSurfaceController::kKindCount>
+PopupSurfaceController::MakeControlDescriptors() noexcept
+{
+    std::array<ControlDescriptor, kKindCount> table{};
+    table[static_cast<std::size_t>(Kind::Slider)] = {
+        true,
+        &PopupSurfaceController::ExtractSliderFraction,
+        &PopupSurfaceController::ExtractSliderPartRole,
+    };
+    table[static_cast<std::size_t>(Kind::ScrollView)] = {
+        true,
+        nullptr,
+        &PopupSurfaceController::ExtractScrollPartRole,
+    };
+    return table;
+}
+
+const PopupSurfaceController::ControlDescriptor &
+PopupSurfaceController::DescriptorFor(Kind kind) noexcept
+{
+    static constexpr auto kTable = MakeControlDescriptors();
+    const auto index = static_cast<std::size_t>(kind);
+    return index < kTable.size() ? kTable[index] : kTable[0];
+}
+
+double PopupSurfaceController::ExtractSliderFraction(const Scene &scene, const Scene::Node &node)
+{
+    const auto &domain = node.Content().number_domain;
+    return std::clamp((scene.SliderPresentedValue(node) - domain.minimum) /
+                          (domain.maximum - domain.minimum),
+                      0.0, 1.0);
+}
+
+std::optional<PopupControlRole>
+PopupSurfaceController::ExtractSliderPartRole(const Scene::Node &node) noexcept
+{
+    switch (node.Content().slider_part) {
+    case SliderPart::Thumb:
+        return PopupControlRole::Thumb;
+    case SliderPart::Fill:
+        return PopupControlRole::Fill;
+    case SliderPart::Track:
+        return PopupControlRole::Track;
+    case SliderPart::None:
+        return std::nullopt;
+    }
+    return std::nullopt;
+}
+
+std::optional<PopupControlRole>
+PopupSurfaceController::ExtractScrollPartRole(const Scene::Node &node) noexcept
+{
+    switch (node.Content().scroll_part) {
+    case ScrollPart::Thumb:
+        return PopupControlRole::Thumb;
+    case ScrollPart::Track:
+        return PopupControlRole::Track;
+    case ScrollPart::None:
+        return std::nullopt;
+    }
+    return std::nullopt;
+}
+
+void PopupSurfaceController::CollectSubtreeControls(const Scene &scene, const Scene::Node &node,
+                                                    std::vector<PopupControlLayout> &controls)
+{
+    const auto &descriptor = DescriptorFor(node.Content().kind);
+    if (descriptor.supported) {
+        PopupControlLayout control;
+        control.owner = node.id;
+        if (descriptor.extract_fraction) {
+            control.slider_fraction = descriptor.extract_fraction(scene, node);
+        }
+        for (const auto *child : scene.Children(node)) {
+            if (const auto role = descriptor.extract_part_role(*child)) {
+                control.parts.push_back({child->id, *role, scene.IsVisible(*child)});
+            }
+        }
+        controls.push_back(std::move(control));
+    }
+
+    for (const auto *child : scene.Children(node)) {
+        CollectSubtreeControls(scene, *child, controls);
+    }
+}
+
+bool PopupSurfaceController::PopulatePopupGeometry(const SceneSnapshot &snapshot,
+                                                   const Scene::Node &popup,
+                                                   contracts::LogicalRect parent_window_geometry,
+                                                   PopupSurfaceRequest &request)
+{
+    const auto &prepared = snapshot.Get(popup.id);
+    if (!prepared.popup_placement) {
+        return false;
+    }
+    request.anchor = prepared.popup_placement->effective_anchor;
+    request.desired_body = {prepared.style.width, prepared.style.height};
+    const double neck =
+        prepared.contour_spec ? contracts::PanelNeckHeight(*prepared.contour_spec) : 0;
+    request.desired_geometry = {request.desired_body.width, request.desired_body.height + neck};
+    request.horizontal_alignment = prepared.contour_spec
+                                       ? contracts::PopupHorizontalAlignment::Center
+                                       : contracts::PopupHorizontalAlignment::Start;
+    request.vertical_preference = prepared.popup_placement->side == PopupSide::Above
+                                      ? contracts::PopupVerticalPreference::Above
+                                      : contracts::PopupVerticalPreference::Below;
+    return contracts::PreparePopupPositioner({request.anchor, request.desired_geometry, request.gap,
+                                              request.horizontal_alignment,
+                                              request.vertical_preference},
+                                             parent_window_geometry)
+        .has_value();
+}
+
+bool PopupSurfaceController::PopulateDialogGeometry(const SceneSnapshot &snapshot,
+                                                    const Scene::Node &popup,
+                                                    contracts::LogicalRect parent_window_geometry,
+                                                    PopupSurfaceRequest &request)
+{
+    const auto body = DialogSurfaceBounds(snapshot, popup.id);
+    if (!IntegerRect(body) || body.width > parent_window_geometry.width ||
+        body.height > parent_window_geometry.height) {
+        return false;
+    }
+    request.anchor = body;
+    request.desired_body = {body.width, body.height};
+    request.desired_geometry = request.desired_body;
+    return true;
+}
+
+bool PopupSurfaceController::PopulateGeometry(const SceneSnapshot &snapshot,
+                                              const Scene::Node &popup,
+                                              contracts::LogicalRect parent_window_geometry,
+                                              PopupSurfaceRequest &request)
+{
+    static_assert(static_cast<std::size_t>(ChildSurfaceKind::Popup) == 0);
+    static_assert(static_cast<std::size_t>(ChildSurfaceKind::Dialog) == 1);
+    static constexpr std::array<GeometryPopulator, kSurfaceKindCount> kPopulators = {
+        &PopupSurfaceController::PopulatePopupGeometry,
+        &PopupSurfaceController::PopulateDialogGeometry,
+    };
+    const auto index = static_cast<std::size_t>(request.kind);
+    return index < kPopulators.size() &&
+           kPopulators[index](snapshot, popup, parent_window_geometry, request);
+}
+
+std::optional<PopupSurfaceRequest>
+PopupSurfaceController::CaptureRequest(Scene &scene, std::uint64_t parent_configure_generation,
+                                       contracts::LogicalRect parent_window_geometry)
+{
+    const auto *popup = scene.Find(scene.NativeSurfaceRoot());
+    if (!popup || !scene.IsVisible(*popup) || !scene.IsEnabled(*popup) ||
+        !parent_configure_generation || !IntegerRect(parent_window_geometry) ||
+        !scene.popup_snapshot_ || !scene.input_snapshot_ ||
+        scene.popup_snapshot_pixels_revision_ != scene.pixels_revision_ ||
+        Has(scene.dirty_, Dirty::Layout) || Has(scene.dirty_, Dirty::Paint)) {
+        return std::nullopt;
+    }
+
+    if (scene.popup_snapshot_revision_ != scene.transaction_revision_) {
+        auto snapshot = scene.CaptureSnapshot(Scene::SnapshotMode::Resolved);
+        scene.ApplyScrollVisuals(snapshot);
+        scene.ApplySliderVisuals(snapshot);
+        auto prepared = std::make_shared<const SceneSnapshot>(std::move(snapshot));
+        // Metadata-only packets do not call Build. Sample committed values,
+        // including hidden theme styles, without layout or pixel invalidation.
+        scene.input_snapshot_dirty_ = true;
+        scene.UpdateInputSnapshot();
+        scene.popup_snapshot_ = std::move(prepared);
+        scene.popup_surface_source_.reset();
+        scene.popup_snapshot_revision_ = scene.transaction_revision_;
+    } else {
+        scene.UpdateInputSnapshot();
+    }
+
+    const auto &prepared = scene.popup_snapshot_->Get(popup->id);
+    if (prepared.bounds.width <= 0 || prepared.bounds.height <= 0) {
+        return std::nullopt;
+    }
+
+    const bool dialog = scene.OwnerModalToken() != 0;
+    PopupSurfaceRequest request;
+    request.kind = dialog ? ChildSurfaceKind::Dialog : ChildSurfaceKind::Popup;
+    request.scene = scene.input_scene_id_;
+    request.popup_token = scene.NativeSurfaceToken();
+    request.active_node = popup->id;
+    request.trigger = dialog ? contracts::NodeId{} : popup->runtime.popup_anchor;
+    request.parent_configure_generation = parent_configure_generation;
+    request.scene_revision = scene.transaction_revision_;
+    request.pixels_revision = scene.pixels_revision_;
+    request.theme_generation = scene.ThemeGeneration();
+    request.requires_backdrop = RequiresBackdrop(*scene.popup_snapshot_, popup->id);
+    request.parent_window_geometry = parent_window_geometry;
+    if (!PopulateGeometry(*scene.popup_snapshot_, *popup, parent_window_geometry, request)) {
+        return std::nullopt;
+    }
+
+    scene.popup_parent_configure_generation_ = parent_configure_generation;
+    if (scene.popup_surface_source_ && scene.popup_surface_source_->metadata == request &&
+        scene.popup_surface_source_->input == scene.input_snapshot_) {
+        request.source = scene.popup_surface_source_;
+        return request;
+    }
+
+    auto source = std::make_shared<PopupSurfaceSource>();
+    source->metadata = request;
+    source->snapshot = scene.popup_snapshot_;
+    source->input = scene.input_snapshot_;
+    source->window = scene.popup_snapshot_window_;
+    CollectSubtreeControls(scene, *popup, source->controls);
+    scene.popup_surface_source_ = std::move(source);
+    request.source = scene.popup_surface_source_;
+    return request;
+}
+
+std::optional<PopupSurfacePlan>
+PopupSurfaceController::Prepare(const Scene &scene, const PopupSurfaceRequest &request,
+                                const PopupSurfaceConfigure &configure, std::string *diagnostic)
+{
+    if (diagnostic) {
+        diagnostic->clear();
+    }
+
+    try {
+        const auto *popup = scene.Find(scene.NativeSurfaceRoot());
+        const auto kind =
+            scene.OwnerModalToken() ? ChildSurfaceKind::Dialog : ChildSurfaceKind::Popup;
+        if (request.kind != kind || !request.source ||
+            !scene.CurrentOwnerModalSnapshot(request.source->input.get()) ||
+            request.source != scene.popup_surface_source_ ||
+            request.source->snapshot != scene.popup_snapshot_ ||
+            request.source->input != scene.input_snapshot_ ||
+            request.source->metadata != Metadata(request) || !popup ||
+            popup->id != request.active_node ||
+            (kind == ChildSurfaceKind::Popup && popup->runtime.popup_anchor != request.trigger) ||
+            request.scene != scene.input_scene_id_ ||
+            request.popup_token != scene.NativeSurfaceToken() ||
+            request.scene_revision != scene.transaction_revision_ ||
+            request.pixels_revision != scene.pixels_revision_ ||
+            request.theme_generation != scene.ThemeGeneration() || !scene.IsVisible(*popup) ||
+            !scene.IsEnabled(*popup) || Has(scene.dirty_, Dirty::Layout) ||
+            Has(scene.dirty_, Dirty::Paint) ||
+            request.parent_configure_generation != scene.popup_parent_configure_generation_ ||
+            !configure.parent_configure_generation ||
+            (kind == ChildSurfaceKind::Popup &&
+             configure.parent_configure_generation != request.parent_configure_generation) ||
+            configure.parent_configure_generation > request.parent_configure_generation ||
+            !configure.configure_generation || !IntegerRect(configure.window_bounds)) {
+            throw std::invalid_argument("Stale or invalid popup surface configure source");
+        }
+
+        auto plan = PreparePopupSurfaceValues(request, configure, scene.shaper_, scene.font_,
+                                              scene.popup_surface_prepared_.get());
+        scene.popup_surface_prepared_ = plan.prepared;
+        ++scene.popup_surface_preparation_stats_.preparations;
+        if (plan.prepared->layout_reused) {
+            ++scene.popup_surface_preparation_stats_.layout_reuses;
+        } else {
+            ++scene.popup_surface_preparation_stats_.layouts;
+        }
+        return plan;
+    } catch (const std::bad_alloc &) {
+        throw;
+    } catch (const std::exception &error) {
+        if (diagnostic) {
+            *diagnostic = error.what();
+        }
+        return std::nullopt;
+    }
+}
 
 SceneSnapshot Scene::CaptureSnapshot(SnapshotMode mode) const
 {
@@ -126,166 +395,15 @@ std::optional<PopupSurfaceRequest>
 Scene::CapturePopupSurfaceRequest(std::uint64_t parent_configure_generation,
                                   contracts::LogicalRect parent_window_geometry)
 {
-    const auto *popup = Find(NativeSurfaceRoot());
-    if (!popup || !IsVisible(*popup) || !IsEnabled(*popup) || !parent_configure_generation ||
-        !IntegerRect(parent_window_geometry) || !popup_snapshot_ || !input_snapshot_ ||
-        popup_snapshot_pixels_revision_ != pixels_revision_ || Has(dirty_, Dirty::Layout) ||
-        Has(dirty_, Dirty::Paint)) {
-        return std::nullopt;
-    }
-
-    if (popup_snapshot_revision_ != transaction_revision_) {
-        auto snapshot = CaptureSnapshot(SnapshotMode::Resolved);
-        ApplyScrollVisuals(snapshot);
-        ApplySliderVisuals(snapshot);
-        auto prepared = std::make_shared<const SceneSnapshot>(std::move(snapshot));
-        // Metadata-only packets do not call Build. Sample committed values,
-        // including hidden theme styles, without layout or pixel invalidation.
-        input_snapshot_dirty_ = true;
-        UpdateInputSnapshot();
-        popup_snapshot_ = std::move(prepared);
-        popup_surface_source_.reset();
-        popup_snapshot_revision_ = transaction_revision_;
-    } else {
-        UpdateInputSnapshot();
-    }
-    const auto &prepared = popup_snapshot_->Get(popup->id);
-    const bool dialog = OwnerModalToken() != 0;
-    if ((!dialog && !prepared.popup_placement) || prepared.bounds.width <= 0 ||
-        prepared.bounds.height <= 0) {
-        return std::nullopt;
-    }
-
-    PopupSurfaceRequest request;
-    request.kind = dialog ? ChildSurfaceKind::Dialog : ChildSurfaceKind::Popup;
-    request.scene = input_scene_id_;
-    request.popup_token = NativeSurfaceToken();
-    request.active_node = popup->id;
-    request.trigger = dialog ? contracts::NodeId{} : popup->runtime.popup_anchor;
-    request.parent_configure_generation = parent_configure_generation;
-    request.scene_revision = transaction_revision_;
-    request.pixels_revision = pixels_revision_;
-    request.theme_generation = ThemeGeneration();
-    request.requires_backdrop = RequiresBackdrop(*popup_snapshot_, popup->id);
-    request.parent_window_geometry = parent_window_geometry;
-    if (dialog) {
-        const auto body = DialogSurfaceBounds(*popup_snapshot_, popup->id);
-        if (!IntegerRect(body) || body.width > parent_window_geometry.width ||
-            body.height > parent_window_geometry.height) {
-            return std::nullopt;
-        }
-        request.anchor = body;
-        request.desired_body = {body.width, body.height};
-        request.desired_geometry = request.desired_body;
-    } else {
-        request.anchor = prepared.popup_placement->effective_anchor;
-        request.desired_body = {prepared.style.width, prepared.style.height};
-        const double neck =
-            prepared.contour_spec ? contracts::PanelNeckHeight(*prepared.contour_spec) : 0;
-        request.desired_geometry = {request.desired_body.width, request.desired_body.height + neck};
-        request.horizontal_alignment = prepared.contour_spec
-                                           ? contracts::PopupHorizontalAlignment::Center
-                                           : contracts::PopupHorizontalAlignment::Start;
-        request.vertical_preference = prepared.popup_placement->side == PopupSide::Above
-                                          ? contracts::PopupVerticalPreference::Above
-                                          : contracts::PopupVerticalPreference::Below;
-        if (!contracts::PreparePopupPositioner({request.anchor, request.desired_geometry,
-                                                request.gap, request.horizontal_alignment,
-                                                request.vertical_preference},
-                                               parent_window_geometry)) {
-            return std::nullopt;
-        }
-    }
-
-    popup_parent_configure_generation_ = parent_configure_generation;
-    if (popup_surface_source_ && popup_surface_source_->metadata == request &&
-        popup_surface_source_->input == input_snapshot_) {
-        request.source = popup_surface_source_;
-        return request;
-    }
-
-    auto source = std::make_shared<PopupSurfaceSource>();
-    source->metadata = request;
-    source->snapshot = popup_snapshot_;
-    source->input = input_snapshot_;
-    source->window = popup_snapshot_window_;
-    for (const auto *node : nodes_) {
-        if (!node || !DescendantOf(node, *popup) ||
-            (node->Content().kind != Kind::Slider && node->Content().kind != Kind::ScrollView)) {
-            continue;
-        }
-        PopupControlLayout control;
-        control.owner = node->id;
-        if (node->Content().kind == Kind::Slider) {
-            const auto &domain = node->Content().number_domain;
-            control.slider_fraction = std::clamp((SliderPresentedValue(*node) - domain.minimum) /
-                                                     (domain.maximum - domain.minimum),
-                                                 0.0, 1.0);
-        }
-        for (const auto &child : Children(*node)) {
-            const auto &role = node->Content().kind == Kind::Slider ? child->Content().slider_part
-                                                                    : child->Content().scroll_part;
-            if (!role.empty()) {
-                control.parts.push_back({child->id, role, IsVisible(*child)});
-            }
-        }
-        source->controls.push_back(std::move(control));
-    }
-    popup_surface_source_ = std::move(source);
-    request.source = popup_surface_source_;
-    return request;
+    return PopupSurfaceController::CaptureRequest(*this, parent_configure_generation,
+                                                  parent_window_geometry);
 }
 
 std::optional<PopupSurfacePlan> Scene::PreparePopupSurface(const PopupSurfaceRequest &request,
                                                            const PopupSurfaceConfigure &configure,
                                                            std::string *diagnostic) const
 {
-    if (diagnostic) {
-        diagnostic->clear();
-    }
-    try {
-        const auto *popup = Find(NativeSurfaceRoot());
-        const auto kind = OwnerModalToken() ? ChildSurfaceKind::Dialog : ChildSurfaceKind::Popup;
-        if (request.kind != kind || !request.source ||
-            !CurrentOwnerModalSnapshot(request.source->input.get()) ||
-            request.source != popup_surface_source_ ||
-            request.source->snapshot != popup_snapshot_ ||
-            request.source->input != input_snapshot_ ||
-            request.source->metadata != Metadata(request) || !popup ||
-            popup->id != request.active_node ||
-            (kind == ChildSurfaceKind::Popup && popup->runtime.popup_anchor != request.trigger) ||
-            request.scene != input_scene_id_ || request.popup_token != NativeSurfaceToken() ||
-            request.scene_revision != transaction_revision_ ||
-            request.pixels_revision != pixels_revision_ ||
-            request.theme_generation != ThemeGeneration() || !IsVisible(*popup) ||
-            !IsEnabled(*popup) || Has(dirty_, Dirty::Layout) || Has(dirty_, Dirty::Paint) ||
-            request.parent_configure_generation != popup_parent_configure_generation_ ||
-            !configure.parent_configure_generation ||
-            (kind == ChildSurfaceKind::Popup &&
-             configure.parent_configure_generation != request.parent_configure_generation) ||
-            configure.parent_configure_generation > request.parent_configure_generation ||
-            !configure.configure_generation || !IntegerRect(configure.window_bounds)) {
-            throw std::invalid_argument("Stale or invalid popup surface configure source");
-        }
-
-        auto plan = PreparePopupSurfaceValues(request, configure, shaper_, font_,
-                                              popup_surface_prepared_.get());
-        popup_surface_prepared_ = plan.prepared;
-        ++popup_surface_preparation_stats_.preparations;
-        if (plan.prepared->layout_reused) {
-            ++popup_surface_preparation_stats_.layout_reuses;
-        } else {
-            ++popup_surface_preparation_stats_.layouts;
-        }
-        return plan;
-    } catch (const std::bad_alloc &) {
-        throw;
-    } catch (const std::exception &error) {
-        if (diagnostic) {
-            *diagnostic = error.what();
-        }
-        return std::nullopt;
-    }
+    return PopupSurfaceController::Prepare(*this, request, configure, diagnostic);
 }
 
 PopupSurfacePreparationStats Scene::GetPopupSurfacePreparationStats() const noexcept

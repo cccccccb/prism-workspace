@@ -2,6 +2,7 @@
 
 #include "prism/contracts/rounded_region.hpp"
 #include "prism/runtime/scene_snapshot.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -30,7 +31,7 @@ Rect SliderTrack(const SceneSnapshot &snapshot, const PopupControlLayout &contro
     const double height = std::max(0.0, owner.bounds.height - 2 * py);
     double thumb_width = 0;
     for (const auto &part : control.parts) {
-        if (part.role == "thumb") {
+        if (part.role == PopupControlRole::Thumb) {
             thumb_width = std::min(width, snapshot.Get(part.id).style.width);
         }
     }
@@ -52,13 +53,14 @@ void ApplySliderVisuals(SceneSnapshot &snapshot, const PopupControlLayout &contr
         auto &part = snapshot.Get(source.id);
         const double height = std::min(track.height, part.style.height);
         const double width = std::min(available_width, part.style.width);
-        if (source.role == "thumb") {
+        if (source.role == PopupControlRole::Thumb) {
             part.bounds = {track.x + track.width * control.slider_fraction - width / 2,
                            track.y - height / 2, width, height};
         } else {
             part.bounds = {track.x, track.y - height / 2,
-                           source.role == "fill" ? track.width * control.slider_fraction
-                                                 : track.width,
+                           source.role == PopupControlRole::Fill
+                               ? track.width * control.slider_fraction
+                               : track.width,
                            height};
         }
     }
@@ -75,7 +77,7 @@ void ApplyScrollVisuals(SceneSnapshot &snapshot, const PopupControlLayout &contr
         const double track = std::max(0.0, owner.bounds.height - 2 * inset);
         double height = track;
         double y = owner.bounds.y + inset;
-        if (source.role == "thumb" && maximum > 0) {
+        if (source.role == PopupControlRole::Thumb && maximum > 0) {
             height = std::min(track, std::max(part.style.height, track * owner.bounds.height /
                                                                      owner.scroll_content_height));
             y += (track - height) * owner.scroll_offset / maximum;
@@ -137,8 +139,8 @@ void CollectDialogInputRegions(const SceneSnapshot &snapshot, contracts::NodeId 
     if (!node.style.visible || node.bounds.width <= 0 || node.bounds.height <= 0) {
         return;
     }
-    const bool clipped = node.style.clip || node.style.overflow == "clip" ||
-                         node.kind == Kind::ScrollView || IsPopupKind(node.kind);
+    const bool clipped =
+        node.style.ClipsContent() || node.kind == Kind::ScrollView || IsPopupKind(node.kind);
     const bool content = DialogSurfaceNodeHasContent(node);
     if (clipped || content) {
         if (node.contour) {

@@ -239,7 +239,8 @@ Scene::Node *Scene::MakeShallowNode(Blueprint blueprint, std::size_t depth,
     }
     node->EditContent().gesture = std::move(blueprint.gesture);
     if ((node->Content().contour_source || node->Content().contour_recipe) &&
-        (!node->Content().slider_part.empty() || !node->Content().scroll_part.empty())) {
+        (node->Content().slider_part != SliderPart::None ||
+         node->Content().scroll_part != ScrollPart::None)) {
         throw std::invalid_argument("Generated slider/scroll parts do not support Contour");
     }
     // Resolve the default once during construction. Tree validation only reads

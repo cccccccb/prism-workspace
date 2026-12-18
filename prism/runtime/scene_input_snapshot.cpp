@@ -48,9 +48,13 @@ std::shared_ptr<const InputSnapshot> Scene::CaptureLayoutGeometrySnapshot()
 
 void Scene::UpdateInputSnapshot()
 {
-    InputSnapshotWork work(*this);
+    InputSnapshotWork work(*this, nullptr,
+                           InputSnapshotWork::Options{input_snapshot_dirty_, false, false,
+                                                      HasPopupSurfacePresentation(),
+                                                      NativeSurfaceRoot(), false});
     while (!work.Advance(1024, std::chrono::steady_clock::time_point::max())) {
     }
+    ApplyPreparedInputSnapshots(work.Take());
 }
 
 bool Scene::ApplyInputSnapshot(const std::shared_ptr<const InputSnapshot> &snapshot)

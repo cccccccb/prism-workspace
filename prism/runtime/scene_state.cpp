@@ -243,6 +243,67 @@ void Scene::ResolveStateTargets(std::uint64_t now, bool animate)
     state_styles_dirty_ = false;
 }
 
+void Scene::ApplyProjectedPresentation(const Node &node, const InteractionState &owner_state,
+                                       SnapshotNode &snapshot) const
+{
+    if (!node.state_owner || !node.Content().resolved_state_rules) {
+        ApplyPresentation(node, snapshot);
+        return;
+    }
+
+    bool visual_changed = false;
+    for (const auto &target : node.state_values) {
+        auto value = CurrentProperty(node, target.id);
+        int priority = 0;
+        for (const auto &rule : *node.Content().resolved_state_rules) {
+            if (!Matches(rule.condition, owner_state) ||
+                StatePriority(rule.condition) <= priority) {
+                continue;
+            }
+            for (const auto &assignment : rule.properties) {
+                if (assignment.id == target.id) {
+                    value = assignment.value;
+                    priority = StatePriority(rule.condition);
+                    break;
+                }
+            }
+        }
+
+        const AnimationState::Track *track = nullptr;
+        if (animation_state_) {
+            const auto found = animation_state_->tracks.find({node.id.index, target.id});
+            if (found != animation_state_->tracks.end() && found->second->node == node.id) {
+                track = found->second.get();
+            }
+        }
+
+        if (value == target.value) {
+            ApplySnapshotProperty(snapshot, target.id, track ? track->presented : target.value);
+        } else if (snapshot.style.visible && HasPresentationTransition(node, target.id)) {
+            ApplySnapshotProperty(snapshot, target.id, track ? track->presented : target.value);
+        } else {
+            ApplySnapshotProperty(snapshot, target.id, value);
+            visual_changed = true;
+        }
+    }
+
+    if (animation_state_) {
+        for (const auto &spec : node.Content().descriptor->transitions) {
+            if (IsStateProperty(node, spec.property)) {
+                continue;
+            }
+            const auto found = animation_state_->tracks.find({node.id.index, spec.property});
+            if (found != animation_state_->tracks.end() && found->second->node == node.id) {
+                ApplySnapshotProperty(snapshot, spec.property, found->second->presented);
+            }
+        }
+    }
+
+    if (visual_changed && snapshot.style.visible) {
+        ++snapshot.revision;
+    }
+}
+
 void Scene::ResolveInteractionStyles()
 {
     ResolveStateTargets(AnimationNowNs(), true);

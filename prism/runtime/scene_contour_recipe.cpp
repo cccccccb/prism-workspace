@@ -64,8 +64,7 @@ bool VisibleAnchorPoint(const SceneSnapshot &snapshot, contracts::NodeId anchor,
         if (!node->style.visible) {
             return false;
         }
-        if ((node->style.clip || node->style.overflow == "clip" ||
-             node->kind == Kind::ScrollView) &&
+        if ((node->style.ClipsContent() || node->kind == Kind::ScrollView) &&
             !ShapeContains(*node, point)) {
             return false;
         }

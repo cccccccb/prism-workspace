@@ -57,11 +57,11 @@ struct Scene::NodeValues {
     std::string icon;
     double value{0};
     NumberDomain number_domain;
-    std::string slider_part;
+    SliderPart slider_part{SliderPart::None};
     std::string popup_for;
     std::string tooltip_for;
     double tooltip_delay_ms{500};
-    std::string scroll_part;
+    ScrollPart scroll_part{ScrollPart::None};
     double scroll_speed{3};
     bool checked{false};
     std::string selected_key;

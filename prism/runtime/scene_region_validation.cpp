@@ -117,6 +117,7 @@ bool PreparedRegionTransaction::AdvanceValidation(Scene &owner, std::size_t max_
                 break;
             case Phase::Build: {
                 if (!candidate_->build_preparation_) {
+                    candidate_->ReconcileForBuild();
                     candidate_->BeginBuild({1});
                 }
                 const auto used = candidate_->AdvanceBuild(max_work, deadline);

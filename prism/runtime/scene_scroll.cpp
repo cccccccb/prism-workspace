@@ -15,10 +15,10 @@ void Scene::ValidateScrollTree(const Node &node) const
 
 void Scene::ValidateScrollNode(const Node &node) const
 {
-    if (!node.Content().scroll_part.empty() &&
+    if (node.Content().scroll_part != ScrollPart::None &&
         (node.Content().kind != Kind::Visual || !Parent(node) ||
          Parent(node)->Content().kind != Kind::ScrollView || !Children(node).empty() ||
-         node.Content().style.width <= 0 || !node.Content().slider_part.empty())) {
+         node.Content().style.width <= 0 || node.Content().slider_part != SliderPart::None)) {
         throw std::invalid_argument("Scroll part requires a direct leaf Visual with a width");
     }
     for (const auto &binding : node.Content().descriptor->bindings) {
@@ -38,10 +38,10 @@ void Scene::ValidateScrollNode(const Node &node) const
             throw std::invalid_argument("ScrollView padding belongs to its content");
         }
         unsigned contents = 0;
-        std::set<std::string> parts;
+        std::set<ScrollPart> parts;
         for (const auto &child : Children(node)) {
             if (child->Content().kind == Kind::Visual) {
-                if (child->Content().scroll_part.empty() ||
+                if (child->Content().scroll_part == ScrollPart::None ||
                     !parts.insert(child->Content().scroll_part).second) {
                     throw std::invalid_argument("ScrollView has invalid or duplicate parts");
                 }
@@ -201,8 +201,11 @@ void Scene::ApplyScrollVisualsNode(SceneSnapshot &snapshot, const Node *node) co
     if (!node || node->Content().kind != Kind::ScrollView || !IsVisible(*node)) {
         return;
     }
-    const double maximum =
-        std::max(0.0, node->layout.scroll_content_height - node->layout.bounds.height);
+    const auto &scroll = snapshot.Get(node->id);
+    if (!scroll.style.visible) {
+        return;
+    }
+    const double maximum = std::max(0.0, scroll.scroll_content_height - scroll.bounds.height);
     for (const auto &child : Children(*node)) {
         if (child->Content().kind != Kind::Visual) {
             continue;
@@ -210,19 +213,18 @@ void Scene::ApplyScrollVisualsNode(SceneSnapshot &snapshot, const Node *node) co
         auto &part = snapshot.Get(child->id);
         part.style.visible = part.style.visible && maximum > 0;
         const double inset = child->Content().style.inset;
-        const double track = std::max(0.0, node->layout.bounds.height - 2 * inset);
+        const double track = std::max(0.0, scroll.bounds.height - 2 * inset);
         double height = track;
-        double y = node->layout.bounds.y + inset;
-        if (child->Content().scroll_part == "thumb" && maximum > 0) {
-            height = std::min(track, std::max(child->Content().style.height,
-                                              track * node->layout.bounds.height /
-                                                  node->layout.scroll_content_height));
-            y += (track - height) * node->layout.scroll_offset / maximum;
+        double y = scroll.bounds.y + inset;
+        if (child->Content().scroll_part == ScrollPart::Thumb && maximum > 0) {
+            height = std::min(
+                track, std::max(child->Content().style.height,
+                                track * scroll.bounds.height / scroll.scroll_content_height));
+            y += (track - height) * scroll.scroll_offset / maximum;
         }
-        const double width = std::min(child->Content().style.width, node->layout.bounds.width);
-        part.bounds = {node->layout.bounds.x +
-                           std::max(0.0, node->layout.bounds.width - inset - width),
-                       y, width, height};
+        const double width = std::min(child->Content().style.width, scroll.bounds.width);
+        part.bounds = {scroll.bounds.x + std::max(0.0, scroll.bounds.width - inset - width), y,
+                       width, height};
     }
 }
 

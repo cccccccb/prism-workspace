@@ -82,8 +82,8 @@ void Scene::CollectSurfaceEffects(const Node &node, std::vector<Shape> &clips,
         return;
     }
     const bool clipped = IsFloatingKind(node.Content().kind) ||
-                         node.Content().kind == Kind::ScrollView || node.Content().style.clip ||
-                         node.Content().style.overflow == "clip";
+                         node.Content().kind == Kind::ScrollView ||
+                         node.Content().style.ClipsContent();
     if (clipped) {
         clips.push_back(RegionShape(node, placement));
     }
@@ -180,8 +180,8 @@ void Scene::CollectInputRegions(const Node &node, std::vector<Shape> &clips,
         return;
     }
     const bool clipped = IsFloatingKind(node.Content().kind) ||
-                         node.Content().kind == Kind::ScrollView || node.Content().style.clip ||
-                         node.Content().style.overflow == "clip";
+                         node.Content().kind == Kind::ScrollView ||
+                         node.Content().style.ClipsContent();
     if (clipped) {
         clips.push_back(RegionShape(node, placement));
     }
@@ -189,9 +189,9 @@ void Scene::CollectInputRegions(const Node &node, std::vector<Shape> &clips,
     const bool material =
         (&node == root_ && (popup_open || OwnerModalToken())) || IsPopupKind(node.Content().kind) ||
         node.Content().kind == Kind::ScrollView || IsInteractionOwner(node.Content().kind) ||
-        node.Content().style.input_shape == "bounds" || node.Content().style.background.a ||
-        node.Content().style.backdrop_blur > 0 || !node.Content().action.empty() ||
-        node.Content().kind == Kind::Image;
+        node.Content().style.input_shape == InputShapeMode::Bounds ||
+        node.Content().style.background.a || node.Content().style.backdrop_blur > 0 ||
+        !node.Content().action.empty() || node.Content().kind == Kind::Image;
     if (material) {
         AddInputRegion(RegionShape(node, placement), clips, output);
     }

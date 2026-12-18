@@ -316,7 +316,7 @@ Rect ClippedAnchor(const SceneSnapshot &snapshot, contracts::NodeId id)
     auto parent = snapshot.Get(id).parent;
     while (parent) {
         const auto &item = snapshot.Get(parent);
-        if (item.style.clip || item.style.overflow == "clip" || item.kind == Kind::ScrollView) {
+        if (item.style.ClipsContent() || item.kind == Kind::ScrollView) {
             const double right =
                 std::min(anchor.x + anchor.width, item.bounds.x + item.bounds.width);
             const double bottom =
@@ -374,8 +374,7 @@ bool TooltipNodeFits(const SceneSnapshot &snapshot, contracts::NodeId id,
             bounds.y + bounds.height > parent_bounds.y + parent_bounds.height + epsilon) {
             return false;
         }
-        if (parent->kind == Kind::Tooltip || parent->style.clip ||
-            parent->style.overflow == "clip") {
+        if (parent->kind == Kind::Tooltip || parent->style.ClipsContent()) {
             const contracts::SurfaceInputRegion clip{parent->bounds, parent->style.radius};
             for (const auto point :
                  {contracts::LogicalPoint{bounds.x, bounds.y},
@@ -402,7 +401,7 @@ bool TooltipNodeFits(const SceneSnapshot &snapshot, contracts::NodeId id,
 
 bool TooltipFitsRootClip(const SnapshotNode &root, Rect bounds)
 {
-    if (!root.style.clip && root.style.overflow != "clip") {
+    if (!root.style.ClipsContent()) {
         return true;
     }
     // Noninteractive hints cannot offer scrolling when an arbitrary authored

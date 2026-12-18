@@ -3,14 +3,16 @@
 #include "prism/runtime/popup_surface.hpp"
 #include "prism/runtime/scene_snapshot.hpp"
 
-#include <string>
+#include <cstdint>
 
 namespace prism::runtime {
 class PaintBuilderState;
 
+enum class PopupControlRole : std::uint8_t { Track, Fill, Thumb };
+
 struct PopupVisualPart {
     contracts::NodeId id;
-    std::string role;
+    PopupControlRole role{PopupControlRole::Track};
     bool visible{true};
 };
 

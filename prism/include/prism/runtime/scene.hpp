@@ -1,8 +1,4 @@
 #pragma once
-#include "prism/runtime/control_value.hpp"
-#include "prism/runtime/owner_modal.hpp"
-#include "prism/runtime/popup.hpp"
-#include "prism/runtime/popup_surface.hpp"
 
 #include "prism/contracts/display_list.hpp"
 #include "prism/contracts/events.hpp"
@@ -11,8 +7,13 @@
 #include "prism/contracts/theme.hpp"
 #include "prism/runtime/animation_sample.hpp"
 #include "prism/runtime/blueprint.hpp"
+#include "prism/runtime/control_value.hpp"
 #include "prism/runtime/input_snapshot.hpp"
+#include "prism/runtime/owner_modal.hpp"
+#include "prism/runtime/popup.hpp"
+#include "prism/runtime/popup_surface.hpp"
 #include "prism/runtime/ui_install.hpp"
+
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -43,6 +44,11 @@ struct SceneRegionShape;
 struct SceneRegionPlacement;
 struct PropertyDescriptor;
 
+enum class OverflowMode : std::uint8_t { Visible, Clip };
+enum class InputShapeMode : std::uint8_t { Visible, Bounds };
+enum class ScrollPart : std::uint8_t { None, Track, Thumb };
+enum class SliderPart : std::uint8_t { None, Track, Fill, Thumb };
+
 struct Style {
     bool visible{true};
     double min_viewport_width{}, max_viewport_width{};
@@ -68,7 +74,7 @@ struct Style {
     std::string align{"stretch"};
     std::string justify{"start"};
     std::string anchor{"fill"};
-    std::string overflow{"visible"};
+    OverflowMode overflow{OverflowMode::Visible};
     double flex{0};
     double inset{0};
     double padding_x{-1}, padding_y{-1};
@@ -82,7 +88,12 @@ struct Style {
     double backdrop_blur{0};
     contracts::ImageFit image_fit{contracts::ImageFit::Fill};
     std::string material;
-    std::string input_shape{"visible"};
+    InputShapeMode input_shape{InputShapeMode::Visible};
+
+    bool ClipsContent() const noexcept
+    {
+        return clip || overflow == OverflowMode::Clip;
+    }
 };
 
 // Text shaping belongs to the client. The renderer only receives glyph IDs.
@@ -346,6 +357,13 @@ public:
 private:
     friend class SceneConstruction;
     friend class PreparedRegionTransaction;
+    friend class FrameBuildWorkflow;
+    friend class PopupSurfaceController;
+    friend class SnapshotHitTester;
+    friend class ProjectedStateAccumulator;
+    friend class ProjectedInputEvaluator;
+    friend class InputSnapshotWorkflow;
+    friend class RootInputSnapshotWorkflow;
     struct NodeValues;
     using NodeRecords = NodeRecordTable<NodeValues>;
     struct Node;
@@ -361,13 +379,22 @@ private:
     struct OwnerModalState;
     struct TooltipState;
 
+    struct FrameBuildSourceIdentity;
+    struct PreparedTextVisualUpdate;
+    struct PreparedInputSnapshots;
     struct BuildPreparation;
     std::unique_ptr<BuildPreparation> build_preparation_;
+    void ReconcileForBuild();
     void BeginBuild(contracts::WindowId);
     std::size_t AdvanceBuild(std::size_t, std::chrono::steady_clock::time_point);
     bool BuildReady() const noexcept;
+    bool BuildStale() const noexcept;
+    bool IsBuildCurrent() const noexcept;
+    void CancelBuild() noexcept;
+    std::optional<contracts::DisplayList> PublishBuild();
     std::optional<contracts::DisplayList> TakeBuild();
-    void StepBuild();
+    FrameBuildSourceIdentity CaptureBuildSourceIdentity() const noexcept;
+    void ApplyPreparedInputSnapshots(PreparedInputSnapshots);
 
     struct EmptyConstruction {};
 
@@ -417,6 +444,9 @@ private:
     bool RetargetPresentation(Node &node, DslProperty property, const PropertyValue &previous,
                               const PropertyValue &target, std::uint64_t now);
     void ApplyPresentation(const Node &node, SnapshotNode &snapshot) const;
+    bool HasPresentationTransition(const Node &node, DslProperty property) const noexcept;
+    void ApplyProjectedPresentation(const Node &node, const InteractionState &owner_state,
+                                    SnapshotNode &snapshot) const;
     void PrepareNodeStates(Node &);
     void PrepareInteractionTree();
     bool AdvanceRegionValidation(PreparedRegionTransaction &);
@@ -523,6 +553,7 @@ private:
     void ApplyScrollVisualsNode(SceneSnapshot &, const Node *) const;
     bool CurrentScrollGeometry(const Node &, const InputSnapshot &) const;
     contracts::LogicalRect SliderTrack(const Node &node) const;
+    contracts::LogicalRect SliderTrack(const Node &node, contracts::LogicalRect bounds) const;
     double SliderPresentedValue(const Node &node) const;
     void ApplySliderVisuals(struct SceneSnapshot &snapshot) const;
     void ApplySliderVisualsNode(SceneSnapshot &, const Node *) const;
@@ -554,8 +585,9 @@ private:
                                              bool);
     bool HandleTextInput(const contracts::WindowEvent &, InteractionResult &,
                          const std::shared_ptr<const InputSnapshot> &, bool);
-    std::shared_ptr<const PreparedTextLayout> PrepareTextLayout(const Node &) const;
-    void PrepareTextVisual(const Node &, SnapshotNode &);
+    std::shared_ptr<const PreparedTextLayout> BuildPreparedTextLayout(const Node &) const;
+    std::optional<PreparedTextVisualUpdate> ComputeTextVisual(const Node &, SnapshotNode &) const;
+    void ApplyTextVisualUpdate(PreparedTextVisualUpdate &&);
     void HandleTouchDown(const contracts::TouchDownEvent &,
                          const std::shared_ptr<const InputSnapshot> &, bool);
     void HandleTouchMotion(const contracts::TouchMotionEvent &,
@@ -627,8 +659,8 @@ private:
     std::uint64_t build_calls_{0}, layout_count_{0};
     // Preparation ownership survives resolved-tree invalidation/region mounts.
     std::shared_ptr<PaintBuilderState> paint_state_;
-    std::unique_ptr<RenderTree> render_tree_;
-    std::unique_ptr<RenderTree> retired_render_tree_;
+    std::shared_ptr<RenderTree> render_tree_;
+    std::shared_ptr<RenderTree> retired_render_tree_;
     std::unique_ptr<Scene> retired_region_;
     bool RetireRegionStep();
     std::shared_ptr<const SceneSnapshot> popup_snapshot_;

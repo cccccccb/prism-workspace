@@ -1,9 +1,51 @@
 #pragma once
+
 #include "prism/runtime/display_list_builder.hpp"
 #include "prism/runtime/layout_engine.hpp"
+
 #include "scene_input_work_p.hpp"
+#include "scene_text_preparation_p.hpp"
+
+#include <memory>
+#include <optional>
+#include <utility>
+#include <vector>
 
 namespace prism::runtime {
+struct Scene::FrameBuildSourceIdentity {
+    std::uint64_t transaction_revision{};
+    std::uint64_t pixels_revision{};
+    std::uint64_t theme_generation{};
+    std::uint64_t popup_epoch{};
+    std::uint64_t owner_modal_epoch{};
+    std::uint64_t input_snapshot_version{};
+    contracts::LogicalSize viewport{};
+    contracts::NodeId active_popup{};
+    contracts::NodeId active_tooltip{};
+    contracts::NodeId tooltip_anchor{};
+    bool has_popup_presentation{};
+    std::optional<PopupSurfaceIdentity> popup_adoption_identity{};
+    std::uint64_t popup_parent_configure_generation{};
+    bool hit_geometry_dirty{};
+    bool input_snapshot_dirty{};
+    bool state_styles_dirty{};
+    Dirty dirty{Dirty::None};
+
+    bool operator==(const FrameBuildSourceIdentity &) const = default;
+};
+
+struct Scene::PreparedTextVisualUpdate {
+    contracts::NodeId id{};
+    std::shared_ptr<const PreparedTextLayout> layout;
+    std::vector<std::pair<std::size_t, contracts::LogicalRect>> hit_cells;
+    double scroll_x{};
+    double scroll_y{};
+    bool layout_changed{};
+    bool cells_changed{};
+    bool scroll_changed{};
+    bool clear_reveal{};
+};
+
 struct Scene::BuildPreparation {
     enum class Phase {
         Start,
@@ -12,7 +54,6 @@ struct Scene::BuildPreparation {
         Layout,
         Contours,
         AttachedContours,
-        Apply,
         Floating,
         InputGeometry,
         Presentation,
@@ -25,20 +66,29 @@ struct Scene::BuildPreparation {
         Render,
         PaintStart,
         Paint,
-        Publish,
         Done
     };
     Phase phase{Phase::Start};
     std::size_t cursor{};
     contracts::WindowId window;
-    bool input_only{}, layout_changed{}, separate_surface{}, native_visible{}, failed{};
+    FrameBuildSourceIdentity source{};
+    bool input_only{}, empty_scene{}, layout_changed{}, separate_surface{}, native_visible{};
+    bool close_popup_unavailable{}, hide_tooltip_unavailable{};
+    bool failed{}, stale{};
+    std::uint64_t close_popup_token{};
+    contracts::NodeId hide_tooltip_node{};
     contracts::NodeId native_root;
     SceneSnapshot snapshot;
+    std::vector<std::pair<contracts::NodeId, InteractionState>> projected_states;
+    std::vector<PreparedTextVisualUpdate> text_updates;
     std::unique_ptr<InputSnapshotWork> input;
+    PreparedInputSnapshots prepared_input;
     std::unique_ptr<LayoutWork> layout;
+    std::shared_ptr<const RenderTree> previous_render_tree;
     std::unique_ptr<RenderTreeBuildWork> render;
+    std::shared_ptr<PaintBuilderState> paint_state;
     std::unique_ptr<DisplayListBuildWork> paint;
-    std::unique_ptr<RenderTree> next;
+    std::shared_ptr<RenderTree> next;
     std::optional<contracts::DisplayList> result;
 
     void Next(Phase value)

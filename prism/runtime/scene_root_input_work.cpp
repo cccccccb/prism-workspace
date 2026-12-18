@@ -1,28 +1,144 @@
 #include "scene_input_work_p.hpp"
 #include "scene_p.hpp"
+
 #include <algorithm>
+#include <array>
 #include <limits>
 #include <stdexcept>
+#include <utility>
 
 namespace prism::runtime {
-Scene::RootInputSnapshotWork::RootInputSnapshotWork(Scene &owner, bool force,
-                                                    std::shared_ptr<const InputSnapshot> pending)
-    : scene(owner), source(pending ? std::move(pending) : owner.input_snapshot_),
-      detached(owner.HasPopupSurfacePresentation()), source_version(owner.input_snapshot_version_)
+class RootInputSnapshotWorkflow {
+public:
+    explicit RootInputSnapshotWorkflow(Scene::RootInputSnapshotWork &work) noexcept : work_(work)
+    {
+    }
+
+    bool Advance(std::size_t budget, std::chrono::steady_clock::time_point deadline)
+    {
+        static constexpr std::array<PhaseHandler, static_cast<std::size_t>(Phase::Done)> kHandlers =
+            {
+                &RootInputSnapshotWorkflow::RunPassthrough,
+                &RootInputSnapshotWorkflow::RunNode,
+                &RootInputSnapshotWorkflow::RunChildren,
+            };
+
+        try {
+            while (work_.phase != Phase::Done && budget &&
+                   std::chrono::steady_clock::now() < deadline) {
+                if (work_.scene.input_snapshot_version_ != work_.source_version) {
+                    throw std::logic_error("Input snapshot source changed during projection");
+                }
+                const auto handler = kHandlers[static_cast<std::size_t>(work_.phase)];
+                const auto used = (this->*handler)(budget, deadline);
+                work_.completed += used;
+                budget -= used;
+                if (!used) {
+                    return false;
+                }
+            }
+        } catch (...) {
+            work_.failed = true;
+            throw;
+        }
+        return work_.phase == Phase::Done;
+    }
+
+private:
+    using Phase = Scene::RootInputSnapshotWork::Phase;
+    using PhaseHandler = std::size_t (RootInputSnapshotWorkflow::*)(
+        std::size_t, std::chrono::steady_clock::time_point);
+
+    std::size_t RunPassthrough(std::size_t, std::chrono::steady_clock::time_point)
+    {
+        work_.phase = Phase::Done;
+        return 1;
+    }
+
+    std::size_t RunNode(std::size_t, std::chrono::steady_clock::time_point)
+    {
+        if (work_.cursor == work_.source->nodes.size()) {
+            work_.phase = Phase::Done;
+            return 1;
+        }
+
+        const auto &item = work_.source->nodes[work_.cursor];
+        work_.snapshot.nodes.emplace_back();
+        if (work_.excluded) {
+            for (auto *ancestor = &item; ancestor;
+                 ancestor = work_.source->Find(ancestor->parent)) {
+                if (ancestor->id == work_.excluded) {
+                    ++work_.cursor;
+                    return 1;
+                }
+            }
+        }
+
+        auto &next = work_.snapshot.nodes.back();
+        next.id = item.id;
+        next.parent = item.parent;
+        next.bounds = item.bounds;
+        next.radius = item.radius;
+        next.contour = item.contour;
+        next.scroll_offset = item.scroll_offset;
+        next.slider_track = item.slider_track;
+        next.clip = item.clip;
+        next.visible = item.visible;
+        next.enabled = item.enabled;
+        next.interactive = item.interactive;
+        next.action = item.action;
+        next.gesture = item.gesture;
+        next.children.reserve(item.children.size());
+        work_.child_cursor = 0;
+        work_.phase = Phase::Children;
+        return 1;
+    }
+
+    std::size_t RunChildren(std::size_t, std::chrono::steady_clock::time_point)
+    {
+        const auto &item = work_.source->nodes[work_.cursor];
+        if (work_.child_cursor < item.children.size()) {
+            const auto child = item.children[work_.child_cursor++];
+            if (child != work_.excluded) {
+                work_.snapshot.nodes.back().children.push_back(child);
+            }
+        } else {
+            work_.phase = Phase::Node;
+            ++work_.cursor;
+        }
+        return 1;
+    }
+
+    Scene::RootInputSnapshotWork &work_;
+};
+
+Scene::RootInputSnapshotWork::RootInputSnapshotWork(
+    const Scene &owner, const InputSnapshot *source_snapshot,
+    std::shared_ptr<const InputSnapshot> reused_full, bool full_changed, Options options)
+    : scene(owner), source(source_snapshot), reused_full_(std::move(reused_full)),
+      full_changed_(full_changed),
+      excluded(options.detached ? options.excluded : contracts::NodeId{}),
+      detached(options.detached), source_version(owner.input_snapshot_version_)
 {
     if (!source) {
-        done = true;
+        phase = Phase::Done;
         return;
     }
-    if (!force && ((!detached && !scene.root_surface_input_snapshot_) ||
-                   (scene.root_surface_input_source_ == source &&
-                    static_cast<bool>(scene.root_surface_input_snapshot_) == detached))) {
+
+    if (!options.force && ((!detached && !scene.root_surface_input_snapshot_) ||
+                           (!full_changed_ && scene.root_surface_input_source_ == reused_full_ &&
+                            static_cast<bool>(scene.root_surface_input_snapshot_) == detached))) {
         passthrough = true;
+        phase = Phase::Passthrough;
         return;
     }
-    if (std::max(source_version, source->version) == std::numeric_limits<std::uint64_t>::max()) {
+
+    const auto version_ceiling =
+        std::max(source_version, source->version) + (full_changed_ ? 1 : 0);
+    if (version_ceiling == std::numeric_limits<std::uint64_t>::max()) {
         throw std::overflow_error("Scene input snapshot version exhausted");
     }
+
     snapshot.scene = source->scene;
     snapshot.popup_token = source->popup_token;
     snapshot.owner_modal_epoch = source->owner_modal_epoch;
@@ -31,100 +147,47 @@ Scene::RootInputSnapshotWork::RootInputSnapshotWork(Scene &owner, bool force,
     snapshot.root = source->root;
     snapshot.viewport = source->viewport;
     snapshot.nodes.reserve(source->nodes.size());
-    excluded = detached ? scene.NativeSurfaceRoot() : contracts::NodeId{};
+    phase = Phase::Node;
 }
 
 bool Scene::RootInputSnapshotWork::Advance(std::size_t budget,
                                            std::chrono::steady_clock::time_point deadline)
 {
-    if (failed) {
-        throw std::logic_error("Failed input snapshot preparation cannot resume");
+    if (failed || consumed) {
+        throw std::logic_error("Unavailable input snapshot preparation");
     }
-    try {
-        while (!done && budget && std::chrono::steady_clock::now() < deadline) {
-            Step();
-            --budget;
-            ++completed;
-        }
-    } catch (...) {
-        failed = true;
-        throw;
-    }
-    return done;
+
+    RootInputSnapshotWorkflow workflow(*this);
+    return workflow.Advance(budget, deadline);
 }
 
-void Scene::RootInputSnapshotWork::Step()
+Scene::PreparedInputSnapshots Scene::RootInputSnapshotWork::Take()
 {
-    if (scene.input_snapshot_version_ != source_version) {
-        throw std::logic_error("Input snapshot source changed during projection");
+    if (failed || consumed || phase != Phase::Done) {
+        throw std::logic_error("Root input snapshot preparation is not ready");
     }
-    if (passthrough) {
-        scene.input_snapshot_ = source;
-        scene.input_snapshot_version_ = std::max(source_version, source->version);
-        scene.root_surface_input_source_ = source;
-        done = true;
-        return;
+    consumed = true;
+
+    PreparedInputSnapshots output;
+    output.valid = source != nullptr;
+    output.passthrough = passthrough;
+    output.full_changed = full_changed_;
+    output.root_changed = source != nullptr && !passthrough;
+    output.detached = detached;
+    output.reused_full = std::move(reused_full_);
+    if (output.root_changed) {
+        output.pending_root = std::move(snapshot);
     }
-    if (cursor == source->nodes.size()) {
-        snapshot.version = std::max(source_version, source->version) + 1;
-        auto ready = std::make_shared<const InputSnapshot>(std::move(snapshot));
-        scene.input_snapshot_version_ = ready->version;
-        scene.input_snapshot_ = source;
-        if (detached) {
-            scene.root_surface_input_snapshot_ = std::move(ready);
-        } else {
-            scene.input_snapshot_ = std::move(ready);
-            scene.root_surface_input_snapshot_.reset();
-        }
-        scene.root_surface_input_source_ = scene.input_snapshot_;
-        done = true;
-        return;
-    }
-    const auto &item = source->nodes[cursor];
-    if (copying_children) {
-        if (child_cursor < item.children.size()) {
-            const auto child = item.children[child_cursor++];
-            if (child != excluded) {
-                snapshot.nodes.back().children.push_back(child);
-            }
-        } else {
-            copying_children = false;
-            ++cursor;
-        }
-        return;
-    }
-    snapshot.nodes.emplace_back();
-    if (excluded) {
-        for (auto *ancestor = &item; ancestor; ancestor = source->Find(ancestor->parent)) {
-            if (ancestor->id == excluded) {
-                ++cursor;
-                return;
-            }
-        }
-    }
-    auto &next = snapshot.nodes.back();
-    next.id = item.id;
-    next.parent = item.parent;
-    next.bounds = item.bounds;
-    next.radius = item.radius;
-    next.contour = item.contour;
-    next.scroll_offset = item.scroll_offset;
-    next.slider_track = item.slider_track;
-    next.clip = item.clip;
-    next.visible = item.visible;
-    next.enabled = item.enabled;
-    next.interactive = item.interactive;
-    next.action = item.action;
-    next.gesture = item.gesture;
-    next.children.reserve(item.children.size());
-    child_cursor = 0;
-    copying_children = true;
+    return output;
 }
 
 void Scene::UpdateRootSurfaceInputSnapshot(bool force)
 {
-    RootInputSnapshotWork work(*this, force);
+    RootInputSnapshotWork work(
+        *this, input_snapshot_.get(), input_snapshot_, false,
+        RootInputSnapshotWork::Options{force, HasPopupSurfacePresentation(), NativeSurfaceRoot()});
     while (!work.Advance(1024, std::chrono::steady_clock::time_point::max())) {
     }
+    ApplyPreparedInputSnapshots(work.Take());
 }
 } // namespace prism::runtime

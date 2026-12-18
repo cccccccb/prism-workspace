@@ -63,9 +63,9 @@ void CollectBounds(const SceneSnapshot &snapshot, contracts::NodeId id, bool pai
                           clip);
         }
     }
-    const bool clipped = node.style.clip || node.style.overflow == "clip" ||
-                         node.kind == Kind::ScrollView || node.kind == Kind::TextField ||
-                         node.kind == Kind::TextArea || IsFloatingKind(node.kind);
+    const bool clipped = node.style.ClipsContent() || node.kind == Kind::ScrollView ||
+                         node.kind == Kind::TextField || node.kind == Kind::TextArea ||
+                         IsFloatingKind(node.kind);
     if (clipped) {
         clip = clip ? Intersect(*clip, shape) : shape;
     }

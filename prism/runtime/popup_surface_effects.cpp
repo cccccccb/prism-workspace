@@ -29,8 +29,8 @@ void CollectPopupEffects(const SceneSnapshot &snapshot, contracts::NodeId id,
         return;
     }
 
-    const bool clipped = IsPopupKind(node.kind) || node.kind == Kind::ScrollView ||
-                         node.style.clip || node.style.overflow == "clip";
+    const bool clipped =
+        IsPopupKind(node.kind) || node.kind == Kind::ScrollView || node.style.ClipsContent();
     if (clipped) {
         clips.push_back(EffectShape(node));
     }

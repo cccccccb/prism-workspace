@@ -1,17 +1,23 @@
 #include "prism/runtime/render_tree.hpp"
+
 #include "scene_p.hpp"
 
 namespace prism::runtime {
-namespace {
-bool RetireRenderNode(std::unique_ptr<RenderTree> &tree)
+static bool RetireRenderNode(std::shared_ptr<RenderTree> &tree)
 {
-    if (!tree || tree->nodes.empty()) {
+    if (!tree) {
+        return false;
+    }
+    if (tree.use_count() > 1) {
+        tree.reset();
+        return true;
+    }
+    if (tree->nodes.empty()) {
         return false;
     }
     tree->nodes.pop_back();
     return true;
 }
-} // namespace
 
 bool Scene::RetirementPending() const noexcept
 {

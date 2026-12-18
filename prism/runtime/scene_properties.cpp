@@ -1,6 +1,79 @@
 #include "scene_p.hpp"
 
+#include <string>
+#include <string_view>
+
 namespace prism::runtime {
+static OverflowMode ParseOverflowMode(std::string_view name) noexcept
+{
+    return name == "clip" ? OverflowMode::Clip : OverflowMode::Visible;
+}
+
+static std::string OverflowModeName(OverflowMode mode)
+{
+    return mode == OverflowMode::Clip ? "clip" : "visible";
+}
+
+static InputShapeMode ParseInputShapeMode(std::string_view name) noexcept
+{
+    return name == "bounds" ? InputShapeMode::Bounds : InputShapeMode::Visible;
+}
+
+static std::string InputShapeModeName(InputShapeMode mode)
+{
+    return mode == InputShapeMode::Bounds ? "bounds" : "visible";
+}
+
+static ScrollPart ParseScrollPart(std::string_view name) noexcept
+{
+    if (name == "track") {
+        return ScrollPart::Track;
+    }
+    if (name == "thumb") {
+        return ScrollPart::Thumb;
+    }
+    return ScrollPart::None;
+}
+
+static std::string ScrollPartName(ScrollPart part)
+{
+    if (part == ScrollPart::Track) {
+        return "track";
+    }
+    if (part == ScrollPart::Thumb) {
+        return "thumb";
+    }
+    return {};
+}
+
+static SliderPart ParseSliderPart(std::string_view name) noexcept
+{
+    if (name == "track") {
+        return SliderPart::Track;
+    }
+    if (name == "fill") {
+        return SliderPart::Fill;
+    }
+    if (name == "thumb") {
+        return SliderPart::Thumb;
+    }
+    return SliderPart::None;
+}
+
+static std::string SliderPartName(SliderPart part)
+{
+    if (part == SliderPart::Track) {
+        return "track";
+    }
+    if (part == SliderPart::Fill) {
+        return "fill";
+    }
+    if (part == SliderPart::Thumb) {
+        return "thumb";
+    }
+    return {};
+}
+
 void Scene::ApplyCachedProperty(Node &node, DslProperty id, const PropertyValue &value)
 {
     auto &content = node.EditContent();
@@ -19,7 +92,7 @@ void Scene::ApplyCachedProperty(Node &node, DslProperty id, const PropertyValue 
         content.scroll_speed = std::get<double>(value);
         break;
     case DslProperty::ScrollPart:
-        content.scroll_part = std::get<std::string>(value);
+        content.scroll_part = ParseScrollPart(std::get<std::string>(value));
         break;
     case DslProperty::Minimum:
         content.number_domain.minimum = std::get<double>(value);
@@ -31,7 +104,7 @@ void Scene::ApplyCachedProperty(Node &node, DslProperty id, const PropertyValue 
         content.number_domain.step = std::get<double>(value);
         break;
     case DslProperty::SliderPart:
-        content.slider_part = std::get<std::string>(value);
+        content.slider_part = ParseSliderPart(std::get<std::string>(value));
         break;
     case DslProperty::SelectedKey:
         if (content.selected_key != std::get<std::string>(value)) {
@@ -130,7 +203,7 @@ void Scene::ApplyCachedProperty(Node &node, DslProperty id, const PropertyValue 
         content.style.anchor = std::get<std::string>(value);
         break;
     case DslProperty::Overflow:
-        content.style.overflow = std::get<std::string>(value);
+        content.style.overflow = ParseOverflowMode(std::get<std::string>(value));
         break;
     case DslProperty::Flex:
         content.style.flex = std::get<double>(value);
@@ -175,7 +248,7 @@ void Scene::ApplyCachedProperty(Node &node, DslProperty id, const PropertyValue 
         content.style.material = std::get<std::string>(value);
         break;
     case DslProperty::InputShape:
-        content.style.input_shape = std::get<std::string>(value);
+        content.style.input_shape = ParseInputShapeMode(std::get<std::string>(value));
         break;
     case DslProperty::Icon:
         content.icon = std::get<std::string>(value);
@@ -221,7 +294,7 @@ PropertyValue Scene::CurrentProperty(const Node &node, DslProperty id) const
     case DslProperty::ScrollSpeed:
         return content.scroll_speed;
     case DslProperty::ScrollPart:
-        return content.scroll_part;
+        return ScrollPartName(content.scroll_part);
     case DslProperty::Minimum:
         return content.number_domain.minimum;
     case DslProperty::Maximum:
@@ -229,7 +302,7 @@ PropertyValue Scene::CurrentProperty(const Node &node, DslProperty id) const
     case DslProperty::Step:
         return content.number_domain.step;
     case DslProperty::SliderPart:
-        return content.slider_part;
+        return SliderPartName(content.slider_part);
     case DslProperty::SelectedKey:
         return content.selected_key;
     case DslProperty::OptionKey:
@@ -275,7 +348,7 @@ PropertyValue Scene::CurrentProperty(const Node &node, DslProperty id) const
     case DslProperty::Material:
         return content.style.material;
     case DslProperty::InputShape:
-        return content.style.input_shape;
+        return InputShapeModeName(content.style.input_shape);
     case DslProperty::InnerShadowY:
         return content.style.inner_shadow_y;
     case DslProperty::Radius:
@@ -299,7 +372,7 @@ PropertyValue Scene::CurrentProperty(const Node &node, DslProperty id) const
     case DslProperty::Anchor:
         return content.style.anchor;
     case DslProperty::Overflow:
-        return content.style.overflow;
+        return OverflowModeName(content.style.overflow);
     case DslProperty::Flex:
         return content.style.flex;
     case DslProperty::Inset:

@@ -1,5 +1,7 @@
 #pragma once
+
 #include "prism/runtime/scene_snapshot.hpp"
+
 #include <memory>
 #include <span>
 #include <variant>
@@ -121,6 +123,7 @@ struct RenderTree {
 class RenderTreeBuildWork {
 public:
     RenderTreeBuildWork(const SceneSnapshot &, const RenderTree *previous = nullptr);
+    RenderTreeBuildWork(const SceneSnapshot &, std::shared_ptr<const RenderTree> previous);
     bool Advance(std::size_t, std::chrono::steady_clock::time_point);
     bool Ready() const noexcept;
     std::size_t CompletedWork() const noexcept;
@@ -133,6 +136,7 @@ private:
     };
 
     const SceneSnapshot &snapshot_;
+    std::shared_ptr<const RenderTree> previous_owner_;
     const RenderTree *previous_;
     RenderTree tree_;
     std::vector<bool> visible_;

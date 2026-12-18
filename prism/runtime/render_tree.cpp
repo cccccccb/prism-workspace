@@ -1,5 +1,6 @@
 #include "prism/runtime/render_tree.hpp"
 #include "prism/contracts/rounded_region.hpp"
+
 #include <algorithm>
 #include <stdexcept>
 #include <utility>
@@ -71,10 +72,9 @@ RenderNode BuildRenderNode(const SceneSnapshot &snapshot, const SnapshotNode &so
     node.bounds = source.bounds;
     node.contour = source.contour;
     node.visible = visible;
-    node.clip = source.style.clip || IsFloatingKind(source.kind) ||
+    node.clip = source.style.ClipsContent() || IsFloatingKind(source.kind) ||
                 source.kind == Kind::ScrollView || source.kind == Kind::TextField ||
                 source.kind == Kind::TextArea;
-    node.clip = node.clip || source.style.overflow == "clip";
     node.clip_radius = radius;
     node.presentation_scope = source.kind == Kind::Visual;
     node.backdrop_blur = source.style.backdrop_blur;
@@ -170,6 +170,20 @@ RenderTreeBuildWork::RenderTreeBuildWork(const SceneSnapshot &snapshot, const Re
     tree_.root = snapshot.root;
     if (previous) {
         tree_.paint_state = previous->paint_state;
+    }
+    tree_.nodes.reserve(snapshot.nodes.size());
+    visible_.at(snapshot.root.index) = snapshot.Get(snapshot.root).style.visible;
+    pending_.push_back({snapshot.root});
+}
+
+RenderTreeBuildWork::RenderTreeBuildWork(const SceneSnapshot &snapshot,
+                                         std::shared_ptr<const RenderTree> previous)
+    : snapshot_(snapshot), previous_owner_(std::move(previous)), previous_(previous_owner_.get()),
+      visible_(snapshot.nodes.size(), false)
+{
+    tree_.root = snapshot.root;
+    if (previous_) {
+        tree_.paint_state = previous_->paint_state;
     }
     tree_.nodes.reserve(snapshot.nodes.size());
     visible_.at(snapshot.root.index) = snapshot.Get(snapshot.root).style.visible;

@@ -53,7 +53,7 @@ void Scene::ValidateSliderNode(const Node &node) const
             throw std::invalid_argument("Slider domain/part cannot come from a theme");
         }
     }
-    if (!node.Content().slider_part.empty() &&
+    if (node.Content().slider_part != SliderPart::None &&
         (node.Content().kind != Kind::Visual || !Parent(node) ||
          Parent(node)->Content().kind != Kind::Slider || !Children(node).empty())) {
         throw std::invalid_argument("Slider part must be a direct leaf Visual of Slider");
@@ -66,20 +66,21 @@ void Scene::ValidateSliderNode(const Node &node) const
         if (!ValidSliderAssignment(node, DslProperty::Value, node.Content().value)) {
             throw std::invalid_argument("Slider value outside its domain");
         }
-        std::set<std::string> parts;
+        std::set<SliderPart> parts;
         for (const auto &child : Children(node)) {
             if (child->Content().kind != Kind::Visual ||
-                (!child->Content().slider_part.empty() &&
+                (child->Content().slider_part != SliderPart::None &&
                  !parts.insert(child->Content().slider_part).second)) {
                 throw std::invalid_argument("Slider requires unique decorative parts");
             }
-            if (!child->Content().slider_part.empty() &&
+            if (child->Content().slider_part != SliderPart::None &&
                 (child->Content().style.height <= 0 ||
-                 (child->Content().slider_part == "thumb" && child->Content().style.width <= 0))) {
+                 (child->Content().slider_part == SliderPart::Thumb &&
+                  child->Content().style.width <= 0))) {
                 throw std::invalid_argument("Slider parts need explicit height and thumb width");
             }
         }
-        if (parts != std::set<std::string>{"track", "fill", "thumb"}) {
+        if (parts != std::set<SliderPart>{SliderPart::Track, SliderPart::Fill, SliderPart::Thumb}) {
             throw std::invalid_argument("Slider requires track, fill and thumb Visuals");
         }
     }
@@ -91,19 +92,24 @@ void Scene::ValidateSliderNode(const Node &node) const
 
 contracts::LogicalRect Scene::SliderTrack(const Node &node) const
 {
+    return SliderTrack(node, node.layout.bounds);
+}
+
+contracts::LogicalRect Scene::SliderTrack(const Node &node, contracts::LogicalRect bounds) const
+{
     const double px = node.Content().style.padding_x < 0 ? node.Content().style.padding
                                                          : node.Content().style.padding_x;
     const double py = node.Content().style.padding_y < 0 ? node.Content().style.padding
                                                          : node.Content().style.padding_y;
-    const double width = std::max(0.0, node.layout.bounds.width - 2 * px);
-    const double height = std::max(0.0, node.layout.bounds.height - 2 * py);
+    const double width = std::max(0.0, bounds.width - 2 * px);
+    const double height = std::max(0.0, bounds.height - 2 * py);
     double thumb_width = 0;
     for (const auto &child : Children(node)) {
-        if (child->Content().slider_part == "thumb") {
+        if (child->Content().slider_part == SliderPart::Thumb) {
             thumb_width = std::min(width, child->Content().style.width);
         }
     }
-    return {node.layout.bounds.x + px + thumb_width / 2, node.layout.bounds.y + py + height / 2,
+    return {bounds.x + px + thumb_width / 2, bounds.y + py + height / 2,
             std::max(0.0, width - thumb_width), height};
 }
 
@@ -122,28 +128,32 @@ void Scene::ApplySliderVisualsNode(SceneSnapshot &snapshot, const Node *node) co
     if (!node || node->Content().kind != Kind::Slider || !IsVisible(*node)) {
         return;
     }
-    const auto track = SliderTrack(*node);
+    const auto &slider = snapshot.Get(node->id);
+    if (!slider.style.visible) {
+        return;
+    }
+    const auto track = SliderTrack(*node, slider.bounds);
     const auto &domain = node->Content().number_domain;
     const double fraction = std::clamp((SliderPresentedValue(*node) - domain.minimum) /
                                            (domain.maximum - domain.minimum),
                                        0.0, 1.0);
     for (const auto &child : Children(*node)) {
-        if (child->Content().slider_part.empty()) {
+        if (child->Content().slider_part == SliderPart::None) {
             continue;
         }
         auto &part = snapshot.Get(child->id);
         const double height = std::min(track.height, child->Content().style.height);
         const double px = node->Content().style.padding_x < 0 ? node->Content().style.padding
                                                               : node->Content().style.padding_x;
-        const double width = std::min(std::max(0.0, node->layout.bounds.width - 2 * px),
-                                      child->Content().style.width);
-        if (child->Content().slider_part == "thumb") {
+        const double width =
+            std::min(std::max(0.0, slider.bounds.width - 2 * px), child->Content().style.width);
+        if (child->Content().slider_part == SliderPart::Thumb) {
             part.bounds = {track.x + track.width * fraction - width / 2, track.y - height / 2,
                            width, height};
         } else {
             part.bounds = {track.x, track.y - height / 2,
-                           child->Content().slider_part == "fill" ? track.width * fraction
-                                                                  : track.width,
+                           child->Content().slider_part == SliderPart::Fill ? track.width * fraction
+                                                                            : track.width,
                            height};
         }
     }

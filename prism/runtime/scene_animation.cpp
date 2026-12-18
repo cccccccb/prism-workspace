@@ -245,6 +245,15 @@ std::optional<std::uint64_t> Scene::NextAnimationDeadlineNs(std::uint64_t now) c
                : std::optional<std::uint64_t>(next);
 }
 
+bool Scene::HasPresentationTransition(const Node &node, DslProperty property) const noexcept
+{
+    if (!animation_state_) {
+        return false;
+    }
+    const auto *spec = FindTransition(node.Content().descriptor->transitions, property);
+    return spec && Duration(*spec, theme_).duration_ns > 0;
+}
+
 void Scene::ApplyPresentation(const Node &node, SnapshotNode &snapshot) const
 {
     for (const auto &value : node.state_values) {

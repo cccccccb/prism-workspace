@@ -328,8 +328,9 @@ bool Scene::ImageReady(contracts::ResourceId image, contracts::LogicalSize intri
 
 std::optional<contracts::DisplayList> Scene::Build(contracts::WindowId window)
 {
+    ReconcileForBuild();
     BeginBuild(window);
-    while (!BuildReady()) {
+    while (!BuildReady() && !BuildStale()) {
         AdvanceBuild(1024, std::chrono::steady_clock::time_point::max());
     }
     return TakeBuild();

@@ -1,13 +1,17 @@
 #include "prism/runtime/scene_snapshot.hpp"
+
+#include "scene_build_p.hpp"
 #include "scene_p.hpp"
 #include "scene_text_preparation_p.hpp"
+
+#include <algorithm>
 #include <map>
+#include <utility>
 
 namespace prism::runtime {
-namespace {
-std::optional<contracts::LogicalRect> ProjectTextCell(const PreparedTextLayout::Cell &cell,
-                                                      double padding, double scroll_x,
-                                                      double scroll_y, double view_height)
+static std::optional<contracts::LogicalRect> ProjectTextCell(const PreparedTextLayout::Cell &cell,
+                                                             double padding, double scroll_x,
+                                                             double scroll_y, double view_height)
 {
     auto bounds = cell.bounds;
     bounds.x += padding - scroll_x;
@@ -18,9 +22,9 @@ std::optional<contracts::LogicalRect> ProjectTextCell(const PreparedTextLayout::
     return bounds;
 }
 
-void FillTextHitCells(const PreparedTextLayout &prepared, double padding, double scroll_x,
-                      double scroll_y, double view_height,
-                      std::vector<std::pair<std::size_t, contracts::LogicalRect>> &output)
+static void FillTextHitCells(const PreparedTextLayout &prepared, double padding, double scroll_x,
+                             double scroll_y, double view_height,
+                             std::vector<std::pair<std::size_t, contracts::LogicalRect>> &output)
 {
     output.clear();
     for (const auto &cell : prepared.cells) {
@@ -29,9 +33,8 @@ void FillTextHitCells(const PreparedTextLayout &prepared, double padding, double
         }
     }
 }
-} // namespace
 
-std::shared_ptr<const PreparedTextLayout> Scene::PrepareTextLayout(const Node &node) const
+std::shared_ptr<const PreparedTextLayout> Scene::BuildPreparedTextLayout(const Node &node) const
 {
     const auto &content = node.Content();
     const auto &text = node.runtime.editor.Text();
@@ -89,20 +92,21 @@ std::shared_ptr<const PreparedTextLayout> Scene::PrepareTextLayout(const Node &n
         offset = next;
     }
     prepared->content_height = y + prepared->height;
-    // Publish only complete results. A failed shaper leaves the old memo intact.
-    node.runtime.text_preparation = prepared;
     return prepared;
 }
 
-void Scene::PrepareTextVisual(const Node &node, SnapshotNode &item)
+std::optional<Scene::PreparedTextVisualUpdate> Scene::ComputeTextVisual(const Node &node,
+                                                                        SnapshotNode &item) const
 {
-    const auto prepared = PrepareTextLayout(node);
+    const auto prepared = BuildPreparedTextLayout(node);
+    const bool layout_changed = prepared != node.runtime.text_preparation;
     const auto &editor = node.runtime.editor;
-    double scroll_x = editor.scroll_x, scroll_y = editor.scroll_y;
+    double scroll_x = editor.scroll_x;
+    double scroll_y = editor.scroll_y;
     const double padding = node.Content().style.padding;
     const double height = prepared->height;
-    const double width = std::max(1.0, node.layout.bounds.width - 2 * padding);
-    const double view_height = std::max(height, node.layout.bounds.height - 2 * padding);
+    const double width = std::max(1.0, item.bounds.width - 2 * padding);
+    const double view_height = std::max(height, item.bounds.height - 2 * padding);
     contracts::LogicalRect caret{0, 0, 1.5, height};
     const auto cursor =
         std::lower_bound(prepared->cells.begin(), prepared->cells.end(), editor.Cursor(),
@@ -118,6 +122,7 @@ void Scene::PrepareTextVisual(const Node &node, SnapshotNode &item)
     }
     scroll_x = std::clamp(scroll_x, 0.0, std::max(0.0, prepared->maximum - width));
     scroll_y = std::clamp(scroll_y, 0.0, std::max(0.0, prepared->content_height - view_height));
+
     item.shaped = {};
     item.text_selection.clear();
     std::size_t hit_count = 0;
@@ -125,8 +130,7 @@ void Scene::PrepareTextVisual(const Node &node, SnapshotNode &item)
     const auto start = std::min(editor.Cursor(), editor.Anchor());
     const auto end = std::max(editor.Cursor(), editor.Anchor());
     for (const auto &cell : prepared->cells) {
-        const auto bounds =
-            ProjectTextCell(cell, padding, scroll_x, scroll_y, node.layout.bounds.height);
+        const auto bounds = ProjectTextCell(cell, padding, scroll_x, scroll_y, item.bounds.height);
         if (!bounds) {
             continue;
         }
@@ -137,7 +141,7 @@ void Scene::PrepareTextVisual(const Node &node, SnapshotNode &item)
         if (cell.offset >= start && cell.offset < end) {
             item.text_selection.push_back(*bounds);
         }
-        if (bounds->x + bounds->width < 0 || bounds->x > node.layout.bounds.width || !cell.shape) {
+        if (bounds->x + bounds->width < 0 || bounds->x > item.bounds.width || !cell.shape) {
             continue;
         }
         const auto &shaped = prepared->shapes[*cell.shape];
@@ -155,27 +159,47 @@ void Scene::PrepareTextVisual(const Node &node, SnapshotNode &item)
     item.text_caret = caret;
 
     cells_changed = cells_changed || node.runtime.text_cells.size() != hit_count;
-    if (!cells_changed && !editor.reveal && editor.scroll_x == scroll_x &&
-        editor.scroll_y == scroll_y) {
-        return;
+    const bool scroll_changed = editor.scroll_x != scroll_x || editor.scroll_y != scroll_y;
+    const bool clear_reveal = editor.reveal;
+    if (!layout_changed && !cells_changed && !scroll_changed && !clear_reveal) {
+        return std::nullopt;
     }
 
-    const bool replace_storage = cells_changed && node.runtime.text_cells.capacity() < hit_count;
-    std::vector<std::pair<std::size_t, contracts::LogicalRect>> hit_cells;
-    if (replace_storage) {
-        hit_cells.reserve(hit_count);
-        FillTextHitCells(*prepared, padding, scroll_x, scroll_y, node.layout.bounds.height,
-                         hit_cells);
+    PreparedTextVisualUpdate update;
+    update.id = node.id;
+    update.layout = prepared;
+    update.scroll_x = scroll_x;
+    update.scroll_y = scroll_y;
+    update.layout_changed = layout_changed;
+    update.cells_changed = cells_changed;
+    update.scroll_changed = scroll_changed;
+    update.clear_reveal = clear_reveal;
+    if (cells_changed) {
+        update.hit_cells.reserve(hit_count);
+        FillTextHitCells(*prepared, padding, scroll_x, scroll_y, item.bounds.height,
+                         update.hit_cells);
     }
-    auto &runtime = EditNode(node.id)->runtime;
-    if (replace_storage) {
-        runtime.text_cells = std::move(hit_cells);
-    } else if (cells_changed) {
-        FillTextHitCells(*prepared, padding, scroll_x, scroll_y, node.layout.bounds.height,
-                         runtime.text_cells);
+    return update;
+}
+
+void Scene::ApplyTextVisualUpdate(PreparedTextVisualUpdate &&update)
+{
+    auto *node = EditNode(update.id);
+    if (!node) {
+        return;
     }
-    runtime.editor.scroll_x = scroll_x;
-    runtime.editor.scroll_y = scroll_y;
-    runtime.editor.reveal = false;
+    if (update.layout_changed && update.layout) {
+        node->runtime.text_preparation = std::move(update.layout);
+    }
+    if (update.cells_changed) {
+        node->runtime.text_cells = std::move(update.hit_cells);
+    }
+    if (update.scroll_changed) {
+        node->runtime.editor.scroll_x = update.scroll_x;
+        node->runtime.editor.scroll_y = update.scroll_y;
+    }
+    if (update.clear_reveal) {
+        node->runtime.editor.reveal = false;
+    }
 }
 } // namespace prism::runtime

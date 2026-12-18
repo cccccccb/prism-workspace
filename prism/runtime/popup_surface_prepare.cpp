@@ -34,9 +34,9 @@ bool VisibleAnchorPoint(const SceneSnapshot &snapshot, contracts::NodeId id,
     }
     while (node->parent) {
         node = &snapshot.Get(node->parent);
-        if (!node->style.visible || ((node->style.clip || node->style.overflow == "clip" ||
-                                      node->kind == Kind::ScrollView) &&
-                                     !ShapeContains(*node, point))) {
+        if (!node->style.visible ||
+            ((node->style.ClipsContent() || node->kind == Kind::ScrollView) &&
+             !ShapeContains(*node, point))) {
             return false;
         }
     }
@@ -135,8 +135,7 @@ void ValidateAncestorPaint(const SceneSnapshot &snapshot, const SnapshotNode &po
         // longer clips its shadow. Content viewports retain their own clipping.
         const bool owner_window =
             dialog && node.id == snapshot.root && node.kind != Kind::ScrollView;
-        if (!owner_window &&
-            (node.style.clip || node.style.overflow == "clip" || node.kind == Kind::ScrollView)) {
+        if (!owner_window && (node.style.ClipsContent() || node.kind == Kind::ScrollView)) {
             if (node.contour) {
                 throw std::invalid_argument(
                     "Popup surface export cannot preserve ancestor contours");
