@@ -384,7 +384,7 @@ bool WlrServer::FilterGlobal(const wl_client *client, const wl_global *global, v
     }
 
     uid_t uid = static_cast<uid_t>(-1);
-    wl_client_get_credentials(client, nullptr, &uid, nullptr);
+    wl_client_get_credentials(const_cast<wl_client *>(client), nullptr, &uid, nullptr);
     return uid == geteuid();
 }
 

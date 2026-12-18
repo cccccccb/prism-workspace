@@ -425,6 +425,20 @@ std::optional<std::uint32_t> ResolveEnumValue(EnumDomain domain, std::string_vie
     return std::nullopt;
 }
 
+std::optional<std::string_view> ResolveEnumName(EnumDomain domain, std::uint32_t value) noexcept
+{
+    if (domain == EnumDomain::Icon) {
+        return ResolveBuiltinIconName(value);
+    }
+
+    for (const auto &entry : kEnumEntries) {
+        if (entry.domain == domain && entry.value == value) {
+            return entry.name;
+        }
+    }
+    return std::nullopt;
+}
+
 std::optional<std::uint32_t> FindBuiltinIcon(std::string_view name) noexcept
 {
     for (std::size_t i = 0; i < kBuiltinIcons.size(); ++i) {
@@ -433,6 +447,15 @@ std::optional<std::uint32_t> FindBuiltinIcon(std::string_view name) noexcept
         }
     }
     return std::nullopt;
+}
+
+std::optional<std::string_view> ResolveBuiltinIconName(std::uint32_t icon_id) noexcept
+{
+    if (icon_id >= kBuiltinIcons.size()) {
+        return std::nullopt;
+    }
+
+    return kBuiltinIcons[icon_id];
 }
 
 std::optional<ir::ValueType> FindBuiltinType(std::string_view name) noexcept

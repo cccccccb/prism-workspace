@@ -1,3 +1,5 @@
+#include "catalog_p.hpp"
+
 #include "prism/lumen/runtime.hpp"
 
 #include "prism/runtime/blueprint.hpp"
@@ -134,6 +136,32 @@ static std::optional<runtime::DslProperty> MapPropId(ir::PropId id) noexcept
     return std::nullopt;
 }
 
+static bool SupportsBlueprintTransition(runtime::Kind kind, runtime::DslProperty prop) noexcept
+{
+    switch (prop) {
+    case runtime::DslProperty::Background:
+    case runtime::DslProperty::TranslateX:
+    case runtime::DslProperty::TranslateY:
+    case runtime::DslProperty::ScaleX:
+    case runtime::DslProperty::ScaleY:
+    case runtime::DslProperty::Opacity:
+        return kind == runtime::Kind::Visual;
+    case runtime::DslProperty::Foreground:
+        return kind == runtime::Kind::Text || kind == runtime::Kind::Icon ||
+               kind == runtime::Kind::IconButton || kind == runtime::Kind::Progress ||
+               kind == runtime::Kind::Toggle;
+    case runtime::DslProperty::Value:
+        return kind == runtime::Kind::Progress;
+    default:
+        return false;
+    }
+}
+
+static bool SupportsBlueprintState(runtime::Kind kind, runtime::DslProperty prop) noexcept
+{
+    return prop != runtime::DslProperty::Value && SupportsBlueprintTransition(kind, prop);
+}
+
 static contracts::Color UnpackColor(std::uint32_t rgba) noexcept
 {
     return {static_cast<std::uint8_t>((rgba >> 24U) & 0xFFU),
@@ -142,10 +170,69 @@ static contracts::Color UnpackColor(std::uint32_t rgba) noexcept
             static_cast<std::uint8_t>(rgba & 0xFFU)};
 }
 
+static std::string NormalizePropString(runtime::DslProperty prop, std::string value)
+{
+    if (prop == runtime::DslProperty::Icon) {
+        for (char &ch : value) {
+            if (ch == '_') {
+                ch = '-';
+            }
+        }
+    }
+    return value;
+}
+
+static void SetBlueprintProp(runtime::Blueprint &bp, runtime::DslProperty prop,
+                             runtime::PropertyValue value)
+{
+    if (auto *str = std::get_if<std::string>(&value)) {
+        *str = NormalizePropString(prop, std::move(*str));
+    }
+
+    for (auto it = bp.theme_refs.begin(); it != bp.theme_refs.end();) {
+        if (it->target == prop) {
+            it = bp.theme_refs.erase(it);
+        } else {
+            ++it;
+        }
+    }
+
+    for (auto &existing : bp.properties) {
+        if (existing.id == prop) {
+            existing.value = std::move(value);
+            return;
+        }
+    }
+
+    bp.properties.push_back({prop, std::move(value)});
+}
+
+static void SetBlueprintThemeRef(runtime::Blueprint &bp, runtime::DslProperty prop,
+                                 std::string token)
+{
+    for (auto it = bp.properties.begin(); it != bp.properties.end();) {
+        if (it->id == prop) {
+            it = bp.properties.erase(it);
+        } else {
+            ++it;
+        }
+    }
+
+    for (auto &existing : bp.theme_refs) {
+        if (existing.target == prop) {
+            existing.name = std::move(token);
+            return;
+        }
+    }
+
+    bp.theme_refs.push_back({std::move(token), prop});
+}
+
 class RuntimeValuePropApplier {
 public:
-    RuntimeValuePropApplier(runtime::Blueprint &bp, runtime::DslProperty prop) noexcept
-        : bp_(bp), prop_(prop)
+    RuntimeValuePropApplier(runtime::Blueprint &bp, ir::PropId ir_prop,
+                            runtime::DslProperty prop) noexcept
+        : bp_(bp), ir_prop_(ir_prop), prop_(prop)
     {
     }
 
@@ -155,26 +242,48 @@ public:
 
     void operator()(double n) const
     {
-        bp_.properties.push_back({prop_, n});
+        SetBlueprintProp(bp_, prop_, n);
     }
 
     void operator()(bool b) const
     {
-        bp_.properties.push_back({prop_, b});
+        SetBlueprintProp(bp_, prop_, b);
     }
 
     void operator()(const std::string &s) const
     {
-        bp_.properties.push_back({prop_, s});
+        constexpr std::string_view kThemePrefix = PRISM_LUMEN_THEME_TOKEN_PREFIX;
+        if (s.starts_with(kThemePrefix)) {
+            SetBlueprintThemeRef(bp_, prop_, s.substr(kThemePrefix.size()));
+            return;
+        }
+
+        SetBlueprintProp(bp_, prop_, s);
     }
 
-    void operator()(std::uint32_t rgba) const
+    void operator()(std::uint32_t value) const
     {
-        bp_.properties.push_back({prop_, UnpackColor(rgba)});
+        if (prop_ == runtime::DslProperty::Icon) {
+            if (const auto icon = ResolveBuiltinIconName(value)) {
+                SetBlueprintProp(bp_, prop_, std::string(*icon));
+            }
+            return;
+        }
+
+        if (const auto *desc = DescribeProp(ir_prop_);
+            desc && desc->enum_domain != EnumDomain::None) {
+            if (const auto name = ResolveEnumName(desc->enum_domain, value)) {
+                SetBlueprintProp(bp_, prop_, std::string(*name));
+            }
+            return;
+        }
+
+        SetBlueprintProp(bp_, prop_, UnpackColor(value));
     }
 
 private:
     runtime::Blueprint &bp_;
+    ir::PropId ir_prop_;
     runtime::DslProperty prop_;
 };
 
@@ -216,7 +325,7 @@ public:
                 continue;
             }
             const RuntimeValue value = EvaluateExpr(ctx, dyn.expr_index);
-            ApplyRuntimeValue(bp, *mapped, value);
+            ApplyRuntimeValue(bp, dyn.prop, *mapped, value);
         }
 
         for (std::uint32_t i = 0; i < node.transitions.count; ++i) {
@@ -258,7 +367,7 @@ private:
             for (std::uint32_t p = 0; p < ov.props.count; ++p) {
                 const auto &assign = ir_.preset_props[ov.props.offset + p];
                 const auto mapped = MapPropId(assign.prop);
-                if (!mapped) {
+                if (!mapped || !SupportsBlueprintState(bp.kind, *mapped)) {
                     continue;
                 }
 
@@ -272,7 +381,9 @@ private:
                     rule.properties.push_back({*mapped, UnpackColor(assign.value.u32_a)});
                 }
             }
-            bp.state_rules.push_back(std::move(rule));
+            if (!rule.properties.empty() || !rule.theme_refs.empty()) {
+                bp.state_rules.push_back(std::move(rule));
+            }
         }
 
         for (std::uint32_t i = 0; i < preset.transitions.count; ++i) {
@@ -285,6 +396,10 @@ private:
 
     static void AddTransition(runtime::Blueprint &bp, runtime::DslProperty prop, std::string motion)
     {
+        if (!SupportsBlueprintTransition(bp.kind, prop)) {
+            return;
+        }
+
         for (auto &existing : bp.transitions) {
             if (existing.property == prop) {
                 existing.duration_ms = 0;
@@ -329,34 +444,47 @@ private:
 
         const auto &val = assign.value;
         if (val.kind == ir::ValueKind::ThemeToken) {
-            bp.theme_refs.push_back({std::string(ir_.String({val.u32_a, val.u32_b})), *mapped});
+            SetBlueprintThemeRef(bp, *mapped, std::string(ir_.String({val.u32_a, val.u32_b})));
         } else if (val.kind == ir::ValueKind::Number) {
-            bp.properties.push_back({*mapped, val.number_value});
+            SetBlueprintProp(bp, *mapped, val.number_value);
         } else if (val.kind == ir::ValueKind::Bool) {
-            bp.properties.push_back({*mapped, val.u32_a != 0U});
+            SetBlueprintProp(bp, *mapped, val.u32_a != 0U);
         } else if (val.kind == ir::ValueKind::String) {
-            bp.properties.push_back({*mapped, std::string(ir_.String({val.u32_a, val.u32_b}))});
+            SetBlueprintProp(bp, *mapped, std::string(ir_.String({val.u32_a, val.u32_b})));
         } else if (val.kind == ir::ValueKind::Color) {
-            bp.properties.push_back({*mapped, UnpackColor(val.u32_a)});
+            SetBlueprintProp(bp, *mapped, UnpackColor(val.u32_a));
+        } else if (val.kind == ir::ValueKind::IconId) {
+            if (const auto icon = ResolveBuiltinIconName(val.u32_a)) {
+                SetBlueprintProp(bp, *mapped, std::string(*icon));
+            }
+        } else if (val.kind == ir::ValueKind::Enum) {
+            if (const auto *desc = DescribeProp(assign.prop);
+                desc && desc->enum_domain != EnumDomain::None) {
+                if (const auto name = ResolveEnumName(desc->enum_domain, val.u32_a)) {
+                    SetBlueprintProp(bp, *mapped, std::string(*name));
+                }
+            }
         } else if (val.kind == ir::ValueKind::AssetId && val.u32_a < ir_.assets.size()) {
             const auto &asset = ir_.assets[val.u32_a];
-            const auto uri = asset.resolved_relative_path.length > 0
-                                 ? ir_.String(asset.resolved_relative_path)
-                                 : ir_.String(asset.logical_path);
-            bp.properties.push_back({*mapped, std::string(uri)});
+            const auto uri = asset.logical_path.length > 0
+                                 ? ir_.String(asset.logical_path)
+                                 : ir_.String(asset.resolved_relative_path);
+            SetBlueprintProp(bp, *mapped, std::string(uri));
         } else if (val.kind == ir::ValueKind::ActionCall) {
-            bp.properties.push_back(
-                {*mapped, std::string(PRISM_LUMEN_ACTION_CALL_PREFIX) + std::to_string(val.u32_a)});
+            SetBlueprintProp(bp, *mapped,
+                             std::string(PRISM_LUMEN_ACTION_CALL_PREFIX) +
+                                 std::to_string(val.u32_a));
         } else if (val.kind == ir::ValueKind::LocalMutation) {
-            bp.properties.push_back({*mapped, std::string(PRISM_LUMEN_LOCAL_MUTATION_PREFIX) +
-                                                  std::to_string(val.u32_a)});
+            SetBlueprintProp(bp, *mapped,
+                             std::string(PRISM_LUMEN_LOCAL_MUTATION_PREFIX) +
+                                 std::to_string(val.u32_a));
         }
     }
 
-    static void ApplyRuntimeValue(runtime::Blueprint &bp, runtime::DslProperty prop,
-                                  const RuntimeValue &val)
+    static void ApplyRuntimeValue(runtime::Blueprint &bp, ir::PropId ir_prop,
+                                  runtime::DslProperty prop, const RuntimeValue &val)
     {
-        std::visit(RuntimeValuePropApplier(bp, prop), val);
+        std::visit(RuntimeValuePropApplier(bp, ir_prop, prop), val);
     }
 
     void MountRegionSlot(runtime::Blueprint &bp, const ir::TemplateNode &slot_node)

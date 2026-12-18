@@ -180,6 +180,8 @@ bool AppHost::Bind(const launch::AppPackage &package, bool deferred_presentation
                 return self.Fail(contracts::LaunchError::InvalidPackage, std::move(diag));
             }
 
+            self.Event(contracts::LaunchMilestone::RuntimeReady);
+
             if (!package.module.empty()) {
                 self.PrepareBusiness();
                 self.lumen->AttachSession(*self.prepared_business, package);
@@ -197,7 +199,9 @@ bool AppHost::Bind(const launch::AppPackage &package, bool deferred_presentation
 
             self.window_open = true;
             self.ui.master_prepared = true;
+            self.ui.master_installed = true;
             self.master_install_started = true;
+            self.Observe();
             return true;
         }
 

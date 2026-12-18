@@ -82,6 +82,10 @@ void AppHost::Impl::Observe()
     }
     if (!presented && frontend->PresentationCount()) {
         presented = true;
+        if (lumen) {
+            ui.master_submitted = true;
+            ui.master_presented = true;
+        }
         Event(contracts::LaunchMilestone::FirstPresented, contracts::LaunchError::None,
               "GL renderer=" + frontend->GlRenderer());
     }
