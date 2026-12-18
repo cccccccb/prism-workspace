@@ -22,6 +22,10 @@ struct TypedActionEvent;
 struct BatchDelta;
 } // namespace prism::lumen
 
+namespace prism::svc {
+struct Frame;
+} // namespace prism::svc
+
 namespace prism::sdk {
 struct ModuleSessionLimits {
     std::size_t outstanding{16};
@@ -36,6 +40,7 @@ struct ModuleSessionLimits {
 struct ModuleWorkState;
 struct ModuleTaskState;
 struct ModuleFeedbackState;
+struct ModuleServiceState;
 
 // Owner-thread lifecycle adapter. CPU work shares the Host scheduler and never
 // receives an instance, graphics object or protocol connection.
@@ -75,6 +80,12 @@ public:
     void AttachLumenSession(lumen::LumenSession *session,
                             std::function<void(const lumen::BatchDelta &)> on_batch = {});
     void DeliverTypedAction(const lumen::TypedActionEvent &event);
+    bool ConnectServiceBus(std::vector<std::string> capabilities, bool privileged = false,
+                           const std::filesystem::path &socket_path = {});
+    int ServiceFd() const noexcept;
+    void PumpServices();
+    void HandleServiceReplyFrame(const svc::Frame &frame);
+    void HandleServiceEventFrame(const svc::Frame &frame);
     bool RequestClose();
     // Deferred completion only. Never consume inside a module close callback.
     std::optional<bool> ConsumeCloseDecision() noexcept;
@@ -137,6 +148,12 @@ private:
     static int32_t CommitStateBatch(void *) noexcept;
     static int32_t SetSlotScalar(void *, uint32_t local_slot, PrismValueV1) noexcept;
     static int32_t SetSlotList(void *, uint32_t local_slot, const PrismListSliceV1 *) noexcept;
+    static uint64_t InvokeService(void *, const PrismServiceCallV1 *) noexcept;
+    static int32_t CancelServiceCall(void *, uint64_t request_id) noexcept;
+    static uint64_t SubscribeService(void *, uint32_t service_id, uint32_t topic_id,
+                                     PrismServiceBytesV1 filter) noexcept;
+    static int32_t UnsubscribeService(void *, uint64_t subscription_id) noexcept;
+    void ShutdownServiceBus() noexcept;
     void DispatchControlResults();
     void DisconnectControl();
     bool OnOwnerThread() const noexcept;
@@ -181,6 +198,7 @@ private:
     std::unique_ptr<ModuleWorkState> work_;
     std::unique_ptr<ModuleTaskState> tasks_;
     std::unique_ptr<ModuleFeedbackState> feedback_;
+    std::unique_ptr<ModuleServiceState> service_;
     std::string start_diagnostic_;
     std::uint64_t create_duration_ns_{};
     lumen::LumenSession *lumen_session_{};

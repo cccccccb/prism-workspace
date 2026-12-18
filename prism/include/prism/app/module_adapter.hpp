@@ -60,6 +60,14 @@ template <typename T>
 concept HasOnControlValue =
     requires(T &obj, const PrismControlValueEventV1 &e) { obj.ControlValue(e); };
 
+template <typename T>
+concept HasOnServiceReply =
+    requires(T &obj, const PrismServiceReplyV1 &r) { obj.OnServiceReply(r); };
+
+template <typename T>
+concept HasOnServiceEvent =
+    requires(T &obj, const PrismServiceEventV1 &e) { obj.OnServiceEvent(e); };
+
 template <typename ModuleT, typename ContractT> class ModuleAdapter {
 public:
     static void RecoverIfSupported(ModuleT *instance) noexcept
@@ -282,6 +290,34 @@ public:
         }
     }
 
+    static void OnServiceReply(void *raw, const PrismServiceReplyV1 *reply) noexcept
+    {
+        if constexpr (HasOnServiceReply<ModuleT>) {
+            auto *self = static_cast<ModuleT *>(raw);
+            try {
+                if (reply && reply->struct_size >= sizeof(*reply)) {
+                    self->OnServiceReply(*reply);
+                }
+            } catch (...) {
+                RecoverIfSupported(self);
+            }
+        }
+    }
+
+    static void OnServiceEvent(void *raw, const PrismServiceEventV1 *event) noexcept
+    {
+        if constexpr (HasOnServiceEvent<ModuleT>) {
+            auto *self = static_cast<ModuleT *>(raw);
+            try {
+                if (event && event->struct_size >= sizeof(*event)) {
+                    self->OnServiceEvent(*event);
+                }
+            } catch (...) {
+                RecoverIfSupported(self);
+            }
+        }
+    }
+
     static const PrismAppModuleV1 *Descriptor() noexcept
     {
         static const PrismAppModuleV1 kModule{
@@ -306,6 +342,8 @@ public:
             .on_feedback_action = HasOnFeedbackAction<ModuleT> ? &OnFeedbackAction : nullptr,
             .on_feedback_result = HasOnFeedbackResult<ModuleT> ? &OnFeedbackResult : nullptr,
             .on_typed_action = HasOnTypedAction<ModuleT> ? &OnTypedAction : nullptr,
+            .on_service_reply = HasOnServiceReply<ModuleT> ? &OnServiceReply : nullptr,
+            .on_service_event = HasOnServiceEvent<ModuleT> ? &OnServiceEvent : nullptr,
         };
         return &kModule;
     }

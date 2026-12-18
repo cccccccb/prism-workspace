@@ -1,0 +1,108 @@
+#pragma once
+
+#include "broker_service.hpp"
+
+#include "prism/svc/service_module.hpp"
+#include "prism/svc/transport.hpp"
+
+#include <atomic>
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <unordered_map>
+#include <vector>
+
+namespace prism::svc {
+
+struct DaemonConfig {
+    std::filesystem::path socket_path;
+    std::filesystem::path data_dir;
+    std::vector<std::filesystem::path> app_roots;
+    std::size_t worker_threads{2};
+};
+
+class PrismDaemon final : public ServiceResponder {
+public:
+    explicit PrismDaemon(DaemonConfig config);
+    ~PrismDaemon() override;
+
+    PrismDaemon(const PrismDaemon &) = delete;
+    PrismDaemon &operator=(const PrismDaemon &) = delete;
+
+    void RegisterModule(std::unique_ptr<IServiceModule> module);
+    void RegisterDefaultPhaseAModules();
+
+    bool Start();
+    void Run();
+    void Stop() noexcept;
+
+    const std::filesystem::path &SocketPath() const noexcept
+    {
+        return config_.socket_path;
+    }
+
+    // ServiceResponder overrides (always invoked on epoll owner thread).
+    void Reply(ClientId client_id, std::uint64_t req_id, ServiceId service_id,
+               std::uint32_t method_id, Status status, std::vector<std::uint8_t> payload,
+               std::uint8_t flags, int attached_fd) override;
+
+    void EmitEvent(ClientId client_id, std::uint64_t sub_id, ServiceId service_id,
+                   std::uint32_t topic_id, std::vector<std::uint8_t> payload, std::uint8_t flags,
+                   int attached_fd) override;
+
+    WorkerPool &Workers() noexcept override
+    {
+        return workers_;
+    }
+
+private:
+    struct ClientSession {
+        ClientId id{0};
+        std::unique_ptr<UdsConnection> conn;
+        PeerIdentity peer;
+        bool context_locked{false};
+        std::unordered_map<std::uint64_t, ServiceId> subscriptions;
+    };
+
+    using FrameHandler = void (PrismDaemon::*)(ClientSession &, const Frame &);
+
+    void AcceptClients();
+    void HandleClientEvent(ClientId id, std::uint32_t events);
+    void UpdateClientEpoll(ClientSession &session);
+    void RemoveClient(ClientId id);
+
+    void DispatchFrame(ClientSession &session, const Frame &frame);
+    void HandleCallFrame(ClientSession &session, const Frame &frame);
+    void HandleCancelFrame(ClientSession &session, const Frame &frame);
+    void HandleSubscribeFrame(ClientSession &session, const Frame &frame);
+    void HandleUnsubscribeFrame(ClientSession &session, const Frame &frame);
+
+    bool ApplyClientContext(ClientId id, const BrokerRegisterContextRequestDto &req,
+                            PeerIdentity &out_peer);
+
+    struct ContextBinder {
+        PrismDaemon *daemon{nullptr};
+
+        bool operator()(ClientId id, const BrokerRegisterContextRequestDto &req,
+                        PeerIdentity &out_peer) const
+        {
+            return daemon->ApplyClientContext(id, req, out_peer);
+        }
+    };
+
+    DaemonConfig config_;
+    WorkerPool workers_;
+    BrokerPolicyEngine policy_;
+    std::unordered_map<std::uint32_t, std::unique_ptr<IServiceModule>> modules_;
+
+    ScopedFd epoll_fd_;
+    ScopedFd listen_fd_;
+    ScopedFd shutdown_fd_;
+    std::atomic<bool> running_{false};
+
+    ClientId next_client_id_{1};
+    std::unordered_map<ClientId, std::unique_ptr<ClientSession>> clients_;
+    std::unordered_map<int, ClientId> fd_to_client_;
+};
+
+} // namespace prism::svc

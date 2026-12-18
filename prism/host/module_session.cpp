@@ -1,5 +1,6 @@
 #include "prism/sdk/module_session.hpp"
 #include "module_feedback_p.hpp"
+#include "module_service_p.hpp"
 #include "module_task_p.hpp"
 #include "module_work_p.hpp"
 #include "prism/host/event_wait.hpp"
@@ -64,12 +65,17 @@ ModuleSession::ModuleSession(const std::filesystem::path &module, std::string ap
             BeginStateBatch,
             CommitStateBatch,
             SetSlotScalar,
-            SetSlotList},
+            SetSlotList,
+            InvokeService,
+            CancelServiceCall,
+            SubscribeService,
+            UnsubscribeService},
       limits_(limits), work_(std::make_unique<ModuleWorkState>()),
       tasks_(std::make_unique<ModuleTaskState>(std::move(tasks), std::move(cancel_tasks),
                                                std::move(task_capabilities))),
       feedback_(std::make_unique<ModuleFeedbackState>(
-          std::move(feedback), std::move(dismiss_feedback), std::move(feedback_capabilities)))
+          std::move(feedback), std::move(dismiss_feedback), std::move(feedback_capabilities))),
+      service_(std::make_unique<ModuleServiceState>())
 {
     if (!limits_.outstanding || limits_.outstanding > 128 || !limits_.input_bytes ||
         !limits_.result_bytes || !limits_.queued_input_bytes ||
@@ -88,6 +94,7 @@ ModuleSession::~ModuleSession()
         std::terminate();
     }
     StopWork();
+    ShutdownServiceBus();
     DestroyInstance();
     // AppModule unload follows work join and instance destruction.
 }

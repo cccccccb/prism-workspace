@@ -1,0 +1,468 @@
+#include "daemon_server.hpp"
+
+#include <array>
+#include <cerrno>
+#include <cstring>
+#include <sys/epoll.h>
+#include <sys/eventfd.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
+#include <utility>
+
+namespace prism::svc {
+
+namespace {
+
+constexpr int kMaxEpollEvents = 32;
+
+static bool AddEpollFd(int epoll_fd, int fd, std::uint32_t events) noexcept
+{
+    epoll_event ev{};
+    ev.events = events;
+    ev.data.fd = fd;
+    return ::epoll_ctl(epoll_fd, EPOLL_CTL_ADD, fd, &ev) == 0;
+}
+
+static void ModEpollFd(int epoll_fd, int fd, std::uint32_t events) noexcept
+{
+    epoll_event ev{};
+    ev.events = events;
+    ev.data.fd = fd;
+    ::epoll_ctl(epoll_fd, EPOLL_CTL_MOD, fd, &ev);
+}
+
+static void DelEpollFd(int epoll_fd, int fd) noexcept
+{
+    ::epoll_ctl(epoll_fd, EPOLL_CTL_DEL, fd, nullptr);
+}
+
+} // namespace
+
+PrismDaemon::PrismDaemon(DaemonConfig config)
+    : config_(std::move(config)), workers_(config_.worker_threads)
+{
+    if (config_.socket_path.empty()) {
+        config_.socket_path = ResolveDefaultSocketPath();
+    }
+
+    if (config_.data_dir.empty()) {
+        config_.data_dir = config_.socket_path.parent_path() / "prismd-data";
+    }
+
+    auto broker = std::make_unique<BrokerService>(policy_, ContextBinder{this});
+    RegisterModule(std::move(broker));
+}
+
+PrismDaemon::~PrismDaemon()
+{
+    Stop();
+    clients_.clear();
+    fd_to_client_.clear();
+
+    if (listen_fd_) {
+        listen_fd_.Reset();
+        std::error_code ec;
+        std::filesystem::remove(config_.socket_path, ec);
+    }
+}
+
+void PrismDaemon::RegisterModule(std::unique_ptr<IServiceModule> module)
+{
+    if (!module) {
+        return;
+    }
+
+    const ServiceDescriptor desc = module->Descriptor();
+    policy_.RegisterService(desc);
+    modules_[static_cast<std::uint32_t>(desc.id)] = std::move(module);
+}
+
+void PrismDaemon::RegisterDefaultPhaseAModules()
+{
+    RegisterModule(CreateSettingsService(config_.data_dir / "settings.db"));
+    RegisterModule(CreateFsService(config_.data_dir / "sandbox"));
+    RegisterModule(CreateSystemService());
+    RegisterModule(CreateAppsService(config_.app_roots));
+
+    // Frozen Stage 2.5 service schemas for Broker discovery and Stage 3 MCP alignment.
+    RegisterModule(CreateNetStubService());
+    RegisterModule(CreateAudioStubService());
+    RegisterModule(CreateMediaStubService());
+}
+
+bool PrismDaemon::Start()
+{
+    std::error_code ec;
+    if (config_.socket_path.has_parent_path()) {
+        std::filesystem::create_directories(config_.socket_path.parent_path(), ec);
+    }
+
+    std::filesystem::remove(config_.socket_path, ec);
+
+    const std::string path_str = config_.socket_path.string();
+    sockaddr_un addr{};
+    if (path_str.empty() || path_str.size() >= sizeof(addr.sun_path)) {
+        return false;
+    }
+
+    ScopedFd sock(::socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0));
+    if (!sock) {
+        return false;
+    }
+
+    addr.sun_family = AF_UNIX;
+    std::memcpy(addr.sun_path, path_str.c_str(), path_str.size() + 1);
+
+    if (::bind(sock.Get(), reinterpret_cast<const sockaddr *>(&addr), sizeof(addr)) != 0) {
+        return false;
+    }
+
+    if (::listen(sock.Get(), 32) != 0) {
+        return false;
+    }
+
+    ScopedFd ep(::epoll_create1(EPOLL_CLOEXEC));
+    ScopedFd shut(::eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC));
+    if (!ep || !shut) {
+        return false;
+    }
+
+    if (!AddEpollFd(ep.Get(), sock.Get(), EPOLLIN) ||
+        !AddEpollFd(ep.Get(), workers_.CompletionFd(), EPOLLIN) ||
+        !AddEpollFd(ep.Get(), shut.Get(), EPOLLIN)) {
+        return false;
+    }
+
+    listen_fd_ = std::move(sock);
+    epoll_fd_ = std::move(ep);
+    shutdown_fd_ = std::move(shut);
+    running_.store(true);
+    return true;
+}
+
+void PrismDaemon::Run()
+{
+    std::array<epoll_event, kMaxEpollEvents> events{};
+
+    while (running_.load()) {
+        const int ready = ::epoll_wait(epoll_fd_.Get(), events.data(), kMaxEpollEvents, 250);
+        if (ready < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            break;
+        }
+
+        for (int i = 0; i < ready; ++i) {
+            const int fd = events[static_cast<std::size_t>(i)].data.fd;
+            const std::uint32_t mask = events[static_cast<std::size_t>(i)].events;
+
+            if (fd == shutdown_fd_.Get()) {
+                std::uint64_t val = 0;
+                const ssize_t ignored = ::read(shutdown_fd_.Get(), &val, sizeof(val));
+                (void)ignored;
+                running_.store(false);
+                break;
+            }
+
+            if (fd == listen_fd_.Get()) {
+                AcceptClients();
+                continue;
+            }
+
+            if (fd == workers_.CompletionFd()) {
+                workers_.DrainCompletions();
+                continue;
+            }
+
+            const auto it = fd_to_client_.find(fd);
+            if (it != fd_to_client_.end()) {
+                HandleClientEvent(it->second, mask);
+            }
+        }
+    }
+}
+
+void PrismDaemon::Stop() noexcept
+{
+    running_.store(false);
+    if (shutdown_fd_) {
+        const std::uint64_t one = 1;
+        const ssize_t ignored = ::write(shutdown_fd_.Get(), &one, sizeof(one));
+        (void)ignored;
+    }
+}
+
+void PrismDaemon::Reply(ClientId client_id, std::uint64_t req_id, ServiceId service_id,
+                        std::uint32_t method_id, Status status, std::vector<std::uint8_t> payload,
+                        std::uint8_t flags, int attached_fd)
+{
+    const auto it = clients_.find(client_id);
+    if (it == clients_.end()) {
+        return;
+    }
+
+    Frame frame;
+    frame.header.msg_type = static_cast<std::uint8_t>(MsgType::Reply);
+    frame.header.flags = flags;
+    frame.header.req_id = req_id;
+    frame.header.service_id = static_cast<std::uint32_t>(service_id);
+    frame.header.method_id = method_id;
+    frame.header.status_code = static_cast<std::uint32_t>(status);
+    frame.payload = std::move(payload);
+    frame.attached_fd = attached_fd;
+
+    auto &session = *it->second;
+    if (!session.conn->QueueFrame(frame) || !session.conn->FlushWrites()) {
+        RemoveClient(client_id);
+        return;
+    }
+
+    UpdateClientEpoll(session);
+}
+
+void PrismDaemon::EmitEvent(ClientId client_id, std::uint64_t sub_id, ServiceId service_id,
+                            std::uint32_t topic_id, std::vector<std::uint8_t> payload,
+                            std::uint8_t flags, int attached_fd)
+{
+    const auto it = clients_.find(client_id);
+    if (it == clients_.end()) {
+        return;
+    }
+
+    Frame frame;
+    frame.header.msg_type = static_cast<std::uint8_t>(MsgType::Event);
+    frame.header.flags = flags;
+    frame.header.req_id = sub_id;
+    frame.header.service_id = static_cast<std::uint32_t>(service_id);
+    frame.header.method_id = topic_id;
+    frame.header.status_code = static_cast<std::uint32_t>(Status::Ok);
+    frame.payload = std::move(payload);
+    frame.attached_fd = attached_fd;
+
+    auto &session = *it->second;
+    if (!session.conn->QueueFrame(frame) || !session.conn->FlushWrites()) {
+        RemoveClient(client_id);
+        return;
+    }
+
+    UpdateClientEpoll(session);
+}
+
+void PrismDaemon::AcceptClients()
+{
+    while (true) {
+        ScopedFd client_fd(
+            ::accept4(listen_fd_.Get(), nullptr, nullptr, SOCK_NONBLOCK | SOCK_CLOEXEC));
+        if (!client_fd) {
+            if (errno == EINTR) {
+                continue;
+            }
+            break;
+        }
+
+        auto session = std::make_unique<ClientSession>();
+        session->id = next_client_id_++;
+        QueryPeerCredentials(client_fd.Get(), session->peer.pid, session->peer.uid,
+                             session->peer.gid);
+
+        const int raw_fd = client_fd.Get();
+        session->conn = std::make_unique<UdsConnection>(std::move(client_fd));
+
+        if (!AddEpollFd(epoll_fd_.Get(), raw_fd, EPOLLIN | EPOLLRDHUP)) {
+            continue;
+        }
+
+        const ClientId id = session->id;
+        fd_to_client_[raw_fd] = id;
+        clients_[id] = std::move(session);
+    }
+}
+
+void PrismDaemon::HandleClientEvent(ClientId id, std::uint32_t events)
+{
+    const auto it = clients_.find(id);
+    if (it == clients_.end()) {
+        return;
+    }
+
+    ClientSession &session = *it->second;
+    if ((events & EPOLLOUT) != 0 && !session.conn->FlushWrites()) {
+        RemoveClient(id);
+        return;
+    }
+
+    if ((events & (EPOLLIN | EPOLLHUP | EPOLLERR | EPOLLRDHUP)) != 0) {
+        std::vector<Frame> frames;
+        const bool ok = session.conn->ReadAvailable(frames);
+        for (const auto &frame : frames) {
+            DispatchFrame(session, frame);
+            if (frame.attached_fd >= 0) {
+                ::close(frame.attached_fd);
+            }
+        }
+
+        if (!ok || (events & (EPOLLHUP | EPOLLERR)) != 0) {
+            RemoveClient(id);
+            return;
+        }
+    }
+
+    if (clients_.contains(id)) {
+        UpdateClientEpoll(session);
+    }
+}
+
+void PrismDaemon::UpdateClientEpoll(ClientSession &session)
+{
+    const std::uint32_t mask =
+        EPOLLIN | EPOLLRDHUP | (session.conn->HasPendingWrite() ? EPOLLOUT : 0u);
+    ModEpollFd(epoll_fd_.Get(), session.conn->Fd(), mask);
+}
+
+void PrismDaemon::RemoveClient(ClientId id)
+{
+    const auto it = clients_.find(id);
+    if (it == clients_.end()) {
+        return;
+    }
+
+    const int raw_fd = it->second->conn->Fd();
+    DelEpollFd(epoll_fd_.Get(), raw_fd);
+    fd_to_client_.erase(raw_fd);
+
+    for (auto &[svc_id, module] : modules_) {
+        (void)svc_id;
+        module->OnClientDisconnected(id);
+    }
+
+    clients_.erase(it);
+}
+
+void PrismDaemon::DispatchFrame(ClientSession &session, const Frame &frame)
+{
+    static constexpr std::array<std::pair<MsgType, FrameHandler>, 4> kFrameHandlers = {{
+        {MsgType::Call, &PrismDaemon::HandleCallFrame},
+        {MsgType::Cancel, &PrismDaemon::HandleCancelFrame},
+        {MsgType::Subscribe, &PrismDaemon::HandleSubscribeFrame},
+        {MsgType::Unsubscribe, &PrismDaemon::HandleUnsubscribeFrame},
+    }};
+
+    const auto type = static_cast<MsgType>(frame.header.msg_type);
+    for (const auto &[key, handler] : kFrameHandlers) {
+        if (key == type) {
+            (this->*handler)(session, frame);
+            return;
+        }
+    }
+}
+
+void PrismDaemon::HandleCallFrame(ClientSession &session, const Frame &frame)
+{
+    const auto service_id = static_cast<ServiceId>(frame.header.service_id);
+    const std::uint32_t method_id = frame.header.method_id;
+
+    const AccessDecision decision = policy_.EvaluateCall(session.peer, service_id, method_id);
+    if (decision.status != Status::Ok) {
+        const ErrorDetailDto err{decision.detail};
+        Reply(session.id, frame.header.req_id, service_id, method_id, decision.status,
+              EncodeDto(err), static_cast<std::uint8_t>(FrameFlags::JsonDto), -1);
+        return;
+    }
+
+    const auto mod_it = modules_.find(frame.header.service_id);
+    if (mod_it == modules_.end()) {
+        const ErrorDetailDto err{"Service module not registered"};
+        Reply(session.id, frame.header.req_id, service_id, method_id, Status::NotFound,
+              EncodeDto(err), static_cast<std::uint8_t>(FrameFlags::JsonDto), -1);
+        return;
+    }
+
+    const ServiceCallContext ctx{session.id,    frame.header.req_id, service_id,
+                                 method_id,     frame.header.flags,  &session.peer,
+                                 frame.payload, frame.attached_fd,   this};
+    mod_it->second->HandleCall(ctx);
+}
+
+void PrismDaemon::HandleCancelFrame(ClientSession &session, const Frame &frame)
+{
+    const ErrorDetailDto err{"Request cancelled"};
+    Reply(session.id, frame.header.req_id, static_cast<ServiceId>(frame.header.service_id),
+          frame.header.method_id, Status::Cancelled, EncodeDto(err),
+          static_cast<std::uint8_t>(FrameFlags::JsonDto), -1);
+}
+
+void PrismDaemon::HandleSubscribeFrame(ClientSession &session, const Frame &frame)
+{
+    const auto service_id = static_cast<ServiceId>(frame.header.service_id);
+    const std::uint32_t topic_id = frame.header.method_id;
+
+    const AccessDecision decision = policy_.EvaluateSubscribe(session.peer, service_id, topic_id);
+    if (decision.status != Status::Ok) {
+        const ErrorDetailDto err{decision.detail};
+        Reply(session.id, frame.header.req_id, service_id, topic_id, decision.status,
+              EncodeDto(err), static_cast<std::uint8_t>(FrameFlags::JsonDto), -1);
+        return;
+    }
+
+    const auto mod_it = modules_.find(frame.header.service_id);
+    if (mod_it == modules_.end()) {
+        const ErrorDetailDto err{"Service module not registered"};
+        Reply(session.id, frame.header.req_id, service_id, topic_id, Status::NotFound,
+              EncodeDto(err), static_cast<std::uint8_t>(FrameFlags::JsonDto), -1);
+        return;
+    }
+
+    const ServiceSubscribeContext ctx{session.id,    frame.header.req_id, service_id, topic_id,
+                                      &session.peer, frame.payload,       this};
+    const Status status = mod_it->second->HandleSubscribe(ctx);
+    if (status == Status::Ok) {
+        session.subscriptions[frame.header.req_id] = service_id;
+        Reply(session.id, frame.header.req_id, service_id, topic_id, Status::Ok, {},
+              static_cast<std::uint8_t>(FrameFlags::JsonDto), -1);
+        return;
+    }
+
+    const ErrorDetailDto err{"Subscription rejected"};
+    Reply(session.id, frame.header.req_id, service_id, topic_id, status, EncodeDto(err),
+          static_cast<std::uint8_t>(FrameFlags::JsonDto), -1);
+}
+
+void PrismDaemon::HandleUnsubscribeFrame(ClientSession &session, const Frame &frame)
+{
+    const auto sub_it = session.subscriptions.find(frame.header.req_id);
+    if (sub_it == session.subscriptions.end()) {
+        return;
+    }
+
+    const auto mod_it = modules_.find(static_cast<std::uint32_t>(sub_it->second));
+    if (mod_it != modules_.end()) {
+        mod_it->second->HandleUnsubscribe(session.id, frame.header.req_id);
+    }
+
+    session.subscriptions.erase(sub_it);
+}
+
+bool PrismDaemon::ApplyClientContext(ClientId id, const BrokerRegisterContextRequestDto &req,
+                                     PeerIdentity &out_peer)
+{
+    const auto it = clients_.find(id);
+    if (it == clients_.end()) {
+        return false;
+    }
+
+    auto &session = *it->second;
+    if (session.context_locked) {
+        return false;
+    }
+
+    session.peer.app_id = req.app_id;
+    session.peer.capabilities = req.capabilities;
+    session.peer.privileged = req.privileged && (session.peer.uid == ::getuid());
+    session.context_locked = true;
+    out_peer = session.peer;
+    return true;
+}
+
+} // namespace prism::svc

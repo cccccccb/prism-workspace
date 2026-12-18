@@ -4,7 +4,9 @@
 #include "prism/contracts/app_close.h"
 #include "prism/contracts/app_control.h"
 #include "prism/contracts/app_feedback.h"
+#include "prism/contracts/app_service.h"
 #include "prism/contracts/app_task.h"
+
 #include <stddef.h>
 #include <stdint.h>
 
@@ -189,6 +191,13 @@ typedef struct PrismHostApiV1 {
     int32_t (*commit_state_batch)(void *);
     int32_t (*set_slot_scalar)(void *, uint32_t local_slot, PrismValueV1);
     int32_t (*set_slot_list)(void *, uint32_t local_slot, const PrismListSliceV1 *);
+    /* Optional generic backend service bus tail (Stage 2.3.5). All calls are
+     * non-blocking on the Owner Thread; zero return means rejected. */
+    uint64_t (*invoke_service)(void *, const PrismServiceCallV1 *);
+    int32_t (*cancel_service_call)(void *, uint64_t request_id);
+    uint64_t (*subscribe_service)(void *, uint32_t service_id, uint32_t topic_id,
+                                  PrismServiceBytesV1 filter);
+    int32_t (*unsubscribe_service)(void *, uint64_t subscription_id);
 } PrismHostApiV1;
 
 typedef struct PrismAppInitV1 {
@@ -313,6 +322,9 @@ typedef struct PrismAppModuleV1 {
     /* Optional Lumen typed action dispatch. */
     void (*on_typed_action)(void *, uint32_t local_action, const PrismValueV1 *args,
                             size_t arg_count);
+    /* Optional generic backend service bus callbacks (Owner Thread only). */
+    void (*on_service_reply)(void *, const PrismServiceReplyV1 *);
+    void (*on_service_event)(void *, const PrismServiceEventV1 *);
 } PrismAppModuleV1;
 
 typedef const PrismAppModuleV1 *(*PrismAppEntryV1)(void);
