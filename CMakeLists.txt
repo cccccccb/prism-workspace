@@ -53,6 +53,7 @@ add_subdirectory(prism/launch)
 add_subdirectory(prism/platform/protocols)
 add_subdirectory(prism/platform/wayland_client)
 add_subdirectory(prism/runtime)
+add_subdirectory(prism/lumen)
 add_subdirectory(prism/render_skia)
 add_subdirectory(prism)
 add_subdirectory(prism/host)
@@ -102,6 +103,7 @@ install(TARGETS
     prism-msg
     prism-resource-pack
     prism-frontend
+    prismc
     DESTINATION ${CMAKE_INSTALL_BINDIR}
 )
 
