@@ -143,16 +143,6 @@ private:
         Push(ctx_.item_row->fields[op.arg_b]);
     }
 
-    void OpLoadViewportWidth(const ir::ExprOp &)
-    {
-        Push(ctx_.viewport_width);
-    }
-
-    void OpLoadViewportHeight(const ir::ExprOp &)
-    {
-        Push(ctx_.viewport_height);
-    }
-
     void OpNot(const ir::ExprOp &)
     {
         Push(!AsBool(Pop()));
@@ -277,35 +267,20 @@ private:
 
     void Dispatch(const ir::ExprOp &op)
     {
-        static constexpr std::array<OpHandler, 29> kHandlers = {
-            &ExprVm::OpPushNumber,
-            &ExprVm::OpPushBool,
-            &ExprVm::OpPushString,
-            &ExprVm::OpPushU32,
-            &ExprVm::OpPushU32,
-            &ExprVm::OpPushThemeToken,
-            &ExprVm::OpPushU32,
-            &ExprVm::OpPushU32,
-            &ExprVm::OpLoadSlot,
-            &ExprVm::OpLoadItemField,
-            &ExprVm::OpLoadViewportWidth,
-            &ExprVm::OpLoadViewportHeight,
-            &ExprVm::OpNot,
-            &ExprVm::OpNeg,
-            &ExprVm::OpAnd,
-            &ExprVm::OpOr,
-            &ExprVm::OpEq,
-            &ExprVm::OpNe,
-            &ExprVm::OpLt,
-            &ExprVm::OpLe,
-            &ExprVm::OpGt,
-            &ExprVm::OpGe,
-            &ExprVm::OpAdd,
-            &ExprVm::OpSub,
-            &ExprVm::OpMul,
-            &ExprVm::OpDiv,
-            &ExprVm::OpSelect,
-            &ExprVm::OpToString,
+        static constexpr std::array<OpHandler, 27> kHandlers = {
+            &ExprVm::OpPushNumber, &ExprVm::OpPushBool,
+            &ExprVm::OpPushString, &ExprVm::OpPushU32,
+            &ExprVm::OpPushU32,    &ExprVm::OpPushThemeToken,
+            &ExprVm::OpPushU32,    &ExprVm::OpPushU32,
+            &ExprVm::OpLoadSlot,   &ExprVm::OpLoadItemField,
+            &ExprVm::OpNot,        &ExprVm::OpNeg,
+            &ExprVm::OpAnd,        &ExprVm::OpOr,
+            &ExprVm::OpEq,         &ExprVm::OpNe,
+            &ExprVm::OpLt,         &ExprVm::OpLe,
+            &ExprVm::OpGt,         &ExprVm::OpGe,
+            &ExprVm::OpAdd,        &ExprVm::OpSub,
+            &ExprVm::OpMul,        &ExprVm::OpDiv,
+            &ExprVm::OpSelect,     &ExprVm::OpToString,
             &ExprVm::OpConcat,
         };
 

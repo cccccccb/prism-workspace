@@ -22,7 +22,6 @@ enum class TokenKind : std::uint8_t {
     NumberLiteral,
     ColorLiteral,
     ThemeToken,
-    EnvToken,
     EnumLiteral,
     OpenBrace,
     CloseBrace,
@@ -88,11 +87,6 @@ enum class Keyword : std::uint8_t {
     List,
 };
 
-enum class EnvSource : std::uint8_t {
-    None = 0,
-    Viewport,
-};
-
 enum class BuiltinRoot : std::uint8_t {
     State = 0,
     Actions,
@@ -106,7 +100,6 @@ enum class SpecialArgKind : std::uint8_t {
 struct Token {
     TokenKind kind{TokenKind::EndOfFile};
     Keyword keyword{Keyword::None};
-    EnvSource env_source{EnvSource::None};
     std::string text;
     double number_value{0.0};
     std::uint32_t color_rgba{0};
@@ -150,10 +143,6 @@ struct LiteralExpr {
 
 struct ThemeTokenExpr {
     std::string name;
-};
-
-struct EnvExpr {
-    EnvSource source{EnvSource::Viewport};
 };
 
 struct BuiltinRootExpr {
@@ -215,7 +204,7 @@ struct ListLiteralExpr {
 };
 
 struct Expr {
-    std::variant<LiteralExpr, ThemeTokenExpr, EnvExpr, BuiltinRootExpr, EnumLiteralExpr, AssetExpr,
+    std::variant<LiteralExpr, ThemeTokenExpr, BuiltinRootExpr, EnumLiteralExpr, AssetExpr,
                  IdentExpr, MemberExpr, CallExpr, UnaryExpr, BinaryExpr, TernaryExpr,
                  StringInterpExpr, LocalMutationExpr, ListLiteralExpr>
         data;

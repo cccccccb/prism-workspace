@@ -14,7 +14,7 @@
 2. **强类型返回载荷 DTO**：
    - [prism/mcp/mcp_dto.hpp](../../../../prism/mcp/mcp_dto.hpp)：定义新工具的 `<Name>ResultDto` 并添加 `NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(...)`（禁止在 handler 中手写内联 JSON 对象）。
 3. **桥接能力（如需新增底层调用）**：
-   - [prism/mcp/mcp_protocol.hpp](../../../../prism/mcp/mcp_protocol.hpp) 与 [prism/mcp/prism_bridge.cpp](../../../../prism/mcp/prism_bridge.cpp)：在 `PrismBridge` 暴露强类型方法（WM 命令必须走 `WmCommand` 枚举，严禁对外暴露原始字符串命令接口）。
+   - [prism/mcp/mcp_protocol.hpp](../../../../prism/mcp/mcp_protocol.hpp)、[prism/mcp/prism_bridge.cpp](../../../../prism/mcp/prism_bridge.cpp) 及应用自省桥接 [prism/mcp/prism_bridge_inspect.cpp](../../../../prism/mcp/prism_bridge_inspect.cpp)：在 `PrismBridge` 暴露强类型方法（WM 命令必须走 `WmCommand` 枚举，自省 IPC 必须使用非阻塞 `poll()` + 全局截止时间与包大小上限，严禁对外暴露原始字符串命令接口）。
 4. **工具实现与枚举分发**：
    - [prism/mcp/mcp_tools.cpp](../../../../prism/mcp/mcp_tools.cpp)：实现 handler，用 `errors_.Build(McpToolType::..., ...)` / `formatter_.Ok(McpToolType::..., ...)` 构造结果，并在 `ToolHandlers::Dispatch` 的 `kTable` 登记；如果引入子操作 `op`，必须在 `mcp_types.hpp/.cpp` 建独立 `enum class` + 解析表，严禁内联 `== "..."`。
 5. **外部数据驱动清单（免重编配置）**：
@@ -44,7 +44,7 @@
 1. **IR 定义**：
    - `prism/include/prism/ir/`：在 `ControlKind` / `PropId` / 对应枚举补充枚举项（维持 Pre-release 单一契约，不随意升 IR 版本号）。
 2. **编译器白名单与编译/降级**：
-   - [prism/lumen/catalog.cpp](../../../../prism/lumen/catalog.cpp)：在 `kControls` / `kProps` / `kBuiltinIcons` / `kEnumEntries` 注册精确名称与类型。
+   - [prism/lumen/catalog.cpp](../../../../prism/lumen/catalog.cpp)：在 `kControls` / `kProps` / `kBuiltinIcons` / `kEnumEntries` 注册精确名称与类型（**严禁**向客户端暴露 `@viewport.*` 或窗口宽高属性）。
    - `prism/lumen/lowerer_nodes.cpp` 与 `prism/lumen/runtime_blueprint.cpp`：接入降级与运行时蓝图绑定；若影响渲染层，同步更新 `prism/render_skia/`。
 3. **文档与 Skill 白名单同步**：
    - [docs/LUMEN_LANGUAGE_SPEC.md](../../../LUMEN_LANGUAGE_SPEC.md)

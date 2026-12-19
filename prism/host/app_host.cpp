@@ -192,8 +192,7 @@ bool AppHost::Bind(const launch::AppPackage &package, bool deferred_presentation
 
             const auto load = self.frontend->BeginUiLoad();
             self.ui.master_load = load;
-            if (!self.frontend->OpenBlueprint(
-                    load, self.lumen->BuildBlueprint(manifest.width, manifest.height), &diag)) {
+            if (!self.frontend->OpenBlueprint(load, self.lumen->BuildBlueprint(), &diag)) {
                 return self.Fail(contracts::LaunchError::RuntimeFailed, std::move(diag));
             }
 
@@ -283,8 +282,7 @@ bool AppHost::Pump(int timeout, std::span<pollfd> wake_fds)
 
         if (self.lumen && self.lumen->HasPendingUpdate() && self.window_open) {
             std::string diag;
-            if (!self.lumen->FlushPendingBlueprint(*self.frontend, self.package->manifest.width,
-                                                   self.package->manifest.height, &diag)) {
+            if (!self.lumen->FlushPendingBlueprint(*self.frontend, &diag)) {
                 return self.Fail(contracts::LaunchError::RuntimeFailed, std::move(diag));
             }
         }
@@ -402,8 +400,7 @@ bool AppHost::Pump(int timeout, std::span<pollfd> wake_fds)
         if (self.lumen && self.lumen->HasPendingUpdate() && self.window_open && !self.failed &&
             !self.closed) {
             std::string diag;
-            if (!self.lumen->FlushPendingBlueprint(*self.frontend, self.package->manifest.width,
-                                                   self.package->manifest.height, &diag)) {
+            if (!self.lumen->FlushPendingBlueprint(*self.frontend, &diag)) {
                 return self.Fail(contracts::LaunchError::RuntimeFailed, std::move(diag));
             }
         }

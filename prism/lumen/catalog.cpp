@@ -237,11 +237,6 @@ constexpr std::array<std::pair<std::string_view, ir::RegionPhase>, 2> kRegionPha
     {"deferred", ir::RegionPhase::Deferred},
 }};
 
-constexpr std::array<std::pair<std::string_view, ViewportField>, 2> kViewportFields = {{
-    {"width", ViewportField::Width},
-    {"height", ViewportField::Height},
-}};
-
 constexpr std::array<std::pair<std::string_view, FocusRingProp>, 4> kFocusRingProps = {{
     {"cornerRadius", FocusRingProp::CornerRadius},
     {"borderWidth", FocusRingProp::BorderWidth},
@@ -386,16 +381,6 @@ std::optional<ir::RegionPhase> FindRegionPhase(std::string_view name) noexcept
     for (const auto &[label, phase] : kRegionPhases) {
         if (label == name) {
             return phase;
-        }
-    }
-    return std::nullopt;
-}
-
-std::optional<ViewportField> FindViewportField(std::string_view name) noexcept
-{
-    for (const auto &[label, field] : kViewportFields) {
-        if (label == name) {
-            return field;
         }
     }
     return std::nullopt;

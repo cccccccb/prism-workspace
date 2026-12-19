@@ -105,7 +105,7 @@ pub preset GhostBtn {
   - 颜色字面量：`#RRGGBB` / `#RRGGBBAA`。
   - 静态资源：`asset("cover.png")` 自动纳入包资源闭包并在编译期校验。
   - 字符串插值：`"● ${doc.label}"`。
-- **有界纯表达式**：支持 `!`、`-`、`&&`、`||`、`==`、`!=`、`<`、`<=`、`>`、`>=`、`+`、`-`、`*`、`/`、`cond ? a : b`，以及只读视口环境 `@viewport.width`、`@viewport.height`。
+- **有界纯表达式**：支持 `!`、`-`、`&&`、`||`、`==`、`!=`、`<`、`<=`、`>`、`>=`、`+`、`-`、`*`、`/`、`cond ? a : b`（客户端禁止读取窗口尺寸，所有窗口几何由 Wayland 合成器 BSP 布局统一计算，使用 `flex`、`ScrollView` 与流式布局自适应）。
 - **条件与 Keyed 列表**：
   - `if (<bool_expr>) { ... } else { ... }`
   - `for <item> in <list_expr> [where <bool_expr>] key <key_expr> { ... }`

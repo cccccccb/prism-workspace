@@ -95,8 +95,7 @@ void AppHost::Impl::AdvanceCloseDecision()
 
 void AppHost::Impl::HandleControlValue(const runtime::ControlEdit &edit)
 {
-    if (lumen && lumen->HandleControlValue(edit, business.get(), package->manifest.width,
-                                           package->manifest.height)) {
+    if (lumen && lumen->HandleControlValue(edit, business.get())) {
         return;
     }
 
@@ -112,8 +111,7 @@ void AppHost::Impl::HandleTextEdit(std::string_view action, std::string_view tex
         return;
     }
 
-    if (lumen && lumen->HandleTextEdit(action, text, business.get(), package->manifest.width,
-                                       package->manifest.height)) {
+    if (lumen && lumen->HandleTextEdit(action, text, business.get())) {
         return;
     }
 
@@ -128,8 +126,7 @@ void AppHost::Impl::HandleAction(std::string_view action)
         return;
     }
 
-    if (lumen && lumen->HandleAction(action, business.get(), package->manifest.width,
-                                     package->manifest.height)) {
+    if (lumen && lumen->HandleAction(action, business.get())) {
         return;
     }
 

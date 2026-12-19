@@ -42,11 +42,6 @@ struct PropDescriptor {
     bool animatable;
 };
 
-enum class ViewportField : std::uint8_t {
-    Width = 0,
-    Height,
-};
-
 enum class FocusRingProp : std::uint8_t {
     CornerRadius = 0,
     BorderWidth,
@@ -62,7 +57,6 @@ const PropDescriptor *DescribeProp(ir::PropId id) noexcept;
 
 std::optional<ir::StateTrigger> FindStateTrigger(std::string_view name) noexcept;
 std::optional<ir::RegionPhase> FindRegionPhase(std::string_view name) noexcept;
-std::optional<ViewportField> FindViewportField(std::string_view name) noexcept;
 std::optional<FocusRingProp> FindFocusRingProp(std::string_view name) noexcept;
 std::optional<std::uint32_t> ResolveEnumValue(EnumDomain domain, std::string_view name) noexcept;
 std::optional<std::string_view> ResolveEnumName(EnumDomain domain, std::uint32_t value) noexcept;

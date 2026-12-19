@@ -5,7 +5,7 @@
 app MyApp {
     state {
         title: string = "Hello"
-        count: number = 0
+        total: number = 0
         enabled: bool = true
     }
     actions {
@@ -18,7 +18,7 @@ app MyApp {
                 Text(state.title, font: 18, foreground: @text)
                 InteractionTarget(action: actions.increment(), a11y.label: "Increment") {
                     Visual(height: 36, cornerRadius: 8, background: @controlTint) {
-                        Text("Count: ${state.count}", font: 14, foreground: @text)
+                        Text("Total: ${state.total}", font: 14, foreground: @text)
                     }
                 }
             }
@@ -34,4 +34,4 @@ app MyApp {
 - **Sliders**: Require 3 child `Visual` parts: `sliderPart: .track`, `sliderPart: .fill`, `sliderPart: .thumb`.
 - **VideoSurface**: Zero-copy DMA-BUF surface (`VideoSurface(stream: state.stream_id, fit: .contain)`), never cached by Skia.
 - **Validation**: Always run `prism_lumen_validate(source=...)` or `prism_lumen_validate(file_path=...)` to verify zero errors and inspect chunk/cache/slots/actions metrics.
-- **Avoid Common Hallucinations**: Root UI block is `layout { ... }` (not `body`/`view`); numeric type is `number` (not `int`/`float`); do NOT name a `state` or `actions` field `count` (collides with generated C++ `LocalSlot::Count` sentinel); image assets use `asset("file.png")` without a duplicate `assets/` prefix.
+- **Avoid Common Hallucinations**: Root UI block is `layout { ... }` (not `body`/`view`); numeric type is `number` (not `int`/`float`); do NOT name a `state` or `actions` field `count` (collides with generated C++ `LocalSlot::Count` sentinel); image assets use `asset("file.png")` without a duplicate `assets/` prefix; do NOT reference `@viewport.width` or `@viewport.height` (clients cannot read window dimensions — Wayland BSP compositor computes all window geometry; use `flex`, `overflow: .clip`, and `ScrollView`).

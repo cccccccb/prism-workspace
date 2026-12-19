@@ -289,9 +289,8 @@ private:
 
 class BlueprintMaterializer {
 public:
-    BlueprintMaterializer(const ir::CompiledPackageIR &ir, const StateStore &state,
-                          double viewport_width, double viewport_height)
-        : ir_(ir), state_(state), viewport_width_(viewport_width), viewport_height_(viewport_height)
+    BlueprintMaterializer(const ir::CompiledPackageIR &ir, const StateStore &state)
+        : ir_(ir), state_(state)
     {
     }
 
@@ -317,7 +316,7 @@ public:
             ApplyStaticProp(bp, ir_.static_props[node.static_props.offset + i]);
         }
 
-        const ExprEvalContext ctx{ir_, state_, item_row, viewport_width_, viewport_height_};
+        const ExprEvalContext ctx{ir_, state_, item_row};
         for (std::uint32_t i = 0; i < node.dynamic_bindings.count; ++i) {
             const auto &dyn = ir_.dyn_bindings[node.dynamic_bindings.offset + i];
             const auto mapped = MapPropId(dyn.prop);
@@ -509,7 +508,7 @@ private:
         if (child.kind == ir::ControlKind::Conditional &&
             child.control_flow_index < ir_.conditionals.size()) {
             const auto &cond = ir_.conditionals[child.control_flow_index];
-            const ExprEvalContext ctx{ir_, state_, item_row, viewport_width_, viewport_height_};
+            const ExprEvalContext ctx{ir_, state_, item_row};
             const bool taken = EvaluateBoolExpr(ctx, cond.condition_expr);
             const auto range = taken ? cond.then_children : cond.else_children;
             for (std::uint32_t n = range.offset; n < range.offset + range.count; ++n) {
@@ -528,7 +527,7 @@ private:
             for (std::size_t i = 0; i < limit; ++i) {
                 const StructRow &row = rows[i];
                 if (list_desc.filter_expr != ir::kInvalidIndex) {
-                    const ExprEvalContext ctx{ir_, state_, &row, viewport_width_, viewport_height_};
+                    const ExprEvalContext ctx{ir_, state_, &row};
                     if (!EvaluateBoolExpr(ctx, list_desc.filter_expr)) {
                         continue;
                     }
@@ -546,19 +545,17 @@ private:
 
     const ir::CompiledPackageIR &ir_;
     const StateStore &state_;
-    double viewport_width_;
-    double viewport_height_;
 };
 
 } // namespace
 
-runtime::Blueprint LumenSession::BuildBlueprint(double viewport_width, double viewport_height) const
+runtime::Blueprint LumenSession::BuildBlueprint() const
 {
     if (!ir_ || ir_->root_node == ir::kInvalidIndex) {
         return {};
     }
 
-    BlueprintMaterializer materializer(*ir_, state_, viewport_width, viewport_height);
+    BlueprintMaterializer materializer(*ir_, state_);
     return materializer.Materialize(ir_->root_node, nullptr);
 }
 

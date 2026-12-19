@@ -83,9 +83,9 @@ app Notepad {
 ```
 - 合法阶段标记只有 `@critical`（首屏必需）和 `@deferred`（首帧后延迟准备）。
 
-### 2.3 条件、三元表达式与窄窗响应式
+### 2.3 条件与三元表达式
 ```prism
-if (@viewport.width >= 520) {
+if (!state.compact_mode) {
     HStack(spacing: 12) { ... }
 } else {
     VStack(spacing: 8) { ... }
@@ -96,7 +96,7 @@ Text(state.enabled ? "Running" : "Paused",
      foreground: state.enabled ? @text : @mutedText)
 ```
 - 支持运算符：`!`、`-`、`&&`、`||`、`==`、`!=`、`<`、`<=`、`>`、`>=`、`+`、`-`、`*`、`/`、`cond ? a : b`、字符串插值 `"${expr}"`。
-- 不支持 `while`、递归、自定义函数或任意脚本语句。
+- 不支持 `while`、递归、自定义函数或任意脚本语句；**也不支持** `@viewport.width` / `@viewport.height`（窗口宽高由 Wayland 合成器 BSP 布局统一控制，客户端不可读取）。
 
 ### 2.4 列表循环（必须带 `key`）
 ```prism

@@ -71,5 +71,5 @@
 - **`on <trigger>`（共 7 个）**：`hovered`、`pressed`、`focused`、`focusVisible`、`dragging`、`selected`、`disabled`
 - **`focusRing { ... }` 合法字段（共 4 个）**：`cornerRadius`、`borderWidth`、`borderColor`、`motion`
 - **内置 `motion` 名称（共 6 个，加双引号）**：`"control.feedback"`（按钮/控件最常用）、`"panel.visibility"`、`"window.geometry"`、`"group.geometry"`、`"task.open"`、`"task.close"`
-- **视口只读变量（共 2 个）**：`@viewport.width`、`@viewport.height`
+- **架构禁用项**：**不存在** `@viewport.width` / `@viewport.height`（窗口宽高全部由 Wayland 合成器 BSP 布局统一计算，客户端不允许读取窗口尺寸）
 - **合法基础类型（共 7 个 + 列表）**：`string`、`number`、`bool`、`color`、`icon`、`asset`、`ActionRef`、`list<T>`

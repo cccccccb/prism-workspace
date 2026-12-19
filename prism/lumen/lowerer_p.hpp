@@ -22,7 +22,6 @@ struct BoundExpr {
     ir::ScalarValue static_value{};
     std::uint32_t expr_index{ir::kInvalidIndex};
     bool uses_theme_token{false};
-    bool reads_viewport{false};
     bool uses_item_field{false};
     std::vector<std::uint32_t> touched_slots;
 };
@@ -169,7 +168,6 @@ private:
 
     std::vector<ModuleSymbols> module_symbols_;
     std::vector<bool> node_uses_theme_;
-    std::vector<bool> node_reads_viewport_;
     std::vector<PendingDep> pending_deps_;
 };
 

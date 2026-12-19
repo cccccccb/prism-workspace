@@ -100,7 +100,6 @@ std::uint32_t IrLowerer::AllocateNode(ir::ControlKind kind, std::uint32_t parent
     node.parent = parent;
     ir_.nodes.push_back(node);
     node_uses_theme_.push_back(false);
-    node_reads_viewport_.push_back(false);
 
     if (parent != ir::kInvalidIndex) {
         auto &parent_node = ir_.nodes[parent];
@@ -198,9 +197,6 @@ std::uint32_t IrLowerer::LowerElement(const ElementNode &elem, compiler::SourceS
         const BoundExpr bound = CompileExpr(*arg.value, scope, pdesc->type, pdesc->enum_domain);
         if (bound.uses_theme_token) {
             node_uses_theme_[node_id] = true;
-        }
-        if (bound.reads_viewport) {
-            node_reads_viewport_[node_id] = true;
         }
         if (pdesc->id == ir::PropId::BackdropBlur) {
             ir_.nodes[node_id].has_backdrop = true;
@@ -344,7 +340,6 @@ std::uint32_t IrLowerer::LowerConditional(const ConditionalNode &cond, compiler:
     }
 
     const std::uint32_t node_id = AllocateNode(ir::ControlKind::Conditional, parent);
-    node_reads_viewport_[node_id] = test.reads_viewport;
 
     const std::uint32_t cond_idx = static_cast<std::uint32_t>(ir_.conditionals.size());
     ir_.nodes[node_id].control_flow_index = cond_idx;

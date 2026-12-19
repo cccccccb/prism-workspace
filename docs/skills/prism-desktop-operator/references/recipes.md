@@ -1,10 +1,10 @@
-# Prism MCP 手把手操作配方与 12 类错误恢复手册
+# Prism MCP 手把手操作配方与 14 类错误恢复手册
 
 > 配套技能：`prism-desktop-operator`。精确参数白名单见 [tools-and-parameters.md](tools-and-parameters.md)。
 
 ---
 
-## 1. 6 套端到端手把手配方（照着每一步做，不要跳步）
+## 1. 7 套端到端手把手配方（照着每一步做，不要跳步）
 
 ### 配方 1：会话健康体检
 1. 调用 `prism_get_overview()`。
@@ -43,13 +43,23 @@
 2. 从返回列表里复制精确的数字 `service_id`、数字 `method_id` 和请求 DTO 字段名。
 3. 调 `prism_call_service(service_id=..., method_id=..., payload={...})` 并核对返回。
 
+### 配方 7：应用内语义自省与触发动作闭环（Launch → Inspect → Invoke → Close）
+1. 启动目标应用：`prism_launch_app(app_id="prism_notepad")`，记录 `result.instance_id` 并确认 `verified == true`。
+2. 自省内部状态与动作契约：`prism_inspect_app_ui(instance_id=<id>)`。
+   - 从 `result.actions` 中确认目标动作的精确名称与参数类型（例如 `new_doc()` 无参、`select_page(index: number)` 传数字）。
+   - 记录当前 `result.state_revision` 与关键 `result.slots` 值。
+3. 触发动作：`prism_invoke_app_action(instance_id=<id>, action="new_doc", args=[])`。
+   - 核对 `ok == true && verified == true && result.dispatched == true`。
+   - 检查 `result.state_changed`、`result.after_revision` 及 `result.snapshot.slots`；若为异步动作，稍后再调 `prism_inspect_app_ui(instance_id=<id>)` 复验。
+4. 如需整理工作区或收尾关窗：调用 `prism_window_control(op="move_workspace", value="2")` 或 `prism_window_control(op="close")`，再用 `prism_get_window_tree()` 核对最新窗口树。
+
 ---
 
-## 2. 全 12 类错误码精确恢复决策表
+## 2. 全 14 类错误码精确恢复决策表
 
 | `error.code` | 真实含义 | 立刻执行的恢复动作 |
 | :--- | :--- | :--- |
-| `invalid_argument` | 漏填必填参数、`op` 不在 9 个白名单内、`value` 为空或 `value_json` 不是合法 JSON | 查 [tools-and-parameters.md](tools-and-parameters.md) 修正参数后重试（最多 2 次） |
+| `invalid_argument` | 漏填必填参数、`op` 不在 11 个白名单内、`value` 为空或 `value_json` 不是合法 JSON | 查 [tools-and-parameters.md](tools-and-parameters.md) 修正参数后重试（最多 2 次） |
 | `not_found` | 沙箱文件不存在、指南主题名错误或配置键未找到 | 先用 `prism_fs_list(path=".")` 核实目录内容；指南仅支持 `quickstart`/`lumen-dsl`/`recipes` |
 | `permission_denied` | 尝试写 `system.*` 或越权访问非当前沙箱资源 | 改写 `app.<agent_app_id>.*`；若业务确需写 `system.*`，**停止重试**并请用户以 `--allow-system-write` 重启 `prism-mcp` |
 | `unavailable` | 连不上 `prismd` 套接字 | 停止写操作，调 `prism_get_overview()` 记录 `daemon.error`，汇报用户检查 `prismd` 与 `PRISM_SVC_SOCKET` |
@@ -58,6 +68,8 @@
 | `wm_command_failed` | WM 拒绝该命令（如不支持 `fold`、或传了非法布局名） | 检查 `op`/`value` 是否在白名单内；若为 `fold` 则直接放弃，不要重试 |
 | `launch_failed` | `app_id` 未安装、模块崩溃或超时未达首帧里程碑 | 用 `prism_get_overview()` 核对 `installed_apps` 拼写；若拼写正确则原样汇报 `error.message` |
 | `theme_rejected` | 主题 ID 或配色不被接受 | 确认主题 ID 属于 `glass`/`square`/`translucent`/`transparent`，配色属于 `dark`/`light` |
-| `compile_error` | `.prism` 语法/类型/资源路径错误 | 按 `error.fix_hint` 的行号列号定位修改（常见：写了 `int` 而不是 `number`、写了 `body` 而不是 `layout`、漏写 Slider 三部件） |
-| `unknown_tool` | 工具名拼错 | 只使用 [tools-and-parameters.md](tools-and-parameters.md) 列出的 14 个工具名 |
+| `compile_error` | `.prism` 语法/类型/资源路径错误 | 按 `error.fix_hint` 的行号列号定位修改（常见：写了 `int` 而不是 `number`、写了 `body` 而不是 `layout`、使用了已禁用的 `@viewport.*`、漏写 Slider 三部件） |
+| `app_inspect_unavailable` | 找不到运行中的 Lumen 应用自省套接字、实例未启动、或存在多个实例未指定 `instance_id`/`app_id` | 先用 `prism_get_overview()` / `prism_launch_app()` 确认应用正在运行，并显式传入 `instance_id` 或 `app_id`；检查 `$XDG_RUNTIME_DIR/prism-app-inspect`（或 `--inspect-dir`） |
+| `action_failed` | `prism_invoke_app_action` 传入了不存在的 `action` 名、参数个数不匹配或参数类型不匹配 | 立刻调用 `prism_inspect_app_ui()` 核对精确的 `actions[*].name` 与 `params[*].type` 后修正重试（最多 2 次） |
+| `unknown_tool` | 工具名拼错 | 只使用 [tools-and-parameters.md](tools-and-parameters.md) 列出的 16 个工具名 |
 | `internal_error` | 服务端内部异常 | 原样记录 `error.message` 并调 `prism_get_overview()` 收集现场后汇报用户 |

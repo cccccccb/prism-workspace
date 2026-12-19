@@ -57,7 +57,6 @@ public:
         slice.result_type = result_type;
         slice.max_stack = max_stack_;
         slice.step_count = static_cast<std::uint16_t>(op_count);
-        slice.reads_viewport = reads_viewport_;
 
         const std::uint32_t expr_index = static_cast<std::uint32_t>(lowerer_.Ir().exprs.size());
         lowerer_.Ir().exprs.push_back(slice);
@@ -67,7 +66,6 @@ public:
         bound.type = result_type;
         bound.expr_index = expr_index;
         bound.uses_theme_token = uses_theme_;
-        bound.reads_viewport = reads_viewport_;
         bound.uses_item_field = uses_item_field_;
         bound.touched_slots = std::move(touched_slots_);
         return bound;
@@ -345,7 +343,6 @@ private:
                     max_stack_ = static_cast<std::uint16_t>(stack_depth_ + slice.max_stack);
                 }
                 uses_theme_ = uses_theme_ || param.uses_theme_token;
-                reads_viewport_ = reads_viewport_ || param.reads_viewport;
                 uses_item_field_ = uses_item_field_ || param.uses_item_field;
                 for (const std::uint32_t slot_id : param.touched_slots) {
                     RecordSlot(slot_id);
@@ -405,22 +402,6 @@ private:
 
     ir::ValueType EmitMember(const MemberExpr &member, compiler::SourceSpan span)
     {
-        if (const auto *env = std::get_if<EnvExpr>(&member.object->data)) {
-            if (env->source == EnvSource::Viewport) {
-                const auto field = FindViewportField(member.member);
-                if (!field) {
-                    lowerer_.Error(scope_.module_id, span,
-                                   "Unknown @viewport property '" + member.member + "'");
-                }
-                reads_viewport_ = true;
-                const ir::ExprOpCode opcode = *field == ViewportField::Width
-                                                  ? ir::ExprOpCode::LoadViewportWidth
-                                                  : ir::ExprOpCode::LoadViewportHeight;
-                PushOp({opcode, 0, 0, 0.0}, 1);
-                return ir::ValueType::Number;
-            }
-        }
-
         if (const auto *builtin = std::get_if<BuiltinRootExpr>(&member.object->data)) {
             if (builtin->root == BuiltinRoot::State) {
                 if (!scope_.allow_global_state) {
@@ -575,7 +556,6 @@ private:
     std::uint16_t stack_depth_{0};
     std::uint16_t max_stack_{0};
     bool uses_theme_{false};
-    bool reads_viewport_{false};
     bool uses_item_field_{false};
     std::vector<std::uint32_t> touched_slots_;
 };
@@ -640,7 +620,7 @@ std::uint32_t IrLowerer::RegisterActionCall(const CallExpr &call, const EvalScop
             }
             ir_.expr_ops.push_back(push_op);
             const std::uint32_t expr_id = static_cast<std::uint32_t>(ir_.exprs.size());
-            ir_.exprs.push_back({{start_op, 1U}, arg.type, 1U, 1U, false});
+            ir_.exprs.push_back({{start_op, 1U}, arg.type, 1U, 1U});
             ir_.action_arg_exprs.push_back(expr_id);
         } else {
             ir_.action_arg_exprs.push_back(arg.expr_index);
@@ -693,7 +673,7 @@ std::uint32_t IrLowerer::RegisterLocalMutation(const LocalMutationExpr &mutation
             }
             ir_.expr_ops.push_back(push_op);
             expr_index = static_cast<std::uint32_t>(ir_.exprs.size());
-            ir_.exprs.push_back({{start_op, 1U}, val.type, 1U, 1U, false});
+            ir_.exprs.push_back({{start_op, 1U}, val.type, 1U, 1U});
         } else {
             expr_index = val.expr_index;
         }

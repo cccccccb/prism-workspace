@@ -63,7 +63,7 @@ int main()
     PRISM_CHECK(!patches.empty());
 
     // 2. Low-token SemanticSnapshot JSON projection.
-    const auto snap = session.CaptureSemanticSnapshot(900.0, 640.0);
+    const auto snap = session.CaptureSemanticSnapshot();
     const std::string snap_json = prism::lumen::FormatSemanticSnapshotJson(snap);
     PRISM_CHECK(snap.nodes.size() >= 15);
     PRISM_CHECK(snap_json.size() < 2048);
@@ -106,7 +106,7 @@ app Notepad {
 
     // 4. Materialize Blueprint -> Scene -> RenderTree -> DisplayListBuilder (O(1) subtree skip).
     PRISM_CHECK(session.InstallIR(ir).ok);
-    auto bp = session.BuildBlueprint(900.0, 640.0);
+    auto bp = session.BuildBlueprint();
     const auto theme = prism::theme::LoadTheme(root / "resources" / "themes", "glass", 1, "dark");
     prism::runtime::Scene scene(std::move(bp), &DummyShape, prism::contracts::ResourceId{1}, theme);
     scene.SetViewport({900.0, 640.0});

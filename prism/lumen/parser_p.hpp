@@ -68,7 +68,6 @@ private:
     ExprPtr ParseStringPrimary();
     ExprPtr ParseColorPrimary();
     ExprPtr ParseThemePrimary();
-    ExprPtr ParseEnvPrimary();
     ExprPtr ParseEnumPrimary();
     ExprPtr ParseParenPrimary();
     ExprPtr ParseListPrimary();

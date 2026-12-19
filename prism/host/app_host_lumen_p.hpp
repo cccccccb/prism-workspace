@@ -21,16 +21,12 @@ public:
     bool LoadPackage(const launch::AppPackage &package, std::string *diagnostic = nullptr);
     void AttachSession(ModuleSession &business, const launch::AppPackage &package);
 
-    runtime::Blueprint BuildBlueprint(double width, double height) const;
-    bool FlushPendingBlueprint(ClientApplication &frontend, double width, double height,
-                               std::string *diagnostic = nullptr);
+    runtime::Blueprint BuildBlueprint() const;
+    bool FlushPendingBlueprint(ClientApplication &frontend, std::string *diagnostic = nullptr);
 
-    bool HandleAction(std::string_view action, ModuleSession *business, double width,
-                      double height);
-    bool HandleTextEdit(std::string_view action, std::string_view text, ModuleSession *business,
-                        double width, double height);
-    bool HandleControlValue(const runtime::ControlEdit &edit, ModuleSession *business, double width,
-                            double height);
+    bool HandleAction(std::string_view action, ModuleSession *business);
+    bool HandleTextEdit(std::string_view action, std::string_view text, ModuleSession *business);
+    bool HandleControlValue(const runtime::ControlEdit &edit, ModuleSession *business);
 
     bool HasPendingUpdate() const noexcept
     {

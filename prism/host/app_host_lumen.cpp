@@ -137,13 +137,13 @@ void AppHostLumenController::AttachSession(ModuleSession &business,
     business.ConnectServiceBus(package.manifest.capabilities);
 }
 
-runtime::Blueprint AppHostLumenController::BuildBlueprint(double width, double height) const
+runtime::Blueprint AppHostLumenController::BuildBlueprint() const
 {
-    return session_.BuildBlueprint(width, height);
+    return session_.BuildBlueprint();
 }
 
-bool AppHostLumenController::FlushPendingBlueprint(ClientApplication &frontend, double width,
-                                                   double height, std::string *diagnostic)
+bool AppHostLumenController::FlushPendingBlueprint(ClientApplication &frontend,
+                                                   std::string *diagnostic)
 {
     if (!dirty_) {
         return true;
@@ -151,15 +151,14 @@ bool AppHostLumenController::FlushPendingBlueprint(ClientApplication &frontend, 
 
     dirty_ = false;
     const auto load = frontend.BeginUiLoad();
-    return frontend.ReplaceBlueprint(load, session_.BuildBlueprint(width, height), diagnostic);
+    return frontend.ReplaceBlueprint(load, session_.BuildBlueprint(), diagnostic);
 }
 
-bool AppHostLumenController::HandleAction(std::string_view action, ModuleSession *business,
-                                          double width, double height)
+bool AppHostLumenController::HandleAction(std::string_view action, ModuleSession *business)
 {
     std::uint32_t id = 0;
     if (ParsePrefixedId(action, PRISM_LUMEN_LOCAL_MUTATION_PREFIX, id)) {
-        const auto delta = session_.ApplyLocalMutation(id, width, height);
+        const auto delta = session_.ApplyLocalMutation(id);
         if (!delta.dirty_slots.empty() || delta.structure_changed) {
             dirty_ = true;
         }
@@ -167,7 +166,7 @@ bool AppHostLumenController::HandleAction(std::string_view action, ModuleSession
     }
 
     if (ParsePrefixedId(action, PRISM_LUMEN_ACTION_CALL_PREFIX, id)) {
-        const auto event = session_.ResolveActionCall(id, nullptr, std::nullopt, width, height);
+        const auto event = session_.ResolveActionCall(id, nullptr, std::nullopt);
         if (event && business) {
             business->DeliverTypedAction(*event);
         }
@@ -178,14 +177,14 @@ bool AppHostLumenController::HandleAction(std::string_view action, ModuleSession
 }
 
 bool AppHostLumenController::HandleTextEdit(std::string_view action, std::string_view text,
-                                            ModuleSession *business, double width, double height)
+                                            ModuleSession *business)
 {
     std::uint32_t id = 0;
     if (!ParsePrefixedId(action, PRISM_LUMEN_ACTION_CALL_PREFIX, id)) {
         return false;
     }
 
-    const auto event = session_.ResolveActionCall(id, nullptr, text, width, height);
+    const auto event = session_.ResolveActionCall(id, nullptr, text);
     if (event && business) {
         business->DeliverTypedAction(*event);
     }
@@ -194,8 +193,7 @@ bool AppHostLumenController::HandleTextEdit(std::string_view action, std::string
 }
 
 bool AppHostLumenController::HandleControlValue(const runtime::ControlEdit &edit,
-                                                ModuleSession *business, double width,
-                                                double height)
+                                                ModuleSession *business)
 {
     std::uint32_t id = 0;
     if (!ParsePrefixedId(edit.action, PRISM_LUMEN_ACTION_CALL_PREFIX, id)) {
@@ -203,7 +201,7 @@ bool AppHostLumenController::HandleControlValue(const runtime::ControlEdit &edit
     }
 
     const auto value = ToLumenValue(edit.event.value);
-    const auto event = session_.ResolveControlActionCall(id, value, nullptr, width, height);
+    const auto event = session_.ResolveControlActionCall(id, value, nullptr);
     if (event && business) {
         business->DeliverTypedAction(*event);
     }

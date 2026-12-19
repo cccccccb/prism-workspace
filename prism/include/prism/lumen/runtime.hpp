@@ -171,8 +171,6 @@ struct ExprEvalContext {
     const ir::CompiledPackageIR &ir;
     const StateStore &state;
     const StructRow *item_row{nullptr};
-    double viewport_width{900.0};
-    double viewport_height{640.0};
 };
 
 RuntimeValue EvaluateExpr(const ExprEvalContext &ctx, std::uint32_t expr_index);
@@ -198,29 +196,21 @@ public:
     bool ApplyJsonStatePatch(std::string_view json_text, std::string *diagnostic = nullptr);
     BatchDelta CommitStateBatch();
 
-    BatchDelta ApplyLocalMutation(std::uint32_t mutation_id, double viewport_width = 900.0,
-                                  double viewport_height = 640.0);
+    BatchDelta ApplyLocalMutation(std::uint32_t mutation_id);
     std::optional<TypedActionEvent>
     ResolveActionCall(std::uint32_t action_call_id, const StructRow *item_row = nullptr,
-                      std::optional<std::string_view> edit_text = std::nullopt,
-                      double viewport_width = 900.0, double viewport_height = 640.0) const;
-    std::optional<TypedActionEvent> ResolveControlActionCall(std::uint32_t action_call_id,
-                                                             const RuntimeValue &control_value,
-                                                             const StructRow *item_row = nullptr,
-                                                             double viewport_width = 900.0,
-                                                             double viewport_height = 640.0) const;
+                      std::optional<std::string_view> edit_text = std::nullopt) const;
+    std::optional<TypedActionEvent>
+    ResolveControlActionCall(std::uint32_t action_call_id, const RuntimeValue &control_value,
+                             const StructRow *item_row = nullptr) const;
     std::optional<TypedActionEvent> ResolveNamedAction(std::string_view action_name,
                                                        std::vector<RuntimeValue> args,
                                                        std::string *diagnostic = nullptr) const;
 
-    std::vector<NodePropPatch> EvaluateDirtyPatches(const BatchDelta &delta,
-                                                    double viewport_width = 900.0,
-                                                    double viewport_height = 640.0) const;
+    std::vector<NodePropPatch> EvaluateDirtyPatches(const BatchDelta &delta) const;
 
-    SemanticSnapshot CaptureSemanticSnapshot(double viewport_width = 900.0,
-                                             double viewport_height = 640.0) const;
-    runtime::Blueprint BuildBlueprint(double viewport_width = 900.0,
-                                      double viewport_height = 640.0) const;
+    SemanticSnapshot CaptureSemanticSnapshot() const;
+    runtime::Blueprint BuildBlueprint() const;
 
     const std::shared_ptr<const ir::CompiledPackageIR> &ActiveIR() const noexcept
     {

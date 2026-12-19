@@ -22,16 +22,17 @@ Lumen **不是** CSS、不是 SwiftUI、不是 Flutter、不是 QML、也不是 
 
 ---
 
-## ❌ 高危“自作聪明”幻觉黑名单（AI 最常犯的 12 个错）
+## ❌ 高危“自作聪明”幻觉黑名单（AI 最常犯的 13 个错）
 
 | ❌ 绝对禁止（自作聪明瞎编） | ✅ 唯一正确写法 |
 | :--- | :--- |
 | 编造控件：`Button`、`Row`、`Column`、`Div`、`Box`、`Spacer`、`Input`、`List` | 用合法控件：`InteractionTarget` + `Visual`、`HStack`、`VStack`、`Card`、`TextField`/`TextArea`、`ScrollView` + `for` |
-| 编造属性：`borderRadius`、`fontSize`、`color`、`backgroundColor`、`gap`、`margin`、`fontWeight`、`textAlign`、`boxShadow` | 精确属性：`cornerRadius`、`font`、`foreground`、`background`、`spacing`、`padding`、`shadowBlur`/`shadowY`/`shadowColor`（无 `margin`/`fontWeight`/`textAlign`） |
+| 编造属性：`borderRadius`、`fontSize`、`color`、`backgroundColor`、`gap`、`margin`、`fontWeight`/`textAlign`/`boxShadow` | 精确属性：`cornerRadius`、`font`、`foreground`、`background`、`spacing`、`padding`、`shadowBlur`/`shadowY`/`shadowColor`（无 `margin`/`fontWeight`/`textAlign`） |
 | 写旧版 DSL 语法：`import Prism.Controls as U;` / `export document Default` | Lumen 内置全部控件无需 `import`；跨文件模块统一用 `use ./ui/presets { ... }` |
 | 在 `app` 里写 `body { ... }` 或 `view { ... }` | `app` 里的主界面块关键字固定叫 **`layout { ... }`** |
 | 把类型写成 `int`、`float`、`double`、`boolean`、`List<T>` | 合法基础类型只有：`string`、`number`、`bool`、`color`、`icon`、`asset`、`ActionRef`、`list<T>` |
 | 把 `state` 或 `actions` 字段命名为 `count` | **禁止命名 `count`**（`prismc emit-cpp` 生成枚举哨兵 `LocalSlot::Count` 会编译冲突），改名 `total` / `value` / `item_count` |
+| 试图读取窗口尺寸：`@viewport.width` / `@viewport.height` / `window.width` | **严禁使用！客户端无法也不允许获取窗口宽高**（窗口尺寸全部由 Wayland 合成器 BSP 自动平铺计算）；窄窗适配一律用 `flex`、`overflow: .clip`、自然高度、`ScrollView(flex: 1)` 或 `local` 紧凑开关 |
 | 列表循环加逗号或冒号：`for x in list, key: x.id` | 正确语法：**`for x in state.items key x.id { ... }`**（空格分隔、无逗号、无冒号） |
 | 图片路径重复加前缀：`asset("assets/cover.png")` | 正确写法：**`asset("cover.png")`**（`assets/` 目录会自动映射，重加前缀会导致找不到图） |
 | 写空壳 `Slider(...) {}` | `Slider` **必须**写齐 3 个 `Visual` 子节点：`sliderPart: .track`、`sliderPart: .fill`、`sliderPart: .thumb` |
@@ -53,7 +54,7 @@ Lumen **不是** CSS、不是 SwiftUI、不是 Flutter、不是 QML、也不是 
 3. **写交互与样式**：
    - 把可复用按钮样式放到 `ui/presets.prism`（`pub preset` + `pub component`），主文件用 `use ./ui/presets { ... }` 引入。
    - 点击区域放 `InteractionTarget(action: actions.xxx(), a11y.label: "...")`，缩放/变色动画放里面的 `Visual(preset: ...)`（避免按下缩放导致点击区抖动）。
-4. **补窄窗适配**：检查窗口变窄到 `360px` 宽时是否挤爆文字或按钮——用 `if (@viewport.width >= 480) { ... } else { ... }` 折叠次要说明或切换纵向堆叠，固定顶栏/底栏放在 `ScrollView(flex: 1)` 外面。
+4. **做 BSP 流式自适应**：客户端**不能**读取窗口尺寸（无 `@viewport.*`），全部窗口尺寸由 Wayland 合成器 BSP 平铺计算。确保文字标题用 `flex: 1` + `overflow: .clip`、固定顶栏/底栏放在 `ScrollView(flex: 1)` 外面、操作按钮保持紧凑尺寸（如 `32×32` 图标按钮），必要时用 `local` 布尔开关切换精简显示。
 5. **跑校验闭环**：
    - 终端校验：`prismc compile <entry.prism> -o /tmp/check.pir`
    - 或通过 MCP：`prism_lumen_validate(file_path="/abs/path/to/app.prism")`

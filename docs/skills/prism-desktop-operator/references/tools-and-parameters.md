@@ -1,4 +1,4 @@
-# `prism-mcp` 全部 14 个工具精确参数与返回值白名单
+# `prism-mcp` 全部 16 个工具精确参数与返回值白名单
 
 > 配套技能：`prism-desktop-operator`。调用任何不熟悉的工具前，直接查本表，**禁止猜测参数名或枚举值**。
 
@@ -65,6 +65,18 @@
   - `info`：`hostname`、`kernel_release`、`architecture`、`cpu_cores`、`memory_total_kb`、`memory_available_kb`、`uptime_sec`
   - `telemetry`：`cpu_temp_c`、`temp_available`、`throttled_flags`、`under_voltage_now`、`under_voltage_occurred`、`load_avg_1m`、`load_avg_5m`
 
+### 2.6 `prism_inspect_app_ui`（应用内实时语义树、状态槽位与可调动作自省）
+- **入参**（均可选，用于定位目标运行中应用实例）：
+  - `instance_id`（integer，可选）：优先使用 `prism_launch_app` 返回的精确实例 ID
+  - `app_id`（string，可选）：按应用 ID 匹配运行中实例（如 `"prism_notepad"`）
+  - 当桌面仅有 1 个运行中的 Lumen 应用时，二者均可省略并自动发现；套接字目录默认为 `$XDG_RUNTIME_DIR/prism-app-inspect`（可通过 `prism-mcp --inspect-dir <dir>` 覆盖）
+- **返回 `result` 关键字段**：
+  - `instance_id`、`app_id`、`app_name`、`pid`、`ir_generation`、`state_revision`、`ready`
+  - `slots`：实时状态槽位数组（每项含 `id`、`name`、`type`、`is_local`、`value`；单个字符串超过 4096 字节会按 UTF-8 边界截断并附截断后缀；列表槽位返回 `{ "kind": "list", "length": N, "items": [...] }`）
+  - `actions`：精确可调动作契约数组（每项含 `id`、`name`、`params: [ { "name": "...", "type": "string|number|bool" } ]`）
+  - `semantic_nodes`：无障碍/语义投影节点数组（含 `template_node`、`role`、`label`、`value`、`action_name`、`interactive`、`selected`）
+- **重要边界**：本工具**不返回**窗口宽高（客户端无法获取窗口尺寸）；查看 BSP 窗口坐标与尺寸请调用 `prism_get_window_tree()`。
+
 ---
 
 ## 3. 控制与变更类工具（操作后必须验证）
@@ -76,7 +88,7 @@
 - **返回 `result`**：`app_id`、`instance_id`、`pid`、`milestone`（如 `"FirstPresented"` / `"Activated"`）、`launch_ms`、`detail`、`window_tree`
 - **验收标准**：`ok == true && verified == true`
 
-### 3.2 `prism_window_control`（严格 9 枚举白名单）
+### 3.2 `prism_window_control`（严格 11 枚举白名单）
 
 | `op`（精确字符串） | `value` 是否必填 | `value` 合法值白名单 | 行为与注意事项 |
 | :--- | :--- | :--- | :--- |
@@ -84,11 +96,25 @@
 | `"swap"` | **必填** | `"left"` / `"right"` / `"up"` / `"down"` | 与相邻方向窗口交换位置 |
 | `"layout"` | **必填** | `"splith"`（水平分屏）/ `"splitv"`（垂直分屏） | 切换当前容器分屏方向；**不支持** `tabbed`/`floating`/`grid` |
 | `"workspace"` | **必填** | 工作区名字符串（如 `"1"`、`"2"`） | 切换到指定工作区 |
+| `"move_workspace"` | **必填** | 工作区名字符串（如 `"1"`、`"2"`） | 将当前聚焦窗口移动到目标工作区 |
 | `"fullscreen"` | 不填 | 留空 | 切换当前聚焦窗口全屏；无聚焦窗口时返回 `no_change` |
+| `"close"` | 不填 | 留空 | 向当前聚焦窗口发送关闭请求；无聚焦窗口时返回 `no_change` |
 | `"fold"` | 不填 | 留空 | ⚠️ 当前原生 BSP 窗口未实现，调用会返回 `wm_command_failed`，勿重试 |
 | `"get_theme"` | 不填 | 留空 | 查询当前主题与明暗配色，返回 `status`/`generation`/`id`/`name`/`color_scheme` |
 | `"set_theme"` | **必填** | `"glass"` / `"square"` / `"translucent"` / `"transparent"` | 切换全局主题；成功返回 `status: "applied"` 且 `generation` 递增 |
 | `"set_color_scheme"` | **必填** | `"dark"` / `"light"` | 切换全局明暗配色 |
+
+### 3.3 `prism_invoke_app_action`（按契约触发运行中 Lumen 应用的强类型动作）
+- **调用前必做**：必须先调用 `prism_inspect_app_ui()` 确认精确 `action` 名称、参数个数与每个参数的类型，**禁止盲猜**。
+- **入参**：
+  - `action`（string，**必填**）：与 `prism_inspect_app_ui().result.actions[*].name` 完全一致
+  - `args`（array，可选，默认 `[]`）：按顺序传入标量参数（`string` / `number` / `bool`），类型与数量必须严格匹配契约
+  - `instance_id`（integer，可选）/ `app_id`（string，可选）：目标运行中实例定位（规则同 `prism_inspect_app_ui`）
+- **返回 `result`**：
+  - `instance_id`、`app_id`、`action`、`dispatched`（bool）
+  - `before_revision`、`after_revision`、`state_changed`（bool）
+  - `snapshot`：动作派发后立刻回读的最新应用快照（结构同 `prism_inspect_app_ui`）
+- **验收标准**：`ok == true && verified == true && result.dispatched == true`；若该动作会发起异步 `prismd` 请求导致 `state_changed == false`，需稍后再调 `prism_inspect_app_ui()` 核对最终状态。
 
 ---
 
@@ -123,7 +149,7 @@
 - **入参**（二选一，不可同时为空）：
   - 内存源码：`{ "source": "app Demo { ... }", "uri": "demo.prism" }`
   - 磁盘文件：`{ "file_path": "/abs/path/to/app.prism" }`
-- **成功**：`ok == true`，`result` 含 IR 统计（`nodes`、`presets`、`slots`、`actions`、`chunks`、`pir_bytes`）
+- **成功**：`ok == true`，`result` 含 `report`（IR 统计：`nodes`、`presets`、`slots`、`actions`、`chunks`、`pir_bytes` 等）以及声明的 **`slots`**（`id`/`name`/`type`/`is_local`）与 **`actions`**（`id`/`name`/`params`）契约明细
 - **失败**：`ok == false`，`error.code == "compile_error"`，`error.fix_hint` 给出精确 `line` 和 `column`
 
 ### 5.2 `prism_call_service`

@@ -83,25 +83,11 @@ static Keyword LookupKeyword(std::string_view text) noexcept
     return Keyword::None;
 }
 
-constexpr std::array<std::pair<std::string_view, EnvSource>, 1> kEnvTokens = {{
-    {"viewport", EnvSource::Viewport},
-}};
-
-static EnvSource LookupEnvSource(std::string_view text) noexcept
-{
-    for (const auto &[word, src] : kEnvTokens) {
-        if (word == text) {
-            return src;
-        }
-    }
-    return EnvSource::None;
-}
-
 static bool PrecedesMemberAccess(TokenKind kind) noexcept
 {
     return kind == TokenKind::Identifier || kind == TokenKind::Keyword ||
            kind == TokenKind::CloseParen || kind == TokenKind::CloseBracket ||
-           kind == TokenKind::ThemeToken || kind == TokenKind::EnvToken;
+           kind == TokenKind::ThemeToken;
 }
 
 } // namespace
@@ -227,12 +213,6 @@ Token LumenLexer::ScanThemeToken()
         name.push_back(Advance());
     }
 
-    const EnvSource env = LookupEnvSource(name);
-    if (env != EnvSource::None) {
-        Token token = MakeToken(TokenKind::EnvToken, start, std::move(name));
-        token.env_source = env;
-        return token;
-    }
     return MakeToken(TokenKind::ThemeToken, start, std::move(name));
 }
 

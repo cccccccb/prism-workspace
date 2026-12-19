@@ -20,14 +20,16 @@ description: Operate, inspect, diagnose, and automate the live Prism desktop env
 
 ---
 
-## ❌ 高危“自作聪明”黑名单（最容易犯的 8 个错）
+## ❌ 高危“自作聪明”黑名单（最容易犯的 10 个错）
 
 | ❌ 错误做法（自作聪明 / 凭经验瞎猜） | ✅ 唯一正确做法 |
 | :--- | :--- |
 | 盲猜应用名：`app_id="notepad"` / `"settings"` / `"player"` | 先从 `prism_get_overview()` 的 `result.installed_apps[*].app_id` 读取精确 ID（如 `prism_notepad`、`demo_settings`、`demo_player`） |
-| 乱编 `prism_window_control` 的 `op`：`op="split"` / `"theme"` / `"tile"` | `op` 只接受 9 个固定值：`focus` / `swap` / `workspace` / `layout` / `fold` / `fullscreen` / `get_theme` / `set_theme` / `set_color_scheme` |
+| 乱编 `prism_window_control` 的 `op`：`op="split"` / `"theme"` / `"tile"` / `"kill"` | `op` 只接受 **11 个固定值**：`focus` / `swap` / `workspace` / `move_workspace` / `layout` / `fold` / `fullscreen` / `close` / `get_theme` / `set_theme` / `set_color_scheme` |
 | 乱编 `layout` 的 `value`：`value="tabbed"` / `"grid"` / `"floating"` | `layout` 只接受 `splith`（水平分屏）或 `splitv`（垂直分屏） |
 | 反复重试 `op="fold"` | 当前原生 BSP 窗口尚未实现 `fold`（调用会返回 `wm_command_failed`），不要死循环重试 |
+| 盲猜应用内 `action` 名或参数类型直接调 `prism_invoke_app_action` | **必须先调 `prism_inspect_app_ui(instance_id=...)`** 读取精确 `actions[*].name` 与 `params[*].type`（例如 `demo_settings` 的 `select_page` 接收 `number` 索引而非字符串） |
+| 试图从 `prism_inspect_app_ui` 获取窗口宽高 | 客户端无法也不允许感知窗口尺寸；查询窗口矩形几何**必须**用 `prism_get_window_tree()`（由 Wayland 合成器 BSP 计算） |
 | 写配置时漏掉 JSON 引号：`value_json="hello"` | `value_json` **必须是合法 JSON 文本**：字符串必须带双引号 `"\"hello\""`，数字 `"42"`，布尔 `"true"` |
 | 直接写 `system.xxx` 键，报错后忽略或假装成功 | 默认只能写 `app.<agent_app_id>.*`（默认 `app.prism.mcp.agent.*`）；写 `system.*` 会返回 `permission_denied`，必须明确告知用户需加 `--allow-system-write` 启动 `prism-mcp` |
 | 启动应用后只看 `ok: true` 不管 `verified` | 必须同时确认 `ok == true` **且** `verified == true`，并随后调用 `prism_get_window_tree()` 核对窗口几何 |
@@ -48,14 +50,17 @@ description: Operate, inspect, diagnose, and automate the live Prism desktop env
 ### 第 2 步：Act（一次做一个明确动作）
 - 查指南：`prism_read_guide(topic="quickstart" | "lumen-dsl" | "recipes")`
 - 启动应用：`prism_launch_app(app_id="<真实ID>", new_instance=false)`
-- 控窗口 / 切主题：`prism_window_control(op="<9个枚举之一>", value="<精确值>")`
+- 自省应用内部 UI：`prism_inspect_app_ui(instance_id=<id>)`（读取 `slots`、`actions`、`semantic_nodes`）
+- 触发应用内动作：`prism_invoke_app_action(instance_id=<id>, action="<精确动作名>", args=[...])`
+- 控窗口 / 切主题 / 关窗：`prism_window_control(op="<11个枚举之一>", value="<精确值>")`
 - 读写沙箱配置：`prism_settings_get(key=...)` / `prism_settings_set(key=..., value_json=...)`
 - 读写沙箱文件：`prism_fs_list(path=".")` / `prism_fs_read(path=...)` / `prism_fs_write(path=..., content=...)`
 - 校验 UI 源码：`prism_lumen_validate(source=...)` 或 `prism_lumen_validate(file_path="/abs/path/app.prism")`
 
 ### 第 3 步：Verify（必须拿到客观回验证据）
 - **启动应用后**：确认返回 `ok == true && verified == true`，且记录 `result.instance_id`、`result.pid`、`result.milestone`；再调 `prism_get_window_tree()` 确认视图出现在树里。
-- **改布局 / 聚焦 / 切工作区后**：调用 `prism_get_window_tree()` 检查最新窗口位置与焦点；注意若 `wm_reply.status == "no_change"`，说明当前没有可切换目标（例如只有一个窗口或处于全屏），要如实汇报，不要误判为已切换。
+- **触发应用动作后**：核对 `result.dispatched == true`，并检查 `result.before_revision` → `result.after_revision`、`result.state_changed` 以及 `result.snapshot.slots`；若该动作触发了异步 `prismd` 后台请求（`state_changed == false`），需再次调用 `prism_inspect_app_ui()` 回读最终状态。
+- **改布局 / 聚焦 / 切工作区 / 移动工作区 / 关窗后**：调用 `prism_get_window_tree()` 检查最新窗口位置与焦点；注意若 `wm_reply.status == "no_change"`，说明当前没有可切换目标（例如只有一个窗口或处于全屏），要如实汇报，不要误判为已切换。
 - **切主题 / 配色后**：核对返回 `result.status == "applied"` 或 `"current"`，以及 `result.id`、`result.color_scheme`、`result.generation`。
 - **写配置后**：核对 `verified == true` 且 `result.readback.found == true`。
 - **写文件后**：记录 `result.bytes_written`，关键任务再用 `prism_fs_read` 回读比对内容一致。
@@ -70,15 +75,15 @@ description: Operate, inspect, diagnose, and automate the live Prism desktop env
 
 **处理铁律**：
 1. 看到 `"ok": false`，**第一时间读 `error.code` 和 `error.fix_hint`**。
-2. 对照 [操作配方与 12 类错误恢复表](references/recipes.md) 执行标准恢复动作。
+2. 对照 [操作配方与 14 类错误恢复表](references/recipes.md) 执行标准恢复动作。
 3. 同一错误最多按 `fix_hint` 修正重试 2 次；仍失败时，立刻停止盲试，如实向用户汇报 `error.code`、`error.message` 和已做的排查证据。
 
 ---
 
 ## 必须按需查阅的详细手册
 
-- **14 个工具完整入参、合法枚举白名单与真实返回示例**：[references/tools-and-parameters.md](references/tools-and-parameters.md)（调用任何不熟悉的工具前**必读**）
-- **6 套端到端手把手配方 + 12 类错误码恢复表**：[references/recipes.md](references/recipes.md)
+- **16 个工具完整入参、合法枚举白名单与真实返回示例**：[references/tools-and-parameters.md](references/tools-and-parameters.md)（调用任何不熟悉的工具前**必读**）
+- **7 套端到端手把手配方 + 14 类错误码恢复表**：[references/recipes.md](references/recipes.md)
 
 ---
 

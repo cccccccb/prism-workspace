@@ -145,10 +145,9 @@ void IrLowerer::ComputeNodePurityAndFlags()
             }
         }
 
-        if (node.dynamic_bindings.count > 0 || node_reads_viewport_[node_id] ||
-            node.kind == ir::ControlKind::Conditional || node.kind == ir::ControlKind::KeyedList ||
-            node.kind == ir::ControlKind::TextArea || node.kind == ir::ControlKind::TextField ||
-            node.kind == ir::ControlKind::VideoSurface) {
+        if (node.dynamic_bindings.count > 0 || node.kind == ir::ControlKind::Conditional ||
+            node.kind == ir::ControlKind::KeyedList || node.kind == ir::ControlKind::TextArea ||
+            node.kind == ir::ControlKind::TextField || node.kind == ir::ControlKind::VideoSurface) {
             purity = ir::Purity::Dynamic;
         }
 

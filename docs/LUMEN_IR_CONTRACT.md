@@ -44,10 +44,10 @@
 
 ### 3.1 纯度传播（`Purity`）
 自底向上对每个 `TemplateNode` 计算：
-- `PureStatic`：自身及全部后代无 `SlotId`、无 `@viewport`、无 `@theme`、无交互状态规则、无动画。
+- `PureStatic`：自身及全部后代无 `SlotId`、无 `@theme`、无交互状态规则、无动画。
 - `ThemeOnly`：仅依赖 `@theme` Token（常规帧恒静，仅主题切换时整块重建）。
 - `InteractiveOnly`：仅依赖节点局部 `hovered`/`pressed`/`focusVisible`/`dragging`。
-- `Dynamic`：依赖 ≥ 1 个 `SlotId` 或 `@viewport`。
+- `Dynamic`：依赖 ≥ 1 个 `SlotId`、条件分支、Keyed 列表或动态输入/视频控件。
 
 ### 3.2 `ImpactFlags` 精确分级
 按目标属性自动推导失效级别：

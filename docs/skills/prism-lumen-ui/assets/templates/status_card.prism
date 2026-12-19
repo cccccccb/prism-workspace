@@ -27,9 +27,9 @@ app StatusCardTemplate {
             VStack(spacing: 12) {
                 HStack(height: 36, align: .center, justify: .spaceBetween) {
                     VStack(spacing: 2, flex: 1) {
-                        Text(state.title, font: 18, foreground: @text)
-                        if (@viewport.width >= 420 && !state.show_compact) {
-                            Text(state.summary, font: 11, foreground: @mutedText)
+                        Text(state.title, font: 18, foreground: @text, overflow: .clip)
+                        if (!state.show_compact) {
+                            Text(state.summary, font: 11, foreground: @mutedText, overflow: .clip)
                         }
                     }
 

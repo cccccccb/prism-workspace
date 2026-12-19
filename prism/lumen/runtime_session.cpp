@@ -178,8 +178,7 @@ BatchDelta LumenSession::CommitStateBatch()
     return ComputeDeltaForSlots(dirty_slots);
 }
 
-BatchDelta LumenSession::ApplyLocalMutation(std::uint32_t mutation_id, double viewport_width,
-                                            double viewport_height)
+BatchDelta LumenSession::ApplyLocalMutation(std::uint32_t mutation_id)
 {
     if (!ir_ || mutation_id >= ir_->local_mutations.size()) {
         return {};
@@ -196,7 +195,7 @@ BatchDelta LumenSession::ApplyLocalMutation(std::uint32_t mutation_id, double vi
         const bool next = !(std::holds_alternative<bool>(cur) && std::get<bool>(cur));
         state_.SetScalar(mut.slot_id, next);
     } else if (mut.value_expr != ir::kInvalidIndex) {
-        const ExprEvalContext ctx{*ir_, state_, nullptr, viewport_width, viewport_height};
+        const ExprEvalContext ctx{*ir_, state_, nullptr};
         state_.SetScalar(mut.slot_id, EvaluateExpr(ctx, mut.value_expr));
     }
     return CommitStateBatch();
@@ -204,8 +203,7 @@ BatchDelta LumenSession::ApplyLocalMutation(std::uint32_t mutation_id, double vi
 
 std::optional<TypedActionEvent>
 LumenSession::ResolveActionCall(std::uint32_t action_call_id, const StructRow *item_row,
-                                std::optional<std::string_view> edit_text, double viewport_width,
-                                double viewport_height) const
+                                std::optional<std::string_view> edit_text) const
 {
     if (!ir_ || action_call_id >= ir_->action_calls.size()) {
         return std::nullopt;
@@ -221,7 +219,7 @@ LumenSession::ResolveActionCall(std::uint32_t action_call_id, const StructRow *i
     event.module_action_index = binder_.MapIrAction(call.action_id);
     event.name = std::string(ir_->String(ir_->actions[call.action_id].name));
 
-    const ExprEvalContext ctx{*ir_, state_, item_row, viewport_width, viewport_height};
+    const ExprEvalContext ctx{*ir_, state_, item_row};
     event.args.reserve(call.arg_exprs.count + (edit_text ? 1U : 0U));
     for (std::uint32_t i = 0; i < call.arg_exprs.count; ++i) {
         const std::uint32_t expr_id = ir_->action_arg_exprs[call.arg_exprs.offset + i];
@@ -237,11 +235,10 @@ LumenSession::ResolveActionCall(std::uint32_t action_call_id, const StructRow *i
 
 std::optional<TypedActionEvent>
 LumenSession::ResolveControlActionCall(std::uint32_t action_call_id,
-                                       const RuntimeValue &control_value, const StructRow *item_row,
-                                       double viewport_width, double viewport_height) const
+                                       const RuntimeValue &control_value,
+                                       const StructRow *item_row) const
 {
-    auto event =
-        ResolveActionCall(action_call_id, item_row, std::nullopt, viewport_width, viewport_height);
+    auto event = ResolveActionCall(action_call_id, item_row, std::nullopt);
     if (!event) {
         return std::nullopt;
     }
@@ -323,16 +320,14 @@ std::optional<TypedActionEvent> LumenSession::ResolveNamedAction(std::string_vie
     return event;
 }
 
-std::vector<NodePropPatch> LumenSession::EvaluateDirtyPatches(const BatchDelta &delta,
-                                                              double viewport_width,
-                                                              double viewport_height) const
+std::vector<NodePropPatch> LumenSession::EvaluateDirtyPatches(const BatchDelta &delta) const
 {
     std::vector<NodePropPatch> patches;
     if (!ir_ || delta.structure_changed || delta.dirty_slots.empty()) {
         return patches;
     }
 
-    const ExprEvalContext ctx{*ir_, state_, nullptr, viewport_width, viewport_height};
+    const ExprEvalContext ctx{*ir_, state_, nullptr};
     std::unordered_set<std::uint64_t> seen_bindings;
 
     for (const std::uint32_t slot_id : delta.dirty_slots) {
@@ -398,8 +393,7 @@ BatchDelta LumenSession::ComputeDeltaForSlots(std::span<const std::uint32_t> dir
     return delta;
 }
 
-SemanticSnapshot LumenSession::CaptureSemanticSnapshot(double viewport_width,
-                                                       double viewport_height) const
+SemanticSnapshot LumenSession::CaptureSemanticSnapshot() const
 {
     SemanticSnapshot snap;
     if (!ir_) {
@@ -410,7 +404,7 @@ SemanticSnapshot LumenSession::CaptureSemanticSnapshot(double viewport_width,
     snap.state_revision = state_.Revision();
     snap.nodes.reserve(ir_->semantic_nodes.size());
 
-    const ExprEvalContext ctx{*ir_, state_, nullptr, viewport_width, viewport_height};
+    const ExprEvalContext ctx{*ir_, state_, nullptr};
     for (const auto &desc : ir_->semantic_nodes) {
         SemanticSnapshotNode out;
         out.template_node = desc.template_node;

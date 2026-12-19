@@ -28,13 +28,11 @@ pub view View {
             IconBtn(icon: .document_add, action: actions.new_doc(), tooltip: "New document")
             IconBtn(icon: .folder, action: actions.open_panel(), tooltip: "Open a UTF-8 text file")
             IconBtn(icon: .save, action: actions.save(), label: "Save")
-            if (@viewport.width >= 420) {
-                InteractionTarget(width: 72, height: 32, action: actions.save_as(), cornerRadius: 8, a11y.label: "Save as") {
-                    Visual(preset: GhostBtn) {
-                        HStack(spacing: 4, align: .center) {
-                            Icon(.save, width: 16, height: 16, foreground: @text)
-                            Text("Save as", font: @font_caption, foreground: @text)
-                        }
+            InteractionTarget(width: 72, height: 32, action: actions.save_as(), cornerRadius: 8, a11y.label: "Save as") {
+                Visual(preset: GhostBtn) {
+                    HStack(spacing: 4, align: .center) {
+                        Icon(.save, width: 16, height: 16, foreground: @text)
+                        Text("Save as", font: @font_caption, foreground: @text)
                     }
                 }
             }

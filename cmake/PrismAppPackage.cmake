@@ -43,7 +43,7 @@ function(prism_add_lumen_app)
                     -o "${pir_out}"
             COMMAND "${prismc_bin}" emit-cpp "${CMAKE_CURRENT_SOURCE_DIR}/${ARG_ENTRY_PRISM}"
                     -o "${contract_out}" --namespace "${ARG_CONTRACT_NAMESPACE}"
-            DEPENDS ${ui_deps}
+            DEPENDS ${ui_deps} "${prismc_bin}"
             COMMENT "Compiling Lumen UI and C++ contract for ${ARG_APP_ID}"
             VERBATIM
         )

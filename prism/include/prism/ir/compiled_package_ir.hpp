@@ -274,8 +274,6 @@ enum class ExprOpCode : std::uint8_t {
     PushIcon,
     LoadSlot,
     LoadItemField,
-    LoadViewportWidth,
-    LoadViewportHeight,
     Not,
     Neg,
     And,
@@ -307,7 +305,6 @@ struct ExprSlice {
     ValueType result_type{ValueType::Void};
     std::uint16_t max_stack{0};
     std::uint16_t step_count{0};
-    bool reads_viewport{false};
 };
 
 struct PropAssign {

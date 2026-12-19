@@ -351,7 +351,6 @@ std::vector<std::uint8_t> EncodePackageIR(const CompiledPackageIR &ir)
         out.WriteU8(static_cast<std::uint8_t>(e.result_type));
         out.WriteU16(e.max_stack);
         out.WriteU16(e.step_count);
-        out.WriteU8(e.reads_viewport ? 1U : 0U);
     });
     WriteVector(w, ir.struct_fields, [](BinaryWriter &out, const StructFieldDesc &f) {
         out.WriteSlice(f.name);
@@ -497,7 +496,7 @@ CompiledPackageIR DecodePackageIR(std::span<const std::uint8_t> bytes)
     });
     ir.exprs = ReadVector<ExprSlice>(r, kLimit, [](BinaryReader &in) {
         return ExprSlice{in.ReadRange(), static_cast<ValueType>(in.ReadU8()), in.ReadU16(),
-                         in.ReadU16(), in.ReadU8() != 0U};
+                         in.ReadU16()};
     });
     ir.struct_fields = ReadVector<StructFieldDesc>(r, kLimit, [](BinaryReader &in) {
         return StructFieldDesc{in.ReadSlice(), static_cast<ValueType>(in.ReadU8()), in.ReadU32()};

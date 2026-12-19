@@ -231,7 +231,7 @@ int main()
         PRISM_CHECK(instance != nullptr && host.ready);
 
         // Verify Blueprint builds cleanly after module initialization.
-        const auto bp = host.session.BuildBlueprint(pkg.manifest.width, pkg.manifest.height);
+        const auto bp = host.session.BuildBlueprint();
         PRISM_CHECK(!bp.children.empty() || !bp.properties.empty());
 
         mod->destroy(instance);

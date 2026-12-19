@@ -215,12 +215,6 @@ ExprPtr LumenParser::ParseThemePrimary()
     return MakeExpr(ThemeTokenExpr{theme.text}, theme.span);
 }
 
-ExprPtr LumenParser::ParseEnvPrimary()
-{
-    const Token env = Advance();
-    return MakeExpr(EnvExpr{env.env_source}, env.span);
-}
-
 ExprPtr LumenParser::ParseEnumPrimary()
 {
     const Token en = Advance();
@@ -284,13 +278,12 @@ ExprPtr LumenParser::ParsePrimary()
 {
     using PrimaryHandler = ExprPtr (LumenParser::*)();
 
-    static constexpr std::array<std::pair<TokenKind, PrimaryHandler>, 10> kTokenHandlers = {{
+    static constexpr std::array<std::pair<TokenKind, PrimaryHandler>, 9> kTokenHandlers = {{
         {TokenKind::NumberLiteral, &LumenParser::ParseNumberPrimary},
         {TokenKind::StringLiteral, &LumenParser::ParseStringPrimary},
         {TokenKind::StringInterpHead, &LumenParser::ParseStringInterp},
         {TokenKind::ColorLiteral, &LumenParser::ParseColorPrimary},
         {TokenKind::ThemeToken, &LumenParser::ParseThemePrimary},
-        {TokenKind::EnvToken, &LumenParser::ParseEnvPrimary},
         {TokenKind::EnumLiteral, &LumenParser::ParseEnumPrimary},
         {TokenKind::OpenParen, &LumenParser::ParseParenPrimary},
         {TokenKind::OpenBracket, &LumenParser::ParseListPrimary},

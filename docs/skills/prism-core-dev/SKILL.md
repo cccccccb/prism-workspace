@@ -24,7 +24,7 @@ description: Modify or review Project Prism core engine modules (prism-wm, prism
 
 ---
 
-## ❌ 高危 Code Review 直接打回黑名单（10 条铁律）
+## ❌ 高危 Code Review 直接打回黑名单（11 条铁律）
 
 | ❌ 直接打回的违规写法 | ✅ 唯一合规写法 |
 | :--- | :--- |
@@ -34,6 +34,7 @@ description: Modify or review Project Prism core engine modules (prism-wm, prism
 | 在异步回调、事件监听或对象成员里存留 lambda（哪怕无捕获） | 仅允许 ≤ 10 行的局部同步算法 lambda；长期/异步回调一律用**具名结构体、具名静态函数或 `std::bind_front`** |
 | 使用 `goto` 或引入任何 Qt 头文件/宏/容器 | 严禁 `goto` 与 Qt；清理统一用 RAII 与提前返回 |
 | 单个生产 C/C++ 文件超过 **800 物理行**（含注释与空行） | 按职责拆分为多个编译单元并加入 `CMakeLists.txt`，禁止靠删空行/压格式凑数 |
+| 向客户端、Lumen 表达式或 Host/MCP 自省暴露窗口宽高（`viewport_width`/`viewport_height`/`@viewport.*`），或在 Host 主循环中执行阻塞 IPC 读写 | 窗口尺寸完全由 Wayland 合成器 BSP 布局独占计算，客户端禁止读取；Host 侧自省服务（`AppHostInspectServer`）必须采用全非阻塞 `SOCK_NONBLOCK` 状态机 + `SO_PEERCRED` 同 UID 鉴权 + 槽位/单连接截止时间上限，零阻塞 UI 渲染 |
 | 未经讨论就升级 ABI / format / schema / SDK 版本号，或保留新旧双轨兼容层 | 处于 Pre-release 单一契约期：保持现有版本号，同步迁移所有生产方与消费方，不留历史兼容层 |
 | 函数内部校验、准备、处理、提交、清理黏成一坨，或 `#include` 不分组 | 阶段之间用有意义的空行分隔；`#include` 按自身头 → 项目头 → 标准库分组留空行 |
 | 直接手写错误字符串散落在各处 `return MakeError("...", "...")` | 构造独立的 `ErrorBuilder` 类 + 强类型 `ErrorCode` 枚举 + 外部模板渲染 |
