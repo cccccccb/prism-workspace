@@ -2,6 +2,7 @@
 
 #include "prism/contracts/app_service.h"
 #include "prism/lumen/compiler.hpp"
+#include "prism/lumen/host_inspect.hpp"
 #include "prism/sdk/launch_client.hpp"
 
 #include <array>
@@ -103,6 +104,8 @@ static LumenValidateOutcome MakeCompileSuccess(const lumen::CompileResult &compi
     LumenValidateOutcome out;
     out.ok = true;
     out.report = nlohmann::json::parse(lumen::FormatIRReportJson(compiled.ir, compiled.summary));
+    out.slots = lumen::ExtractIrSlotSpecs(compiled.ir);
+    out.actions = lumen::ExtractIrActions(compiled.ir);
     return out;
 }
 

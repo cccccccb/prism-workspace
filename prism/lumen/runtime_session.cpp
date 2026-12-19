@@ -250,6 +250,79 @@ LumenSession::ResolveControlActionCall(std::uint32_t action_call_id,
     return event;
 }
 
+std::optional<TypedActionEvent> LumenSession::ResolveNamedAction(std::string_view action_name,
+                                                                 std::vector<RuntimeValue> args,
+                                                                 std::string *diagnostic) const
+{
+    if (!ir_) {
+        if (diagnostic) {
+            *diagnostic = "No active Lumen IR installed";
+        }
+        return std::nullopt;
+    }
+
+    std::uint32_t found_idx = ir::kInvalidIndex;
+    for (std::uint32_t i = 0; i < ir_->actions.size(); ++i) {
+        if (ir_->String(ir_->actions[i].name) == action_name) {
+            found_idx = i;
+            break;
+        }
+    }
+
+    if (found_idx == ir::kInvalidIndex) {
+        if (diagnostic) {
+            *diagnostic = "Unknown action '" + std::string(action_name) + "'";
+        }
+        return std::nullopt;
+    }
+
+    const auto &desc = ir_->actions[found_idx];
+    if (args.size() != desc.params.count) {
+        if (diagnostic) {
+            *diagnostic = "Action '" + std::string(action_name) + "' expects " +
+                          std::to_string(desc.params.count) + " argument(s), got " +
+                          std::to_string(args.size());
+        }
+        return std::nullopt;
+    }
+
+    for (std::uint32_t i = 0; i < desc.params.count; ++i) {
+        const std::uint32_t pidx = desc.params.offset + i;
+        if (pidx >= ir_->action_params.size()) {
+            break;
+        }
+
+        const ir::ValueType expected = ir_->action_params[pidx].type;
+        const bool ok_type =
+            (expected == ir::ValueType::String && std::holds_alternative<std::string>(args[i])) ||
+            (expected == ir::ValueType::Number && std::holds_alternative<double>(args[i])) ||
+            (expected == ir::ValueType::Bool && std::holds_alternative<bool>(args[i]));
+        if (!ok_type) {
+            if (diagnostic) {
+                *diagnostic = "Type mismatch for argument " + std::to_string(i) + " of action '" +
+                              std::string(action_name) + "'";
+            }
+            return std::nullopt;
+        }
+    }
+
+    const std::uint32_t module_idx = binder_.MapIrAction(found_idx);
+    if (module_idx == ir::kInvalidIndex) {
+        if (diagnostic) {
+            *diagnostic = "Action '" + std::string(action_name) +
+                          "' is not bound to the active business module";
+        }
+        return std::nullopt;
+    }
+
+    TypedActionEvent event;
+    event.ir_action_id = found_idx;
+    event.module_action_index = module_idx;
+    event.name = std::string(action_name);
+    event.args = std::move(args);
+    return event;
+}
+
 std::vector<NodePropPatch> LumenSession::EvaluateDirtyPatches(const BatchDelta &delta,
                                                               double viewport_width,
                                                               double viewport_height) const

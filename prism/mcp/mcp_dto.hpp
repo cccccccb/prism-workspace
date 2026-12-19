@@ -1,5 +1,7 @@
 #pragma once
 
+#include "prism/lumen/host_inspect.hpp"
+
 #include <cstdint>
 #include <map>
 #include <nlohmann/json.hpp>
@@ -314,6 +316,22 @@ struct SettingsWriteResultDto {
     nlohmann::json readback = nlohmann::json::object();
 };
 
+struct LumenValidateResultDto {
+    nlohmann::json report = nlohmann::json::object();
+    std::vector<lumen::HostSlotSnapshotDto> slots;
+    std::vector<lumen::HostActionMetaDto> actions;
+};
+
+struct InvokeAppActionResultDto {
+    std::string app_id;
+    std::uint64_t instance_id{0};
+    std::string action;
+    std::uint64_t before_revision{0};
+    std::uint64_t after_revision{0};
+    bool state_changed{false};
+    lumen::HostInspectReplyDto snapshot;
+};
+
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(McpErrorDetailDto, code, message, recoverable,
                                                 fix_hint)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(GuideResultDto, topic, uri, markdown)
@@ -333,6 +351,10 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ThemeControlResultDto, status, g
                                                 color_scheme)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(WmCommandResultDto, command, wm_reply)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(SettingsWriteResultDto, written, readback)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(LumenValidateResultDto, report, slots, actions)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(InvokeAppActionResultDto, app_id, instance_id,
+                                                action, before_revision, after_revision,
+                                                state_changed, snapshot)
 
 inline void to_json(nlohmann::json &j, const McpToolResult &outcome)
 {

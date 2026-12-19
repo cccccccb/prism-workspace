@@ -209,6 +209,9 @@ public:
                                                              const StructRow *item_row = nullptr,
                                                              double viewport_width = 900.0,
                                                              double viewport_height = 640.0) const;
+    std::optional<TypedActionEvent> ResolveNamedAction(std::string_view action_name,
+                                                       std::vector<RuntimeValue> args,
+                                                       std::string *diagnostic = nullptr) const;
 
     std::vector<NodePropPatch> EvaluateDirtyPatches(const BatchDelta &delta,
                                                     double viewport_width = 900.0,

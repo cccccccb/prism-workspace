@@ -199,7 +199,7 @@
     },
     {
       "name": "prism_window_control",
-      "description": "Control prism-wm focus, swap, workspace, layout, fold, fullscreen, or switch global theme/color_scheme with verified acknowledgement.",
+      "description": "Control prism-wm focus, swap, workspace, move_workspace, layout, fold, fullscreen, close, or switch global theme/color_scheme with verified acknowledgement.",
       "summary_template": "Executed window control '{{command}}'.",
       "next_suggested_tools": [
         "prism_get_window_tree() to verify updated focus and layout"
@@ -209,12 +209,12 @@
         "properties": {
           "op": {
             "type": "string",
-            "enum": ["focus", "swap", "workspace", "layout", "fold", "fullscreen", "get_theme", "set_theme", "set_color_scheme"],
+            "enum": ["focus", "swap", "workspace", "move_workspace", "layout", "fold", "fullscreen", "close", "get_theme", "set_theme", "set_color_scheme"],
             "description": "Window or theme operation to perform."
           },
           "value": {
             "type": "string",
-            "description": "Operation argument (e.g. left/right/up/down, splith/tabbed, glass, dark/light)."
+            "description": "Operation argument (e.g. left/right/up/down, splith/splitv, workspace name, glass/square/translucent/transparent, dark/light)."
           }
         },
         "required": ["op"]
@@ -357,6 +357,61 @@
         },
         "required": ["service_id", "method_id"]
       }
+    },
+    {
+      "name": "prism_inspect_app_ui",
+      "description": "Inspect a running Lumen application's live semantic tree (a11y roles/labels/selected), live state slots, and callable typed actions.",
+      "summary_template": "Inspected '{{app_id}}' (instance={{instance_id}}, rev={{state_revision}}, nodes={{node_count}}, slots={{slot_count}}, actions={{action_count}}).",
+      "next_suggested_tools": [
+        "prism_invoke_app_action(instance_id={{instance_id}}, action=\"...\", args=[...]) to trigger a discovered app action"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "instance_id": {
+            "type": "integer",
+            "description": "Running app instance_id returned by prism_launch_app()."
+          },
+          "app_id": {
+            "type": "string",
+            "description": "Running app_id (e.g. prism_notepad, demo_settings, demo_player) when instance_id is omitted."
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "prism_invoke_app_action",
+      "description": "Invoke a typed Lumen action on a running Prism application and return the verified post-action state and semantic snapshot.",
+      "summary_template": "Invoked '{{action}}' on '{{app_id}}' (instance={{instance_id}}, rev={{state_revision}}).",
+      "next_suggested_tools": [
+        "prism_inspect_app_ui(instance_id={{instance_id}}) to re-check state after async work completes"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "instance_id": {
+            "type": "integer",
+            "description": "Target running instance_id returned by prism_launch_app()."
+          },
+          "app_id": {
+            "type": "string",
+            "description": "Target running app_id when instance_id is omitted."
+          },
+          "action": {
+            "type": "string",
+            "description": "Exact action name discovered via prism_inspect_app_ui()."
+          },
+          "args": {
+            "type": "array",
+            "items": {
+              "type": ["string", "number", "boolean"]
+            },
+            "description": "Positional typed arguments matching the action's parameter list."
+          }
+        },
+        "required": ["action"]
+      }
     }
   ],
   "errors": {
@@ -408,6 +463,16 @@
     "compile_error": {
       "message_template": "{{detail}}",
       "fix_hint_template": "Fix the syntax or type error at line {{line}}, column {{column}}. Call prism_read_guide(topic=\"lumen-dsl\") for syntax rules.",
+      "recoverable": true
+    },
+    "app_inspect_unavailable": {
+      "message_template": "App UI inspection unavailable: {{detail}}",
+      "fix_hint_template": "Launch the target Lumen app first via prism_launch_app(app_id=...) and pass its instance_id or app_id.",
+      "recoverable": true
+    },
+    "action_failed": {
+      "message_template": "Action '{{action}}' failed: {{detail}}",
+      "fix_hint_template": "Call prism_inspect_app_ui() first to verify exact action name, parameter count, and parameter types.",
       "recoverable": true
     },
     "unknown_tool": {

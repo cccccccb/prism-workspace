@@ -201,6 +201,8 @@ bool AppHost::Bind(const launch::AppPackage &package, bool deferred_presentation
             self.ui.master_prepared = true;
             self.ui.master_installed = true;
             self.master_install_started = true;
+            self.inspect_server = std::make_unique<AppHostInspectServer>();
+            self.inspect_server->Start(self.config.instance.value, manifest.app_id);
             self.Observe();
             return true;
         }
@@ -295,8 +297,12 @@ bool AppHost::Pump(int timeout, std::span<pollfd> wake_fds)
 
         const auto now = MonotonicNs();
         int wait = self.business ? self.business->TimeoutMs(now, timeout) : timeout;
+        if (self.inspect_server) {
+            wait = self.inspect_server->TimeoutMs(now, wait);
+        }
         if (self.business_progress || self.frontend->UiInstallNeedsWork() ||
-            self.RegionsNeedWork() || self.OwnerTaskNeedsWork()) {
+            self.RegionsNeedWork() || self.OwnerTaskNeedsWork() ||
+            (self.lumen && self.lumen->HasPendingUpdate())) {
             wait = 0;
         }
         if (!(self.deferred_presentation ? self.ui.master_submitted : self.ui.master_presented) ||
@@ -315,6 +321,9 @@ bool AppHost::Pump(int timeout, std::span<pollfd> wake_fds)
         if (self.business && self.business->ServiceFd() >= 0) {
             descriptors.push_back({self.business->ServiceFd(), POLLIN, 0});
         }
+        const std::size_t inspect_fd_offset = self.inspect_server
+                                                  ? self.inspect_server->AppendPollFds(descriptors)
+                                                  : descriptors.size();
         for (const auto &panel : self.shared_panels) {
             if (panel.loader) {
                 descriptors.push_back({panel.loader->Fd(), POLLIN, 0});
@@ -385,6 +394,18 @@ bool AppHost::Pump(int timeout, std::span<pollfd> wake_fds)
 
         if (self.business) {
             self.business->Tick(MonotonicNs());
+        }
+        if (self.lumen && self.inspect_server) {
+            self.inspect_server->Pump(MonotonicNs(), descriptors, inspect_fd_offset, *self.lumen,
+                                      self.business.get(), !self.failed && !self.closed);
+        }
+        if (self.lumen && self.lumen->HasPendingUpdate() && self.window_open && !self.failed &&
+            !self.closed) {
+            std::string diag;
+            if (!self.lumen->FlushPendingBlueprint(*self.frontend, self.package->manifest.width,
+                                                   self.package->manifest.height, &diag)) {
+                return self.Fail(contracts::LaunchError::RuntimeFailed, std::move(diag));
+            }
         }
         self.AdvanceOwnerTask();
         self.AdvanceOwnerFeedback();
@@ -460,6 +481,7 @@ void AppHost::Close()
     self.master_completion.reset();
     self.master_preparation_failure.reset();
     self.master_loader.reset();
+    self.inspect_server.reset();
     self.business.reset();
     self.prepared_business.reset();
     self.launches.reset();

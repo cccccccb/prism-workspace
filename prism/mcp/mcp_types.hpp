@@ -74,6 +74,8 @@
 #define PRISM_MCP_TOOL_FS_WRITE "prism_fs_write"
 #define PRISM_MCP_TOOL_LUMEN_VALIDATE "prism_lumen_validate"
 #define PRISM_MCP_TOOL_CALL_SERVICE "prism_call_service"
+#define PRISM_MCP_TOOL_INSPECT_APP_UI "prism_inspect_app_ui"
+#define PRISM_MCP_TOOL_INVOKE_APP_ACTION "prism_invoke_app_action"
 
 // ---------------------------------------------------------------------------
 // Window control ops & WM IPC commands
@@ -82,9 +84,11 @@
 #define PRISM_MCP_OP_FOCUS "focus"
 #define PRISM_MCP_OP_SWAP "swap"
 #define PRISM_MCP_OP_WORKSPACE "workspace"
+#define PRISM_MCP_OP_MOVE_WORKSPACE "move_workspace"
 #define PRISM_MCP_OP_LAYOUT "layout"
 #define PRISM_MCP_OP_FOLD "fold"
 #define PRISM_MCP_OP_FULLSCREEN "fullscreen"
+#define PRISM_MCP_OP_CLOSE "close"
 #define PRISM_MCP_OP_GET_THEME "get_theme"
 #define PRISM_MCP_OP_SET_THEME "set_theme"
 #define PRISM_MCP_OP_SET_COLOR_SCHEME "set_color_scheme"
@@ -94,9 +98,11 @@
 #define PRISM_MCP_WM_CMD_FOCUS "focus"
 #define PRISM_MCP_WM_CMD_SWAP "swap"
 #define PRISM_MCP_WM_CMD_WORKSPACE "workspace"
+#define PRISM_MCP_WM_CMD_MOVE_WORKSPACE "move_workspace"
 #define PRISM_MCP_WM_CMD_LAYOUT "layout"
 #define PRISM_MCP_WM_CMD_FOLD "fold"
 #define PRISM_MCP_WM_CMD_FULLSCREEN "fullscreen"
+#define PRISM_MCP_WM_CMD_CLOSE "close"
 
 // ---------------------------------------------------------------------------
 // CLI flags
@@ -108,6 +114,7 @@
 #define PRISM_MCP_CLI_SVC_SOCKET "--svc-socket"
 #define PRISM_MCP_CLI_WM_SOCKET "--wm-socket"
 #define PRISM_MCP_CLI_LAUNCH_SOCKET "--launch-socket"
+#define PRISM_MCP_CLI_INSPECT_DIR "--inspect-dir"
 #define PRISM_MCP_CLI_RESOURCES_DIR "--resources-dir"
 #define PRISM_MCP_CLI_APP_ID "--app-id"
 
@@ -131,6 +138,9 @@
 #define PRISM_MCP_ARG_SERVICE_ID "service_id"
 #define PRISM_MCP_ARG_METHOD_ID "method_id"
 #define PRISM_MCP_ARG_PAYLOAD "payload"
+#define PRISM_MCP_ARG_INSTANCE_ID "instance_id"
+#define PRISM_MCP_ARG_ACTION "action"
+#define PRISM_MCP_ARG_ARGS "args"
 
 #define PRISM_MCP_DEFAULT_GUIDE_TOPIC "quickstart"
 #define PRISM_MCP_DEFAULT_FS_PATH "."
@@ -156,6 +166,11 @@
 #define PRISM_MCP_VAR_METHOD_ID "method_id"
 #define PRISM_MCP_VAR_DETAIL "detail"
 #define PRISM_MCP_VAR_AGENT_APP_ID "agent_app_id"
+#define PRISM_MCP_VAR_NODE_COUNT "node_count"
+#define PRISM_MCP_VAR_SLOT_COUNT "slot_count"
+#define PRISM_MCP_VAR_ACTION_COUNT "action_count"
+#define PRISM_MCP_VAR_ACTION "action"
+#define PRISM_MCP_VAR_STATE_REV "state_revision"
 
 #define PRISM_MCP_STATE_CONNECTED "connected"
 #define PRISM_MCP_STATE_OFFLINE "offline"
@@ -186,6 +201,8 @@
 #define PRISM_MCP_ERR_LAUNCH_FAILED "launch_failed"
 #define PRISM_MCP_ERR_THEME_REJECTED "theme_rejected"
 #define PRISM_MCP_ERR_COMPILE_ERROR "compile_error"
+#define PRISM_MCP_ERR_APP_INSPECT_UNAVAILABLE "app_inspect_unavailable"
+#define PRISM_MCP_ERR_ACTION_FAILED "action_failed"
 #define PRISM_MCP_ERR_UNKNOWN_TOOL "unknown_tool"
 #define PRISM_MCP_ERR_INTERNAL "internal_error"
 
@@ -202,6 +219,8 @@ enum class McpErrorCode {
     LaunchFailed,
     ThemeRejected,
     CompileError,
+    AppInspectUnavailable,
+    ActionFailed,
     UnknownTool,
     InternalError,
 };
@@ -238,6 +257,8 @@ enum class McpToolType {
     FsWrite,
     LumenValidate,
     CallService,
+    InspectAppUi,
+    InvokeAppAction,
 };
 
 enum class WmCommand {
@@ -247,18 +268,22 @@ enum class WmCommand {
     Focus,
     Swap,
     Workspace,
+    MoveWorkspace,
     Layout,
     Fold,
     Fullscreen,
+    Close,
 };
 
 enum class WindowControlOp {
     Focus,
     Swap,
     Workspace,
+    MoveWorkspace,
     Layout,
     Fold,
     Fullscreen,
+    Close,
     GetTheme,
     SetTheme,
     SetColorScheme,
@@ -283,6 +308,7 @@ enum class CliOptionType {
     SvcSocket,
     WmSocket,
     LaunchSocket,
+    InspectDir,
     ResourcesDir,
     AppId,
 };

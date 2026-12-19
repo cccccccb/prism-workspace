@@ -25,6 +25,7 @@ struct McpConfig {
     std::filesystem::path svc_socket;
     std::string wm_socket;
     std::string launch_socket;
+    std::filesystem::path inspect_dir;
     std::filesystem::path resources_dir;
     std::string app_id{PRISM_MCP_DEFAULT_APP_ID};
     bool allow_system_write{false};
@@ -66,9 +67,26 @@ struct ThemeOutcome {
 struct LumenValidateOutcome {
     bool ok{false};
     nlohmann::json report = nlohmann::json::object();
+    std::vector<lumen::HostSlotSnapshotDto> slots;
+    std::vector<lumen::HostActionMetaDto> actions;
     std::string error_message;
     std::uint32_t line{0};
     std::uint32_t column{0};
+};
+
+struct AppInspectOutcome {
+    bool ok{false};
+    bool host_reachable{false};
+    lumen::HostInspectReplyDto snapshot;
+    std::string error;
+};
+
+struct AppActionOutcome {
+    bool ok{false};
+    bool host_reachable{false};
+    std::uint64_t before_revision{0};
+    lumen::HostInspectReplyDto snapshot;
+    std::string error;
 };
 
 class McpCatalog {
@@ -164,8 +182,20 @@ public:
     ThemeOutcome QueryOrSetTheme(std::string_view theme_id, std::string_view color_scheme);
     LumenValidateOutcome ValidateLumenSource(std::string_view source, std::string_view uri);
     LumenValidateOutcome ValidateLumenFile(const std::filesystem::path &path);
+    AppInspectOutcome InspectAppUi(std::optional<std::uint64_t> instance_id,
+                                   std::string_view app_id);
+    AppActionOutcome InvokeAppAction(std::optional<std::uint64_t> instance_id,
+                                     std::string_view app_id, std::string_view action_name,
+                                     const std::vector<lumen::HostActionArgDto> &args);
 
 private:
+    std::optional<std::filesystem::path>
+    ResolveAppInspectSocket(std::optional<std::uint64_t> instance_id, std::string_view app_id,
+                            lumen::HostInspectReplyDto *cached_snapshot, std::string *diagnostic);
+    bool SendHostInspectRequest(const std::filesystem::path &socket_path,
+                                const lumen::HostInspectRequestDto &req,
+                                lumen::HostInspectReplyDto &reply, int total_timeout_ms,
+                                std::string *diagnostic);
     WmQueryOutcome QueryWmRaw(std::string_view command_line);
     std::string ResolveWmSocketPath() const;
     bool RegisterAgentContext(std::string *diagnostic);

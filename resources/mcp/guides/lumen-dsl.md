@@ -33,4 +33,5 @@ app MyApp {
 - **Conditionals & Lists**: `if (cond) { ... }` and keyed loop `for item in state.items key item.id { ... }` (space before `key`, no colon).
 - **Sliders**: Require 3 child `Visual` parts: `sliderPart: .track`, `sliderPart: .fill`, `sliderPart: .thumb`.
 - **VideoSurface**: Zero-copy DMA-BUF surface (`VideoSurface(stream: state.stream_id, fit: .contain)`), never cached by Skia.
-- **Validation**: Always run `prism_lumen_validate(source=...)` or `prism_lumen_validate(file_path=...)` to verify zero errors and inspect chunk/cache metrics.
+- **Validation**: Always run `prism_lumen_validate(source=...)` or `prism_lumen_validate(file_path=...)` to verify zero errors and inspect chunk/cache/slots/actions metrics.
+- **Avoid Common Hallucinations**: Root UI block is `layout { ... }` (not `body`/`view`); numeric type is `number` (not `int`/`float`); do NOT name a `state` or `actions` field `count` (collides with generated C++ `LocalSlot::Count` sentinel); image assets use `asset("file.png")` without a duplicate `assets/` prefix.

@@ -2,6 +2,7 @@ add_library(prism_mcp_core STATIC
     mcp_types.cpp
     mcp_catalog.cpp
     prism_bridge.cpp
+    prism_bridge_inspect.cpp
     mcp_tools.cpp
     mcp_server.cpp
 )
@@ -10,7 +11,7 @@ target_link_libraries(prism_mcp_core
     PUBLIC
         prism_svc
         prism_launch_client
-        prism_lumen
+        prism_lumen_runtime
         nlohmann_json::nlohmann_json
 )
 target_compile_features(prism_mcp_core PUBLIC cxx_std_20)

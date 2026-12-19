@@ -38,7 +38,8 @@ add_library(prism_lumen_runtime STATIC
     runtime_state_binder.cpp
     runtime_session.cpp
     runtime_blueprint.cpp
+    host_inspect.cpp
 )
 target_include_directories(prism_lumen_runtime PUBLIC "${CMAKE_CURRENT_LIST_DIR}/../include")
-target_link_libraries(prism_lumen_runtime PUBLIC prism_lumen PRIVATE nlohmann_json::nlohmann_json)
+target_link_libraries(prism_lumen_runtime PUBLIC prism_lumen nlohmann_json::nlohmann_json)
 target_compile_features(prism_lumen_runtime PUBLIC cxx_std_20)

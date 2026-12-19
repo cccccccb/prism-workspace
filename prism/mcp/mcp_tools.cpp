@@ -55,6 +55,65 @@ static std::optional<std::uint32_t> GetU32Arg(const nlohmann::json &args, std::s
     return static_cast<std::uint32_t>(val);
 }
 
+static std::optional<std::uint64_t> GetU64Arg(const nlohmann::json &args, std::string_view key)
+{
+    if (!args.is_object()) {
+        return std::nullopt;
+    }
+
+    const std::string k(key);
+    if (!args.contains(k) || !args.at(k).is_number_integer()) {
+        return std::nullopt;
+    }
+
+    const auto val = args.at(k).get<std::int64_t>();
+    if (val < 0) {
+        return std::nullopt;
+    }
+
+    return static_cast<std::uint64_t>(val);
+}
+
+static bool ParseWireActionArgs(const nlohmann::json &args,
+                                std::vector<lumen::HostActionArgDto> &out, std::string &error)
+{
+    out.clear();
+    if (!args.is_object() || !args.contains(PRISM_MCP_ARG_ARGS)) {
+        return true;
+    }
+
+    const auto &raw = args.at(PRISM_MCP_ARG_ARGS);
+    if (!raw.is_array()) {
+        error = "Parameter 'args' must be a JSON array of string, number, or boolean values";
+        return false;
+    }
+
+    out.reserve(raw.size());
+    for (std::size_t i = 0; i < raw.size(); ++i) {
+        const auto &elem = raw[i];
+        lumen::HostActionArgDto item;
+
+        if (elem.is_string()) {
+            item.kind = std::string(lumen::HostArgKindName(lumen::HostArgKind::String));
+            item.string_value = elem.get<std::string>();
+        } else if (elem.is_boolean()) {
+            item.kind = std::string(lumen::HostArgKindName(lumen::HostArgKind::Bool));
+            item.bool_value = elem.get<bool>();
+        } else if (elem.is_number()) {
+            item.kind = std::string(lumen::HostArgKindName(lumen::HostArgKind::Number));
+            item.number_value = elem.get<double>();
+        } else {
+            error = "Unsupported element type at args[" + std::to_string(i) +
+                    "]; expected string, number, or boolean";
+            return false;
+        }
+
+        out.push_back(std::move(item));
+    }
+
+    return true;
+}
+
 class ToolHandlers {
 public:
     ToolHandlers(PrismBridge &bridge, const McpCatalog &catalog, const McpErrorBuilder &errors,
@@ -72,7 +131,7 @@ public:
             HandlerFn fn;
         };
 
-        static constexpr std::array<Entry, 14> kTable = {{
+        static constexpr std::array<Entry, 16> kTable = {{
             {McpToolType::ReadGuide, &ToolHandlers::ReadGuide},
             {McpToolType::GetOverview, &ToolHandlers::GetOverview},
             {McpToolType::ListServices, &ToolHandlers::ListServices},
@@ -87,6 +146,8 @@ public:
             {McpToolType::FsWrite, &ToolHandlers::FsWrite},
             {McpToolType::LumenValidate, &ToolHandlers::LumenValidate},
             {McpToolType::CallService, &ToolHandlers::CallService},
+            {McpToolType::InspectAppUi, &ToolHandlers::InspectAppUi},
+            {McpToolType::InvokeAppAction, &ToolHandlers::InvokeAppAction},
         }};
 
         for (const auto &entry : kTable) {
@@ -492,7 +553,75 @@ private:
                                   {PRISM_MCP_VAR_COLUMN, std::to_string(checked.column)}});
         }
 
-        return formatter_.Ok(McpToolType::LumenValidate, checked.report, true);
+        const LumenValidateResultDto dto{checked.report, checked.slots, checked.actions};
+        return formatter_.Ok(McpToolType::LumenValidate, nlohmann::json(dto), true);
+    }
+
+    McpToolResult InspectAppUi(const nlohmann::json &args)
+    {
+        const auto instance_id = GetU64Arg(args, PRISM_MCP_ARG_INSTANCE_ID);
+        const std::string app_id = GetStringArg(args, PRISM_MCP_ARG_APP_ID).value_or("");
+        if (!instance_id && app_id.empty()) {
+            return errors_.Build(McpToolType::InspectAppUi, McpErrorCode::InvalidArgument,
+                                 "Provide either 'instance_id' or 'app_id'");
+        }
+
+        const auto inspected = bridge_.InspectAppUi(instance_id, app_id);
+        if (!inspected.ok) {
+            return errors_.Build(McpToolType::InspectAppUi, McpErrorCode::AppInspectUnavailable,
+                                 inspected.error);
+        }
+
+        const TemplateVars vars = {
+            {PRISM_MCP_VAR_APP_ID, inspected.snapshot.app_id},
+            {PRISM_MCP_VAR_INSTANCE_ID, std::to_string(inspected.snapshot.instance_id)},
+            {PRISM_MCP_VAR_NODE_COUNT, std::to_string(inspected.snapshot.semantic_nodes.size())},
+            {PRISM_MCP_VAR_SLOT_COUNT, std::to_string(inspected.snapshot.slots.size())},
+            {PRISM_MCP_VAR_ACTION_COUNT, std::to_string(inspected.snapshot.actions.size())},
+            {PRISM_MCP_VAR_STATE_REV, std::to_string(inspected.snapshot.state_revision)},
+        };
+        return formatter_.Ok(McpToolType::InspectAppUi, nlohmann::json(inspected.snapshot), true,
+                             vars);
+    }
+
+    McpToolResult InvokeAppAction(const nlohmann::json &args)
+    {
+        const auto instance_id = GetU64Arg(args, PRISM_MCP_ARG_INSTANCE_ID);
+        const std::string app_id = GetStringArg(args, PRISM_MCP_ARG_APP_ID).value_or("");
+        const auto action = GetStringArg(args, PRISM_MCP_ARG_ACTION);
+        if ((!instance_id && app_id.empty()) || !action || action->empty()) {
+            return errors_.Build(McpToolType::InvokeAppAction, McpErrorCode::InvalidArgument,
+                                 "Provide 'action' plus either 'instance_id' or 'app_id'");
+        }
+
+        std::vector<lumen::HostActionArgDto> wire_args;
+        std::string parse_err;
+        if (!ParseWireActionArgs(args, wire_args, parse_err)) {
+            return errors_.Build(McpToolType::InvokeAppAction, McpErrorCode::InvalidArgument,
+                                 std::move(parse_err));
+        }
+
+        const auto invoked = bridge_.InvokeAppAction(instance_id, app_id, *action, wire_args);
+        if (!invoked.ok) {
+            const McpErrorCode code = invoked.host_reachable ? McpErrorCode::ActionFailed
+                                                             : McpErrorCode::AppInspectUnavailable;
+            return errors_.Build(McpToolType::InvokeAppAction, code, invoked.error,
+                                 {{PRISM_MCP_VAR_ACTION, *action}});
+        }
+
+        const bool changed = invoked.snapshot.state_revision != invoked.before_revision;
+        const InvokeAppActionResultDto dto{
+            invoked.snapshot.app_id, invoked.snapshot.instance_id,    *action,
+            invoked.before_revision, invoked.snapshot.state_revision, changed,
+            invoked.snapshot,
+        };
+        const TemplateVars vars = {
+            {PRISM_MCP_VAR_APP_ID, dto.app_id},
+            {PRISM_MCP_VAR_INSTANCE_ID, std::to_string(dto.instance_id)},
+            {PRISM_MCP_VAR_ACTION, *action},
+            {PRISM_MCP_VAR_STATE_REV, std::to_string(dto.after_revision)},
+        };
+        return formatter_.Ok(McpToolType::InvokeAppAction, nlohmann::json(dto), true, vars);
     }
 
     McpToolResult CallService(const nlohmann::json &args)

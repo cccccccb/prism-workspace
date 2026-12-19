@@ -1,6 +1,6 @@
 # Prism MCP 协议接入与 AI 协作规范（`prism-mcp` v1）
 
-> **状态**：v1a 落地基线（独立 C++20 `stdio` JSON-RPC 2.0 MCP Server）  
+> **状态**：v1b 第一阶段落地基线（独立 C++20 `stdio` JSON-RPC 2.0 MCP Server + `prism-app-host` 受控语义检查/动作注入通道）  
 > **前置基线**：Stage 2.3.5（`prism_svc` / `prismd` / `prism.broker`）、Stage 2.4（全部 7 个应用迁移至 Lumen + `prism_backend_sdk`）  
 > **设计目标**：让任何**从未接触过 Prism 的外部 AI** 在接入 MCP 后 10 秒内看懂系统、用对指令、每一步操作都获得确定性回读结果，且绝不破坏 Prism 60fps 前端渲染管线与 Broker 权限边界。
 
@@ -37,6 +37,7 @@ flowchart LR
     MCP <-->|"UDS 32B 二进制帧 + Broker 鉴权"| Prismd["prismd (settings / fs / system / apps / broker)"]
     MCP <-->|"AF_UNIX IPC (PRISMSOCK)"| WM["prism-wm (输出 / 窗口树 / 焦点 / 布局)"]
     MCP <-->|"LaunchClient UDS"| Launcher["prism-launcher (应用启动 / 主题切换)"]
+    MCP <-->|"受控本地 UDS (prism/inspect)"| Host["prism-app-host (语义树快照 / TypedAction 注入)"]
     MCP -->|"进程内静态编译"| Prismc["prism_lumen (Lumen 语法/类型/IR 校验)"]
 ```
 
@@ -66,7 +67,7 @@ flowchart LR
 | `author_lumen_ui` | `app_name`, `requirement` | 指导 AI 查阅 Lumen 语法卡并产出一次通过 `prism_lumen_validate` 的 `.prism` UI |
 | `configure_system` | `setting_goal` | 安全检查可用域、写入配置并回读验证 |
 
-### 3.3 核心 Tools（14 个高内聚工具）
+### 3.3 核心 Tools（16 个高内聚工具）
 
 | 分组 | Tool 名称 | 风险 | 功能与确定性验证方式 |
 | --- | --- | --- | --- |
@@ -76,13 +77,15 @@ flowchart LR
 | | `prism_get_window_tree` | Low | 查询 `prism-wm` 输出信息、实时状态与递归工作区/窗口树 |
 | | `prism_system_info` | Low | 调用 `prism.system` 查询 CPU/内存/运行时间与主机信息 |
 | **桌面控制** | `prism_launch_app` | Low | 通过 `prism-launcher` 启动应用，同步等待 `FirstPresented`（或 `Activated`）并返回 `instance_id`、PID 与验证状态 |
-| | `prism_window_control` | Low | 统一控制窗口焦点、交换、工作区、布局模式（`splith`/`splitv`/`tabbed`/`stacked`/`overview`）、折叠、全屏及主题/明暗切换，并回读结果 |
+| | `prism_window_control` | Low | 统一控制窗口焦点、交换、工作区、移动窗口到工作区（`move_workspace`）、布局模式（`splith`/`splitv`）、全屏、关闭聚焦窗口（`close`）及主题/明暗切换，并回读结果 |
+| **应用内交互** | `prism_inspect_app_ui` | Low | 通过 `prism-app-host` 受控 UDS 通道读取运行中 Lumen 应用的实时语义树（`a11y`）、状态槽值与可调 `actions` 签名 |
+| | `prism_invoke_app_action` | Medium | 向运行中 Lumen 应用注入强类型 `TypedAction`（含参数类型/数量校验），在主线程刷新并返回前后 `state_revision` 与最新快照 |
 | **后端服务** | `prism_settings_get` | Low | 从 `prism.settings`（SQLite WAL）读取配置键 |
 | | `prism_settings_set` | Medium | 写入配置键并自动回读校验；默认受域隔离保护（`system.*` 需 `--allow-system-write`） |
 | | `prism_fs_list` | Low | 列出应用沙箱内目录内容 |
 | | `prism_fs_read` | Low | 读取应用沙箱内文本文件（自动拒绝路径穿越） |
 | | `prism_fs_write` | Medium | 原子写入应用沙箱内文本文件，返回实写字节数 |
-| **Lumen 校验** | `prism_lumen_validate` | Low | 调用 `prism_lumen` 校验内联 `.prism` 源码或文件路径，返回节点/缓存块/语义节点摘要或精准行列号错误 |
+| **Lumen 校验** | `prism_lumen_validate` | Low | 调用 `prism_lumen` 校验内联 `.prism` 源码或文件路径，返回 IR/缓存块摘要、编译出的 `slots`/`actions` 契约清单或精准行列号错误 |
 | **通用扩展** | `prism_call_service` | Medium | 按 `service_id` + `method_id` + JSON DTO 负载调用 `prismd` 任意已发现服务（前向兼容 Stage 2.5 音视频/网络） |
 
 ---
@@ -118,10 +121,10 @@ flowchart LR
   "action": "prism_settings_set",
   "verified": false,
   "error": {
-    "code": "PermissionDenied",
-    "message": "Broker rejected write to 'system.theme.id'.",
+    "code": "permission_denied",
+    "message": "Permission denied: Broker rejected write to 'system.theme.id'.",
     "recoverable": true,
-    "fix_hint": "Write under 'app.prism.mcp.agent.*' or restart prism-mcp with --allow-system-write."
+    "fix_hint": "Sandboxed settings use 'app.prism.mcp.agent.*'; system.* writes require launching prism-mcp with --allow-system-write."
   }
 }
 ```
@@ -140,6 +143,7 @@ prism-mcp \
   [--svc-socket /run/user/1000/prismd.sock] \
   [--wm-socket /run/user/1000/prism-ipc.sock] \
   [--launch-socket /run/user/1000/prism/launcher.sock] \
+  [--inspect-dir /run/user/1000/prism/inspect] \
   [--resources-dir /usr/share/prism/mcp] \
   [--app-id prism.mcp.agent] \
   [--allow-system-write]
@@ -164,6 +168,7 @@ prism-mcp \
 
 ## 6. 演进路线（v1a → v1b → Stage 3）
 
-- **v1a（当前已实现）**：`prism-mcp` 独立 C++20 stdio Server、全套自引导手册/Resources/Prompts、14 个核心 Tools（`prismd` 全量 Phase A 服务、`prism-wm`、`prism-launcher`、`prismc` 静态校验）。
-- **v1b（实机收口后接入）**：在 `prism-app-host` 暴露轻量受控语义检查口，补齐 `prism_inspect_app_ui`（实时 `LumenSession::CaptureSemanticSnapshot`）、`prism_invoke_app_action`（强类型 `TypedAction` 远程触发）、`prism_lumen_hot_reload`（带冲突回滚的热重载）及 `prism_capture_screenshot`。
+- **v1a（已完成）**：`prism-mcp` 独立 C++20 stdio Server、外置自引导手册/Resources/Prompts、14 个基础 Tools（`prismd` 全量 Phase A 服务、`prism-wm`、`prism-launcher`、`prismc` 静态校验）。
+- **v1b 第一阶段（当前已实现）**：在 `prism-app-host` 增加零空转开销的受控本地 UDS 检查口，补齐 `prism_inspect_app_ui`（实时语义树 + 状态槽 + 可调动作）、`prism_invoke_app_action`（强类型 `TypedAction` 注入与前后回读验证）、`prism_window_control` 的 `close`/`move_workspace` 及 `prism_lumen_validate` 契约元数据输出。
+- **v1b 第二阶段（待推进）**：补齐 `prism_capture_screenshot`（Wayland/WM 帧导出 PNG 返回 MCP image content）与 `prism_lumen_hot_reload`（带冲突回滚的开发期 `.pir` 热重载）。
 - **Stage 3（AIOS 原生融合）**：复用同一份 `prism.broker` 契约注册表，由系统级 Agent 直接托管与策略审批。
