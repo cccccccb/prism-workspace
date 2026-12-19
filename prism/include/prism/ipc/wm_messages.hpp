@@ -206,7 +206,8 @@ struct CommandReply {
         current_theme, id, color_scheme, app, action;
     std::optional<int> width, height, schema_version;
     std::optional<bool> debug_hud, fullscreen;
-    std::optional<std::uint64_t> generation;
+    std::optional<std::uint64_t> generation, instance_id;
+    std::optional<std::int64_t> node_id;
 };
 
 inline void to_json(nlohmann::json &j, const CommandReply &m)
@@ -262,6 +263,12 @@ inline void to_json(nlohmann::json &j, const CommandReply &m)
     }
     if (m.generation) {
         j["generation"] = *m.generation;
+    }
+    if (m.instance_id) {
+        j["instance_id"] = *m.instance_id;
+    }
+    if (m.node_id) {
+        j["node_id"] = *m.node_id;
     }
 }
 
@@ -322,6 +329,12 @@ inline void from_json(const nlohmann::json &j, CommandReply &m)
     }
     if (j.contains("generation")) {
         m.generation = j.at("generation").get<typename decltype(m.generation)::value_type>();
+    }
+    if (j.contains("instance_id")) {
+        m.instance_id = j.at("instance_id").get<typename decltype(m.instance_id)::value_type>();
+    }
+    if (j.contains("node_id")) {
+        m.node_id = j.at("node_id").get<typename decltype(m.node_id)::value_type>();
     }
 }
 

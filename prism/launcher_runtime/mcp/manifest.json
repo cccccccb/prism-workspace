@@ -70,7 +70,7 @@
     },
     {
       "name": "prism_window_control",
-      "description": "Control prism-wm focus, swap, workspace, move_workspace, layout, fold, fullscreen, close, or switch global theme/color_scheme with verified acknowledgement.",
+      "description": "Control prism-wm focus, swap, workspace, move_workspace, layout, fold, fullscreen, close, or switch global theme/color_scheme with verified acknowledgement. Supports targeting a specific window deterministically via node_id, instance_id, or app_id for focus, close, move_workspace, and fullscreen.",
       "summary_template": "Executed window control '{{command}}'.",
       "next_suggested_tools": [
         "prism_get_window_tree() to verify updated focus and layout"
@@ -85,7 +85,19 @@
           },
           "value": {
             "type": "string",
-            "description": "Operation argument (e.g. left/right/up/down, splith/splitv, workspace name, glass/square/translucent/transparent, dark/light)."
+            "description": "Operation argument (e.g. left/right/up/down, splith/splitv, workspace name, on/off/toggle, glass/square/translucent/transparent, dark/light). Optional for focus when node_id/instance_id/app_id is provided."
+          },
+          "node_id": {
+            "type": "integer",
+            "description": "Optional exact BSP tree node id from prism_get_window_tree() to target for focus, close, move_workspace, or fullscreen."
+          },
+          "instance_id": {
+            "type": "integer",
+            "description": "Optional exact running app instance_id from prism_launch_app() or prism_get_overview() to target for focus, close, move_workspace, or fullscreen."
+          },
+          "app_id": {
+            "type": "string",
+            "description": "Optional app_id (e.g. prism_notepad) to target when node_id and instance_id are omitted (for focus, close, move_workspace, or fullscreen)."
           }
         },
         "required": ["op"]

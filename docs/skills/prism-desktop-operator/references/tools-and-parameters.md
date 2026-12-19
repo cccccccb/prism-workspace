@@ -1,4 +1,4 @@
-# `prism-mcp` 全部 18 个工具精确参数与返回值白名单
+# `prism-mcp` 全部 22 个工具精确参数与返回值白名单
 
 > 配套技能：`prism-desktop-operator`。调用任何不熟悉的工具前，直接查本表，**禁止猜测参数名或枚举值**。
 
@@ -105,21 +105,44 @@
 - **返回 `result`**：`app_id`、`instance_id`、`pid`、`milestone`（如 `"FirstPresented"` / `"Activated"`）、`launch_ms`、`detail`、`window_tree`
 - **验收标准**：`ok == true && verified == true`
 
-### 3.2 `prism_window_control`（严格 11 枚举白名单）
+### 3.2 `prism_window_control`（严格 11 枚举白名单 + 精准窗口定位）
+
+- **可选精准定位参数**（适用于 `"focus"`、`"close"`、`"move_workspace"`、`"fullscreen"`，优先级 `node_id > instance_id > app_id`，无需依赖当前焦点）：
+  - `node_id`（integer，可选）：来自 `prism_get_window_tree()` 的精确 BSP 节点 `id`
+  - `instance_id`（integer，可选）：来自 `prism_launch_app()` / `prism_get_overview()` 的运行中实例 ID
+  - `app_id`（string，可选）：按应用 ID 匹配最新映射窗口（如 `"prism_notepad"`）
 
 | `op`（精确字符串） | `value` 是否必填 | `value` 合法值白名单 | 行为与注意事项 |
 | :--- | :--- | :--- | :--- |
-| `"focus"` | **必填** | `"left"` / `"right"` / `"up"` / `"down"`（也接受 `"h"`/`"l"`/`"k"`/`"j"`） | 移动焦点；无相邻窗口或全屏时 `wm_reply.status == "no_change"` |
+| `"focus"` | 方向模式必填；传 `node_id`/`instance_id`/`app_id` 时可省略 | `"left"` / `"right"` / `"up"` / `"down"`（也接受 `"h"`/`"l"`/`"k"`/`"j"`） | 移动焦点或跨工作区精准聚焦目标窗口；无相邻窗口时 `wm_reply.status == "no_change"` |
 | `"swap"` | **必填** | `"left"` / `"right"` / `"up"` / `"down"` | 与相邻方向窗口交换位置 |
 | `"layout"` | **必填** | `"splith"`（水平分屏）/ `"splitv"`（垂直分屏） | 切换当前容器分屏方向；**不支持** `tabbed`/`floating`/`grid` |
 | `"workspace"` | **必填** | 工作区名字符串（如 `"1"`、`"2"`） | 切换到指定工作区 |
-| `"move_workspace"` | **必填** | 工作区名字符串（如 `"1"`、`"2"`） | 将当前聚焦窗口移动到目标工作区 |
-| `"fullscreen"` | 不填 | 留空 | 切换当前聚焦窗口全屏；无聚焦窗口时返回 `no_change` |
-| `"close"` | 不填 | 留空 | 向当前聚焦窗口发送关闭请求；无聚焦窗口时返回 `no_change` |
+| `"move_workspace"` | **必填** | 工作区名字符串（如 `"1"`、`"2"`） | 将当前聚焦窗口或指定目标窗口移动到目标工作区 |
+| `"fullscreen"` | 可选 | `"on"` / `"off"` / `"toggle"`（留空默认切换） | 切换当前聚焦窗口或指定目标窗口全屏；无目标时返回 `no_change` |
+| `"close"` | 不填 | 留空 | 向当前聚焦窗口或指定目标窗口发送关闭请求；无目标时返回 `no_change` |
 | `"fold"` | 不填 | 留空 | ⚠️ 当前原生 BSP 窗口未实现，调用会返回 `wm_command_failed`，勿重试 |
 | `"get_theme"` | 不填 | 留空 | 查询当前主题与明暗配色，返回 `status`/`generation`/`id`/`name`/`color_scheme` |
 | `"set_theme"` | **必填** | `"glass"` / `"square"` / `"translucent"` / `"transparent"` | 切换全局主题；成功返回 `status: "applied"` 且 `generation` 递增 |
 | `"set_color_scheme"` | **必填** | `"dark"` / `"light"` | 切换全局明暗配色 |
+
+### 3.5 `prism_input_pointer`（通过单点守护进程 `prism-inputd` 注入虚拟鼠标）
+- **入参**：
+  - `op`（string，**必填**）：`"move"` | `"click"` | `"double_click"` | `"down"` | `"up"` | `"scroll"`
+  - `x`、`y`（integer）：屏幕逻辑像素坐标（与 `prism_get_window_tree()` 一致；`move` 时必填，其它操作可选用于先定位再操作）
+  - `button`（string，可选，默认 `"left"`）：`"left"` | `"right"` | `"middle"`
+  - `scroll_dx`、`scroll_dy`（number，可选）：`op="scroll"` 时的水平/垂直滚动量
+
+### 3.6 `prism_input_keyboard`（通过 `prism-inputd` 注入虚拟键盘与快捷键）
+- **入参**：
+  - `op`（string，**必填**）：`"type_text"` | `"key"` | `"shortcut"`
+  - `text`（string）：`op="type_text"` 时的 ASCII 文本（支持 `\n` / `\t`；输入中文或 Unicode 请先 `prism_clipboard_set` 再 `shortcut` `ctrl+v`）
+  - `key`（string）：`op="key"` / `"shortcut"` 时的按键名（如 `"Return"`、`"Escape"`、`"Tab"`、`"BackSpace"`、`"Left"`、`"F5"` 或单字母/数字 `"v"`）
+  - `modifiers`（string[]，可选）：`["shift", "ctrl", "alt", "super"]`
+
+### 3.7 `prism_clipboard_get` / `prism_clipboard_set`（通过 `prism-inputd` 持久化读写 Wayland 剪贴板）
+- **`prism_clipboard_get`**：入参 `{ "mime_type": "text/plain;charset=utf-8" }`（可选）；返回 `{ "has_selection", "mime_type", "text", "bytes" }`（上限 1 MiB）
+- **`prism_clipboard_set`**：入参 `{ "text": "...", "mime_type": "text/plain;charset=utf-8" }`（`text` 必填，上限 1 MiB）；`prism-inputd` 持续托管该剪贴板数据源直至被新内容覆盖
 
 ### 3.3 `prism_invoke_app_action`（按契约触发运行中 Lumen 应用的强类型动作）
 - **调用前必做**：必须先调用 `prism_inspect_app_ui()` 确认精确 `action` 名称、参数个数与每个参数的类型，**禁止盲猜**。

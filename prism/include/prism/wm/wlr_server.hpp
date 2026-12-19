@@ -43,6 +43,7 @@ struct wlr_xdg_surface;
 struct wlr_xdg_toplevel;
 struct wlr_xdg_popup;
 struct wlr_seat;
+struct wlr_data_control_manager_v1;
 struct wlr_cursor;
 struct wlr_xcursor_manager;
 struct wlr_output;
@@ -345,6 +346,7 @@ private:
     WlrXdgView *ActiveModalDialog(WlrXdgView *parent) const;
     WlrXdgView *DialogFocusTarget(WlrXdgView *view) const;
     bool DialogInputAllowed(WlrXdgView *view) const;
+    WlrXdgView *ResolveTargetXdgView(std::string_view selector, std::string &error) const;
     void SetXdgFullscreen(WlrXdgView *view, bool enabled);
     friend struct WlrXdgPopup;
     WlrXdgView *XdgOwner(wlr_surface *surface) const;
@@ -397,6 +399,7 @@ private:
     struct wlr_seat *seat_{nullptr};
     struct wlr_virtual_keyboard_manager_v1 *virtual_keyboard_manager_{nullptr};
     struct wlr_virtual_pointer_manager_v1 *virtual_pointer_manager_{nullptr};
+    struct wlr_data_control_manager_v1 *data_control_manager_{nullptr};
     struct wlr_xdg_shell *xdg_shell_{nullptr};
 
     // Hardware GPU wlr_scene graph trees

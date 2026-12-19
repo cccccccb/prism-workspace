@@ -3,6 +3,31 @@
 
 namespace prism::wm {
 namespace {
+
+constexpr std::string_view kSelectorNodePrefix = "node:";
+constexpr std::string_view kSelectorInstancePrefix = "instance:";
+constexpr std::string_view kSelectorAppPrefix = "app:";
+
+bool IsTargetSelector(std::string_view arg) noexcept
+{
+    return arg.starts_with(kSelectorNodePrefix) || arg.starts_with(kSelectorInstancePrefix) ||
+           arg.starts_with(kSelectorAppPrefix);
+}
+
+bool ParsePositiveU64(std::string_view text, std::uint64_t &out) noexcept
+{
+    if (text.empty()) {
+        return false;
+    }
+    std::uint64_t value = 0;
+    const auto result = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (result.ec != std::errc{} || result.ptr != text.data() + text.size() || value == 0) {
+        return false;
+    }
+    out = value;
+    return true;
+}
+
 std::string Reply(ipc::CommandReply message)
 {
     return nlohmann::json(message).dump();
@@ -189,11 +214,100 @@ std::string WlrServer::IpcLayout(const std::string &, const std::vector<std::str
     return Reply(std::move(reply));
 }
 
+WlrXdgView *WlrServer::ResolveTargetXdgView(std::string_view selector, std::string &error) const
+{
+    if (!compositor_) {
+        error = "Compositor unavailable";
+        return nullptr;
+    }
+
+    auto &tree = compositor_->GetTreeEngine();
+    if (selector.starts_with(kSelectorNodePrefix)) {
+        std::uint64_t target_node = 0;
+        if (!ParsePositiveU64(selector.substr(kSelectorNodePrefix.size()), target_node)) {
+            error = "Invalid node selector '" + std::string(selector) + "'";
+            return nullptr;
+        }
+        for (const auto &view : xdg_views_) {
+            if (!view || !view->managed || !view->mapped || view->shell_role || view->dialog) {
+                continue;
+            }
+            const auto node = tree.FindViewForWindow(view->managed);
+            if (node && static_cast<std::uint64_t>(node->GetNodeId()) == target_node) {
+                return view.get();
+            }
+        }
+        error = "No mapped window found for " + std::string(selector);
+        return nullptr;
+    }
+
+    if (selector.starts_with(kSelectorInstancePrefix)) {
+        std::uint64_t target_inst = 0;
+        if (!ParsePositiveU64(selector.substr(kSelectorInstancePrefix.size()), target_inst)) {
+            error = "Invalid instance selector '" + std::string(selector) + "'";
+            return nullptr;
+        }
+        for (const auto &view : xdg_views_) {
+            if (!view || !view->managed || !view->mapped || view->shell_role || view->dialog) {
+                continue;
+            }
+            if (view->managed->GetInstance() == target_inst) {
+                return view.get();
+            }
+        }
+        error = "No mapped window found for " + std::string(selector);
+        return nullptr;
+    }
+
+    if (selector.starts_with(kSelectorAppPrefix)) {
+        const std::string_view target_app = selector.substr(kSelectorAppPrefix.size());
+        if (target_app.empty()) {
+            error = "Empty app selector";
+            return nullptr;
+        }
+        WlrXdgView *matched = nullptr;
+        for (const auto &view : xdg_views_) {
+            if (!view || !view->managed || !view->mapped || view->shell_role || view->dialog) {
+                continue;
+            }
+            if (view->managed->GetAppId() == target_app) {
+                matched = view.get();
+            }
+        }
+        if (!matched) {
+            error = "No mapped window found for " + std::string(selector);
+        }
+        return matched;
+    }
+
+    error = "Unsupported window selector '" + std::string(selector) + "'";
+    return nullptr;
+}
+
 std::string WlrServer::IpcFocus(const std::string &, const std::vector<std::string> &args)
 {
+    if (!args.empty() && IsTargetSelector(args[0])) {
+        std::string err;
+        WlrXdgView *target = ResolveTargetXdgView(args[0], err);
+        if (!target) {
+            return Error(err);
+        }
+        FocusXdgView(target);
+        ArrangeXdgViews();
+        SynchronizeXdgFocus();
+        ipc::CommandReply reply;
+        reply.status = "ok";
+        reply.app = target->managed->GetAppId();
+        reply.instance_id = target->managed->GetInstance();
+        if (const auto node = compositor_->GetTreeEngine().FindViewForWindow(target->managed)) {
+            reply.node_id = node->GetNodeId();
+        }
+        return Reply(std::move(reply));
+    }
+
     const auto direction = ParseDirection(args);
     if (!direction) {
-        return Error("Usage: focus left|right|up|down");
+        return Error("Usage: focus left|right|up|down|node:<id>|instance:<id>|app:<app_id>");
     }
     const bool changed = compositor_ && !(focused_xdg_view_ && focused_xdg_view_->fullscreen) &&
                          compositor_->MoveFocus(*direction);
@@ -244,10 +358,24 @@ std::string WlrServer::IpcMoveWorkspace(const std::string &, const std::vector<s
         return Error();
     }
     auto &tree = compositor_->GetTreeEngine();
-    const bool ok = tree.MoveWindowToWorkspace(tree.GetFocusedWindow(), args[0]);
+    std::shared_ptr<Window> window = tree.GetFocusedWindow();
+    ipc::CommandReply reply;
+    if (args.size() >= 2 && IsTargetSelector(args[1])) {
+        std::string err;
+        WlrXdgView *target = ResolveTargetXdgView(args[1], err);
+        if (!target) {
+            return Error(err);
+        }
+        window = target->managed;
+        reply.app = window->GetAppId();
+        reply.instance_id = window->GetInstance();
+        if (const auto node = tree.FindViewForWindow(window)) {
+            reply.node_id = node->GetNodeId();
+        }
+    }
+    const bool ok = tree.MoveWindowToWorkspace(window, args[0]);
     ArrangeXdgViews();
     SynchronizeXdgFocus();
-    ipc::CommandReply reply;
     reply.status = ok ? "ok" : "error";
     reply.workspace = args[0];
     return Reply(std::move(reply));
@@ -258,8 +386,25 @@ std::string WlrServer::IpcTree(const std::string &, const std::vector<std::strin
     return compositor_ ? compositor_->GetTreeEngine().DumpTreeJson() : Error();
 }
 
-std::string WlrServer::IpcClose(const std::string &, const std::vector<std::string> &)
+std::string WlrServer::IpcClose(const std::string &, const std::vector<std::string> &args)
 {
+    if (!args.empty() && IsTargetSelector(args[0])) {
+        std::string err;
+        WlrXdgView *target = ResolveTargetXdgView(args[0], err);
+        if (!target || !target->toplevel) {
+            return Error(err.empty() ? "Target window has no toplevel" : err);
+        }
+        ipc::CommandReply reply;
+        reply.status = "ok";
+        reply.app = target->managed->GetAppId();
+        reply.instance_id = target->managed->GetInstance();
+        if (const auto node = compositor_->GetTreeEngine().FindViewForWindow(target->managed)) {
+            reply.node_id = node->GetNodeId();
+        }
+        wlr_xdg_toplevel_send_close(target->toplevel);
+        return Reply(std::move(reply));
+    }
+
     ipc::CommandReply reply;
     reply.status = focused_xdg_view_ ? "ok" : "no_change";
     CloseFocusedXdgView();
@@ -293,25 +438,64 @@ std::string WlrServer::IpcFold(const std::string &, const std::vector<std::strin
 
 std::string WlrServer::IpcFullscreen(const std::string &, const std::vector<std::string> &args)
 {
-    if (!focused_xdg_view_) {
+    WlrXdgView *target = focused_xdg_view_;
+    std::string_view mode_arg;
+    std::string_view target_arg;
+
+    if (args.size() == 1) {
+        if (IsTargetSelector(args[0])) {
+            target_arg = args[0];
+        } else {
+            mode_arg = args[0];
+        }
+    } else if (args.size() >= 2) {
+        if (IsTargetSelector(args[1])) {
+            mode_arg = args[0];
+            target_arg = args[1];
+        } else if (IsTargetSelector(args[0])) {
+            target_arg = args[0];
+            mode_arg = args[1];
+        } else {
+            return Error();
+        }
+    }
+
+    if (!target_arg.empty()) {
+        std::string err;
+        target = ResolveTargetXdgView(target_arg, err);
+        if (!target) {
+            return Error(err);
+        }
+    }
+
+    if (!target) {
         ipc::CommandReply reply;
         reply.status = "no_change";
         return Reply(std::move(reply));
     }
-    bool enabled = !focused_xdg_view_->fullscreen;
-    if (!args.empty()) {
-        if (args[0] == "on" || args[0] == "enable") {
+
+    bool enabled = !target->fullscreen;
+    if (!mode_arg.empty()) {
+        if (mode_arg == "on" || mode_arg == "enable") {
             enabled = true;
-        } else if (args[0] == "off" || args[0] == "disable") {
+        } else if (mode_arg == "off" || mode_arg == "disable") {
             enabled = false;
-        } else if (args[0] != "toggle") {
+        } else if (mode_arg != "toggle") {
             return Error();
         }
     }
-    SetXdgFullscreen(focused_xdg_view_, enabled);
+
+    SetXdgFullscreen(target, enabled);
     ipc::CommandReply reply;
     reply.status = "ok";
     reply.fullscreen = enabled;
+    if (target->managed) {
+        reply.app = target->managed->GetAppId();
+        reply.instance_id = target->managed->GetInstance();
+        if (const auto node = compositor_->GetTreeEngine().FindViewForWindow(target->managed)) {
+            reply.node_id = node->GetNodeId();
+        }
+    }
     return Reply(std::move(reply));
 }
 

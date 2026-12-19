@@ -1,0 +1,137 @@
+{
+  "id": "input",
+  "transport": "uds",
+  "socket": "${runtime_dir}/prism/input.sock",
+  "config_socket_key": "input_socket",
+  "transport_error_code": "input_failed",
+  "timeout_ms": 3000,
+  "supports_overview": true,
+  "overview_order": 45,
+  "tools": [
+    {
+      "name": "prism_input_pointer",
+      "description": "Inject virtual pointer motion, clicks, button hold/release, or wheel scrolling via prism-inputd (zwlr_virtual_pointer_v1). Coordinates are logical screen pixels matching prism_get_window_tree().",
+      "summary_template": "Injected pointer '{{op}}' at ({{x}}, {{y}}) button={{button}}.",
+      "next_suggested_tools": [
+        "prism_capture_screenshot() to visually verify UI feedback"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": ["move", "click", "double_click", "down", "up", "scroll"],
+            "description": "Pointer operation to perform."
+          },
+          "x": {
+            "type": "integer",
+            "description": "Target X coordinate in logical pixels (required for 'move'; optional to move before click/scroll)."
+          },
+          "y": {
+            "type": "integer",
+            "description": "Target Y coordinate in logical pixels (required for 'move'; optional to move before click/scroll)."
+          },
+          "button": {
+            "type": "string",
+            "enum": ["left", "right", "middle"],
+            "description": "Mouse button for click/double_click/down/up (default: 'left')."
+          },
+          "scroll_dx": {
+            "type": "number",
+            "description": "Horizontal scroll delta for op='scroll'."
+          },
+          "scroll_dy": {
+            "type": "number",
+            "description": "Vertical scroll delta for op='scroll' (positive = down, negative = up)."
+          }
+        },
+        "required": ["op"]
+      }
+    },
+    {
+      "name": "prism_input_keyboard",
+      "description": "Inject virtual keyboard input (ASCII typing, named keys, or modifier shortcuts like Ctrl+V / Alt+Tab) via prism-inputd (zwp_virtual_keyboard_v1). For Unicode/CJK text, write via prism_clipboard_set() and paste with shortcut Ctrl+V.",
+      "summary_template": "Injected keyboard '{{op}}' ({{events_sent}} keystroke(s)).",
+      "next_suggested_tools": [
+        "prism_capture_screenshot() to verify text or shortcut effect"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": ["type_text", "key", "shortcut"],
+            "description": "Keyboard operation: 'type_text' (printable ASCII + newline/tab), 'key' (named key), or 'shortcut' (modifiers + key)."
+          },
+          "text": {
+            "type": "string",
+            "description": "ASCII text to type when op='type_text'."
+          },
+          "key": {
+            "type": "string",
+            "description": "Key name for op='key' or 'shortcut' (e.g. 'Return', 'Escape', 'Tab', 'BackSpace', 'Left', 'F5', or a single letter/digit like 'v')."
+          },
+          "modifiers": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": ["shift", "ctrl", "alt", "super"]
+            },
+            "description": "Modifier keys held during op='key' or 'shortcut'."
+          }
+        },
+        "required": ["op"]
+      }
+    },
+    {
+      "name": "prism_clipboard_get",
+      "description": "Read the active Wayland seat clipboard selection via prism-inputd (zwlr_data_control_v1, 1 MiB UTF-8 text limit).",
+      "summary_template": "Clipboard read complete (has_selection={{has_selection}}, bytes={{bytes}}, mime={{mime_type}}).",
+      "next_suggested_tools": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "mime_type": {
+            "type": "string",
+            "description": "Optional preferred MIME type (defaults to text/plain;charset=utf-8, falling back to text/plain)."
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "prism_clipboard_set",
+      "description": "Set persistent Wayland seat clipboard content via prism-inputd (zwlr_data_control_v1, held persistently by prism-inputd for pasting into any app; 1 MiB limit).",
+      "summary_template": "Updated Wayland clipboard ({{bytes}} bytes, mime={{mime_type}}).",
+      "next_suggested_tools": [
+        "prism_input_keyboard(op=\"shortcut\", modifiers=[\"ctrl\"], key=\"v\") to paste into the focused window"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "UTF-8 text payload to place on the Wayland clipboard."
+          },
+          "mime_type": {
+            "type": "string",
+            "description": "Optional MIME type (default: 'text/plain;charset=utf-8')."
+          }
+        },
+        "required": ["text"]
+      }
+    }
+  ],
+  "errors": {
+    "input_failed": {
+      "message_template": "Input injection failed: {{detail}}",
+      "fix_hint_template": "Ensure prism-inputd is running ($XDG_RUNTIME_DIR/prism/input.sock) and prism-wm exposes virtual input protocols.",
+      "recoverable": true
+    },
+    "clipboard_failed": {
+      "message_template": "Clipboard operation failed: {{detail}}",
+      "fix_hint_template": "Ensure prism-inputd is running and prism-wm exposes zwlr_data_control_manager_v1.",
+      "recoverable": true
+    }
+  }
+}

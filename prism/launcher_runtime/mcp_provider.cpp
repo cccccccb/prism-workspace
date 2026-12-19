@@ -95,25 +95,41 @@ struct WindowControlOpSpec {
     WindowControlCategory category;
     WmCommand wm_command;
     bool requires_value;
+    bool supports_target;
 };
 
 constexpr std::array<WindowControlOpSpec, 11> kControlOps = {{
-    {WindowControlOp::Focus, "focus", WindowControlCategory::WmDirect, WmCommand::Focus, true},
-    {WindowControlOp::Swap, "swap", WindowControlCategory::WmDirect, WmCommand::Swap, true},
-    {WindowControlOp::Workspace, "workspace", WindowControlCategory::WmDirect, WmCommand::Workspace,
+    {WindowControlOp::Focus, "focus", WindowControlCategory::WmDirect, WmCommand::Focus, true,
      true},
+    {WindowControlOp::Swap, "swap", WindowControlCategory::WmDirect, WmCommand::Swap, true, false},
+    {WindowControlOp::Workspace, "workspace", WindowControlCategory::WmDirect, WmCommand::Workspace,
+     true, false},
     {WindowControlOp::MoveWorkspace, "move_workspace", WindowControlCategory::WmDirect,
-     WmCommand::MoveWorkspace, true},
-    {WindowControlOp::Layout, "layout", WindowControlCategory::WmDirect, WmCommand::Layout, true},
-    {WindowControlOp::Fold, "fold", WindowControlCategory::WmDirect, WmCommand::Fold, false},
+     WmCommand::MoveWorkspace, true, true},
+    {WindowControlOp::Layout, "layout", WindowControlCategory::WmDirect, WmCommand::Layout, true,
+     false},
+    {WindowControlOp::Fold, "fold", WindowControlCategory::WmDirect, WmCommand::Fold, false, false},
     {WindowControlOp::Fullscreen, "fullscreen", WindowControlCategory::WmDirect,
-     WmCommand::Fullscreen, false},
-    {WindowControlOp::Close, "close", WindowControlCategory::WmDirect, WmCommand::Close, false},
-    {WindowControlOp::GetTheme, "get_theme", WindowControlCategory::Theme, WmCommand::None, false},
-    {WindowControlOp::SetTheme, "set_theme", WindowControlCategory::Theme, WmCommand::None, true},
+     WmCommand::Fullscreen, false, true},
+    {WindowControlOp::Close, "close", WindowControlCategory::WmDirect, WmCommand::Close, false,
+     true},
+    {WindowControlOp::GetTheme, "get_theme", WindowControlCategory::Theme, WmCommand::None, false,
+     false},
+    {WindowControlOp::SetTheme, "set_theme", WindowControlCategory::Theme, WmCommand::None, true,
+     false},
     {WindowControlOp::SetColorScheme, "set_color_scheme", WindowControlCategory::Theme,
-     WmCommand::None, true},
+     WmCommand::None, true, false},
 }};
+
+bool ContainsWhitespace(std::string_view text) noexcept
+{
+    for (const char ch : text) {
+        if (ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n') {
+            return true;
+        }
+    }
+    return false;
+}
 
 std::string_view WmCommandName(WmCommand cmd) noexcept
 {
@@ -582,10 +598,42 @@ private:
         }
 
         const std::string value = prism::mcp::GetJsonString(args, "value").value_or("");
-        if (spec->requires_value && value.empty()) {
+        const auto node_id = prism::mcp::GetJsonU64(args, "node_id");
+        const auto instance_id = prism::mcp::GetJsonU64(args, "instance_id");
+        const std::string app_id = prism::mcp::GetJsonString(args, "app_id").value_or("");
+
+        std::string target_selector;
+        if (node_id && *node_id != 0) {
+            target_selector = "node:" + std::to_string(*node_id);
+        } else if (instance_id && *instance_id != 0) {
+            target_selector = "instance:" + std::to_string(*instance_id);
+        } else if (!app_id.empty()) {
+            if (ContainsWhitespace(app_id)) {
+                return prism::mcp::MakeProviderError(
+                    std::string(kErrInvalidArgument),
+                    "Parameter 'app_id' must not contain whitespace");
+            }
+            target_selector = "app:" + app_id;
+        }
+
+        if (!target_selector.empty() && !spec->supports_target) {
+            return prism::mcp::MakeProviderError(
+                std::string(kErrInvalidArgument),
+                "Operation '" + std::string(spec->name) +
+                    "' does not support target selectors (node_id/instance_id/app_id)");
+        }
+
+        const bool focus_with_target =
+            (spec->op == WindowControlOp::Focus && !target_selector.empty());
+        if (spec->requires_value && value.empty() && !focus_with_target) {
             return prism::mcp::MakeProviderError(std::string(kErrInvalidArgument),
                                                  "Operation '" + std::string(spec->name) +
                                                      "' requires non-empty 'value'");
+        }
+
+        if (ContainsWhitespace(value)) {
+            return prism::mcp::MakeProviderError(std::string(kErrInvalidArgument),
+                                                 "Parameter 'value' must not contain whitespace");
         }
 
         if (spec->category == WindowControlCategory::Theme) {
@@ -609,14 +657,25 @@ private:
             return prism::mcp::MakeProviderOk(nlohmann::json(dto), true, {{"command", cmd}});
         }
 
-        const auto wm_res = QueryWm(spec->wm_command, value);
+        std::string wm_arg;
+        if (spec->op == WindowControlOp::Focus && !target_selector.empty()) {
+            wm_arg = target_selector;
+        } else if (!value.empty() && !target_selector.empty()) {
+            wm_arg = value + " " + target_selector;
+        } else if (!value.empty()) {
+            wm_arg = value;
+        } else if (!target_selector.empty()) {
+            wm_arg = target_selector;
+        }
+
+        const auto wm_res = QueryWm(spec->wm_command, wm_arg);
         if (!wm_res.ok) {
             return prism::mcp::MakeProviderError(std::string(kErrWmCommandFailed), wm_res.error);
         }
 
         const std::string_view cmd_name = WmCommandName(spec->wm_command);
         const std::string cmd =
-            value.empty() ? std::string(cmd_name) : (std::string(cmd_name) + " " + value);
+            wm_arg.empty() ? std::string(cmd_name) : (std::string(cmd_name) + " " + wm_arg);
         const WmCommandResultDto dto{cmd, wm_res.data};
         return prism::mcp::MakeProviderOk(nlohmann::json(dto), true, {{"command", cmd}});
     }

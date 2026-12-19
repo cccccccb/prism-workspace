@@ -81,5 +81,7 @@
 | `action_failed` | `prism_invoke_app_action` 传入了不存在的 `action` 名、参数个数不匹配或参数类型不匹配 | 立刻调用 `prism_inspect_app_ui()` 核对精确的 `actions[*].name` 与 `params[*].type` 后修正重试（最多 2 次） |
 | `hot_reload_failed` | `prism_lumen_hot_reload` 遇到 `.prism` 语法错误、文件非法/超 256 KiB、或与现存 `StateStore` 槽位类型冲突（旧 UI 已自动回滚保留） | 先调 `prism_lumen_validate(...)` 修正语法或保持既有槽位类型一致后再重试 |
 | `screenshot_failed` | 连不上 `prism-captured` 套接字、未找到指定输出名、或请求 `jpeg` 时当前构建未启用 `libturbojpeg` | 确认 `prism-captured` 正在运行（`$XDG_RUNTIME_DIR/prism/capture.sock` 或 `--capture-socket`），调 `prism_get_overview()` 核对 `wm.outputs` 输出名 |
-| `unknown_tool` | 工具名拼错 | 只使用 [tools-and-parameters.md](tools-and-parameters.md) 列出的 18 个工具名 |
+| `input_failed` | 连不上 `prism-inputd` 套接字、`type_text` 含非 ASCII 字符、或按键名无效 | 确认 `prism-inputd` 正在运行（`$XDG_RUNTIME_DIR/prism/input.sock`）；输入中文/Unicode 请改用 `prism_clipboard_set` + `shortcut` `ctrl+v` |
+| `clipboard_failed` | Wayland 剪贴板读取超时、超过 1 MiB 上限或当前选中内容非文本 MIME | 核对 `prism-inputd` 在线且目标应用支持 `text/plain;charset=utf-8` 文本剪贴板 |
+| `unknown_tool` | 工具名拼错 | 只使用 [tools-and-parameters.md](tools-and-parameters.md) 列出的 22 个工具名 |
 | `internal_error` | 服务端内部异常 | 原样记录 `error.message` 并调 `prism_get_overview()` 收集现场后汇报用户 |

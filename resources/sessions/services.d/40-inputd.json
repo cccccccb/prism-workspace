@@ -1,0 +1,10 @@
+{
+  "id": "inputd",
+  "executable": "${bin_dir}/prism-inputd",
+  "role": "auxiliary",
+  "optional": true,
+  "args": [
+    "--wayland-display",
+    "${wayland_display}"
+  ]
+}

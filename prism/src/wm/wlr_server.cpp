@@ -85,6 +85,7 @@ bool WlrServer::Initialize(const std::string &socket_name)
         return false;
     }
     wlr_data_device_manager_create(wl_display_);
+    data_control_manager_ = wlr_data_control_manager_v1_create(wl_display_);
     wlr_screencopy_manager_v1_create(wl_display_);
 
     // 5. Output layout & Hardware Scene graph
@@ -365,6 +366,7 @@ void WlrServer::Stop()
         wl_event_loop_ = nullptr;
         virtual_keyboard_manager_ = nullptr;
         virtual_pointer_manager_ = nullptr;
+        data_control_manager_ = nullptr;
     }
 
     if (ipc_server_) {
@@ -378,8 +380,12 @@ void WlrServer::Stop()
 bool WlrServer::FilterGlobal(const wl_client *client, const wl_global *global, void *data)
 {
     const auto *server = static_cast<const WlrServer *>(data);
-    if (global != server->virtual_keyboard_manager_->global &&
-        global != server->virtual_pointer_manager_->global) {
+    const bool privileged =
+        (server->virtual_keyboard_manager_ &&
+         global == server->virtual_keyboard_manager_->global) ||
+        (server->virtual_pointer_manager_ && global == server->virtual_pointer_manager_->global) ||
+        (server->data_control_manager_ && global == server->data_control_manager_->global);
+    if (!privileged) {
         return true;
     }
 

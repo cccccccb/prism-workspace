@@ -54,7 +54,8 @@ description: Operate, inspect, diagnose, and automate the live Prism desktop env
 - 触发应用内动作：`prism_invoke_app_action(instance_id=<id>, action="<精确动作名>", args=[...])`
 - 实时热重载 UI：`prism_lumen_hot_reload(instance_id=<id>, source=... | file_path=...)`（保留 `StateStore`，冲突自动回滚）
 - 截取实时画面：`prism_capture_screenshot(delivery="file" | "inline" | "both", max_width=...)`（默认 `"file"` 零 Base64 开销落盘返回 `file_path`；远端纯 MCP 视觉模型传 `"inline"`）
-- 控窗口 / 切主题 / 关窗：`prism_window_control(op="<11个枚举之一>", value="<精确值>")`
+- 控窗口 / 切主题 / 关窗：`prism_window_control(op="<11个枚举之一>", value="<精确值>", node_id|instance_id|app_id=...)`（`focus`/`close`/`move_workspace`/`fullscreen` 支持按 `node_id`/`instance_id`/`app_id` 精准指定目标窗口）
+- 通用输入与剪贴板：`prism_input_pointer(op=..., x=..., y=...)` / `prism_input_keyboard(op=..., text|key=..., modifiers=[...])` / `prism_clipboard_get()` / `prism_clipboard_set(text=...)`
 - 读写沙箱配置：`prism_settings_get(key=...)` / `prism_settings_set(key=..., value_json=...)`
 - 读写沙箱文件：`prism_fs_list(path=".")` / `prism_fs_read(path=...)` / `prism_fs_write(path=..., content=...)`
 - 校验 UI 源码：`prism_lumen_validate(source=...)` 或 `prism_lumen_validate(file_path="/abs/path/app.prism")`
@@ -84,8 +85,8 @@ description: Operate, inspect, diagnose, and automate the live Prism desktop env
 
 ## 必须按需查阅的详细手册
 
-- **18 个工具完整入参、合法枚举白名单与真实返回示例**：[references/tools-and-parameters.md](references/tools-and-parameters.md)（调用任何不熟悉的工具前**必读**）
-- **8 套端到端手把手配方 + 16 类错误码恢复表**：[references/recipes.md](references/recipes.md)
+- **22 个工具完整入参、合法枚举白名单与真实返回示例**：[references/tools-and-parameters.md](references/tools-and-parameters.md)（调用任何不熟悉的工具前**必读**）
+- **8 套端到端手把手配方 + 18 类错误码恢复表**：[references/recipes.md](references/recipes.md)
 
 ---
 

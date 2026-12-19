@@ -35,6 +35,7 @@ flowchart LR
     AI["外部 AI 客户端 / Stage 3 System AI"] <-->|"MCP JSON-RPC 2.0 (stdio)"| MCP["prism-mcp (纯动态路由网关 / 零业务硬编码)"]
 
     MCP <-->|"UDS 原生 Provider (transport: uds)"| Capture["prism-captured (单点 Wayland 截帧合并 + 并行编码落盘)"]
+    MCP <-->|"UDS 原生 Provider (transport: uds)"| Input["prism-inputd (虚拟键鼠输入 + 持久化 Wayland 剪贴板)"]
     MCP <-->|"dlopen 执行插件 (prism_mcp_prismd.so)"| Prismd["prismd (settings / fs / system / apps / broker)"]
     MCP <-->|"dlopen 执行插件 (prism_mcp_wm.so)"| WM["prism-wm & prism-launcher (窗口树 / 布局 / 启动 / 主题)"]
     MCP <-->|"dlopen 执行插件 (prism_mcp_app_host.so)"| Host["prism-app-host (语义树快照 / TypedAction / 热重载)"]
@@ -67,7 +68,7 @@ flowchart LR
 | `author_lumen_ui` | `app_name`, `requirement` | 指导 AI 查阅 Lumen 语法卡并产出一次通过 `prism_lumen_validate` 的 `.prism` UI |
 | `configure_system` | `setting_goal` | 安全检查可用域、写入配置并回读验证 |
 
-### 3.3 核心 Tools（18 个高内聚工具）
+### 3.3 核心 Tools（22 个高内聚工具）
 
 | 分组 | Tool 名称 | 风险 | 功能与确定性验证方式 |
 | --- | --- | --- | --- |
@@ -78,7 +79,11 @@ flowchart LR
 | | `prism_capture_screenshot` | Low | 向单点守护进程 `prism-captured` 发起非阻塞 UDS 截屏请求（16ms 并发帧合并 + 并行编码存储池，`prism-mcp` 保持零 Wayland/零 `libpng` 依赖）；默认 `delivery="file"` + `format="auto"`（直写 FD 无压缩 `png_fast`，自动滚动保留 8 张），可选 `png`/`jpeg`（`libturbojpeg` 可插拔）与 `inline`/`both` |
 | | `prism_system_info` | Low | 调用 `prism.system` 查询 CPU/内存/运行时间与主机信息 |
 | **桌面控制** | `prism_launch_app` | Low | 通过 `prism-launcher` 启动应用，同步等待 `FirstPresented`（或 `Activated`）并返回 `instance_id`、PID 与验证状态 |
-| | `prism_window_control` | Low | 统一控制窗口焦点、交换、工作区、移动窗口到工作区（`move_workspace`）、布局模式（`splith`/`splitv`）、全屏、关闭聚焦窗口（`close`）及主题/明暗切换，并回读结果 |
+| | `prism_window_control` | Low | 统一控制窗口焦点、交换、工作区、移动窗口到工作区（`move_workspace`）、布局模式（`splith`/`splitv`）、全屏、关闭窗口（`close`）及主题/明暗切换；`focus`/`close`/`move_workspace`/`fullscreen` 支持通过 `node_id`、`instance_id` 或 `app_id` 精准指定目标窗口 |
+| **通用输入与剪贴板** | `prism_input_pointer` | Medium | 通过单点守护进程 `prism-inputd`（`zwlr_virtual_pointer_v1`）注入虚拟指针移动、单击、双击、按住/释放与滚轮滚动 |
+| | `prism_input_keyboard` | Medium | 通过 `prism-inputd`（`zwp_virtual_keyboard_v1`）注入 ASCII 文本输入、命名按键与组合快捷键（`ctrl`/`alt`/`shift`/`super`） |
+| | `prism_clipboard_get` | Low | 通过 `prism-inputd`（`zwlr_data_control_v1`）读取当前 Wayland 会话剪贴板 UTF-8 文本（上限 1 MiB） |
+| | `prism_clipboard_set` | Medium | 通过 `prism-inputd` 写入并持久化托管 Wayland 剪贴板内容，供任意应用粘贴（上限 1 MiB） |
 | **应用内交互** | `prism_inspect_app_ui` | Low | 通过 `prism-app-host` 受控 UDS 通道读取运行中 Lumen 应用的实时语义树（`a11y`）、状态槽值与可调 `actions` 签名 |
 | | `prism_invoke_app_action` | Medium | 向运行中 Lumen 应用注入强类型 `TypedAction`（含参数类型/数量校验），在主线程刷新并返回前后 `state_revision` 与最新快照 |
 | | `prism_lumen_hot_reload` | Medium | 对运行中 Lumen 应用热重载内联 `.prism` 源码或磁盘文件，保留实时 `StateStore`，语法或槽位类型冲突时原子回滚旧 UI |

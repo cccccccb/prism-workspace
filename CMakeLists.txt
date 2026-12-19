@@ -64,6 +64,7 @@ add_subdirectory(prism/runtime)
 add_subdirectory(prism/lumen)
 add_subdirectory(prism/svc)
 add_subdirectory(prism/capture)
+add_subdirectory(prism/input)
 if(PRISM_BUILD_COMPOSITOR)
     add_subdirectory(prism/render_skia)
     add_subdirectory(prism)
@@ -109,6 +110,7 @@ if(PRISM_BUILD_COMPOSITOR)
         prism-wm
         prism-launcher
         prism-captured
+        prism-inputd
         prism-session-runtime
         prism-invoker
         prism-msg
