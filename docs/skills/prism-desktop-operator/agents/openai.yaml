@@ -1,0 +1,4 @@
+interface:
+  display_name: "Prism Desktop Operator"
+  short_description: "通过 prism-mcp 观测、操控、诊断与自动化验证 Prism 桌面环境。"
+  default_prompt: "使用 $prism-desktop-operator，按照 Observe-Act-Verify 流程通过 prism-mcp 检查并操作当前 Prism 桌面。"

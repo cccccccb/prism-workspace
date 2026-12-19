@@ -1,0 +1,21 @@
+pub preset NeutralBtn {
+    cornerRadius: 8
+    background: @controlTint
+    align: .center
+    justify: .center
+    on hovered { background: @hover }
+    on pressed { background: @accentSoft, scale: 0.96 }
+    motion (background, scale): "control.feedback"
+    focusRing { cornerRadius: 8, borderWidth: 1.5, borderColor: @accent, motion: "control.feedback" }
+}
+
+pub preset PrimaryBtn {
+    cornerRadius: 8
+    background: @accent
+    align: .center
+    justify: .center
+    on hovered { opacity: 0.9 }
+    on pressed { scale: 0.96 }
+    motion (opacity, scale): "control.feedback"
+    focusRing { cornerRadius: 8, borderWidth: 1.5, borderColor: @text, motion: "control.feedback" }
+}

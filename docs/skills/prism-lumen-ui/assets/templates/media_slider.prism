@@ -1,0 +1,59 @@
+use ./presets { IconBtn }
+
+app MediaSliderTemplate {
+    state {
+        title: string = "Preview Stream"
+        stream_id: string = ""
+        video_active: bool = false
+        progress: number = 0.25
+        muted: bool = false
+    }
+
+    actions {
+        toggle_video()
+        toggle_mute()
+        preview_seek(pos: number)
+        commit_seek(pos: number)
+    }
+
+    layout {
+        Card(material: "window", padding: @window_padding, clip: true,
+             a11y.role: .window, a11y.label: "Media Preview") {
+            VStack(spacing: 12) {
+                HStack(height: 36, align: .center, justify: .spaceBetween) {
+                    Text(state.title, font: 16, foreground: @text, flex: 1)
+                    HStack(spacing: 8, align: .center) {
+                        IconBtn(icon: .monitor, action: actions.toggle_video(),
+                                label: "Toggle Video Surface", tooltip: "Video Surface")
+                        Toggle(checked: state.muted, action: actions.toggle_mute(),
+                               a11y.label: "Mute Audio")
+                    }
+                }
+
+                if (state.video_active) {
+                    Card(flex: 1, cornerRadius: 12, clip: true, material: "card") {
+                        VideoSurface(stream: state.stream_id, fit: .contain, flex: 1)
+                    }
+                } else {
+                    Card(flex: 1, padding: 16, cornerRadius: 12, material: "card") {
+                        VStack(spacing: 8, align: .center, justify: .center, flex: 1) {
+                            Icon(.play, width: 32, height: 32, foreground: @mutedText)
+                            Text("Enable video surface to attach DMA-BUF stream",
+                                 font: 13, foreground: @mutedText)
+                        }
+                    }
+                }
+
+                Slider(value: state.progress, minimum: 0, maximum: 1,
+                       onChange: actions.preview_seek(),
+                       onCommit: actions.commit_seek(),
+                       height: 20, a11y.label: "Playback Position") {
+                    Visual(sliderPart: .track, height: 4, cornerRadius: 2, background: @controlTint)
+                    Visual(sliderPart: .fill, height: 4, cornerRadius: 2, background: @accent)
+                    Visual(sliderPart: .thumb, width: 12, height: 12, cornerRadius: 6,
+                           background: @text)
+                }
+            }
+        }
+    }
+}

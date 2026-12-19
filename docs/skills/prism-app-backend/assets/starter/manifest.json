@@ -1,0 +1,22 @@
+{
+  "format_version": 1,
+  "runtime_abi": 1,
+  "app_id": "counter_starter",
+  "name": "Counter Starter",
+  "version": "0.1.0",
+  "ui": {
+    "entry": "app.prism",
+    "preview": "preview.prism",
+    "ir_cache": "app.pir"
+  },
+  "module": "counter_starter.so",
+  "assets": "assets",
+  "capabilities": [
+    "settings.read",
+    "settings.write"
+  ],
+  "window": {
+    "width": 420,
+    "height": 280
+  }
+}

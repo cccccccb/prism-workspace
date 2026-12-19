@@ -22,10 +22,13 @@ producers, consumers, resources and tests together; do not add historical compat
 Keep existing version values and required external protocol checks. Runtime generations, sequences
 and content hashes remain necessary identities. See [docs/RELEASE_POLICY.md](docs/RELEASE_POLICY.md).
 
-For third-party Prism application UI/package work, use the project skill at
-[docs/skills/prism-app-ui/SKILL.md](docs/skills/prism-app-ui/SKILL.md). It routes to current visual,
-Host/DSL/module contracts and a standalone starter; see [docs/README.md](docs/README.md) for the
-document index. Read only the references needed for the task.
+For Prism application, UI, and desktop operation work, use the project skills under
+`docs/skills/` (symlinked in `.agents/skills/`):
+[prism-lumen-ui](docs/skills/prism-lumen-ui/SKILL.md) (Lumen `.prism` UI & visual scale),
+[prism-app-backend](docs/skills/prism-app-backend/SKILL.md) (C++20 business modules, `prism_backend_sdk`
+& starter), and [prism-desktop-operator](docs/skills/prism-desktop-operator/SKILL.md) (`prism-mcp`
+desktop operations). See [docs/README.md](docs/README.md) for the full document index and read only
+the references needed for the task.
 
 ## WSL ARM64 development environment
 

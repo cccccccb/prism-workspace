@@ -1,0 +1,66 @@
+use ./presets { AccentBtn, RowSurface, IconBtn }
+
+pub struct MetricItem {
+    id: number
+    label: string
+    value: string
+    healthy: bool
+}
+
+app StatusCardTemplate {
+    state {
+        title: string = "Node Status"
+        summary: string = "All subsystems operational"
+        items: list<MetricItem> = []
+        selected_id: number = 0
+        local show_compact: bool = false
+    }
+
+    actions {
+        refresh()
+        select_metric(id: number)
+    }
+
+    layout {
+        Card(material: "window", padding: @window_padding, clip: true,
+             a11y.role: .window, a11y.label: "Node Status") {
+            VStack(spacing: 12) {
+                HStack(height: 36, align: .center, justify: .spaceBetween) {
+                    VStack(spacing: 2, flex: 1) {
+                        Text(state.title, font: 18, foreground: @text)
+                        if (@viewport.width >= 420 && !state.show_compact) {
+                            Text(state.summary, font: 11, foreground: @mutedText)
+                        }
+                    }
+
+                    HStack(spacing: 8, align: .center) {
+                        IconBtn(icon: .refresh, action: actions.refresh(),
+                                label: "Refresh Metrics", tooltip: "Refresh")
+                        InteractionTarget(action: actions.refresh(), height: 32,
+                                          a11y.label: "Sync Now") {
+                            Visual(preset: AccentBtn, padding: 8) {
+                                Text("Sync", font: 12, foreground: @text)
+                            }
+                        }
+                    }
+                }
+
+                ScrollView(flex: 1) {
+                    VStack(spacing: 6) {
+                        for item in state.items key item.id {
+                            InteractionTarget(action: actions.select_metric(item.id),
+                                              a11y.role: .listitem, a11y.label: item.label,
+                                              a11y.selected: item.id == state.selected_id) {
+                                HStack(preset: RowSurface, align: .center, justify: .spaceBetween) {
+                                    Text(item.label, font: 14, foreground: @text, flex: 1)
+                                    Text(item.value, font: 14,
+                                         foreground: item.healthy ? @text : @accent)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

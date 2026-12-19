@@ -1,0 +1,4 @@
+interface:
+  display_name: "Prism App Backend"
+  short_description: "使用 C++20、prism_backend_sdk 与 PrismAppPackage.cmake 实现 Prism 应用业务模块与 prismd 服务接入。"
+  default_prompt: "使用 $prism-app-backend，为 Prism 应用实现遵循强类型 Contract 与 prismd 沙箱能力边界的 C++20 业务模块和构建包。"

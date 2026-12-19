@@ -1,0 +1,76 @@
+---
+name: prism-app-backend
+description: Implement C++20 business modules (.so), integrate prism_backend_sdk and prismd sandboxed services (Settings, Fs, System, Apps, Broker), declare capabilities in manifest.json, and package Lumen apps with PrismAppPackage.cmake. Use for Prism app backend logic, ABI integration, and packaging.
+---
+
+# Prism 应用业务模块与后端开发手册（`prism-app-backend`）
+
+> 面向**从未写过 Prism 后端的小白 / AI**。本文只讲**怎么写对代码、怎么接服务、怎么配清单和打包、怎么验过**，不讲 Host/UDS 引擎内部实现原理。
+
+---
+
+## 🚨 STOP：写第一行 C++ 之前强制执行（禁止跳过、禁止凭经验瞎猜）
+
+1. **先看生成的契约头文件，禁止盲猜 Setter/枚举名**：
+   必须先确保 `app.prism` 通过 `prismc compile`，并运行一次 `prismc emit-cpp app.prism -o /tmp/check_contract.hpp --namespace <你的命名空间>`，核对清楚生成的 `LocalAction::*`、`writer_.Set*` 与 `Contract::Decoder::ReadArg` 签名，再写 C++ 业务代码。
+2. **用任何后端服务前，先查精确 DTO 字段表**：
+   调用 `SettingsClient` / `FsClient` / `SystemClient` / `AppsClient` / `BrokerClient` 之前，必须打开 [契约映射与精确 DTO 速查手册](references/dto-and-contract-cookbook.md)，**禁止凭直觉猜结构体成员名**。
+3. **直接从可编译 Starter 起步**：优先复制 [assets/starter/](assets/starter/README.md) 改写，绝不要手写 `extern "C" PrismAppModuleV1` 样板代码。
+
+---
+
+## ❌ 高危致命坑黑名单（AI 最常犯的 10 个错，踩中必挂）
+
+| ❌ 绝对禁止（致命错误 / 自作聪明） | ✅ 唯一正确做法 |
+| :--- | :--- |
+| 丢弃 `CallGuard` 返回值：`settings_svc_.Get(key, recv);` | **必须存为类成员变量**：`load_call_ = settings_svc_.Get(key, LoadReceiver{this});`。临时 `CallGuard` 析构会**当场取消请求**，回调永远不会来！ |
+| 忘记实现 `OnServiceReply` / `OnServiceEvent` | 只要用了 `ServiceClient`，业务类**必须**写这两个成员函数并转发给 `services_.OnServiceReply(r)` / `services_.OnServiceEvent(e)`，否则所有异步回调石沉大海！ |
+| 异步回调里写 lambda：`[this](auto res) { ... }` | 必须使用短小**具名结构体**（`struct LoadReceiver { Self *self; void operator()(...) const; };`），遵守仓库代码规范且避免悬空捕获 |
+| 直接手拆 `args[0].as.number` 不检查长度与类型 | 必须先检查 `args.size()`，再用生成的 **`Contract::Decoder::ReadArg(args[0], out)`** 安全解包 |
+| 连续调多个 `writer_.SetXxx(...)` 不加 `Batch()` | 每次 `Publish()` 顶部**必须**加 `const auto batch = writer_.Batch();` 合并单帧原子提交 |
+| 读配置错写成 `res.value.value_json` | `SettingsGetReplyDto` 的真实路径是 **`res.value.entry.value_json`**（且先判 `res.Ok() && res.value.found`） |
+| 手写 `extern "C"` C ABI 结构体和虚表 | `module.cpp` 固定 5 行：引入头 + `#include "prism/app/module_adapter.hpp"` + **`PRISM_REGISTER_MODULE(ns::Class, ns::Contract)`** |
+| 在业务 `.so` 里 `#include` Wayland / Skia / Qt，或直接 `std::ofstream` 读写配置 | 业务 `.so` 严禁碰图形库与主循环；配置/文件统一异步走 `SettingsClient` / `FsClient` |
+| 用了服务但漏写 `manifest.json` 的 `capabilities` | 必须逐项补齐用到的最小权限（`settings.read`/`settings.write`/`fs.read`/`fs.write`/`system.info`/`apps.read`/`apps.launch`），否则运行全报 `PermissionDenied` |
+| 用字符串 `if (action == "...")` 分发动作，或把 `state` 起名叫 `count` | 统一用 `static constexpr std::array<std::pair<LocalAction, ActionHandler>, N>` 按枚举分发；`app.prism` 中禁止将字段命名为 `count`（与 `LocalSlot::Count` 冲突） |
+
+---
+
+## 小白从零写后端模块的 6 步操作法
+
+1. **复制 Starter 目录**：以 [assets/starter/](assets/starter/README.md) 为起点，改名 `manifest.json` 中的 `app_id`/`name`/`module` 和 `CMakeLists.txt` 中的 `TARGET`/`APP_ID`/`MODULE_NAME`/`CONTRACT_NAMESPACE`。
+2. **生成并查看契约头文件**：
+   ```bash
+   prismc compile app.prism -o /tmp/app.pir
+   prismc emit-cpp app.prism -o /tmp/my_contract.hpp --namespace prism::my_app
+   ```
+   打开 `/tmp/my_contract.hpp` 确认每一个 `LocalAction::*` 与 `writer_.Set*` 精确名字。
+3. **写业务类 5 件套**（参考 [starter/counter.hpp](assets/starter/counter.hpp) 与 [starter/counter.cpp](assets/starter/counter.cpp)）：
+   - 成员：`Contract::Writer writer_;`、`prism::app::ServiceClient services_;`、所需客户端（如 `SettingsClient`）、每个在途异步请求对应的 `prism::app::CallGuard` / `ScopedSubscription` 成员。
+   - 构造：先 `Publish()` 发布初始状态；再判断 `if (services_.Available())` 发起首个异步加载（**不要在构造里阻塞等 I/O**）。
+   - 动作分发：`OnTypedAction(std::uint32_t action_id, std::span<const PrismValueV1> args)` 查静态 `LocalAction` 分发表，参数用 `Contract::Decoder::ReadArg(...)` 读取。
+   - 服务转发：`OnServiceReply` 与 `OnServiceEvent` 转发给 `services_`；回调使用具名 `struct XxxReceiver`。
+   - 批量发布：`Publish()` 开头写 `const auto batch = writer_.Batch();` 后集中调用 `writer_.Set*(...)`。
+4. **写 5 行 `module.cpp`**：只放 `PRISM_REGISTER_MODULE(prism::my_app::MyClass, prism::my_app::Contract)`。
+5. **核对 `manifest.json` 与 `CMakeLists.txt`**：
+   - `manifest.json`：`format_version: 1`、`runtime_abi: 1`、`ui.entry`、`ui.ir_cache: "app.pir"`、`module: "<MODULE_NAME>.so"`、最小 `capabilities`、`window`。
+   - `CMakeLists.txt`：调用 `prism_add_lumen_app(...)`，把全部 `ui/*.prism` 列进 `UI_FILES`，全部静态图片列进 `ASSETS`。
+6. **跑规范与编译双门禁**：先格式化并检查代码风格，再在 WSL 本机（及 ARM64 交叉编译）编过 0 错 0 告警。
+
+---
+
+## 必须按需查阅的详细手册
+
+- **`app.prism` → C++ 契约映射规则 + 全部服务精确 DTO 字段与可复制代码片段**：[references/dto-and-contract-cookbook.md](references/dto-and-contract-cookbook.md)（写业务代码前**必读**）
+- **`ModuleAdapter` 全部可选钩子、`manifest.json` 能力表与 `prism_add_lumen_app` 打包参数**：[references/backend-sdk-and-abi.md](references/backend-sdk-and-abi.md)
+- **可直接复制编译的完整 Starter**：[assets/starter/README.md](assets/starter/README.md)
+
+---
+
+## 🏁 交付退出门禁（未全部通过严禁回复“已完成”）
+
+- [ ] `prismc compile app.prism` 与 `prismc emit-cpp app.prism` 均 0 错误。
+- [ ] C++ 业务模块编译通过且 **0 告警**；所有单文件 ≤ 800 行，无 `goto`，无长生命周期异步 lambda。
+- [ ] 所有异步 `ServiceClient` 调用返回值都保存在类成员 `CallGuard` / `ScopedSubscription` 中，且已实现 `OnServiceReply` / `OnServiceEvent` 转发。
+- [ ] `manifest.json` 为合法 JSON 且 `capabilities` 只包含实际使用的最小权限集。
+- [ ] 已执行 `python3 tools/check-code-style.py --format && python3 tools/check-code-style.py` 并看到 `Code style checks passed.`。

@@ -1,0 +1,53 @@
+use ./ui/presets { NeutralBtn, PrimaryBtn }
+
+app CounterStarter {
+    state {
+        title: string = "Counter"
+        value: number = 0
+        status: string = "Ready"
+    }
+
+    actions {
+        decrement()
+        increment()
+        reset()
+    }
+
+    layout {
+        Card(material: "window", padding: @window_padding, clip: true,
+             a11y.role: .window, a11y.label: "Counter Starter") {
+            VStack(spacing: 14, flex: 1) {
+                HStack(height: 32, align: .center, justify: .spaceBetween) {
+                    Text(state.title, font: 18, foreground: @text)
+                    Text(state.status, font: 11, foreground: @mutedText)
+                }
+
+                Card(flex: 1, padding: 16, cornerRadius: 12, material: "card") {
+                    VStack(spacing: 12, align: .center, justify: .center, flex: 1) {
+                        Text("${state.value}", font: 28, foreground: @text)
+                        HStack(spacing: 8, align: .center) {
+                            InteractionTarget(width: 44, height: 36, action: actions.decrement(),
+                                              a11y.label: "Decrement") {
+                                Visual(preset: NeutralBtn) {
+                                    Text("-1", font: 14, foreground: @text)
+                                }
+                            }
+                            InteractionTarget(width: 64, height: 36, action: actions.increment(),
+                                              a11y.label: "Increment") {
+                                Visual(preset: PrimaryBtn) {
+                                    Text("+1", font: 14, foreground: @text)
+                                }
+                            }
+                            InteractionTarget(width: 56, height: 36, action: actions.reset(),
+                                              a11y.label: "Reset") {
+                                Visual(preset: NeutralBtn) {
+                                    Text("Reset", font: 12, foreground: @text)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

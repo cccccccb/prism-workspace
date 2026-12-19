@@ -1,0 +1,4 @@
+interface:
+  display_name: "Prism Lumen UI"
+  short_description: "使用 Lumen (.prism) 语言、主题 Token 与 BSP 规范设计并校验 Prism 桌面应用前端界面。"
+  default_prompt: "使用 $prism-lumen-ui，为 Prism 桌面设计并实现一个遵循 Lumen 语法、语义主题与 BSP 规范的前端界面，并完成编译校验。"

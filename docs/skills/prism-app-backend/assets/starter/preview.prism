@@ -1,0 +1,10 @@
+app CounterStarterPreview {
+    layout {
+        Card(material: "window", padding: @window_padding, align: .center, justify: .center) {
+            VStack(spacing: 8, align: .center) {
+                Text("Counter", font: 18, foreground: @text)
+                Text("Loading…", font: 12, foreground: @mutedText)
+            }
+        }
+    }
+}

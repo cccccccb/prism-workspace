@@ -1,0 +1,78 @@
+---
+name: prism-lumen-ui
+description: Design, author, and validate Prism desktop user interfaces using the Lumen (.prism) declarative UI language, presets, semantic theme tokens, BSP responsive sizing, and accessibility metadata. Use for building or reviewing Prism app UIs, layouts, and visual fidelity.
+---
+
+# Prism Lumen 前端界面编写手册（`prism-lumen-ui`）
+
+> 面向**从未写过 `.prism` 的小白 / AI**。本文只讲**怎么写对、有哪些合法关键字/属性/图标/Token、怎么校验**，不讲编译器或渲染引擎内部原理。
+
+---
+
+## 🚨 STOP：写第一行 `.prism` 之前强制执行（禁止跳过、禁止靠其他框架经验猜写）
+
+Lumen **不是** CSS、不是 SwiftUI、不是 Flutter、不是 QML、也不是 React！凭经验猜属性名 100% 会编译失败。动手前**必须**：
+
+1. **查白名单再写**：打开并核对 [合法控件、属性、图标与 Token 白名单](references/whitelists.md)。凡是不在白名单里的控件名、属性名、图标名、Token 名，**一律禁止使用或编造**。
+2. **先看模板再起稿**：不要从空白文件凭空硬写，优先从 `assets/templates/` 复制对应骨架改写：
+   - 通用按钮/行预设：[presets.prism](assets/templates/presets.prism)
+   - 列表 + 状态面板 + 窄窗适配：[status_card.prism](assets/templates/status_card.prism)
+   - 滑块 + 开关 + 视频画面：[media_slider.prism](assets/templates/media_slider.prism)
+3. **写完必须过真实校验**：每写完或修改 `.prism`，必须跑 `prismc compile` 或 MCP 的 `prism_lumen_validate` 拿到 0 报错结果；**未校验通过绝对禁止交付**。
+
+---
+
+## ❌ 高危“自作聪明”幻觉黑名单（AI 最常犯的 12 个错）
+
+| ❌ 绝对禁止（自作聪明瞎编） | ✅ 唯一正确写法 |
+| :--- | :--- |
+| 编造控件：`Button`、`Row`、`Column`、`Div`、`Box`、`Spacer`、`Input`、`List` | 用合法控件：`InteractionTarget` + `Visual`、`HStack`、`VStack`、`Card`、`TextField`/`TextArea`、`ScrollView` + `for` |
+| 编造属性：`borderRadius`、`fontSize`、`color`、`backgroundColor`、`gap`、`margin`、`fontWeight`、`textAlign`、`boxShadow` | 精确属性：`cornerRadius`、`font`、`foreground`、`background`、`spacing`、`padding`、`shadowBlur`/`shadowY`/`shadowColor`（无 `margin`/`fontWeight`/`textAlign`） |
+| 写旧版 DSL 语法：`import Prism.Controls as U;` / `export document Default` | Lumen 内置全部控件无需 `import`；跨文件模块统一用 `use ./ui/presets { ... }` |
+| 在 `app` 里写 `body { ... }` 或 `view { ... }` | `app` 里的主界面块关键字固定叫 **`layout { ... }`** |
+| 把类型写成 `int`、`float`、`double`、`boolean`、`List<T>` | 合法基础类型只有：`string`、`number`、`bool`、`color`、`icon`、`asset`、`ActionRef`、`list<T>` |
+| 把 `state` 或 `actions` 字段命名为 `count` | **禁止命名 `count`**（`prismc emit-cpp` 生成枚举哨兵 `LocalSlot::Count` 会编译冲突），改名 `total` / `value` / `item_count` |
+| 列表循环加逗号或冒号：`for x in list, key: x.id` | 正确语法：**`for x in state.items key x.id { ... }`**（空格分隔、无逗号、无冒号） |
+| 图片路径重复加前缀：`asset("assets/cover.png")` | 正确写法：**`asset("cover.png")`**（`assets/` 目录会自动映射，重加前缀会导致找不到图） |
+| 写空壳 `Slider(...) {}` | `Slider` **必须**写齐 3 个 `Visual` 子节点：`sliderPart: .track`、`sliderPart: .fill`、`sliderPart: .thumb` |
+| 编造不存在的图标：`.home`、`.trash`、`.edit`、`.star`、`.bell`、`.menu` | 只能使用 [whitelists.md](references/whitelists.md) 中的 **42 个内置图标**，无匹配图标用文字按钮 |
+| 编造不存在的 Token：`@spacing_md`、`@bg`、`@primary`、`@gray` | 只能使用 [whitelists.md](references/whitelists.md) 中的真实颜色/数值 `@token` |
+| 把 `background`/`scale` 过渡写到 `Text` 上，或把 2 条设置项用 `flex: 1` 拉成巨型空卡片 | `background`/`opacity`/`scale` 只挂 `Visual`；`foreground` 挂 `Text`/`Icon`/`Progress`/`Toggle`；设置页按自然高度排布，超出才用 `ScrollView(flex: 1)` |
+
+---
+
+## 小白从零写界面的 5 步操作法
+
+1. **列接口表**：先写清本页有哪些 `state` 字段、哪些 `actions`（带什么参数类型）、哪些只在界面内切换的 `local` 状态（例如 `local compact: bool = false`）。
+2. **搭根骨架**：根容器固定写成：
+   ```prism
+   Card(material: "window", padding: @window_padding, clip: true,
+        a11y.role: .window, a11y.label: "你的应用名") { ... }
+   ```
+   内层卡片用 `material: "card"`，不要多层叠加 `@window_padding`。
+3. **写交互与样式**：
+   - 把可复用按钮样式放到 `ui/presets.prism`（`pub preset` + `pub component`），主文件用 `use ./ui/presets { ... }` 引入。
+   - 点击区域放 `InteractionTarget(action: actions.xxx(), a11y.label: "...")`，缩放/变色动画放里面的 `Visual(preset: ...)`（避免按下缩放导致点击区抖动）。
+4. **补窄窗适配**：检查窗口变窄到 `360px` 宽时是否挤爆文字或按钮——用 `if (@viewport.width >= 480) { ... } else { ... }` 折叠次要说明或切换纵向堆叠，固定顶栏/底栏放在 `ScrollView(flex: 1)` 外面。
+5. **跑校验闭环**：
+   - 终端校验：`prismc compile <entry.prism> -o /tmp/check.pir`
+   - 或通过 MCP：`prism_lumen_validate(file_path="/abs/path/to/app.prism")`
+   - 若报错，按报出的精确 `line:column` 对照 [语法与避坑手册](references/lumen-grammar-and-pitfalls.md) 修复，重跑直到 0 错误。
+
+---
+
+## 必须按需查阅的详细手册
+
+- **完整白名单字典（29 控件 + 70 属性 + 42 图标 + 全套 Token/Motion/枚举）**：[references/whitelists.md](references/whitelists.md)（写 UI 前**必读**）
+- **从零语法示例与正反对比避坑表**：[references/lumen-grammar-and-pitfalls.md](references/lumen-grammar-and-pitfalls.md)
+- **视觉字号、间距尺度、命中区与 BSP 窄窗设计规范**：[references/design-system.md](references/design-system.md)
+
+---
+
+## 🏁 交付退出门禁（未全部打勾严禁宣称“已完成”）
+
+- [ ] 已执行 `prismc compile <entry.prism> -o /tmp/check.pir` 或 `prism_lumen_validate(...)`，并看到真实 `ok` 输出（0 错误）。
+- [ ] 全文件无白名单之外的控件名、属性名、图标名、Token 名，且无名为 `count` 的 `state`/`action` 字段。
+- [ ] 所有图片路径均为 `asset("相对assets内路径")`（不含 `assets/` 前缀）。
+- [ ] 所有 `Slider` 含齐 3 个 `sliderPart` `Visual`；所有列表循环均带 `key <expr>`；所有可点击目标均有清晰的 `a11y.label`。
+- [ ] 明暗配色均使用语义 `@token`，且窄窗（≤ 400px）主操作完整可见不裁切。
