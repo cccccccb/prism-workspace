@@ -1,0 +1,4 @@
+interface:
+  display_name: "Prism Core Dev"
+  short_description: "指导并审查 Prism 内核模块（WM/Host/Lumen/prismd/prism-mcp）研发、代码规范与扩展同步清单。"
+  default_prompt: "使用 $prism-core-dev，在修改或审查 Prism 内核代码前核对架构分层边界、强类型与外置配置铁律及扩展改动清单。"

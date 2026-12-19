@@ -8,8 +8,11 @@
 | --- | --- |
 | [第三方应用设计与开发总览](THIRD_PARTY_APP_GUIDE.md) | Stage 2.4 应用架构、开发顺序、模板入口与 Skill 路由 |
 | [`prism-desktop-operator` Skill](skills/prism-desktop-operator/SKILL.md) | 通过 `prism-mcp` 观测、操控、诊断与自动化验证 Prism 桌面 |
-| [`prism-lumen-ui` Skill](skills/prism-lumen-ui/SKILL.md) | Lumen（`.prism`）前端语法、视觉尺度、BSP 响应式布局与可复制模板 |
+| [`prism-lumen-ui` Skill](skills/prism-lumen-ui/SKILL.md) | Lumen（`.prism`）前端语法、精确白名单、视觉尺度与可复制模板 |
 | [`prism-app-backend` Skill](skills/prism-app-backend/SKILL.md) | C++20 业务模块（`.so`）、`prism_backend_sdk`、`prismd` 服务与 `PrismAppPackage.cmake` 打包 |
+| [`prism-theme-motion` Skill](skills/prism-theme-motion/SKILL.md) | 主题（`theme.prism`）与动效包（`motion.prism`）精确白名单、双配色与验收 |
+| [`prism-build-deploy` Skill](skills/prism-build-deploy/SKILL.md) | WSL x86_64 与 ARM64 交叉编译、无头 WayVNC 预览、WSL 产物清理与 Pi 安全边界 |
+| [`prism-core-dev` Skill](skills/prism-core-dev/SKILL.md) | 平台内核分层红线、编码自审门禁与新增服务/MCP/Lumen 扩展清单 |
 | [Counter 应用模板](skills/prism-app-backend/assets/starter/README.md) | 可复制的 Stage 2.4 CMake + Lumen + `SettingsClient` 完整示例 |
 | [Notepad 真实应用](../prism-notepad/README.md) | 多文档文本编辑、共享文件任务、异步读写与关闭续接 |
 | [通用文本编辑契约](TEXT_EDITING.md) | TextField/TextArea、typed edit 事件与窗口关闭确认 |

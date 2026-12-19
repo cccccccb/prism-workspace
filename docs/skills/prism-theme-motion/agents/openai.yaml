@@ -1,0 +1,4 @@
+interface:
+  display_name: "Prism Theme & Motion"
+  short_description: "按精确白名单编写、调优并验收 Prism 主题（theme.prism）与动效包（motion.prism）。"
+  default_prompt: "使用 $prism-theme-motion，按精确白名单和明暗双配色规范编写或调优 Prism 主题/动效包并完成验收。"

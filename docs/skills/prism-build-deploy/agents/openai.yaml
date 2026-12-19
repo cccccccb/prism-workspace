@@ -1,0 +1,4 @@
+interface:
+  display_name: "Prism Build & Deploy"
+  short_description: "执行 Prism WSL x86_64 与 ARM64 交叉编译、无头 WayVNC 远程桌面拉起、安全产物清理及 Pi 实机边界检查。"
+  default_prompt: "使用 $prism-build-deploy，按规范执行 Prism 构建、WSL WayVNC 预览或产物清理，并严守保护目录与 Pi 安全边界。"
