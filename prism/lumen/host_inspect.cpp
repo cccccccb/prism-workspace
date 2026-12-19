@@ -19,9 +19,10 @@ struct OpEntry {
     std::string_view name;
 };
 
-constexpr std::array<OpEntry, 2> kOpTable = {{
+constexpr std::array<OpEntry, 3> kOpTable = {{
     {HostInspectOp::Inspect, PRISM_HOST_INSPECT_OP_INSPECT},
     {HostInspectOp::InvokeAction, PRISM_HOST_INSPECT_OP_INVOKE_ACTION},
+    {HostInspectOp::HotReload, PRISM_HOST_INSPECT_OP_HOT_RELOAD},
 }};
 
 struct ArgKindEntry {

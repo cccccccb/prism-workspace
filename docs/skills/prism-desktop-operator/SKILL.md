@@ -44,7 +44,7 @@ description: Operate, inspect, diagnose, and automate the live Prism desktop env
   1. `result.wm.connected == true`（桌面合成器在线）
   2. `result.daemon.connected == true`（后端服务在线）
   3. `result.daemon.agent_app_id`（记住它，后面写配置要用 `app.<这个值>.<key>`）
-  4. `result.installed_apps`（记住你要启动的精确 `app_id`）
+  4. `result.installed_apps`（已安装应用 ID）与 `result.running_apps`（当前在线可自省实例的 `instance_id`/`app_id`/`pid`/`ir_generation`）及 `result.wm.status`（实时 FPS 等状态）
 - 如果要调 `prism_call_service`，必须先调用 `prism_list_services(include_methods=true)` 查清数字 `service_id`、`method_id` 和精确字段名。
 
 ### 第 2 步：Act（一次做一个明确动作）
@@ -52,6 +52,8 @@ description: Operate, inspect, diagnose, and automate the live Prism desktop env
 - 启动应用：`prism_launch_app(app_id="<真实ID>", new_instance=false)`
 - 自省应用内部 UI：`prism_inspect_app_ui(instance_id=<id>)`（读取 `slots`、`actions`、`semantic_nodes`）
 - 触发应用内动作：`prism_invoke_app_action(instance_id=<id>, action="<精确动作名>", args=[...])`
+- 实时热重载 UI：`prism_lumen_hot_reload(instance_id=<id>, source=... | file_path=...)`（保留 `StateStore`，冲突自动回滚）
+- 截取实时画面：`prism_capture_screenshot(delivery="file" | "inline" | "both", max_width=...)`（默认 `"file"` 零 Base64 开销落盘返回 `file_path`；远端纯 MCP 视觉模型传 `"inline"`）
 - 控窗口 / 切主题 / 关窗：`prism_window_control(op="<11个枚举之一>", value="<精确值>")`
 - 读写沙箱配置：`prism_settings_get(key=...)` / `prism_settings_set(key=..., value_json=...)`
 - 读写沙箱文件：`prism_fs_list(path=".")` / `prism_fs_read(path=...)` / `prism_fs_write(path=..., content=...)`
@@ -75,15 +77,15 @@ description: Operate, inspect, diagnose, and automate the live Prism desktop env
 
 **处理铁律**：
 1. 看到 `"ok": false`，**第一时间读 `error.code` 和 `error.fix_hint`**。
-2. 对照 [操作配方与 14 类错误恢复表](references/recipes.md) 执行标准恢复动作。
+2. 对照 [操作配方与 16 类错误恢复表](references/recipes.md) 执行标准恢复动作。
 3. 同一错误最多按 `fix_hint` 修正重试 2 次；仍失败时，立刻停止盲试，如实向用户汇报 `error.code`、`error.message` 和已做的排查证据。
 
 ---
 
 ## 必须按需查阅的详细手册
 
-- **16 个工具完整入参、合法枚举白名单与真实返回示例**：[references/tools-and-parameters.md](references/tools-and-parameters.md)（调用任何不熟悉的工具前**必读**）
-- **7 套端到端手把手配方 + 14 类错误码恢复表**：[references/recipes.md](references/recipes.md)
+- **18 个工具完整入参、合法枚举白名单与真实返回示例**：[references/tools-and-parameters.md](references/tools-and-parameters.md)（调用任何不熟悉的工具前**必读**）
+- **8 套端到端手把手配方 + 16 类错误码恢复表**：[references/recipes.md](references/recipes.md)
 
 ---
 

@@ -11,7 +11,7 @@ struct ErrorCodeEntry {
     std::string_view name;
 };
 
-constexpr std::array<ErrorCodeEntry, 14> kErrorCodeTable = {{
+constexpr std::array<ErrorCodeEntry, 16> kErrorCodeTable = {{
     {McpErrorCode::InvalidArgument, PRISM_MCP_ERR_INVALID_ARGUMENT},
     {McpErrorCode::NotFound, PRISM_MCP_ERR_NOT_FOUND},
     {McpErrorCode::PermissionDenied, PRISM_MCP_ERR_PERMISSION_DENIED},
@@ -24,6 +24,8 @@ constexpr std::array<ErrorCodeEntry, 14> kErrorCodeTable = {{
     {McpErrorCode::CompileError, PRISM_MCP_ERR_COMPILE_ERROR},
     {McpErrorCode::AppInspectUnavailable, PRISM_MCP_ERR_APP_INSPECT_UNAVAILABLE},
     {McpErrorCode::ActionFailed, PRISM_MCP_ERR_ACTION_FAILED},
+    {McpErrorCode::HotReloadFailed, PRISM_MCP_ERR_HOT_RELOAD_FAILED},
+    {McpErrorCode::ScreenshotFailed, PRISM_MCP_ERR_SCREENSHOT_FAILED},
     {McpErrorCode::UnknownTool, PRISM_MCP_ERR_UNKNOWN_TOOL},
     {McpErrorCode::InternalError, PRISM_MCP_ERR_INTERNAL},
 }};
@@ -75,7 +77,7 @@ struct ToolTypeEntry {
     std::string_view name;
 };
 
-constexpr std::array<ToolTypeEntry, 16> kToolTypeTable = {{
+constexpr std::array<ToolTypeEntry, 18> kToolTypeTable = {{
     {McpToolType::ReadGuide, PRISM_MCP_TOOL_READ_GUIDE},
     {McpToolType::GetOverview, PRISM_MCP_TOOL_GET_OVERVIEW},
     {McpToolType::ListServices, PRISM_MCP_TOOL_LIST_SERVICES},
@@ -92,6 +94,8 @@ constexpr std::array<ToolTypeEntry, 16> kToolTypeTable = {{
     {McpToolType::CallService, PRISM_MCP_TOOL_CALL_SERVICE},
     {McpToolType::InspectAppUi, PRISM_MCP_TOOL_INSPECT_APP_UI},
     {McpToolType::InvokeAppAction, PRISM_MCP_TOOL_INVOKE_APP_ACTION},
+    {McpToolType::LumenHotReload, PRISM_MCP_TOOL_LUMEN_HOT_RELOAD},
+    {McpToolType::CaptureScreenshot, PRISM_MCP_TOOL_CAPTURE_SCREENSHOT},
 }};
 
 struct WmCommandEntry {
@@ -99,9 +103,10 @@ struct WmCommandEntry {
     std::string_view name;
 };
 
-constexpr std::array<WmCommandEntry, 10> kWmCommandTable = {{
+constexpr std::array<WmCommandEntry, 11> kWmCommandTable = {{
     {WmCommand::GetOutputs, PRISM_MCP_WM_CMD_GET_OUTPUTS},
     {WmCommand::GetTree, PRISM_MCP_WM_CMD_GET_TREE},
+    {WmCommand::GetStatus, PRISM_MCP_WM_CMD_GET_STATUS},
     {WmCommand::Focus, PRISM_MCP_WM_CMD_FOCUS},
     {WmCommand::Swap, PRISM_MCP_WM_CMD_SWAP},
     {WmCommand::Workspace, PRISM_MCP_WM_CMD_WORKSPACE},
@@ -137,7 +142,7 @@ constexpr std::array<WindowControlOpSpec, 11> kWindowControlOpTable = {{
      true, WmCommand::None},
 }};
 
-constexpr std::array<CliOptionSpec, 9> kCliOptionTable = {{
+constexpr std::array<CliOptionSpec, 10> kCliOptionTable = {{
     {CliOptionType::Help, PRISM_MCP_CLI_HELP_SHORT, false},
     {CliOptionType::Help, PRISM_MCP_CLI_HELP_LONG, false},
     {CliOptionType::AllowSystemWrite, PRISM_MCP_CLI_ALLOW_SYSTEM_WRITE, false},
@@ -145,6 +150,7 @@ constexpr std::array<CliOptionSpec, 9> kCliOptionTable = {{
     {CliOptionType::WmSocket, PRISM_MCP_CLI_WM_SOCKET, true},
     {CliOptionType::LaunchSocket, PRISM_MCP_CLI_LAUNCH_SOCKET, true},
     {CliOptionType::InspectDir, PRISM_MCP_CLI_INSPECT_DIR, true},
+    {CliOptionType::CaptureSocket, PRISM_MCP_CLI_CAPTURE_SOCKET, true},
     {CliOptionType::ResourcesDir, PRISM_MCP_CLI_RESOURCES_DIR, true},
     {CliOptionType::AppId, PRISM_MCP_CLI_APP_ID, true},
 }};

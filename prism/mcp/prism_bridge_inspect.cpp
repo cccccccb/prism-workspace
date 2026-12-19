@@ -19,8 +19,10 @@ namespace {
 
 constexpr std::size_t kMaxInspectResponseBytes = 2U * 1024U * 1024U;
 constexpr std::size_t kMaxInspectCandidates = 32U;
-constexpr int kInspectProbeTimeoutMs = 300;
+constexpr int kInspectProbeTimeoutMs = 200;
+constexpr int kInspectListTotalTimeoutMs = 500;
 constexpr int kInspectCallTimeoutMs = 1500;
+constexpr int kHotReloadCallTimeoutMs = 3000;
 
 using Clock = std::chrono::steady_clock;
 
@@ -185,6 +187,12 @@ static bool ReadLineBounded(int fd, Clock::time_point deadline, std::string &out
     }
 
     return !out.empty();
+}
+
+static bool CompareRunningAppsById(const RunningAppSummaryDto &a,
+                                   const RunningAppSummaryDto &b) noexcept
+{
+    return a.instance_id < b.instance_id;
 }
 
 } // namespace
@@ -407,6 +415,107 @@ AppActionOutcome PrismBridge::InvokeAppAction(std::optional<std::uint64_t> insta
     outcome.error = reply.error;
     outcome.snapshot = std::move(reply);
     return outcome;
+}
+
+HotReloadOutcome PrismBridge::HotReloadAppUi(std::optional<std::uint64_t> instance_id,
+                                             std::string_view app_id, std::string_view source,
+                                             std::string_view uri, std::string_view file_path)
+{
+    HotReloadOutcome outcome;
+    lumen::HostInspectReplyDto before;
+    std::string diag;
+    const auto socket_path = ResolveAppInspectSocket(instance_id, app_id, &before, &diag);
+    if (!socket_path) {
+        outcome.error = std::move(diag);
+        return outcome;
+    }
+
+    if (!before.ok) {
+        lumen::HostInspectRequestDto probe;
+        probe.op = std::string(lumen::HostInspectOpName(lumen::HostInspectOp::Inspect));
+        if (!SendHostInspectRequest(*socket_path, probe, before, kInspectCallTimeoutMs, &diag)) {
+            outcome.error = std::move(diag);
+            return outcome;
+        }
+    }
+
+    outcome.host_reachable = true;
+    outcome.before_ir_generation = before.ir_generation;
+
+    lumen::HostInspectRequestDto reload_req;
+    reload_req.op = std::string(lumen::HostInspectOpName(lumen::HostInspectOp::HotReload));
+    reload_req.source = std::string(source);
+    reload_req.uri = std::string(uri);
+    reload_req.file_path = std::string(file_path);
+
+    lumen::HostInspectReplyDto reply;
+    if (!SendHostInspectRequest(*socket_path, reload_req, reply, kHotReloadCallTimeoutMs, &diag)) {
+        outcome.host_reachable = false;
+        outcome.error = std::move(diag);
+        return outcome;
+    }
+
+    outcome.ok = reply.ok;
+    outcome.error = reply.error;
+    outcome.snapshot = std::move(reply);
+    return outcome;
+}
+
+std::vector<RunningAppSummaryDto> PrismBridge::ListInspectableApps()
+{
+    std::vector<RunningAppSummaryDto> result;
+    const std::filesystem::path dir = lumen::ResolveHostInspectDir(config_.inspect_dir);
+    std::error_code ec;
+    if (!std::filesystem::is_directory(dir, ec)) {
+        return result;
+    }
+
+    std::vector<std::filesystem::path> candidates;
+    for (const auto &entry : std::filesystem::directory_iterator(dir, ec)) {
+        const std::string name = entry.path().filename().string();
+        if (name.starts_with(PRISM_HOST_INSPECT_SOCK_PREFIX) &&
+            name.ends_with(PRISM_HOST_INSPECT_SOCK_SUFFIX)) {
+            candidates.push_back(entry.path());
+            if (candidates.size() >= kMaxInspectCandidates) {
+                break;
+            }
+        }
+    }
+    std::sort(candidates.begin(), candidates.end());
+
+    const Clock::time_point total_deadline =
+        Clock::now() + std::chrono::milliseconds(kInspectListTotalTimeoutMs);
+
+    lumen::HostInspectRequestDto probe;
+    probe.op = std::string(lumen::HostInspectOpName(lumen::HostInspectOp::Inspect));
+
+    for (const auto &candidate : candidates) {
+        const int rem = RemainingMs(total_deadline);
+        if (rem <= 0) {
+            break;
+        }
+
+        const int budget_ms = std::min(kInspectProbeTimeoutMs, rem);
+        lumen::HostInspectReplyDto snap;
+        if (!SendHostInspectRequest(candidate, probe, snap, budget_ms, nullptr) || !snap.ok) {
+            continue;
+        }
+
+        RunningAppSummaryDto summary;
+        summary.instance_id = snap.instance_id;
+        summary.app_id = std::move(snap.app_id);
+        summary.app_name = std::move(snap.app_name);
+        summary.pid = snap.pid;
+        summary.ir_generation = snap.ir_generation;
+        summary.state_revision = snap.state_revision;
+        summary.slot_count = snap.slots.size();
+        summary.action_count = snap.actions.size();
+        summary.semantic_node_count = snap.semantic_nodes.size();
+        result.push_back(std::move(summary));
+    }
+
+    std::sort(result.begin(), result.end(), CompareRunningAppsById);
+    return result;
 }
 
 } // namespace prism::mcp

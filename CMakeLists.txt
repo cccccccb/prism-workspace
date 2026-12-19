@@ -60,6 +60,7 @@ endif()
 add_subdirectory(prism/runtime)
 add_subdirectory(prism/lumen)
 add_subdirectory(prism/svc)
+add_subdirectory(prism/capture)
 add_subdirectory(prism/mcp)
 if(PRISM_BUILD_COMPOSITOR)
     add_subdirectory(prism/render_skia)
@@ -105,6 +106,7 @@ if(PRISM_BUILD_COMPOSITOR)
     list(APPEND PRISM_INSTALL_BINS
         prism-wm
         prism-launcher
+        prism-captured
         prism-session-runtime
         prism-invoker
         prism-msg
@@ -119,9 +121,12 @@ install(PROGRAMS session/prism-session
     DESTINATION ${CMAKE_INSTALL_BINDIR}
 )
 
-# Install Wayland Session Desktop Entry
+# Install Wayland Session Desktop Entry & dynamic session service manifests
 install(FILES resources/sessions/prism.desktop
     DESTINATION ${CMAKE_INSTALL_DATADIR}/wayland-sessions
+)
+install(DIRECTORY resources/sessions/services.d/
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/prism/session/services.d
 )
 
 # Install Systemd User Service

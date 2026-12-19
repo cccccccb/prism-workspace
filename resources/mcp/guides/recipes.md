@@ -22,7 +22,8 @@
 3. Call `prism_invoke_app_action(instance_id=<id>, action="new_doc", args=[])` -> confirm `ok: true`, `verified: true`, and `state_changed: true` (or updated `snapshot.slots`).
 4. Close the focused window when done via `prism_window_control(op="close")`.
 
-## Recipe 5: Validate a New Lumen UI Before Deployment
+## Recipe 5: Validate, Hot-Reload & Visually Verify a Lumen UI
 1. Call `prism_read_guide(topic="lumen-dsl")` if unsure of syntax.
-2. Call `prism_lumen_validate(source="<your .prism source>")`.
-3. If `ok == false`, fix the exact `line` / `column` reported in `error.message` and re-run until `ok == true`.
+2. Call `prism_lumen_validate(source="<your .prism source>")` (or `file_path=...`) until `ok == true`.
+3. Call `prism_lumen_hot_reload(instance_id=<id>, source="...")` (or `file_path=...`) -> confirm `reloaded: true`, `after_ir_generation > before_ir_generation`, and preserved live `state_revision`.
+4. Call `prism_capture_screenshot(max_width=1280)` to visually verify layout, contrast, and text rendering on the live desktop.

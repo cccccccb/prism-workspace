@@ -1,10 +1,10 @@
-# Prism MCP 手把手操作配方与 14 类错误恢复手册
+# Prism MCP 手把手操作配方与 16 类错误恢复手册
 
 > 配套技能：`prism-desktop-operator`。精确参数白名单见 [tools-and-parameters.md](tools-and-parameters.md)。
 
 ---
 
-## 1. 7 套端到端手把手配方（照着每一步做，不要跳步）
+## 1. 8 套端到端手把手配方（照着每一步做，不要跳步）
 
 ### 配方 1：会话健康体检
 1. 调用 `prism_get_overview()`。
@@ -53,9 +53,17 @@
    - 检查 `result.state_changed`、`result.after_revision` 及 `result.snapshot.slots`；若为异步动作，稍后再调 `prism_inspect_app_ui(instance_id=<id>)` 复验。
 4. 如需整理工作区或收尾关窗：调用 `prism_window_control(op="move_workspace", value="2")` 或 `prism_window_control(op="close")`，再用 `prism_get_window_tree()` 核对最新窗口树。
 
+### 配方 8：实时热重载 UI + 视觉截屏验收闭环
+1. 调 `prism_get_overview()`，从 `result.running_apps` 查出目标运行实例的 `instance_id`（未启动则先调 `prism_launch_app`）。
+2. 修改 `.prism` 后先跑 `prism_lumen_validate(source=...)` 或 `file_path=...` 确认 0 编译错误。
+3. 调 `prism_lumen_hot_reload(instance_id=<id>, file_path="/abs/path/app.prism")`（或 `source="..."`）。
+   - 核对 `ok == true && verified == true && result.reloaded == true` 且 `after_ir_generation > before_ir_generation`。
+   - 确认 `result.snapshot.slots` 中原有运行态数据已完整保留。
+4. 调 `prism_capture_screenshot()`（本地 Agent 默认 `delivery="file"` 读取 `result.file_path` 零 Base64 开销；纯远端视觉客户端传 `delivery="inline"`）核对排版、对比度、窄窗裁切与文字清晰度。
+
 ---
 
-## 2. 全 14 类错误码精确恢复决策表
+## 2. 全 16 类错误码精确恢复决策表
 
 | `error.code` | 真实含义 | 立刻执行的恢复动作 |
 | :--- | :--- | :--- |
@@ -69,7 +77,9 @@
 | `launch_failed` | `app_id` 未安装、模块崩溃或超时未达首帧里程碑 | 用 `prism_get_overview()` 核对 `installed_apps` 拼写；若拼写正确则原样汇报 `error.message` |
 | `theme_rejected` | 主题 ID 或配色不被接受 | 确认主题 ID 属于 `glass`/`square`/`translucent`/`transparent`，配色属于 `dark`/`light` |
 | `compile_error` | `.prism` 语法/类型/资源路径错误 | 按 `error.fix_hint` 的行号列号定位修改（常见：写了 `int` 而不是 `number`、写了 `body` 而不是 `layout`、使用了已禁用的 `@viewport.*`、漏写 Slider 三部件） |
-| `app_inspect_unavailable` | 找不到运行中的 Lumen 应用自省套接字、实例未启动、或存在多个实例未指定 `instance_id`/`app_id` | 先用 `prism_get_overview()` / `prism_launch_app()` 确认应用正在运行，并显式传入 `instance_id` 或 `app_id`；检查 `$XDG_RUNTIME_DIR/prism-app-inspect`（或 `--inspect-dir`） |
+| `app_inspect_unavailable` | 找不到运行中的 Lumen 应用自省套接字、实例未启动、或实例已退出 | 先用 `prism_get_overview()` 查看 `running_apps`，或 `prism_launch_app()` 启动后传入精确 `instance_id`；检查 `$XDG_RUNTIME_DIR/prism/inspect`（或 `--inspect-dir`） |
 | `action_failed` | `prism_invoke_app_action` 传入了不存在的 `action` 名、参数个数不匹配或参数类型不匹配 | 立刻调用 `prism_inspect_app_ui()` 核对精确的 `actions[*].name` 与 `params[*].type` 后修正重试（最多 2 次） |
-| `unknown_tool` | 工具名拼错 | 只使用 [tools-and-parameters.md](tools-and-parameters.md) 列出的 16 个工具名 |
+| `hot_reload_failed` | `prism_lumen_hot_reload` 遇到 `.prism` 语法错误、文件非法/超 256 KiB、或与现存 `StateStore` 槽位类型冲突（旧 UI 已自动回滚保留） | 先调 `prism_lumen_validate(...)` 修正语法或保持既有槽位类型一致后再重试 |
+| `screenshot_failed` | 连不上 `prism-captured` 套接字、未找到指定输出名、或请求 `jpeg` 时当前构建未启用 `libturbojpeg` | 确认 `prism-captured` 正在运行（`$XDG_RUNTIME_DIR/prism/capture.sock` 或 `--capture-socket`），调 `prism_get_overview()` 核对 `wm.outputs` 输出名 |
+| `unknown_tool` | 工具名拼错 | 只使用 [tools-and-parameters.md](tools-and-parameters.md) 列出的 18 个工具名 |
 | `internal_error` | 服务端内部异常 | 原样记录 `error.message` 并调 `prism_get_overview()` 收集现场后汇报用户 |

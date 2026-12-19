@@ -19,6 +19,7 @@
 
 #define PRISM_HOST_INSPECT_OP_INSPECT "inspect"
 #define PRISM_HOST_INSPECT_OP_INVOKE_ACTION "invoke_action"
+#define PRISM_HOST_INSPECT_OP_HOT_RELOAD "hot_reload"
 
 #define PRISM_HOST_ARG_KIND_STRING "string"
 #define PRISM_HOST_ARG_KIND_NUMBER "number"
@@ -31,6 +32,7 @@ namespace prism::lumen {
 enum class HostInspectOp : std::uint8_t {
     Inspect,
     InvokeAction,
+    HotReload,
 };
 
 enum class HostArgKind : std::uint8_t {
@@ -76,6 +78,9 @@ struct HostInspectRequestDto {
     std::string op;
     std::string action_name;
     std::vector<HostActionArgDto> args;
+    std::string source;
+    std::string uri;
+    std::string file_path;
 };
 
 struct HostInspectReplyDto {
@@ -100,7 +105,8 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(HostSemanticNodeDto, node_id, ro
                                                 action_name, selected)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(HostActionArgDto, kind, string_value, number_value,
                                                 bool_value)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(HostInspectRequestDto, op, action_name, args)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(HostInspectRequestDto, op, action_name, args,
+                                                source, uri, file_path)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(HostInspectReplyDto, ok, error, app_id, app_name,
                                                 instance_id, pid, state_revision, ir_generation,
                                                 actions, slots, semantic_nodes)

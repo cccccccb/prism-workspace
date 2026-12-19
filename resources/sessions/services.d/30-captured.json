@@ -1,0 +1,10 @@
+{
+  "id": "captured",
+  "executable": "${bin_dir}/prism-captured",
+  "role": "auxiliary",
+  "optional": true,
+  "args": [
+    "--wayland-display",
+    "${wayland_display}"
+  ]
+}

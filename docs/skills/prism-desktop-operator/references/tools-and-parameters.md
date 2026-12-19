@@ -1,4 +1,4 @@
-# `prism-mcp` 全部 16 个工具精确参数与返回值白名单
+# `prism-mcp` 全部 18 个工具精确参数与返回值白名单
 
 > 配套技能：`prism-desktop-operator`。调用任何不熟悉的工具前，直接查本表，**禁止猜测参数名或枚举值**。
 
@@ -46,10 +46,11 @@
 ### 2.2 `prism_get_overview`（每次会话第一步必调）
 - **入参**：`{}`
 - **返回 `result` 关键字段**：
-  - `wm.connected`（bool）、`wm.outputs`（显示器分辨率/刷新率）、`wm.tree`（窗口树）、`wm.error`
+  - `wm.connected`（bool）、`wm.outputs`（显示器分辨率/刷新率）、`wm.tree`（窗口树）、`wm.status`（实时 FPS、帧计数、焦点/呈现性能）、`wm.error`
   - `theme.connected`、`theme.id`、`theme.name`、`theme.color_scheme`、`theme.generation`
   - `daemon.connected`、`daemon.agent_app_id`、`daemon.allow_system_write`、`daemon.service_count`、`daemon.services`
-  - `installed_apps`：数组，每项含 `app_id`、`name`、`version`、`has_lumen_ui`、`capabilities`
+  - `installed_apps`：已安装应用数组（含 `app_id`、`name`、`version`、`has_lumen_ui`、`capabilities`）
+  - `running_apps`：当前运行中且支持自省的 Lumen 实例摘要数组（含 `instance_id`、`app_id`、`app_name`、`pid`、`ir_generation`、`state_revision`、`slot_count`、`action_count`、`semantic_node_count`）
 
 ### 2.3 `prism_list_services`
 - **入参**：`{ "include_methods": true }`（可选，默认 `true`，返回每个服务的全部 `method_id` 与字段说明）
@@ -69,13 +70,29 @@
 - **入参**（均可选，用于定位目标运行中应用实例）：
   - `instance_id`（integer，可选）：优先使用 `prism_launch_app` 返回的精确实例 ID
   - `app_id`（string，可选）：按应用 ID 匹配运行中实例（如 `"prism_notepad"`）
-  - 当桌面仅有 1 个运行中的 Lumen 应用时，二者均可省略并自动发现；套接字目录默认为 `$XDG_RUNTIME_DIR/prism-app-inspect`（可通过 `prism-mcp --inspect-dir <dir>` 覆盖）
+  - 当桌面仅有 1 个运行中的 Lumen 应用时，二者均可省略并自动发现；套接字目录默认为 `$XDG_RUNTIME_DIR/prism/inspect`（可通过 `prism-mcp --inspect-dir <dir>` 覆盖）
 - **返回 `result` 关键字段**：
-  - `instance_id`、`app_id`、`app_name`、`pid`、`ir_generation`、`state_revision`、`ready`
-  - `slots`：实时状态槽位数组（每项含 `id`、`name`、`type`、`is_local`、`value`；单个字符串超过 4096 字节会按 UTF-8 边界截断并附截断后缀；列表槽位返回 `{ "kind": "list", "length": N, "items": [...] }`）
-  - `actions`：精确可调动作契约数组（每项含 `id`、`name`、`params: [ { "name": "...", "type": "string|number|bool" } ]`）
-  - `semantic_nodes`：无障碍/语义投影节点数组（含 `template_node`、`role`、`label`、`value`、`action_name`、`interactive`、`selected`）
+  - `instance_id`、`app_id`、`app_name`、`pid`、`ir_generation`、`state_revision`
+  - `slots`：实时状态槽位数组（每项含 `name`、`type`、`is_local`、`value`、`list_count`；单个字符串超过 4096 字节会按 UTF-8 边界截断并附截断后缀）
+  - `actions`：精确可调动作契约数组（每项含 `name`、`params: [ { "name": "...", "type": "string|number|bool" } ]`）
+  - `semantic_nodes`：无障碍/语义投影节点数组（含 `node_id`、`role`、`label`、`action_name`、`selected`）
 - **重要边界**：本工具**不返回**窗口宽高（客户端无法获取窗口尺寸）；查看 BSP 窗口坐标与尺寸请调用 `prism_get_window_tree()`。
+
+### 2.7 `prism_capture_screenshot`（通过单点服务 `prism-captured` 非阻塞截屏，默认落盘免 Base64）
+- **架构边界**：`prism-mcp` 本身零 Wayland / 零图像库依赖，仅通过本地 UDS（`$XDG_RUNTIME_DIR/prism/capture.sock` 或 `--capture-socket`）调用由 `prism-session-runtime` 托管的单点 `prism-captured` 服务（支持 16ms 多客户端帧合并 + 多线程并行编码落盘）。
+- **入参**（均可选）：
+  - `output`（string，可选）：Wayland 输出名（如 `"HEADLESS-1"`、`"HDMI-A-1"`），留空则抓取首个在线输出
+  - `delivery`（string，可选，默认 `"file"`）：
+    - `"file"`（默认推荐）：原子落盘到 `$XDG_RUNTIME_DIR/prism/screenshots/shot-*.png`（默认滚动保留最近 8 张），JSON-RPC 仅返回 `file_path` 与元数据，**零 Base64 膨胀**
+    - `"inline"`：附带标准 MCP `image` 内容块（Base64），未指定 `max_width` 时默认按 `1280` 等比缩放
+    - `"both"`：同时落盘并附带 `image` 内容块
+  - `format`（string，可选，默认 `"auto"`）：`"auto"`（`file` 默认直写无压缩 `png_fast`，`inline` 若有 `libturbojpeg` 则选 `jpeg` 否则选压缩 `png`）| `"png_fast"` | `"png"` | `"jpeg"`
+  - `max_width`（integer，可选）：大于 0 时按去除法单遍盒式滤波等比缩放到 `[64, 7680]`
+  - `jpeg_quality`（integer，可选，默认 `85`）：`format="jpeg"` 时的压缩质量（`30..98`）
+  - `overlay_cursor`（bool，可选，默认 `true`）：是否把鼠标光标合成进截屏
+- **返回**：
+  - `content[0]`（text）：统一信封 JSON，`result` 含 `output_name`、`delivery`、`format`、`file_path`、`width`、`height`、`native_width`、`native_height`、`encoded_bytes`、`capture_ms`、`encode_ms`、`total_ms`、`coalesced`、`jpeg_available`、`mime_type`、`image_included`
+  - `content[1]`（image，仅当 `delivery` 为 `"inline"` 或 `"both"`）：标准 MCP Base64 图像块
 
 ---
 
@@ -111,10 +128,19 @@
   - `args`（array，可选，默认 `[]`）：按顺序传入标量参数（`string` / `number` / `bool`），类型与数量必须严格匹配契约
   - `instance_id`（integer，可选）/ `app_id`（string，可选）：目标运行中实例定位（规则同 `prism_inspect_app_ui`）
 - **返回 `result`**：
-  - `instance_id`、`app_id`、`action`、`dispatched`（bool）
+  - `instance_id`、`app_id`、`action`
   - `before_revision`、`after_revision`、`state_changed`（bool）
   - `snapshot`：动作派发后立刻回读的最新应用快照（结构同 `prism_inspect_app_ui`）
-- **验收标准**：`ok == true && verified == true && result.dispatched == true`；若该动作会发起异步 `prismd` 请求导致 `state_changed == false`，需稍后再调 `prism_inspect_app_ui()` 核对最终状态。
+- **验收标准**：`ok == true && verified == true`；若该动作会发起异步 `prismd` 请求导致 `state_changed == false`，需稍后再调 `prism_inspect_app_ui()` 核对最终状态。
+
+### 3.4 `prism_lumen_hot_reload`（运行中 Lumen 应用实时热重载，保留状态且冲突自动回滚）
+- **入参**：
+  - `instance_id`（integer）或 `app_id`（string）：至少填一项，定位目标运行中实例（建议先从 `prism_get_overview().result.running_apps` 读取精确 `instance_id`）
+  - `source`（string）或 `file_path`（string）：**必须且只能提供其中一项**（上限 256 KiB；`file_path` 必须是磁盘普通文件）
+  - `uri`（string，可选）：传 `source` 时的虚拟文件名，用于报错定位
+- **返回 `result`**：
+  - `app_id`、`instance_id`、`before_ir_generation`、`after_ir_generation`、`reloaded`（bool）、`snapshot`（重载后最新语义树与已保留的 `slots`）
+- **安全保证**：若新 `.prism` 存在语法错误或与当前运行中 `StateStore` 槽位类型冲突，会返回 `error.code == "hot_reload_failed"` 并**原子回滚保留原 UI 与状态**，绝不崩溃应用。
 
 ---
 

@@ -13,9 +13,9 @@ Project Prism is a lightweight C++20 Wayland desktop (wlroots-0.18 + Skia Ganesh
 3. `prism_launch_app(app_id="prism_notepad")` -> Launch an app and verify `FirstPresented`.
 
 ## Core Tool Map
-- **Observe**: `prism_get_overview`, `prism_get_window_tree`, `prism_list_services`, `prism_system_info`, `prism_read_guide`
+- **Observe**: `prism_get_overview` (outputs, tree, WM status/FPS, running inspectable apps, theme, prismd), `prism_get_window_tree`, `prism_capture_screenshot` (live PNG frame), `prism_list_services`, `prism_system_info`, `prism_read_guide`
 - **Desktop**: `prism_launch_app`, `prism_window_control` (focus/swap/workspace/move_workspace/layout/fullscreen/close/get_theme/set_theme/set_color_scheme)
-- **App UI & Actions**: `prism_inspect_app_ui` (live semantic tree, state slots, callable actions), `prism_invoke_app_action` (invoke typed action + readback)
+- **App UI & Actions**: `prism_inspect_app_ui` (live semantic tree, state slots, callable actions), `prism_invoke_app_action` (invoke typed action + readback), `prism_lumen_hot_reload` (live UI reload preserving StateStore)
 - **Settings (SQLite WAL)**: `prism_settings_get`, `prism_settings_set`
 - **Sandboxed Files**: `prism_fs_list`, `prism_fs_read`, `prism_fs_write`
 - **Lumen UI Compiler**: `prism_lumen_validate` (compile check + slots/actions contract summary)

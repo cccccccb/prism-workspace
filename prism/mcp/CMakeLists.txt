@@ -3,7 +3,9 @@ add_library(prism_mcp_core STATIC
     mcp_catalog.cpp
     prism_bridge.cpp
     prism_bridge_inspect.cpp
+    prism_bridge_capture.cpp
     mcp_tools.cpp
+    mcp_tools_app.cpp
     mcp_server.cpp
 )
 target_include_directories(prism_mcp_core PRIVATE "${CMAKE_CURRENT_LIST_DIR}")
@@ -12,6 +14,7 @@ target_link_libraries(prism_mcp_core
         prism_svc
         prism_launch_client
         prism_lumen_runtime
+        prism_capture_contract
         nlohmann_json::nlohmann_json
 )
 target_compile_features(prism_mcp_core PUBLIC cxx_std_20)

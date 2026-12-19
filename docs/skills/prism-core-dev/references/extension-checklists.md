@@ -14,9 +14,9 @@
 2. **强类型返回载荷 DTO**：
    - [prism/mcp/mcp_dto.hpp](../../../../prism/mcp/mcp_dto.hpp)：定义新工具的 `<Name>ResultDto` 并添加 `NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(...)`（禁止在 handler 中手写内联 JSON 对象）。
 3. **桥接能力（如需新增底层调用）**：
-   - [prism/mcp/mcp_protocol.hpp](../../../../prism/mcp/mcp_protocol.hpp)、[prism/mcp/prism_bridge.cpp](../../../../prism/mcp/prism_bridge.cpp) 及应用自省桥接 [prism/mcp/prism_bridge_inspect.cpp](../../../../prism/mcp/prism_bridge_inspect.cpp)：在 `PrismBridge` 暴露强类型方法（WM 命令必须走 `WmCommand` 枚举，自省 IPC 必须使用非阻塞 `poll()` + 全局截止时间与包大小上限，严禁对外暴露原始字符串命令接口）。
+   - [prism/mcp/mcp_protocol.hpp](../../../../prism/mcp/mcp_protocol.hpp)、[prism/mcp/prism_bridge.cpp](../../../../prism/mcp/prism_bridge.cpp)、应用自省/热重载桥接 [prism/mcp/prism_bridge_inspect.cpp](../../../../prism/mcp/prism_bridge_inspect.cpp) 及单点截屏服务客户端 [prism/mcp/prism_bridge_capture.cpp](../../../../prism/mcp/prism_bridge_capture.cpp)：`prism-mcp` 严禁直接链接 Wayland/图像库，所有截屏经本地 UDS 委托给独立 `prism-captured` 服务（`prism/capture/`）；所有桥接通道均必须使用非阻塞 `poll()` + 全局截止时间与包大小上限。
 4. **工具实现与枚举分发**：
-   - [prism/mcp/mcp_tools.cpp](../../../../prism/mcp/mcp_tools.cpp)：实现 handler，用 `errors_.Build(McpToolType::..., ...)` / `formatter_.Ok(McpToolType::..., ...)` 构造结果，并在 `ToolHandlers::Dispatch` 的 `kTable` 登记；如果引入子操作 `op`，必须在 `mcp_types.hpp/.cpp` 建独立 `enum class` + 解析表，严禁内联 `== "..."`。
+   - [prism/mcp/mcp_tools.cpp](../../../../prism/mcp/mcp_tools.cpp) 与 [prism/mcp/mcp_tools_app.cpp](../../../../prism/mcp/mcp_tools_app.cpp)：实现 handler，用 `errors_.Build(McpToolType::..., ...)` / `formatter_.Ok(McpToolType::..., ...)` 构造结果，并在 `ToolHandlers::Dispatch` 的 `kTable` 登记；如果引入子操作 `op`，必须在 `mcp_types.hpp/.cpp` 建独立 `enum class` + 解析表，严禁内联 `== "..."`。
 5. **外部数据驱动清单（免重编配置）**：
    - [resources/mcp/catalog.json](../../../../resources/mcp/catalog.json)：在 `tools` 数组新增该工具的 `name`、`description`、`summary_template`、`next_suggested_tools`、`inputSchema`（如新增错误码，同步在 `errors` 添加模板）。
 6. **文档与 Skill 同步**：

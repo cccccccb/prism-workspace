@@ -1,0 +1,28 @@
+{
+  "id": "launcher",
+  "executable": "${bin_dir}/prism-launcher",
+  "role": "critical",
+  "optional": false,
+  "channel": {
+    "name": "wm_launcher",
+    "endpoint": "b",
+    "target_fd": 3
+  },
+  "args": [
+    "--wm-fd",
+    "3",
+    "--parent-pid",
+    "${parent_pid}",
+    "--start-shell",
+    "--apps-root",
+    "${apps_root}",
+    "--themes-root",
+    "${themes_root}",
+    "--theme",
+    "${theme_id}",
+    "--color-scheme",
+    "${color_scheme}",
+    "--wayland",
+    "${wayland_display}"
+  ]
+}

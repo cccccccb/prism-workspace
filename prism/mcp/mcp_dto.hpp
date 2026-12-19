@@ -106,6 +106,12 @@ struct McpTextContentDto {
     std::string text;
 };
 
+struct McpImageContentDto {
+    std::string type{"image"};
+    std::string data;
+    std::string mimeType;
+};
+
 struct McpResourceContentDto {
     std::string uri;
     std::string mimeType;
@@ -123,7 +129,7 @@ struct McpPromptReplyDto {
 };
 
 struct McpToolCallReplyDto {
-    std::vector<McpTextContentDto> content;
+    std::vector<nlohmann::json> content;
     bool isError{false};
 };
 
@@ -197,6 +203,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(McpPublicPromptArgDto, name, des
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(McpPublicPromptDto, name, description, arguments)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(McpPublicToolDto, name, description, inputSchema)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(McpTextContentDto, type, text)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(McpImageContentDto, type, data, mimeType)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(McpResourceContentDto, uri, mimeType, text)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(McpPromptMessageDto, role, content)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(McpPromptReplyDto, description, messages)
@@ -227,6 +234,11 @@ struct McpErrorDetailDto {
     std::string fix_hint;
 };
 
+struct McpImageAttachment {
+    std::string mime_type;
+    std::string data_base64;
+};
+
 struct McpToolResult {
     bool ok{false};
     std::string action;
@@ -235,6 +247,7 @@ struct McpToolResult {
     nlohmann::json result = nlohmann::json::object();
     std::vector<std::string> next_suggested_tools;
     std::optional<McpErrorDetailDto> error;
+    std::optional<McpImageAttachment> image_attachment;
 };
 
 struct GuideResultDto {
@@ -247,7 +260,20 @@ struct WmOverviewDto {
     bool connected{false};
     nlohmann::json outputs = nlohmann::json::object();
     nlohmann::json tree = nlohmann::json::object();
+    nlohmann::json status = nlohmann::json::object();
     std::string error;
+};
+
+struct RunningAppSummaryDto {
+    std::uint64_t instance_id{0};
+    std::string app_id;
+    std::string app_name;
+    std::uint32_t pid{0};
+    std::uint64_t ir_generation{0};
+    std::uint64_t state_revision{0};
+    std::size_t slot_count{0};
+    std::size_t action_count{0};
+    std::size_t semantic_node_count{0};
 };
 
 struct ThemeOverviewDto {
@@ -272,6 +298,7 @@ struct OverviewResultDto {
     ThemeOverviewDto theme;
     DaemonOverviewDto daemon;
     nlohmann::json installed_apps = nlohmann::json::array();
+    std::vector<RunningAppSummaryDto> running_apps;
 };
 
 struct ServiceListResultDto {
@@ -332,16 +359,48 @@ struct InvokeAppActionResultDto {
     lumen::HostInspectReplyDto snapshot;
 };
 
+struct LumenHotReloadResultDto {
+    std::string app_id;
+    std::uint64_t instance_id{0};
+    std::uint64_t before_ir_generation{0};
+    std::uint64_t after_ir_generation{0};
+    bool reloaded{false};
+    lumen::HostInspectReplyDto snapshot;
+};
+
+struct ScreenshotResultDto {
+    std::string output_name;
+    std::string delivery;
+    std::string format;
+    std::string file_path;
+    std::uint32_t width{0};
+    std::uint32_t height{0};
+    std::uint32_t native_width{0};
+    std::uint32_t native_height{0};
+    std::size_t encoded_bytes{0};
+    std::uint64_t capture_ms{0};
+    std::uint64_t encode_ms{0};
+    std::uint64_t total_ms{0};
+    bool coalesced{false};
+    bool jpeg_available{false};
+    std::string mime_type;
+    bool image_included{false};
+};
+
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(McpErrorDetailDto, code, message, recoverable,
                                                 fix_hint)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(GuideResultDto, topic, uri, markdown)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(WmOverviewDto, connected, outputs, tree, error)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(WmOverviewDto, connected, outputs, tree, status,
+                                                error)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(RunningAppSummaryDto, instance_id, app_id, app_name,
+                                                pid, ir_generation, state_revision, slot_count,
+                                                action_count, semantic_node_count)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ThemeOverviewDto, connected, id, name, color_scheme,
                                                 generation)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(DaemonOverviewDto, connected, agent_app_id,
                                                 allow_system_write, service_count, services, error)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(OverviewResultDto, wm, theme, daemon,
-                                                installed_apps)
+                                                installed_apps, running_apps)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ServiceListResultDto, services)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(WindowTreeResultDto, outputs, tree)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(SystemInfoResultDto, info, telemetry)
@@ -355,6 +414,14 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(LumenValidateResultDto, report, 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(InvokeAppActionResultDto, app_id, instance_id,
                                                 action, before_revision, after_revision,
                                                 state_changed, snapshot)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(LumenHotReloadResultDto, app_id, instance_id,
+                                                before_ir_generation, after_ir_generation, reloaded,
+                                                snapshot)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ScreenshotResultDto, output_name, delivery, format,
+                                                file_path, width, height, native_width,
+                                                native_height, encoded_bytes, capture_ms, encode_ms,
+                                                total_ms, coalesced, jpeg_available, mime_type,
+                                                image_included)
 
 inline void to_json(nlohmann::json &j, const McpToolResult &outcome)
 {

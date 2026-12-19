@@ -16,6 +16,8 @@ static void PrintUsage()
               << " <path>   Override prism-launcher socket path\n"
               << "  " << PRISM_MCP_CLI_INSPECT_DIR
               << " <dir>      Override prism-app-host inspect socket directory\n"
+              << "  " << PRISM_MCP_CLI_CAPTURE_SOCKET
+              << " <path>  Override prism-captured UDS socket path\n"
               << "  " << PRISM_MCP_CLI_RESOURCES_DIR
               << " <dir>    Override external MCP docs/catalog directory\n"
               << "  " << PRISM_MCP_CLI_APP_ID
@@ -68,6 +70,9 @@ int main(int argc, char **argv)
             break;
         case prism::mcp::CliOptionType::InspectDir:
             config.inspect_dir = value;
+            break;
+        case prism::mcp::CliOptionType::CaptureSocket:
+            config.capture_socket = value;
             break;
         case prism::mcp::CliOptionType::ResourcesDir:
             config.resources_dir = value;

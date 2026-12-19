@@ -24,6 +24,7 @@
 #define PRISM_MCP_MIME_JSON "application/json"
 #define PRISM_MCP_ROLE_USER "user"
 #define PRISM_MCP_CONTENT_TYPE_TEXT "text"
+#define PRISM_MCP_CONTENT_TYPE_IMAGE "image"
 #define PRISM_MCP_TEMPLATE_OPEN "{{"
 #define PRISM_MCP_TEMPLATE_CLOSE "}}"
 #define PRISM_MCP_PATH_PARENT_DIR ".."
@@ -76,6 +77,8 @@
 #define PRISM_MCP_TOOL_CALL_SERVICE "prism_call_service"
 #define PRISM_MCP_TOOL_INSPECT_APP_UI "prism_inspect_app_ui"
 #define PRISM_MCP_TOOL_INVOKE_APP_ACTION "prism_invoke_app_action"
+#define PRISM_MCP_TOOL_LUMEN_HOT_RELOAD "prism_lumen_hot_reload"
+#define PRISM_MCP_TOOL_CAPTURE_SCREENSHOT "prism_capture_screenshot"
 
 // ---------------------------------------------------------------------------
 // Window control ops & WM IPC commands
@@ -95,6 +98,7 @@
 
 #define PRISM_MCP_WM_CMD_GET_OUTPUTS "get_outputs"
 #define PRISM_MCP_WM_CMD_GET_TREE "get_tree"
+#define PRISM_MCP_WM_CMD_GET_STATUS "get_status"
 #define PRISM_MCP_WM_CMD_FOCUS "focus"
 #define PRISM_MCP_WM_CMD_SWAP "swap"
 #define PRISM_MCP_WM_CMD_WORKSPACE "workspace"
@@ -115,6 +119,7 @@
 #define PRISM_MCP_CLI_WM_SOCKET "--wm-socket"
 #define PRISM_MCP_CLI_LAUNCH_SOCKET "--launch-socket"
 #define PRISM_MCP_CLI_INSPECT_DIR "--inspect-dir"
+#define PRISM_MCP_CLI_CAPTURE_SOCKET "--capture-socket"
 #define PRISM_MCP_CLI_RESOURCES_DIR "--resources-dir"
 #define PRISM_MCP_CLI_APP_ID "--app-id"
 
@@ -141,6 +146,12 @@
 #define PRISM_MCP_ARG_INSTANCE_ID "instance_id"
 #define PRISM_MCP_ARG_ACTION "action"
 #define PRISM_MCP_ARG_ARGS "args"
+#define PRISM_MCP_ARG_OUTPUT "output"
+#define PRISM_MCP_ARG_MAX_WIDTH "max_width"
+#define PRISM_MCP_ARG_DELIVERY "delivery"
+#define PRISM_MCP_ARG_FORMAT "format"
+#define PRISM_MCP_ARG_JPEG_QUALITY "jpeg_quality"
+#define PRISM_MCP_ARG_OVERLAY_CURSOR "overlay_cursor"
 
 #define PRISM_MCP_DEFAULT_GUIDE_TOPIC "quickstart"
 #define PRISM_MCP_DEFAULT_FS_PATH "."
@@ -171,6 +182,16 @@
 #define PRISM_MCP_VAR_ACTION_COUNT "action_count"
 #define PRISM_MCP_VAR_ACTION "action"
 #define PRISM_MCP_VAR_STATE_REV "state_revision"
+#define PRISM_MCP_VAR_RUNNING_APP_COUNT "running_app_count"
+#define PRISM_MCP_VAR_IR_GEN "ir_generation"
+#define PRISM_MCP_VAR_OUTPUT_NAME "output_name"
+#define PRISM_MCP_VAR_WIDTH "width"
+#define PRISM_MCP_VAR_HEIGHT "height"
+#define PRISM_MCP_VAR_PNG_BYTES "png_bytes"
+#define PRISM_MCP_VAR_CAPTURE_MS "capture_ms"
+#define PRISM_MCP_VAR_DELIVERY "delivery"
+#define PRISM_MCP_VAR_FORMAT "format"
+#define PRISM_MCP_VAR_FILE_PATH "file_path"
 
 #define PRISM_MCP_STATE_CONNECTED "connected"
 #define PRISM_MCP_STATE_OFFLINE "offline"
@@ -185,6 +206,7 @@
 #define PRISM_MCP_KEY_DETAIL "detail"
 #define PRISM_MCP_KEY_STATUS "status"
 #define PRISM_MCP_KEY_MESSAGE "message"
+#define PRISM_MCP_KEY_WAYLAND_SOCKET "wayland_socket"
 #define PRISM_MCP_WM_STATUS_ERROR "error"
 
 // ---------------------------------------------------------------------------
@@ -203,6 +225,8 @@
 #define PRISM_MCP_ERR_COMPILE_ERROR "compile_error"
 #define PRISM_MCP_ERR_APP_INSPECT_UNAVAILABLE "app_inspect_unavailable"
 #define PRISM_MCP_ERR_ACTION_FAILED "action_failed"
+#define PRISM_MCP_ERR_HOT_RELOAD_FAILED "hot_reload_failed"
+#define PRISM_MCP_ERR_SCREENSHOT_FAILED "screenshot_failed"
 #define PRISM_MCP_ERR_UNKNOWN_TOOL "unknown_tool"
 #define PRISM_MCP_ERR_INTERNAL "internal_error"
 
@@ -221,6 +245,8 @@ enum class McpErrorCode {
     CompileError,
     AppInspectUnavailable,
     ActionFailed,
+    HotReloadFailed,
+    ScreenshotFailed,
     UnknownTool,
     InternalError,
 };
@@ -259,12 +285,15 @@ enum class McpToolType {
     CallService,
     InspectAppUi,
     InvokeAppAction,
+    LumenHotReload,
+    CaptureScreenshot,
 };
 
 enum class WmCommand {
     None,
     GetOutputs,
     GetTree,
+    GetStatus,
     Focus,
     Swap,
     Workspace,
@@ -309,6 +338,7 @@ enum class CliOptionType {
     WmSocket,
     LaunchSocket,
     InspectDir,
+    CaptureSocket,
     ResourcesDir,
     AppId,
 };

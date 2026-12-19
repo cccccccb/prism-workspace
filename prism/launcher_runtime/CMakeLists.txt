@@ -13,6 +13,14 @@ add_executable(prism-invoker invoker.cpp)
 target_link_libraries(prism-invoker PRIVATE prism_launch_client)
 set_target_properties(prism-launcher prism-invoker PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 
-add_executable(prism-session-runtime session.cpp)
+add_executable(prism-session-runtime session.cpp session_manifest.cpp)
 target_include_directories(prism-session-runtime PRIVATE "${PROJECT_SOURCE_DIR}/prism/include")
+target_link_libraries(prism-session-runtime PRIVATE nlohmann_json::nlohmann_json)
 set_target_properties(prism-session-runtime PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+add_custom_command(TARGET prism-session-runtime POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/share/prism/session/services.d"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${PROJECT_SOURCE_DIR}/resources/sessions/services.d"
+        "${CMAKE_BINARY_DIR}/share/prism/session/services.d"
+    COMMENT "Syncing session service manifests to build tree"
+)

@@ -3,6 +3,7 @@
 #include "mcp_dto.hpp"
 #include "mcp_types.hpp"
 
+#include "prism/capture/capture_contract.hpp"
 #include "prism/svc/contracts.hpp"
 #include "prism/svc/transport.hpp"
 
@@ -26,6 +27,7 @@ struct McpConfig {
     std::string wm_socket;
     std::string launch_socket;
     std::filesystem::path inspect_dir;
+    std::filesystem::path capture_socket;
     std::filesystem::path resources_dir;
     std::string app_id{PRISM_MCP_DEFAULT_APP_ID};
     bool allow_system_write{false};
@@ -85,6 +87,14 @@ struct AppActionOutcome {
     bool ok{false};
     bool host_reachable{false};
     std::uint64_t before_revision{0};
+    lumen::HostInspectReplyDto snapshot;
+    std::string error;
+};
+
+struct HotReloadOutcome {
+    bool ok{false};
+    bool host_reachable{false};
+    std::uint64_t before_ir_generation{0};
     lumen::HostInspectReplyDto snapshot;
     std::string error;
 };
@@ -187,6 +197,11 @@ public:
     AppActionOutcome InvokeAppAction(std::optional<std::uint64_t> instance_id,
                                      std::string_view app_id, std::string_view action_name,
                                      const std::vector<lumen::HostActionArgDto> &args);
+    HotReloadOutcome HotReloadAppUi(std::optional<std::uint64_t> instance_id,
+                                    std::string_view app_id, std::string_view source,
+                                    std::string_view uri, std::string_view file_path);
+    std::vector<RunningAppSummaryDto> ListInspectableApps();
+    capture::CaptureReplyDto RequestCapture(const capture::CaptureRequestDto &request);
 
 private:
     std::optional<std::filesystem::path>

@@ -1,0 +1,19 @@
+{
+  "id": "wm",
+  "executable": "${bin_dir}/prism-wm",
+  "role": "critical",
+  "optional": false,
+  "channel": {
+    "name": "wm_launcher",
+    "endpoint": "a",
+    "target_fd": 3
+  },
+  "args": [
+    "--control-fd",
+    "3",
+    "--parent-pid",
+    "${parent_pid}",
+    "--scanout",
+    "${scanout}"
+  ]
+}

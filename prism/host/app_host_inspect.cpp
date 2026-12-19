@@ -17,7 +17,7 @@ namespace prism::sdk {
 
 namespace {
 
-constexpr std::size_t kMaxRequestBytes = 65536U;
+constexpr std::size_t kMaxRequestBytes = 256U * 1024U;
 constexpr std::size_t kMaxResponseBytes = 512U * 1024U;
 constexpr std::uint64_t kClientDeadlineNs = 200000000ULL; // 200 ms hard wall cap
 
@@ -421,6 +421,26 @@ std::string AppHostInspectServer::ExecuteRequestLine(std::string_view raw_line,
 
         business->DeliverTypedAction(*event);
         business->PumpServices();
+        reply = lumen::BuildHostInspectSnapshot(lumen.Session(), app_id_, instance_id_, pid);
+        break;
+    }
+    case lumen::HostInspectOp::HotReload: {
+        const bool has_source = !req.source.empty();
+        const bool has_file = !req.file_path.empty();
+        if (has_source == has_file) {
+            reply = MakeErrorReply(app_id_, instance_id_,
+                                   "Hot-reload requires exactly one of 'source' or 'file_path'");
+            break;
+        }
+
+        std::string diag;
+        const bool ok = has_source ? lumen.HotReloadSource(req.source, req.uri, &diag)
+                                   : lumen.HotReloadFile(req.file_path, &diag);
+        if (!ok) {
+            reply = MakeErrorReply(app_id_, instance_id_, std::move(diag));
+            break;
+        }
+
         reply = lumen::BuildHostInspectSnapshot(lumen.Session(), app_id_, instance_id_, pid);
         break;
     }

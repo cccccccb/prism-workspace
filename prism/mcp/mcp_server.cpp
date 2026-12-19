@@ -73,10 +73,16 @@ nlohmann::json McpServer::HandleToolsCall(const nlohmann::json &params)
                                          ? params[PRISM_MCP_RPC_KEY_ARGUMENTS]
                                          : nlohmann::json::object();
 
-    const McpToolResult outcome = executor_.Execute(name, arguments);
-    const McpToolCallReplyDto reply{
-        {McpTextContentDto{PRISM_MCP_CONTENT_TYPE_TEXT, nlohmann::json(outcome).dump(2)}},
-        !outcome.ok};
+    McpToolResult outcome = executor_.Execute(name, arguments);
+    McpToolCallReplyDto reply;
+    reply.isError = !outcome.ok;
+    reply.content.push_back(nlohmann::json(
+        McpTextContentDto{PRISM_MCP_CONTENT_TYPE_TEXT, nlohmann::json(outcome).dump(2)}));
+    if (outcome.ok && outcome.image_attachment && !outcome.image_attachment->data_base64.empty()) {
+        reply.content.push_back(nlohmann::json(McpImageContentDto{
+            PRISM_MCP_CONTENT_TYPE_IMAGE, std::move(outcome.image_attachment->data_base64),
+            std::move(outcome.image_attachment->mime_type)}));
+    }
     return nlohmann::json(reply);
 }
 

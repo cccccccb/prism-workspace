@@ -15,6 +15,8 @@ namespace prism::sdk {
 
 namespace {
 
+constexpr std::size_t kMaxHotReloadSourceBytes = 256U * 1024U;
+
 static bool ParsePrefixedId(std::string_view text, std::string_view prefix,
                             std::uint32_t &out_id) noexcept
 {
@@ -207,6 +209,88 @@ bool AppHostLumenController::HandleControlValue(const runtime::ControlEdit &edit
     }
 
     return true;
+}
+
+bool AppHostLumenController::HotReloadSource(std::string_view source, std::string_view uri,
+                                             std::string *diagnostic)
+{
+    if (source.empty()) {
+        if (diagnostic) {
+            *diagnostic = "Hot-reload source must not be empty";
+        }
+        return false;
+    }
+
+    if (source.size() > kMaxHotReloadSourceBytes) {
+        if (diagnostic) {
+            *diagnostic = "Hot-reload source exceeds 256 KiB safety limit";
+        }
+        return false;
+    }
+
+    const std::string_view effective_uri = uri.empty() ? std::string_view("<hot-reload>") : uri;
+    try {
+        const auto result = session_.HotReloadSource(source, effective_uri);
+        if (!result.ok) {
+            if (diagnostic) {
+                *diagnostic = result.diagnostic;
+            }
+            return false;
+        }
+
+        dirty_ = true;
+        return true;
+    } catch (const std::exception &error) {
+        if (diagnostic) {
+            *diagnostic = error.what();
+        }
+        return false;
+    }
+}
+
+bool AppHostLumenController::HotReloadFile(const std::filesystem::path &path,
+                                           std::string *diagnostic)
+{
+    if (path.empty()) {
+        if (diagnostic) {
+            *diagnostic = "Hot-reload file_path must not be empty";
+        }
+        return false;
+    }
+
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(path, ec) || ec) {
+        if (diagnostic) {
+            *diagnostic = "Hot-reload file_path is not a regular file: " + path.string();
+        }
+        return false;
+    }
+
+    const auto size = std::filesystem::file_size(path, ec);
+    if (ec || size == 0 || size > kMaxHotReloadSourceBytes) {
+        if (diagnostic) {
+            *diagnostic = "Hot-reload file size is empty or exceeds 256 KiB safety limit";
+        }
+        return false;
+    }
+
+    try {
+        const auto result = session_.HotReloadFile(path);
+        if (!result.ok) {
+            if (diagnostic) {
+                *diagnostic = result.diagnostic;
+            }
+            return false;
+        }
+
+        dirty_ = true;
+        return true;
+    } catch (const std::exception &error) {
+        if (diagnostic) {
+            *diagnostic = error.what();
+        }
+        return false;
+    }
 }
 
 } // namespace prism::sdk
