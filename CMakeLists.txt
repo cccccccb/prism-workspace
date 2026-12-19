@@ -60,6 +60,7 @@ endif()
 add_subdirectory(prism/runtime)
 add_subdirectory(prism/lumen)
 add_subdirectory(prism/svc)
+add_subdirectory(prism/mcp)
 if(PRISM_BUILD_COMPOSITOR)
     add_subdirectory(prism/render_skia)
     add_subdirectory(prism)
@@ -99,7 +100,7 @@ endif()
 include(GNUInstallDirs)
 
 # Install platform binaries
-set(PRISM_INSTALL_BINS prismc prismd)
+set(PRISM_INSTALL_BINS prismc prismd prism-mcp)
 if(PRISM_BUILD_COMPOSITOR)
     list(APPEND PRISM_INSTALL_BINS
         prism-wm

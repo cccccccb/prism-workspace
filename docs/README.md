@@ -42,6 +42,7 @@ Skill 与参考资料只有一份正文，统一在仓库维护。人和 AI 使�
 | 客户端 SDK 与 Scene | [CLIENT_APP_SDK](CLIENT_APP_SDK.md)、[CLIENT_SCENE_RUNTIME](CLIENT_SCENE_RUNTIME.md) |
 | Lumen 语言与渲染反哺 Typed IR（Stage 2.1–2.3 已落地） | [Lumen 语言/包/解耦契约](LUMEN_LANGUAGE_SPEC.md)、[Typed UI IR (.pir) 契约](LUMEN_IR_CONTRACT.md) |
 | 后端服务框架与 SDK（Stage 2.3.5 定稿，含 Stage 2.5 网络/音视频与 Stage 3 预留） | [后端服务框架与 SDK 规范](BACKEND_SDK_AND_SERVICE_SPEC.md)（`prism_svc`、`prismd`、SQLite WAL、`prism.broker`、零拷贝 `VideoSurface` 与 `prism_backend_sdk`） |
+| MCP 协议接入与 AI 协作（`prism-mcp` v1a） | [Prism MCP 规范](PRISM_MCP_SPEC.md)（独立 C++20 stdio JSON-RPC 2.0 Server、自引导 Resources/Prompts、14 个确定性 Tools 与 Broker 鉴权） |
 | DSL 与绘制契约 | [DSL_REWRITE_PLAN](DSL_REWRITE_PLAN.md)、[DISPLAY_LIST_CONTRACT](DISPLAY_LIST_CONTRACT.md) |
 | 通用绘制内容复用（B1/B2与严格B3完成，Pi36/36、Notepad两模式各4/4；真实负载0hit） | [RETAINED_PAINT_DESIGN](RETAINED_PAINT_DESIGN.md)（内容/呈现分离、原生GPU隔离保留、预算/退役、独立成本与透视RasterPolicy边界） |
 | 首版窗口级投影（W1–W3完成，Pi42/42、Notepad4/4、Provider14/14；实体视觉/帧成本待W4） | [WM_SURFACE_PRESENTATION](WM_SURFACE_PRESENTATION.md)（同 Host 独立 dialog surface、标准父子/模态关系、WM 最新纹理投影及 W1–W4 顺序） |

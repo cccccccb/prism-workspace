@@ -1,0 +1,30 @@
+# Prism MCP Quickstart Guide
+
+## What is Project Prism?
+Project Prism is a lightweight C++20 Wayland desktop (wlroots-0.18 + Skia Ganesh GLES) built around:
+- **prism-wm**: Tiling Wayland compositor with 4 layers (Desktop, TopBar, Dock, AppGroup) and IPC control.
+- **prism-launcher**: Prewarmed app host pool and lifecycle controller (manages app launch & themes).
+- **prismd**: Out-of-process OS service daemon over UDS with Broker capability enforcement and SQLite WAL storage.
+- **Lumen (.prism -> .pir)**: Declarative UI language compiled by `prismc` into zero-parse Typed UI IR.
+
+## Recommended First 3 Commands
+1. `prism_get_overview()` -> Full snapshot of displays, windows, theme, apps, and `prismd` status.
+2. `prism_list_services()` -> Live catalog of all backend services, method IDs, JSON schemas, and risk levels.
+3. `prism_launch_app(app_id="prism_notepad")` -> Launch an app and verify `FirstPresented`.
+
+## Core Tool Map
+- **Observe**: `prism_get_overview`, `prism_get_window_tree`, `prism_list_services`, `prism_system_info`, `prism_read_guide`
+- **Desktop**: `prism_launch_app`, `prism_window_control` (focus/swap/workspace/layout/fold/fullscreen/theme/color_scheme)
+- **Settings (SQLite WAL)**: `prism_settings_get`, `prism_settings_set`
+- **Sandboxed Files**: `prism_fs_list`, `prism_fs_read`, `prism_fs_write`
+- **Lumen UI Compiler**: `prism_lumen_validate`
+- **Generic Bus**: `prism_call_service` (invoke any `prismd` service/method from `prism_list_services`)
+
+## Result Contract
+Every tool returns:
+- `ok`: boolean success flag
+- `verified`: whether post-state was read back / confirmed
+- `summary`: concise human-readable outcome
+- `result`: typed structured data
+- `next_suggested_tools`: recommended follow-up calls
+- `error`: `{ code, message, recoverable, fix_hint }` when `ok == false`
