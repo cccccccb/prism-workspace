@@ -1,0 +1,191 @@
+{
+  "id": "prismd",
+  "transport": "plugin",
+  "library": "prism_mcp_prismd.so",
+  "supports_overview": true,
+  "overview_order": 20,
+  "resources": [
+    {
+      "uri": "prism://services/catalog",
+      "name": "Live prismd Service Catalog",
+      "description": "Dynamic broker catalog of all registered OS services and DTO schemas.",
+      "mimeType": "application/json",
+      "tool": "prism_list_services",
+      "tool_arguments": {
+        "include_methods": true
+      }
+    }
+  ],
+  "prompts": [
+    {
+      "name": "configure_system",
+      "description": "Inspect capabilities, update a Prism setting, and verify readback.",
+      "file": "prompts/configure_system.md",
+      "arguments": [
+        {
+          "name": "setting_goal",
+          "description": "Configuration change to perform and verify",
+          "required": true,
+          "default_value": "inspect and update setting"
+        }
+      ]
+    }
+  ],
+  "tools": [
+    {
+      "name": "prism_list_services",
+      "description": "Query prismd Broker for all registered OS services, method IDs, JSON DTO schemas, capabilities, and risk levels.",
+      "summary_template": "Retrieved {{service_count}} registered prismd services.",
+      "next_suggested_tools": [
+        "prism_call_service(service_id=..., method_id=..., payload={...}) to call any discovered method"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "include_methods": {
+            "type": "boolean",
+            "description": "Include full method DTO schemas (default: true)."
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "prism_system_info",
+      "description": "Query prism.system for host hardware info (CPU cores, RAM, uptime) and live telemetry.",
+      "summary_template": "Retrieved host system hardware info and live telemetry.",
+      "next_suggested_tools": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    },
+    {
+      "name": "prism_settings_get",
+      "description": "Read a key from prism.settings (SQLite WAL).",
+      "summary_template": "Setting '{{key}}' lookup complete (found={{found}}).",
+      "next_suggested_tools": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "Setting key to read."
+          }
+        },
+        "required": ["key"]
+      }
+    },
+    {
+      "name": "prism_settings_set",
+      "description": "Persist a JSON-encoded value in prism.settings and verify readback. Default writable domain is app.<agent_id>.*; system.* requires --allow-system-write.",
+      "summary_template": "Persisted setting '{{key}}' in SQLite WAL.",
+      "next_suggested_tools": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "Setting key to write."
+          },
+          "value_json": {
+            "type": "string",
+            "description": "JSON-encoded value string (e.g. '16' or '\"dark\"')."
+          }
+        },
+        "required": ["key", "value_json"]
+      }
+    },
+    {
+      "name": "prism_fs_list",
+      "description": "List entries inside the agent's sandboxed directory via prism.fs.",
+      "summary_template": "Listed sandbox directory '{{path}}'.",
+      "next_suggested_tools": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Relative directory path inside sandbox (default '.')."
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "prism_fs_read",
+      "description": "Read a UTF-8 text file inside the agent's sandbox via prism.fs.",
+      "summary_template": "Read sandbox file '{{path}}'.",
+      "next_suggested_tools": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Relative sandbox file path."
+          }
+        },
+        "required": ["path"]
+      }
+    },
+    {
+      "name": "prism_fs_write",
+      "description": "Atomically write UTF-8 text inside the agent's sandbox via prism.fs (path traversal is blocked).",
+      "summary_template": "Atomically wrote {{bytes_written}} bytes to '{{path}}'.",
+      "next_suggested_tools": [
+        "prism_fs_read(path=\"{{path}}\") to verify content"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Relative sandbox file path."
+          },
+          "content": {
+            "type": "string",
+            "description": "UTF-8 text to write."
+          }
+        },
+        "required": ["path", "content"]
+      }
+    },
+    {
+      "name": "prism_call_service",
+      "description": "Generic escape hatch to invoke any prismd service/method discovered via prism_list_services().",
+      "summary_template": "Service call ({{service_id}}:{{method_id}}) succeeded.",
+      "next_suggested_tools": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "service_id": {
+            "type": "integer",
+            "description": "Numeric ServiceId from prism_list_services()."
+          },
+          "method_id": {
+            "type": "integer",
+            "description": "Numeric MethodId from prism_list_services()."
+          },
+          "payload": {
+            "type": "object",
+            "description": "Typed JSON DTO payload matching input_schema."
+          }
+        },
+        "required": ["service_id", "method_id"]
+      }
+    }
+  ],
+  "errors": {
+    "permission_denied": {
+      "message_template": "Permission denied: {{detail}}",
+      "fix_hint_template": "Sandboxed settings use 'app.{{agent_app_id}}.*'; system.* writes require launching prism-mcp with --allow-system-write. Sandboxed FS forbids '..' traversal.",
+      "recoverable": true
+    },
+    "unavailable": {
+      "message_template": "Service unavailable: {{detail}}",
+      "fix_hint_template": "Ensure prismd is running and PRISM_SVC_SOCKET / XDG_RUNTIME_DIR points to prismd.sock.",
+      "recoverable": true
+    }
+  }
+}

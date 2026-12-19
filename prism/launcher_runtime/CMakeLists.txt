@@ -24,3 +24,12 @@ add_custom_command(TARGET prism-session-runtime POST_BUILD
         "${CMAKE_BINARY_DIR}/share/prism/session/services.d"
     COMMENT "Syncing session service manifests to build tree"
 )
+
+if(COMMAND prism_add_mcp_provider)
+    prism_add_mcp_provider(
+        ID wm
+        MANIFEST_DIR "${CMAKE_CURRENT_LIST_DIR}/mcp"
+        SOURCES mcp_provider.cpp
+        LINK_LIBRARIES prism_launch_client
+    )
+endif()

@@ -32,14 +32,13 @@
 
 ```mermaid
 flowchart LR
-    AI["外部 AI 客户端 / Stage 3 System AI"] <-->|"MCP JSON-RPC 2.0 (stdio)"| MCP["prism-mcp (独立 C++20 桥接进程)"]
+    AI["外部 AI 客户端 / Stage 3 System AI"] <-->|"MCP JSON-RPC 2.0 (stdio)"| MCP["prism-mcp (纯动态路由网关 / 零业务硬编码)"]
 
-    MCP <-->|"UDS 32B 二进制帧 + Broker 鉴权"| Prismd["prismd (settings / fs / system / apps / broker)"]
-    MCP <-->|"AF_UNIX IPC (PRISMSOCK)"| WM["prism-wm (输出 / 窗口树 / 焦点 / 布局)"]
-    MCP <-->|"LaunchClient UDS"| Launcher["prism-launcher (应用启动 / 主题切换)"]
-    MCP <-->|"受控本地 UDS (prism/inspect)"| Host["prism-app-host (语义树快照 / TypedAction / 热重载)"]
-    MCP <-->|"本地 UDS (prism/capture.sock)"| Capture["prism-captured (单点 Wayland 抓帧合并 + 并行编码落盘池)"]
-    MCP -->|"进程内静态编译"| Prismc["prism_lumen (Lumen 语法/类型/IR 校验)"]
+    MCP <-->|"UDS 原生 Provider (transport: uds)"| Capture["prism-captured (单点 Wayland 截帧合并 + 并行编码落盘)"]
+    MCP <-->|"dlopen 执行插件 (prism_mcp_prismd.so)"| Prismd["prismd (settings / fs / system / apps / broker)"]
+    MCP <-->|"dlopen 执行插件 (prism_mcp_wm.so)"| WM["prism-wm & prism-launcher (窗口树 / 布局 / 启动 / 主题)"]
+    MCP <-->|"dlopen 执行插件 (prism_mcp_app_host.so)"| Host["prism-app-host (语义树快照 / TypedAction / 热重载)"]
+    MCP <-->|"dlopen 执行插件 (prism_mcp_lumen.so)"| Prismc["prism_lumen (Lumen 语法/类型/IR 静态校验)"]
 ```
 
 ---
@@ -136,19 +135,24 @@ flowchart LR
 
 ## 5. 快速接入配置
 
-### CLI 参数与外部文档目录（零重编译热更新）
-所有引导手册、Prompt 模板、工具元数据（描述/schema/总结模板/下一步建议）与错误修复提示均独立存放在 `resources/mcp/`（安装至 `share/prism/mcp/`）：
-- `instructions.md`、`guides/*.md`、`prompts/*.md`、`catalog.json`
-- 更新任意文档、模板或提示文案无需重新编译 C++。
+### CLI 参数与动态 Provider 目录（零硬编码 / 免重编译热更新）
+`prism-mcp` 本体是**零业务依赖的纯协议网关**，启动时自动加载：
+- 网关基础配置：`share/prism/mcp/gateway.json`、`instructions.md`、`guides/{quickstart,recipes}.md`
+- 后端动态 Provider 包：`share/prism/mcp/providers/<domain>/manifest.json`（前端声明 + 指南/Prompt）以及对应执行面：
+  - `transport: "uds"`（如 `capture`）：由独立守护进程直接响应 `mcp_invoke` / `mcp_overview`，零 `.so` 胶水；
+  - `transport: "plugin"`（如 `prismd`、`wm`、`app_host`、`lumen`）：同目录附带由后端模块编译的 `prism_mcp_<domain>.so`（稳定 C ABI `prism_mcp_provider_entry`）。
+- 更新任意文案、schema、指南或新增独立后端 Provider 无需修改或重编 `prism-mcp`。
 
 ```bash
 prism-mcp \
+  [--resources-dir /usr/share/prism/mcp] \
+  [--providers-dir /usr/share/prism/mcp/providers] \
+  [--config key=value] \
   [--svc-socket /run/user/1000/prismd.sock] \
   [--wm-socket /run/user/1000/prism-ipc.sock] \
   [--launch-socket /run/user/1000/prism/launcher.sock] \
   [--inspect-dir /run/user/1000/prism/inspect] \
   [--capture-socket /run/user/1000/prism/capture.sock] \
-  [--resources-dir /usr/share/prism/mcp] \
   [--app-id prism.mcp.agent] \
   [--allow-system-write]
 ```

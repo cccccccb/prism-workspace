@@ -4,22 +4,19 @@
 
 ---
 
-## 清单 A：在 `prism-mcp` 新增一个工具（Tool）
+## 清单 A：新增或扩展一个 MCP 能力 / 后端 Provider（无需修改 `prism-mcp` 本体）
 
-按顺序改动以下 6 处，缺一不可：
+`prism-mcp` 是纯协议网关（仅依赖 `nlohmann_json` 与 `dlopen`，严禁在 `prism/mcp/` 中硬编码业务工具或链接业务库）。扩展 MCP 能力一律在**对应后端模块目录**下以“前端声明 + 后端执行”方式完成：
 
-1. **集中常量与枚举**：
-   - [prism/mcp/mcp_types.hpp](../../../../prism/mcp/mcp_types.hpp)：添加 `PRISM_MCP_TOOL_<NAME>` 宏、需要的 `PRISM_MCP_ARG_*` / `PRISM_MCP_VAR_*` 宏，并在 `enum class McpToolType` 新增枚举值。
-   - [prism/mcp/mcp_types.cpp](../../../../prism/mcp/mcp_types.cpp)：在 `kToolTypeTable` 注册 `{McpToolType::<Name>, PRISM_MCP_TOOL_<NAME>}`。
-2. **强类型返回载荷 DTO**：
-   - [prism/mcp/mcp_dto.hpp](../../../../prism/mcp/mcp_dto.hpp)：定义新工具的 `<Name>ResultDto` 并添加 `NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(...)`（禁止在 handler 中手写内联 JSON 对象）。
-3. **桥接能力（如需新增底层调用）**：
-   - [prism/mcp/mcp_protocol.hpp](../../../../prism/mcp/mcp_protocol.hpp)、[prism/mcp/prism_bridge.cpp](../../../../prism/mcp/prism_bridge.cpp)、应用自省/热重载桥接 [prism/mcp/prism_bridge_inspect.cpp](../../../../prism/mcp/prism_bridge_inspect.cpp) 及单点截屏服务客户端 [prism/mcp/prism_bridge_capture.cpp](../../../../prism/mcp/prism_bridge_capture.cpp)：`prism-mcp` 严禁直接链接 Wayland/图像库，所有截屏经本地 UDS 委托给独立 `prism-captured` 服务（`prism/capture/`）；所有桥接通道均必须使用非阻塞 `poll()` + 全局截止时间与包大小上限。
-4. **工具实现与枚举分发**：
-   - [prism/mcp/mcp_tools.cpp](../../../../prism/mcp/mcp_tools.cpp) 与 [prism/mcp/mcp_tools_app.cpp](../../../../prism/mcp/mcp_tools_app.cpp)：实现 handler，用 `errors_.Build(McpToolType::..., ...)` / `formatter_.Ok(McpToolType::..., ...)` 构造结果，并在 `ToolHandlers::Dispatch` 的 `kTable` 登记；如果引入子操作 `op`，必须在 `mcp_types.hpp/.cpp` 建独立 `enum class` + 解析表，严禁内联 `== "..."`。
-5. **外部数据驱动清单（免重编配置）**：
-   - [resources/mcp/catalog.json](../../../../resources/mcp/catalog.json)：在 `tools` 数组新增该工具的 `name`、`description`、`summary_template`、`next_suggested_tools`、`inputSchema`（如新增错误码，同步在 `errors` 添加模板）。
-6. **文档与 Skill 同步**：
+1. **选择执行模式**：
+   - **独立常驻守护进程（推荐 `transport: "uds"`，零 `.so`）**：参考 [prism/capture/](../../../../prism/capture/)，在守护进程 UDS 服务端响应 `mcp_invoke`（及可选 `mcp_overview`），输入/输出使用 [provider_dto.hpp](../../../../prism/include/prism/mcp/provider_dto.hpp) 的 `ProviderInvokeRequestDto` / `ProviderInvokeReplyDto`；若需随会话自动拉起，同步在 [resources/sessions/services.d/](../../../../resources/sessions/services.d/) 新增 `<NN>-<id>.json`。
+   - **本地执行插件（`transport: "plugin"`，`.so`）**：参考 [prism/svc/mcp_provider.cpp](../../../../prism/svc/mcp_provider.cpp) / [prism/lumen/mcp_provider.cpp](../../../../prism/lumen/mcp_provider.cpp)，实现 [provider_abi.h](../../../../prism/include/prism/mcp/provider_abi.h) 的稳定 C ABI `prism_mcp_provider_entry()`（隐藏内部符号，所有 JSON 响应通过 `WriteJsonToBuffer` / `FreeStringBuffer` 传递）。
+2. **编写前端声明插件（免编译热更新）**：
+   - 在 `<backend>/mcp/manifest.json` 声明 `id`、`transport`、`tools`（`name` / `description` / `summary_template` / `next_suggested_tools` / `inputSchema`）、以及可选的 `resources`（静态 `file` 或动态 `tool` 绑定）、`prompts`、`errors` 错误模板与 `supports_overview`。
+   - 如附带指南或 Prompt，放在同目录 `<backend>/mcp/guides/*.md` 与 `<backend>/mcp/prompts/*.md`。
+3. **注册 CMake 构建与安装规则**：
+   - 在 `<backend>/CMakeLists.txt` 调用 `prism_add_mcp_provider(ID <domain> MANIFEST_DIR "${CMAKE_CURRENT_LIST_DIR}/mcp" ...)`（参见 [PrismMcpProvider.cmake](../../../../cmake/PrismMcpProvider.cmake)），自动同步到构建目录和安装目录的 `share/prism/mcp/providers/<domain>/`。
+4. **文档与 Skill 同步**：
    - [docs/PRISM_MCP_SPEC.md](../../../PRISM_MCP_SPEC.md)
    - [docs/skills/prism-desktop-operator/references/tools-and-parameters.md](../../prism-desktop-operator/references/tools-and-parameters.md)
 

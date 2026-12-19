@@ -27,3 +27,12 @@ if(TARGET prism_client_app)
     target_link_libraries(prism-app-host PRIVATE prism_app_host_runtime)
     install(TARGETS prism-app-host DESTINATION bin)
 endif()
+
+if(COMMAND prism_add_mcp_provider)
+    prism_add_mcp_provider(
+        ID app_host
+        MANIFEST_DIR "${CMAKE_CURRENT_LIST_DIR}/mcp"
+        SOURCES mcp_provider.cpp
+        LINK_LIBRARIES prism_lumen_runtime
+    )
+endif()

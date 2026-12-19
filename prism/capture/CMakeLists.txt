@@ -46,6 +46,7 @@ if(PRISM_BUILD_COMPOSITOR)
     target_link_libraries(prism-captured
         PRIVATE
             prism_capture_contract
+            prism_mcp_provider_sdk
             Threads::Threads
             PkgConfig::PRISM_CAPTURE_WAYLAND_CLIENT
             PkgConfig::PRISM_CAPTURE_PNG
@@ -59,4 +60,11 @@ if(PRISM_BUILD_COMPOSITOR)
     endif()
     target_compile_features(prism-captured PRIVATE cxx_std_20)
     set_target_properties(prism-captured PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+endif()
+
+if(COMMAND prism_add_mcp_provider)
+    prism_add_mcp_provider(
+        ID capture
+        MANIFEST_DIR "${CMAKE_CURRENT_LIST_DIR}/mcp"
+    )
 endif()

@@ -17,6 +17,8 @@
 
 #define PRISM_CAPTURE_OP_CAPTURE "capture"
 #define PRISM_CAPTURE_OP_STATUS "status"
+#define PRISM_CAPTURE_OP_MCP_INVOKE "mcp_invoke"
+#define PRISM_CAPTURE_OP_MCP_OVERVIEW "mcp_overview"
 
 #define PRISM_CAPTURE_DELIVERY_FILE "file"
 #define PRISM_CAPTURE_DELIVERY_INLINE "inline"
@@ -37,6 +39,8 @@ namespace prism::capture {
 enum class CaptureOp : std::uint8_t {
     Capture,
     Status,
+    McpInvoke,
+    McpOverview,
 };
 
 enum class CaptureDelivery : std::uint8_t {

@@ -13,9 +13,11 @@ struct OpEntry {
     std::string_view name;
 };
 
-constexpr std::array<OpEntry, 2> kOpTable = {{
+constexpr std::array<OpEntry, 4> kOpTable = {{
     {CaptureOp::Capture, PRISM_CAPTURE_OP_CAPTURE},
     {CaptureOp::Status, PRISM_CAPTURE_OP_STATUS},
+    {CaptureOp::McpInvoke, PRISM_CAPTURE_OP_MCP_INVOKE},
+    {CaptureOp::McpOverview, PRISM_CAPTURE_OP_MCP_OVERVIEW},
 }};
 
 struct DeliveryEntry {

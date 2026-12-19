@@ -30,7 +30,7 @@ description: Modify or review Project Prism core engine modules (prism-wm, prism
 | :--- | :--- |
 | 在业务逻辑里内联比较字符串：`if (op == "set_theme")`、`if (arg == "--help")` | 所有协议/命令/参数/op 字符串集中定义在独立 `*_types.hpp`/`.cpp`，边界**一次解析为 `enum class`**，业务层一律 `switch` 或查枚举表 |
 | 内联拼装 JSON 字面量、字符串拼接 JSON，或用 `find`/`substr` 抠 JSON 字段 | 全部通过强类型 C++ DTO + `NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT` 在边界序列化/反序列化 |
-| 把指南文案、Prompt 文本、工具描述、错误提示语写死在 C++ 字符串常量里 | 外置到 `resources/` 的 `.md` / `catalog.json`，运行时读取并支持免重编热更新 |
+| 把指南文案、Prompt 文本、工具描述、错误提示语写死在 C++ 字符串常量里 | 外置到 `resources/mcp/gateway.json` 与各后端 `mcp/manifest.json` / `.md`，运行时动态加载并支持免重编热更新 |
 | 在异步回调、事件监听或对象成员里存留 lambda（哪怕无捕获） | 仅允许 ≤ 10 行的局部同步算法 lambda；长期/异步回调一律用**具名结构体、具名静态函数或 `std::bind_front`** |
 | 使用 `goto` 或引入任何 Qt 头文件/宏/容器 | 严禁 `goto` 与 Qt；清理统一用 RAII 与提前返回 |
 | 单个生产 C/C++ 文件超过 **800 物理行**（含注释与空行） | 按职责拆分为多个编译单元并加入 `CMakeLists.txt`，禁止靠删空行/压格式凑数 |

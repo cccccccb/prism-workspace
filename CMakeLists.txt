@@ -8,6 +8,7 @@ project(prism_workspace
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 # Compile flags
@@ -49,6 +50,8 @@ if(PRISM_BUILD_COMPOSITOR)
 endif()
 
 # 1. Core Framework Subdirectory
+include(cmake/PrismMcpProvider.cmake)
+add_subdirectory(prism/mcp)
 add_subdirectory(prism/contracts)
 add_subdirectory(prism/animation)
 add_subdirectory(prism/theme)
@@ -61,7 +64,6 @@ add_subdirectory(prism/runtime)
 add_subdirectory(prism/lumen)
 add_subdirectory(prism/svc)
 add_subdirectory(prism/capture)
-add_subdirectory(prism/mcp)
 if(PRISM_BUILD_COMPOSITOR)
     add_subdirectory(prism/render_skia)
     add_subdirectory(prism)

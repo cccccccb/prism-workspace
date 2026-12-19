@@ -1,0 +1,70 @@
+{
+  "id": "lumen",
+  "transport": "plugin",
+  "library": "prism_mcp_lumen.so",
+  "supports_overview": false,
+  "resources": [
+    {
+      "uri": "prism://guide/lumen-dsl",
+      "topic": "lumen-dsl",
+      "name": "Lumen (.prism) Language Reference",
+      "description": "Concise Lumen DSL grammar, controls, presets, and compiler rules.",
+      "mimeType": "text/markdown",
+      "file": "guides/lumen-dsl.md"
+    }
+  ],
+  "prompts": [
+    {
+      "name": "author_lumen_ui",
+      "description": "Author and statically validate a Lumen (.prism) UI.",
+      "file": "prompts/author_lumen_ui.md",
+      "arguments": [
+        {
+          "name": "app_name",
+          "description": "Name of the Lumen app",
+          "required": true,
+          "default_value": "SampleApp"
+        },
+        {
+          "name": "requirement",
+          "description": "UI layout and interaction requirements",
+          "required": true,
+          "default_value": "simple status card"
+        }
+      ]
+    }
+  ],
+  "tools": [
+    {
+      "name": "prism_lumen_validate",
+      "description": "Statically compile and validate Lumen (.prism) UI source or file via prismc, returning IR/chunk metrics or exact line/column diagnostics.",
+      "summary_template": "Lumen UI compiled cleanly to Typed UI IR (.pir).",
+      "next_suggested_tools": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "description": "Inline .prism source code to validate."
+          },
+          "file_path": {
+            "type": "string",
+            "description": "Filesystem path to a .prism entry file to validate."
+          },
+          "uri": {
+            "type": "string",
+            "description": "Optional virtual URI label for inline source diagnostics."
+          }
+        },
+        "required": []
+      }
+    }
+  ],
+  "errors": {
+    "compile_error": {
+      "message_template": "{{detail}}",
+      "fix_hint_template": "Fix the syntax or type error at line {{line}}, column {{column}}. Call prism_read_guide(topic=\"lumen-dsl\") for syntax rules.",
+      "recoverable": true
+    }
+  }
+}

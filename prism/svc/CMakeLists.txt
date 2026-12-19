@@ -49,3 +49,12 @@ target_link_libraries(prismd PRIVATE
 set_target_properties(prismd PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
 )
+
+if(COMMAND prism_add_mcp_provider)
+    prism_add_mcp_provider(
+        ID prismd
+        MANIFEST_DIR "${CMAKE_CURRENT_LIST_DIR}/mcp"
+        SOURCES mcp_provider.cpp
+        LINK_LIBRARIES prism_svc
+    )
+endif()

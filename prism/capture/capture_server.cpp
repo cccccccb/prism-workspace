@@ -1,5 +1,7 @@
 #include "capture_server_p.hpp"
 
+#include "prism/mcp/provider_dto.hpp"
+
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
@@ -19,6 +21,83 @@ constexpr std::size_t kMaxRequestBytes = 16U * 1024U;
 constexpr std::size_t kMaxResponseBytes = 10U * 1024U * 1024U;
 constexpr std::uint64_t kClientDeadlineNs = 3500000000ULL; // 3.5s hard wall cap
 constexpr std::uint32_t kDefaultInlineMaxWidth = 1280U;
+constexpr std::string_view kToolCaptureScreenshot = "prism_capture_screenshot";
+constexpr std::string_view kErrInvalidArgument = "invalid_argument";
+constexpr std::string_view kErrScreenshotFailed = "screenshot_failed";
+constexpr std::string_view kErrUnknownTool = "unknown_tool";
+
+struct McpScreenshotResultDto {
+    std::string output_name;
+    std::string delivery;
+    std::string format;
+    std::string file_path;
+    std::uint32_t width{0};
+    std::uint32_t height{0};
+    std::uint32_t native_width{0};
+    std::uint32_t native_height{0};
+    std::size_t encoded_bytes{0};
+    std::uint64_t capture_ms{0};
+    std::uint64_t encode_ms{0};
+    std::uint64_t total_ms{0};
+    bool coalesced{false};
+    bool jpeg_available{false};
+    std::string mime_type;
+    bool image_included{false};
+};
+
+struct McpCaptureOverviewDto {
+    bool connected{true};
+    bool jpeg_available{false};
+    std::size_t active_workers{0};
+    std::size_t retained_limit{0};
+    std::uint64_t total_captures{0};
+    std::uint64_t coalesced_hits{0};
+    std::string default_file_format;
+};
+
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(McpScreenshotResultDto, output_name, delivery, format, file_path,
+                                   width, height, native_width, native_height, encoded_bytes,
+                                   capture_ms, encode_ms, total_ms, coalesced, jpeg_available,
+                                   mime_type, image_included)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(McpCaptureOverviewDto, connected, jpeg_available, active_workers,
+                                   retained_limit, total_captures, coalesced_hits,
+                                   default_file_format)
+
+static mcp::ProviderInvokeReplyDto BuildMcpCaptureReply(const CaptureReplyDto &shot)
+{
+    if (!shot.ok) {
+        return mcp::MakeProviderError(std::string(kErrScreenshotFailed), shot.error);
+    }
+
+    const bool attached = (shot.delivery == PRISM_CAPTURE_DELIVERY_INLINE ||
+                           shot.delivery == PRISM_CAPTURE_DELIVERY_BOTH) &&
+                          !shot.data_base64.empty();
+    const McpScreenshotResultDto dto{
+        shot.output_name,   shot.delivery,       shot.format,       shot.file_path,
+        shot.width,         shot.height,         shot.native_width, shot.native_height,
+        shot.encoded_bytes, shot.capture_ms,     shot.encode_ms,    shot.total_ms,
+        shot.coalesced,     shot.jpeg_available, shot.mime_type,    attached,
+    };
+
+    mcp::TemplateVars vars = {
+        {"output_name", dto.output_name},
+        {"delivery", dto.delivery},
+        {"format", dto.format},
+        {"file_path", dto.file_path},
+        {"width", std::to_string(dto.width)},
+        {"height", std::to_string(dto.height)},
+        {"png_bytes", std::to_string(dto.encoded_bytes)},
+        {"capture_ms", std::to_string(dto.total_ms)},
+    };
+
+    mcp::ProviderInvokeReplyDto reply =
+        mcp::MakeProviderOk(nlohmann::json(dto), true, std::move(vars));
+    if (attached) {
+        reply.attachments.push_back(
+            {std::string(mcp::kAttachmentTypeImage), dto.mime_type, shot.data_base64});
+    }
+    return reply;
+}
 
 static std::uint64_t MonotonicNs() noexcept
 {
@@ -47,12 +126,18 @@ static CaptureReplyDto MakeErrorReply(std::string message)
     return reply;
 }
 
-static std::string SerializeReplyBounded(const CaptureReplyDto &reply)
+static std::string SerializeJsonBounded(const nlohmann::json &payload, bool mcp_mode)
 {
-    std::string encoded = nlohmann::json(reply).dump();
+    std::string encoded = payload.dump();
     if (encoded.size() + 1U > kMaxResponseBytes) {
-        const auto fallback = MakeErrorReply("Capture reply exceeded 10 MiB wire safety cap");
-        encoded = nlohmann::json(fallback).dump();
+        if (mcp_mode) {
+            const auto fallback = mcp::MakeProviderError(
+                std::string(kErrScreenshotFailed), "Capture reply exceeded 10 MiB wire safety cap");
+            encoded = nlohmann::json(fallback).dump();
+        } else {
+            const auto fallback = MakeErrorReply("Capture reply exceeded 10 MiB wire safety cap");
+            encoded = nlohmann::json(fallback).dump();
+        }
     }
 
     encoded.push_back('\n');
@@ -226,6 +311,7 @@ void CaptureServer::AcceptPending(std::uint64_t now_ns)
         slot->fd = client_fd;
         slot->token = next_token_++;
         slot->phase = ClientPhase::Reading;
+        slot->mcp_mode = false;
         slot->read_buf.clear();
         slot->write_buf.clear();
         slot->write_offset = 0;
@@ -235,7 +321,12 @@ void CaptureServer::AcceptPending(std::uint64_t now_ns)
 
 void CaptureServer::BeginWriteReply(ClientSlot &slot, const CaptureReplyDto &reply)
 {
-    slot.write_buf = SerializeReplyBounded(reply);
+    BeginWriteJson(slot, nlohmann::json(reply));
+}
+
+void CaptureServer::BeginWriteJson(ClientSlot &slot, const nlohmann::json &payload)
+{
+    slot.write_buf = SerializeJsonBounded(payload, slot.mcp_mode);
     slot.write_offset = 0;
     slot.phase = ClientPhase::Writing;
     ProcessWrite(slot);
@@ -304,6 +395,18 @@ void CaptureServer::DispatchRequestLine(ClientSlot &slot, std::string_view raw_l
         return;
     }
 
+    if (*op == CaptureOp::McpInvoke) {
+        slot.mcp_mode = true;
+        DispatchMcpInvoke(slot, parsed);
+        return;
+    }
+
+    if (*op == CaptureOp::McpOverview) {
+        slot.mcp_mode = true;
+        DispatchMcpOverview(slot);
+        return;
+    }
+
     if (*op == CaptureOp::Status) {
         const PipelineStats stats = pipeline_.Stats();
         CaptureReplyDto reply;
@@ -357,6 +460,103 @@ void CaptureServer::DispatchRequestLine(ClientSlot &slot, std::string_view raw_l
     }
 }
 
+void CaptureServer::DispatchMcpInvoke(ClientSlot &slot, const nlohmann::json &parsed)
+{
+    mcp::ProviderInvokeRequestDto inv;
+    try {
+        inv = parsed.get<mcp::ProviderInvokeRequestDto>();
+    } catch (const std::exception &error) {
+        BeginWriteJson(slot, nlohmann::json(mcp::MakeProviderError(std::string(kErrInvalidArgument),
+                                                                   error.what())));
+        return;
+    }
+
+    if (inv.tool != kToolCaptureScreenshot) {
+        BeginWriteJson(
+            slot, nlohmann::json(mcp::MakeProviderError(std::string(kErrUnknownTool), inv.tool)));
+        return;
+    }
+
+    const nlohmann::json &args = inv.arguments;
+    const std::string delivery_str =
+        mcp::GetJsonString(args, "delivery").value_or(PRISM_CAPTURE_DELIVERY_FILE);
+    const auto delivery = ParseCaptureDelivery(delivery_str);
+    if (!delivery) {
+        BeginWriteJson(slot, nlohmann::json(mcp::MakeProviderError(
+                                 std::string(kErrInvalidArgument),
+                                 "Unsupported delivery '" + delivery_str +
+                                     "'; expected 'file', 'inline', or 'both'")));
+        return;
+    }
+
+    const std::string format_str =
+        mcp::GetJsonString(args, "format").value_or(PRISM_CAPTURE_FORMAT_AUTO);
+    const auto format = ParseCaptureFormat(format_str);
+    if (!format) {
+        BeginWriteJson(slot, nlohmann::json(mcp::MakeProviderError(
+                                 std::string(kErrInvalidArgument),
+                                 "Unsupported format '" + format_str +
+                                     "'; expected 'auto', 'png_fast', 'png', or 'jpeg'")));
+        return;
+    }
+
+    const CaptureFormat effective_format =
+        ResolveEffectiveFormat(*format, *delivery, pipeline_config_.default_file_format);
+    if (effective_format == CaptureFormat::Jpeg && !IsJpegEncoderAvailable()) {
+        BeginWriteJson(slot, nlohmann::json(mcp::MakeProviderError(
+                                 std::string(kErrScreenshotFailed),
+                                 "JPEG format requested, but prism-captured lacks libturbojpeg")));
+        return;
+    }
+
+    CaptureRequestDto req;
+    req.op = PRISM_CAPTURE_OP_CAPTURE;
+    req.output = mcp::GetJsonString(args, "output").value_or("");
+    req.delivery = std::string(CaptureDeliveryName(*delivery));
+    req.format = std::string(CaptureFormatName(*format));
+    req.max_width = mcp::GetJsonU32(args, "max_width").value_or(0U);
+    req.jpeg_quality = mcp::GetJsonU32(args, "jpeg_quality").value_or(85U);
+    req.overlay_cursor = mcp::GetJsonBool(args, "overlay_cursor", true);
+    if (req.max_width == 0U &&
+        (*delivery == CaptureDelivery::Inline || *delivery == CaptureDelivery::Both)) {
+        req.max_width = kDefaultInlineMaxWidth;
+    }
+
+    PendingCaptureJob job;
+    job.client_token = slot.token;
+    job.request = std::move(req);
+    job.delivery = *delivery;
+    job.effective_format = effective_format;
+    job.submitted_at = CaptureClock::now();
+
+    std::string diag;
+    slot.phase = ClientPhase::PendingEncode;
+    if (!pipeline_.Submit(std::move(job), &diag)) {
+        BeginWriteJson(slot, nlohmann::json(mcp::MakeProviderError(
+                                 std::string(kErrScreenshotFailed), std::move(diag))));
+    }
+}
+
+void CaptureServer::DispatchMcpOverview(ClientSlot &slot)
+{
+    const PipelineStats stats = pipeline_.Stats();
+    const McpCaptureOverviewDto dto{
+        true,
+        stats.jpeg_available,
+        stats.active_workers,
+        stats.retained_limit,
+        stats.total_captures,
+        stats.coalesced_hits,
+        std::string(CaptureFormatName(pipeline_config_.default_file_format)),
+    };
+
+    mcp::ProviderOverviewReplyDto reply;
+    reply.ok = true;
+    reply.fragment = {{"capture", nlohmann::json(dto)}};
+    reply.summary_vars = {{"capture_state", "connected"}};
+    BeginWriteJson(slot, nlohmann::json(reply));
+}
+
 void CaptureServer::ProcessWrite(ClientSlot &slot) noexcept
 {
     while (slot.Active() && slot.write_offset < slot.write_buf.size()) {
@@ -394,7 +594,11 @@ void CaptureServer::DrainCompletions()
         if (!slot || slot->phase != ClientPhase::PendingEncode) {
             continue;
         }
-        BeginWriteReply(*slot, item.reply);
+        if (slot->mcp_mode) {
+            BeginWriteJson(*slot, nlohmann::json(BuildMcpCaptureReply(item.reply)));
+        } else {
+            BeginWriteReply(*slot, item.reply);
+        }
     }
 }
 

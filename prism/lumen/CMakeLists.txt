@@ -43,3 +43,12 @@ add_library(prism_lumen_runtime STATIC
 target_include_directories(prism_lumen_runtime PUBLIC "${CMAKE_CURRENT_LIST_DIR}/../include")
 target_link_libraries(prism_lumen_runtime PUBLIC prism_lumen nlohmann_json::nlohmann_json)
 target_compile_features(prism_lumen_runtime PUBLIC cxx_std_20)
+
+if(COMMAND prism_add_mcp_provider)
+    prism_add_mcp_provider(
+        ID lumen
+        MANIFEST_DIR "${CMAKE_CURRENT_LIST_DIR}/mcp"
+        SOURCES mcp_provider.cpp
+        LINK_LIBRARIES prism_lumen_runtime
+    )
+endif()

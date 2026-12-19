@@ -34,6 +34,7 @@ private:
         int fd{-1};
         std::uint64_t token{0};
         ClientPhase phase{ClientPhase::Reading};
+        bool mcp_mode{false};
         std::string read_buf;
         std::string write_buf;
         std::size_t write_offset{0};
@@ -55,7 +56,10 @@ private:
     void ProcessRead(ClientSlot &slot);
     void ProcessWrite(ClientSlot &slot) noexcept;
     void DispatchRequestLine(ClientSlot &slot, std::string_view raw_line);
+    void DispatchMcpInvoke(ClientSlot &slot, const nlohmann::json &parsed);
+    void DispatchMcpOverview(ClientSlot &slot);
     void BeginWriteReply(ClientSlot &slot, const CaptureReplyDto &reply);
+    void BeginWriteJson(ClientSlot &slot, const nlohmann::json &payload);
     void DrainCompletions();
 
     std::filesystem::path socket_path_;

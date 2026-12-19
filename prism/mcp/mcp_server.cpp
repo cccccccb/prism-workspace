@@ -1,4 +1,4 @@
-#include "mcp_protocol.hpp"
+#include "mcp_server.hpp"
 
 #include <array>
 #include <iostream>
@@ -16,18 +16,18 @@ constexpr int kJsonRpcMethodNotFound = -32601;
 constexpr int kJsonRpcInvalidParams = -32602;
 constexpr int kJsonRpcInternalError = -32603;
 
-static nlohmann::json MakeRpcResult(const nlohmann::json &id, nlohmann::json result)
+nlohmann::json MakeRpcResult(const nlohmann::json &id, nlohmann::json result)
 {
     return nlohmann::json(JsonRpcResultFrameDto{PRISM_MCP_JSONRPC_VERSION, id, std::move(result)});
 }
 
-static nlohmann::json MakeRpcError(const nlohmann::json &id, int code, std::string message)
+nlohmann::json MakeRpcError(const nlohmann::json &id, int code, std::string message)
 {
     return nlohmann::json(
         JsonRpcErrorFrameDto{PRISM_MCP_JSONRPC_VERSION, id, {code, std::move(message)}});
 }
 
-static void TrimTrailingCr(std::string &line) noexcept
+void TrimTrailingCr(std::string &line) noexcept
 {
     while (!line.empty() && line.back() == '\r') {
         line.pop_back();
@@ -36,8 +36,9 @@ static void TrimTrailingCr(std::string &line) noexcept
 
 } // namespace
 
-McpServer::McpServer(McpConfig config)
-    : catalog_(config.resources_dir), bridge_(std::move(config)), executor_(bridge_, catalog_)
+McpServer::McpServer(GatewayConfig config)
+    : manifest_(config.resources_dir, config.providers_dir),
+      router_(manifest_, config.runtime_config)
 {
 }
 
@@ -46,7 +47,7 @@ nlohmann::json McpServer::HandleInitialize(const nlohmann::json &)
     McpInitializeReplyDto reply;
     reply.protocolVersion = PRISM_MCP_PROTOCOL_VERSION;
     reply.serverInfo = {PRISM_MCP_SERVER_NAME, PRISM_MCP_SERVER_VERSION};
-    reply.instructions = catalog_.LoadInstructions();
+    reply.instructions = manifest_.LoadInstructions();
     return nlohmann::json(reply);
 }
 
@@ -57,7 +58,7 @@ nlohmann::json McpServer::HandlePing(const nlohmann::json &)
 
 nlohmann::json McpServer::HandleToolsList(const nlohmann::json &)
 {
-    const McpToolsListReplyDto reply{catalog_.PublicTools()};
+    const McpToolsListReplyDto reply{manifest_.PublicTools()};
     return nlohmann::json(reply);
 }
 
@@ -73,22 +74,28 @@ nlohmann::json McpServer::HandleToolsCall(const nlohmann::json &params)
                                          ? params[PRISM_MCP_RPC_KEY_ARGUMENTS]
                                          : nlohmann::json::object();
 
-    McpToolResult outcome = executor_.Execute(name, arguments);
+    McpToolResult outcome = router_.Execute(name, arguments);
     McpToolCallReplyDto reply;
     reply.isError = !outcome.ok;
     reply.content.push_back(nlohmann::json(
         McpTextContentDto{PRISM_MCP_CONTENT_TYPE_TEXT, nlohmann::json(outcome).dump(2)}));
-    if (outcome.ok && outcome.image_attachment && !outcome.image_attachment->data_base64.empty()) {
-        reply.content.push_back(nlohmann::json(McpImageContentDto{
-            PRISM_MCP_CONTENT_TYPE_IMAGE, std::move(outcome.image_attachment->data_base64),
-            std::move(outcome.image_attachment->mime_type)}));
+
+    if (outcome.ok) {
+        for (auto &attachment : outcome.attachments) {
+            if (attachment.type == kAttachmentTypeImage && !attachment.data_base64.empty()) {
+                reply.content.push_back(nlohmann::json(McpImageContentDto{
+                    PRISM_MCP_CONTENT_TYPE_IMAGE, std::move(attachment.data_base64),
+                    std::move(attachment.mime_type)}));
+            }
+        }
     }
+
     return nlohmann::json(reply);
 }
 
 nlohmann::json McpServer::HandleResourcesList(const nlohmann::json &)
 {
-    const McpResourcesListReplyDto reply{catalog_.PublicResources()};
+    const McpResourcesListReplyDto reply{manifest_.PublicResources()};
     return nlohmann::json(reply);
 }
 
@@ -100,40 +107,35 @@ nlohmann::json McpServer::HandleResourcesRead(const nlohmann::json &params)
     }
 
     const std::string uri = params[PRISM_MCP_RPC_KEY_URI].get<std::string>();
-    if (const auto *spec = catalog_.FindResourceByUri(uri); spec && !spec->file.empty()) {
-        const auto text = catalog_.ReadRelativeFile(spec->file);
-        if (!text) {
-            throw std::invalid_argument("Resource file missing: " + spec->file);
-        }
-
-        const McpResourcesReadReplyDto reply{{{uri, spec->mimeType, *text}}};
-        return nlohmann::json(reply);
-    }
-
-    const auto dynamic_type = ParseDynamicResource(uri);
-    if (!dynamic_type) {
+    const auto *entry = manifest_.FindResourceByUri(uri);
+    if (!entry) {
         throw std::invalid_argument("Unknown resource URI: " + uri);
     }
 
-    McpToolResult outcome;
-    switch (*dynamic_type) {
-    case DynamicResourceType::DesktopState:
-        outcome = executor_.Execute(McpToolType::GetOverview, nlohmann::json::object());
-        break;
-    case DynamicResourceType::ServicesCatalog:
-        outcome = executor_.Execute(McpToolType::ListServices,
-                                    nlohmann::json(McpListServicesArgsDto{true}));
-        break;
+    if (!entry->spec.file.empty()) {
+        const auto text = manifest_.ReadConfinedFile(entry->base_dir, entry->spec.file);
+        if (!text) {
+            throw std::invalid_argument("Resource file missing: " + entry->spec.file);
+        }
+
+        const McpResourcesReadReplyDto reply{{{uri, entry->spec.mimeType, *text}}};
+        return nlohmann::json(reply);
     }
 
-    const McpResourcesReadReplyDto reply{
-        {{uri, PRISM_MCP_MIME_JSON, nlohmann::json(outcome).dump(2)}}};
-    return nlohmann::json(reply);
+    if (!entry->spec.tool.empty()) {
+        const McpToolResult outcome = router_.Execute(entry->spec.tool, entry->spec.tool_arguments);
+        const std::string mime =
+            entry->spec.mimeType.empty() ? std::string(PRISM_MCP_MIME_JSON) : entry->spec.mimeType;
+        const McpResourcesReadReplyDto reply{{{uri, mime, nlohmann::json(outcome).dump(2)}}};
+        return nlohmann::json(reply);
+    }
+
+    throw std::invalid_argument("Resource has neither 'file' nor 'tool' binding: " + uri);
 }
 
 nlohmann::json McpServer::HandlePromptsList(const nlohmann::json &)
 {
-    const McpPromptsListReplyDto reply{catalog_.PublicPrompts()};
+    const McpPromptsListReplyDto reply{manifest_.PublicPrompts()};
     return nlohmann::json(reply);
 }
 
@@ -149,7 +151,7 @@ nlohmann::json McpServer::HandlePromptsGet(const nlohmann::json &params)
                                          ? params[PRISM_MCP_RPC_KEY_ARGUMENTS]
                                          : nlohmann::json::object();
 
-    const auto rendered = catalog_.RenderPrompt(name, arguments);
+    const auto rendered = manifest_.RenderPrompt(name, arguments);
     if (!rendered) {
         throw std::invalid_argument("Unknown prompt name: " + name);
     }
@@ -178,17 +180,17 @@ std::optional<nlohmann::json> McpServer::HandleMessage(const nlohmann::json &req
     }
 
     if (!method) {
-        return MakeRpcError(id, kJsonRpcMethodNotFound, "Unknown MCP method: " + method_str);
+        return MakeRpcError(id, kJsonRpcMethodNotFound, "Method not found: " + method_str);
     }
 
-    using RpcHandler = nlohmann::json (McpServer::*)(const nlohmann::json &);
+    using HandlerFn = nlohmann::json (McpServer::*)(const nlohmann::json &);
 
-    struct RpcDispatchEntry {
+    struct RouteEntry {
         McpRpcMethod method;
-        RpcHandler handler;
+        HandlerFn handler;
     };
 
-    static constexpr std::array<RpcDispatchEntry, 8> kRpcMethods = {{
+    static constexpr std::array<RouteEntry, 8> kRoutes = {{
         {McpRpcMethod::Initialize, &McpServer::HandleInitialize},
         {McpRpcMethod::Ping, &McpServer::HandlePing},
         {McpRpcMethod::ToolsList, &McpServer::HandleToolsList},
@@ -199,28 +201,22 @@ std::optional<nlohmann::json> McpServer::HandleMessage(const nlohmann::json &req
         {McpRpcMethod::PromptsGet, &McpServer::HandlePromptsGet},
     }};
 
-    for (const auto &entry : kRpcMethods) {
-        if (entry.method != *method) {
-            continue;
+    try {
+        for (const auto &route : kRoutes) {
+            if (route.method == *method) {
+                return MakeRpcResult(id, (this->*route.handler)(params));
+            }
         }
-
-        try {
-            return MakeRpcResult(id, (this->*entry.handler)(params));
-        } catch (const std::invalid_argument &error) {
-            return MakeRpcError(id, kJsonRpcInvalidParams, error.what());
-        } catch (const std::exception &error) {
-            return MakeRpcError(id, kJsonRpcInternalError, error.what());
-        }
+        return MakeRpcError(id, kJsonRpcMethodNotFound, "Method not found: " + method_str);
+    } catch (const std::invalid_argument &error) {
+        return MakeRpcError(id, kJsonRpcInvalidParams, error.what());
+    } catch (const std::exception &error) {
+        return MakeRpcError(id, kJsonRpcInternalError, error.what());
     }
-
-    return MakeRpcError(id, kJsonRpcMethodNotFound, "Unknown MCP method: " + method_str);
 }
 
 int McpServer::RunStdio()
 {
-    std::ios::sync_with_stdio(false);
-    std::cin.tie(nullptr);
-
     std::string line;
     while (std::getline(std::cin, line)) {
         TrimTrailingCr(line);
@@ -230,15 +226,13 @@ int McpServer::RunStdio()
 
         const auto parsed = nlohmann::json::parse(line, nullptr, false);
         if (parsed.is_discarded()) {
-            std::cout
-                << MakeRpcError(nullptr, kJsonRpcParseError, "Malformed JSON-RPC input").dump()
-                << '\n'
-                << std::flush;
+            std::cout << MakeRpcError(nullptr, kJsonRpcParseError, "Invalid JSON payload").dump()
+                      << '\n'
+                      << std::flush;
             continue;
         }
 
-        const auto response = HandleMessage(parsed);
-        if (response) {
+        if (const auto response = HandleMessage(parsed)) {
             std::cout << response->dump() << '\n' << std::flush;
         }
     }

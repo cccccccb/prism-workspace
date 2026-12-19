@@ -1,0 +1,60 @@
+{
+  "id": "capture",
+  "transport": "uds",
+  "socket": "${runtime_dir}/prism/capture.sock",
+  "config_socket_key": "capture_socket",
+  "transport_error_code": "screenshot_failed",
+  "timeout_ms": 4000,
+  "supports_overview": true,
+  "overview_order": 40,
+  "tools": [
+    {
+      "name": "prism_capture_screenshot",
+      "description": "Request a live desktop screenshot from the single-point prism-captured service (Wayland producer with 16ms frame coalescing + parallel encode/store worker pool). Defaults to delivery='file' and format='auto' (direct-FD uncompressed png_fast with 8-file rolling retention and zero base64 overhead).",
+      "summary_template": "Captured output '{{output_name}}' ({{width}}x{{height}}, {{format}}, {{png_bytes}} bytes, {{capture_ms}} ms, delivery={{delivery}}).",
+      "next_suggested_tools": [
+        "prism_get_window_tree() to correlate rendered visuals with BSP tile coordinates",
+        "prism_inspect_app_ui(instance_id=...) to inspect live semantic nodes and state"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "output": {
+            "type": "string",
+            "description": "Optional Wayland output name (e.g. HEADLESS-1, HDMI-A-1). Defaults to the first active output."
+          },
+          "delivery": {
+            "type": "string",
+            "enum": ["file", "inline", "both"],
+            "description": "How to return the image: 'file' (default, zero base64 JSON overhead, returns file_path), 'inline' (MCP base64 image block, defaults max_width=1280), or 'both'."
+          },
+          "format": {
+            "type": "string",
+            "enum": ["auto", "png_fast", "png", "jpeg"],
+            "description": "Encoding format: 'auto' (default: png_fast for file, jpeg-if-available else png for inline), 'png_fast' (direct-FD uncompressed PNG), 'png' (compressed PNG), or 'jpeg' (requires libturbojpeg)."
+          },
+          "max_width": {
+            "type": "integer",
+            "description": "Optional maximum width in pixels for division-free single-pass box downscaling (64..7680; 0 = native in 'file' mode, defaults to 1280 in 'inline'/'both' mode)."
+          },
+          "jpeg_quality": {
+            "type": "integer",
+            "description": "Optional JPEG quality (30..98, default: 85) when format='jpeg'."
+          },
+          "overlay_cursor": {
+            "type": "boolean",
+            "description": "Composite the cursor onto the captured frame (default: true)."
+          }
+        },
+        "required": []
+      }
+    }
+  ],
+  "errors": {
+    "screenshot_failed": {
+      "message_template": "Screenshot capture failed: {{detail}}",
+      "fix_hint_template": "Ensure prism-captured is running ($XDG_RUNTIME_DIR/prism/capture.sock or --capture-socket) and prism-wm has an active output. Call prism_get_overview() to inspect outputs.",
+      "recoverable": true
+    }
+  }
+}

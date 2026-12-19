@@ -1,0 +1,117 @@
+{
+  "id": "wm",
+  "transport": "plugin",
+  "library": "prism_mcp_wm.so",
+  "supports_overview": true,
+  "overview_order": 10,
+  "prompts": [
+    {
+      "name": "diagnose_desktop",
+      "description": "Inspect Prism desktop health, outputs, window tree, and prismd.",
+      "file": "prompts/diagnose_desktop.md",
+      "arguments": []
+    },
+    {
+      "name": "operate_app",
+      "description": "Launch or focus a Prism app and verify its window state.",
+      "file": "prompts/operate_app.md",
+      "arguments": [
+        {
+          "name": "app_id",
+          "description": "Target app ID (e.g. prism_notepad, demo_settings)",
+          "required": true,
+          "default_value": "prism_notepad"
+        },
+        {
+          "name": "goal",
+          "description": "Desired outcome to achieve and verify",
+          "required": true,
+          "default_value": "verify launch and tiling"
+        }
+      ]
+    }
+  ],
+  "tools": [
+    {
+      "name": "prism_get_window_tree",
+      "description": "Query prism-wm for live display outputs and the recursive workspace/container/window tree with exact coordinates.",
+      "summary_template": "Retrieved live prism-wm outputs and recursive window tree.",
+      "next_suggested_tools": [
+        "prism_window_control(op='focus'|'layout'|'fullscreen', ...) to adjust windows"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    },
+    {
+      "name": "prism_launch_app",
+      "description": "Launch a registered Prism app via prism-launcher and wait until FirstPresented or Activated so launch success is verified.",
+      "summary_template": "Launched '{{app_id}}' (instance={{instance_id}}, pid={{pid}}, milestone={{milestone}}).",
+      "next_suggested_tools": [
+        "prism_get_window_tree() to inspect exact window coordinates",
+        "prism_window_control(op=\"layout\", value=\"splith\") to arrange tiled windows"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "app_id": {
+            "type": "string",
+            "description": "Registered app_id (e.g. prism_notepad, demo_settings, demo_player)."
+          },
+          "new_instance": {
+            "type": "boolean",
+            "description": "Force a new instance instead of activating an existing one."
+          }
+        },
+        "required": ["app_id"]
+      }
+    },
+    {
+      "name": "prism_window_control",
+      "description": "Control prism-wm focus, swap, workspace, move_workspace, layout, fold, fullscreen, close, or switch global theme/color_scheme with verified acknowledgement.",
+      "summary_template": "Executed window control '{{command}}'.",
+      "next_suggested_tools": [
+        "prism_get_window_tree() to verify updated focus and layout"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": ["focus", "swap", "workspace", "move_workspace", "layout", "fold", "fullscreen", "close", "get_theme", "set_theme", "set_color_scheme"],
+            "description": "Window or theme operation to perform."
+          },
+          "value": {
+            "type": "string",
+            "description": "Operation argument (e.g. left/right/up/down, splith/splitv, workspace name, glass/square/translucent/transparent, dark/light)."
+          }
+        },
+        "required": ["op"]
+      }
+    }
+  ],
+  "errors": {
+    "wm_unavailable": {
+      "message_template": "Compositor IPC unavailable: {{detail}}",
+      "fix_hint_template": "Ensure prism-wm is running and PRISMSOCK or XDG_RUNTIME_DIR points to prism-ipc.sock.",
+      "recoverable": true
+    },
+    "wm_command_failed": {
+      "message_template": "Compositor command failed: {{detail}}",
+      "fix_hint_template": "Call prism_get_window_tree() to verify active workspaces and focusable windows.",
+      "recoverable": true
+    },
+    "launch_failed": {
+      "message_template": "Failed to launch '{{app_id}}': {{detail}}",
+      "fix_hint_template": "Verify app_id via prism_get_overview() and ensure prism-launcher is running.",
+      "recoverable": true
+    },
+    "theme_rejected": {
+      "message_template": "Theme request rejected: {{detail}}",
+      "fix_hint_template": "Use a valid theme ID (glass, square, translucent, transparent) and scheme (dark or light).",
+      "recoverable": true
+    }
+  }
+}

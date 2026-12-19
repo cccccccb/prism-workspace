@@ -1,0 +1,116 @@
+{
+  "id": "app_host",
+  "transport": "plugin",
+  "library": "prism_mcp_app_host.so",
+  "supports_overview": true,
+  "overview_order": 30,
+  "tools": [
+    {
+      "name": "prism_inspect_app_ui",
+      "description": "Inspect a running Lumen application's live semantic tree (a11y roles/labels/selected), live state slots, and callable typed actions.",
+      "summary_template": "Inspected '{{app_id}}' (instance={{instance_id}}, rev={{state_revision}}, nodes={{node_count}}, slots={{slot_count}}, actions={{action_count}}).",
+      "next_suggested_tools": [
+        "prism_invoke_app_action(instance_id={{instance_id}}, action=\"...\", args=[...]) to trigger a discovered app action"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "instance_id": {
+            "type": "integer",
+            "description": "Running app instance_id returned by prism_launch_app()."
+          },
+          "app_id": {
+            "type": "string",
+            "description": "Running app_id (e.g. prism_notepad, demo_settings, demo_player) when instance_id is omitted."
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "prism_invoke_app_action",
+      "description": "Invoke a typed Lumen action on a running Prism application and return the verified post-action state and semantic snapshot.",
+      "summary_template": "Invoked '{{action}}' on '{{app_id}}' (instance={{instance_id}}, rev={{state_revision}}).",
+      "next_suggested_tools": [
+        "prism_inspect_app_ui(instance_id={{instance_id}}) to re-check state after async work completes"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "instance_id": {
+            "type": "integer",
+            "description": "Target running instance_id returned by prism_launch_app()."
+          },
+          "app_id": {
+            "type": "string",
+            "description": "Target running app_id when instance_id is omitted."
+          },
+          "action": {
+            "type": "string",
+            "description": "Exact action name discovered via prism_inspect_app_ui()."
+          },
+          "args": {
+            "type": "array",
+            "items": {
+              "type": ["string", "number", "boolean"]
+            },
+            "description": "Positional typed arguments matching the action's parameter list."
+          }
+        },
+        "required": ["action"]
+      }
+    },
+    {
+      "name": "prism_lumen_hot_reload",
+      "description": "Hot-reload a running Lumen application's UI from inline .prism source or a file path while preserving live StateStore values and rolling back atomically on compile or slot-type conflicts.",
+      "summary_template": "Hot-reloaded '{{app_id}}' (instance={{instance_id}}, ir_generation={{ir_generation}}, state_revision={{state_revision}}).",
+      "next_suggested_tools": [
+        "prism_capture_screenshot() to visually verify the reloaded UI",
+        "prism_inspect_app_ui(instance_id={{instance_id}}) to verify updated semantic nodes and preserved state"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "instance_id": {
+            "type": "integer",
+            "description": "Target running instance_id returned by prism_get_overview() or prism_launch_app()."
+          },
+          "app_id": {
+            "type": "string",
+            "description": "Target running app_id when instance_id is omitted."
+          },
+          "source": {
+            "type": "string",
+            "description": "Inline Lumen (.prism) source code (mutually exclusive with file_path; max 256 KiB)."
+          },
+          "uri": {
+            "type": "string",
+            "description": "Optional virtual filename for compile diagnostics when using 'source'."
+          },
+          "file_path": {
+            "type": "string",
+            "description": "Absolute path to an entry .prism file on disk (mutually exclusive with source)."
+          }
+        },
+        "required": []
+      }
+    }
+  ],
+  "errors": {
+    "app_inspect_unavailable": {
+      "message_template": "App UI inspection unavailable: {{detail}}",
+      "fix_hint_template": "Launch the target Lumen app first via prism_launch_app(app_id=...) and pass its instance_id or app_id.",
+      "recoverable": true
+    },
+    "action_failed": {
+      "message_template": "Action '{{action}}' failed: {{detail}}",
+      "fix_hint_template": "Call prism_inspect_app_ui() first to verify exact action name, parameter count, and parameter types.",
+      "recoverable": true
+    },
+    "hot_reload_failed": {
+      "message_template": "Lumen hot-reload failed (previous UI preserved): {{detail}}",
+      "fix_hint_template": "Fix the syntax or slot-type conflict (run prism_lumen_validate() first) and retry prism_lumen_hot_reload().",
+      "recoverable": true
+    }
+  }
+}

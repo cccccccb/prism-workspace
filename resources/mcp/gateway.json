@@ -1,0 +1,98 @@
+{
+  "instructions_file": "instructions.md",
+  "resources": [
+    {
+      "uri": "prism://guide/quickstart",
+      "topic": "quickstart",
+      "name": "Prism MCP Quickstart Guide",
+      "description": "1-page onboarding manual for AI agents new to Project Prism.",
+      "mimeType": "text/markdown",
+      "file": "guides/quickstart.md"
+    },
+    {
+      "uri": "prism://guide/recipes",
+      "topic": "recipes",
+      "name": "Prism Standard Recipes",
+      "description": "Step-by-step verified workflows for desktop, settings, FS, and UI.",
+      "mimeType": "text/markdown",
+      "file": "guides/recipes.md"
+    },
+    {
+      "uri": "prism://desktop/state",
+      "name": "Live Desktop State",
+      "description": "Real-time snapshot of WM outputs, window tree, theme, capture, and apps.",
+      "mimeType": "application/json",
+      "tool": "prism_get_overview",
+      "tool_arguments": {}
+    }
+  ],
+  "prompts": [],
+  "tools": [
+    {
+      "name": "prism_read_guide",
+      "description": "Read built-in and provider-supplied Prism manuals (topics discovered dynamically at startup). Call this whenever unsure how Prism works.",
+      "summary_template": "Loaded Prism guide '{{topic}}'.",
+      "next_suggested_tools": [
+        "prism_get_overview() to inspect live desktop and services"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "topic": {
+            "type": "string",
+            "enum": ["quickstart", "recipes"],
+            "description": "Guide topic to read (default: quickstart)."
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "prism_get_overview",
+      "description": "FIRST TOOL TO CALL: Aggregates live snapshots from all loaded Prism providers (WM outputs/window tree/status/theme, prismd services/installed apps, running inspectable Lumen app instances, and capture daemon status).",
+      "summary_template": "Desktop overview: wm={{wm_state}}, prismd={{daemon_state}}, services={{service_count}}, installed_apps={{app_count}}, running_apps={{running_app_count}}.",
+      "next_suggested_tools": [
+        "prism_capture_screenshot() to capture a live desktop PNG (file mode by default)",
+        "prism_inspect_app_ui(instance_id=...) to inspect a running app's semantic tree and actions",
+        "prism_launch_app(app_id=\"prism_notepad\") to launch an application"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    }
+  ],
+  "errors": {
+    "invalid_argument": {
+      "message_template": "Invalid argument: {{detail}}",
+      "fix_hint_template": "Call tools/list or prism_list_services() to inspect required parameters and types.",
+      "recoverable": true
+    },
+    "not_found": {
+      "message_template": "Resource or target not found: {{detail}}",
+      "fix_hint_template": "Call prism_get_overview() or prism_read_guide(topic=\"quickstart\") to discover valid targets.",
+      "recoverable": true
+    },
+    "unavailable": {
+      "message_template": "Service unavailable: {{detail}}",
+      "fix_hint_template": "Check provider health via prism_get_overview() and ensure the target Prism service is running.",
+      "recoverable": true
+    },
+    "timeout": {
+      "message_template": "Operation timed out: {{detail}}",
+      "fix_hint_template": "Verify Prism service health via prism_get_overview() and retry.",
+      "recoverable": true
+    },
+    "unknown_tool": {
+      "message_template": "Unknown MCP tool '{{detail}}'.",
+      "fix_hint_template": "Call tools/list or prism_read_guide(topic=\"quickstart\") to see available tools.",
+      "recoverable": true
+    },
+    "internal_error": {
+      "message_template": "Internal error: {{detail}}",
+      "fix_hint_template": "Call prism_get_overview() to inspect system status.",
+      "recoverable": false
+    }
+  }
+}
