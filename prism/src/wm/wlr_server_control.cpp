@@ -134,9 +134,7 @@ void WlrServer::PumpControl()
         control_->Close();
     }
     if (control_failed_) {
-        CloseWindowControl();
         layout_controls_.Reset();
-        CancelBoundaryPreview();
     }
 }
 
@@ -167,9 +165,6 @@ contracts::ThemeApplied WlrServer::InstallTheme(const contracts::ThemeSnapshot &
     }
     group_geometry_.reset();
     surface_geometry_.reset();
-    if (control_fade_) {
-        control_fade_->Reset(surface_effects_.get());
-    }
 
     theme_.layout = next->layout;
     theme_snapshot_ = std::move(next);

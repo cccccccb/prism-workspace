@@ -43,6 +43,59 @@ std::string Error(std::string message = {})
     return Reply(std::move(reply));
 }
 
+struct PresetTokenEntry {
+    std::string_view token;
+    tree::WorkspacePreset preset;
+};
+
+struct DropZoneTokenEntry {
+    std::string_view token;
+    tree::BlueprintDropZone zone;
+};
+
+constexpr std::array<PresetTokenEntry, 9> kWorkspacePresetTokens = {{
+    {"auto_bsp", tree::WorkspacePreset::AutoBsp},
+    {"bsp", tree::WorkspacePreset::AutoBsp},
+    {"auto", tree::WorkspacePreset::AutoBsp},
+    {"master", tree::WorkspacePreset::MasterStack},
+    {"master_stack", tree::WorkspacePreset::MasterStack},
+    {"columns", tree::WorkspacePreset::Columns},
+    {"cols", tree::WorkspacePreset::Columns},
+    {"rows", tree::WorkspacePreset::Rows},
+    {"grid", tree::WorkspacePreset::Grid},
+}};
+
+constexpr std::array<DropZoneTokenEntry, 8> kBlueprintDropZoneTokens = {{
+    {"center", tree::BlueprintDropZone::Center},
+    {"swap", tree::BlueprintDropZone::Center},
+    {"left", tree::BlueprintDropZone::Left},
+    {"right", tree::BlueprintDropZone::Right},
+    {"up", tree::BlueprintDropZone::Up},
+    {"top", tree::BlueprintDropZone::Up},
+    {"down", tree::BlueprintDropZone::Down},
+    {"bottom", tree::BlueprintDropZone::Down},
+}};
+
+std::optional<tree::WorkspacePreset> ParseWorkspacePreset(std::string_view name) noexcept
+{
+    for (const auto &entry : kWorkspacePresetTokens) {
+        if (entry.token == name) {
+            return entry.preset;
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<tree::BlueprintDropZone> ParseDropZone(std::string_view name) noexcept
+{
+    for (const auto &entry : kBlueprintDropZoneTokens) {
+        if (entry.token == name) {
+            return entry.zone;
+        }
+    }
+    return std::nullopt;
+}
+
 std::optional<tree::Direction> ParseDirection(const std::vector<std::string> &args)
 {
     if (args.empty()) {
@@ -119,6 +172,13 @@ void WlrServer::InitializeIpc()
     const auto fullscreen = std::bind_front(&WlrServer::IpcFullscreen, this);
     ipc_server_->RegisterHandler("fullscreen", fullscreen);
     ipc_server_->RegisterHandler("monocle", fullscreen);
+    ipc_server_->RegisterHandler("preset", std::bind_front(&WlrServer::IpcPreset, this));
+    ipc_server_->RegisterHandler("equalize", std::bind_front(&WlrServer::IpcEqualize, this));
+    ipc_server_->RegisterHandler("move_node", std::bind_front(&WlrServer::IpcMoveNode, this));
+    ipc_server_->RegisterHandler("set_boundary_ratio",
+                                 std::bind_front(&WlrServer::IpcSetBoundaryRatio, this));
+    ipc_server_->RegisterHandler("flip_axis", std::bind_front(&WlrServer::IpcFlipAxis, this));
+    ipc_server_->RegisterHandler("highlight", std::bind_front(&WlrServer::IpcHighlight, this));
     ipc_server_->RegisterHandler("action", std::bind_front(&WlrServer::IpcAction, this));
     ipc_server_->RegisterHandler("ipc_test", std::bind_front(&WlrServer::IpcBenchmark, this));
 }
@@ -496,6 +556,130 @@ std::string WlrServer::IpcFullscreen(const std::string &, const std::vector<std:
             reply.node_id = node->GetNodeId();
         }
     }
+    return Reply(std::move(reply));
+}
+
+std::string WlrServer::IpcPreset(const std::string &, const std::vector<std::string> &args)
+{
+    if (!compositor_ || args.empty()) {
+        return Error("Usage: preset auto_bsp|master|columns|rows|grid");
+    }
+
+    const auto preset = ParseWorkspacePreset(args[0]);
+    if (!preset) {
+        return Error("Unsupported workspace preset '" + args[0] + "'");
+    }
+
+    const bool ok = compositor_->GetTreeEngine().ApplyWorkspacePreset(*preset);
+    ArrangeXdgViews();
+    SynchronizeXdgFocus();
+    ipc::CommandReply reply;
+    reply.status = ok ? "ok" : "error";
+    reply.layout = args[0];
+    return Reply(std::move(reply));
+}
+
+std::string WlrServer::IpcEqualize(const std::string &, const std::vector<std::string> &)
+{
+    if (!compositor_) {
+        return Error("Compositor unavailable");
+    }
+
+    const bool ok = compositor_->GetTreeEngine().EqualizeWorkspace();
+    ArrangeXdgViews();
+    SynchronizeXdgFocus();
+    ipc::CommandReply reply;
+    reply.status = ok ? "ok" : "error";
+    return Reply(std::move(reply));
+}
+
+std::string WlrServer::IpcMoveNode(const std::string &, const std::vector<std::string> &args)
+{
+    if (!compositor_ || args.size() < 3) {
+        return Error(
+            "Usage: move_node <source_node_id> <target_node_id> center|left|right|up|down");
+    }
+
+    std::uint64_t source_id = 0;
+    std::uint64_t target_id = 0;
+    if (!ParsePositiveU64(args[0], source_id) || !ParsePositiveU64(args[1], target_id)) {
+        return Error("Invalid node id in move_node");
+    }
+
+    const auto zone = ParseDropZone(args[2]);
+    if (!zone) {
+        return Error("Unsupported move_node zone '" + args[2] + "'");
+    }
+
+    const bool ok = compositor_->GetTreeEngine().MoveNodeRelative(source_id, target_id, *zone);
+    if (!ok) {
+        return Error("Failed to move node in active workspace");
+    }
+
+    ArrangeXdgViews();
+    SynchronizeXdgFocus();
+    ipc::CommandReply reply;
+    reply.status = "ok";
+    reply.node_id = source_id;
+    return Reply(std::move(reply));
+}
+
+std::string WlrServer::IpcSetBoundaryRatio(const std::string &,
+                                           const std::vector<std::string> &args)
+{
+    if (!compositor_ || args.size() < 2) {
+        return Error("Usage: set_boundary_ratio <boundary_id> <ratio_0.15_to_0.85>");
+    }
+
+    std::uint64_t boundary_id = 0;
+    if (!ParsePositiveU64(args[0], boundary_id)) {
+        return Error("Invalid boundary_id");
+    }
+
+    double ratio = 0.5;
+    try {
+        std::size_t consumed = 0;
+        ratio = std::stod(args[1], &consumed);
+        if (consumed != args[1].size() || !std::isfinite(ratio)) {
+            return Error("Invalid boundary ratio");
+        }
+    } catch (...) {
+        return Error("Invalid boundary ratio");
+    }
+
+    const bool ok =
+        compositor_->GetTreeEngine().SetBoundaryRatio(boundary_id, ratio, CurrentTreeLayout());
+    if (!ok) {
+        return Error("Failed to update boundary ratio");
+    }
+
+    ArrangeXdgViews();
+    SynchronizeXdgFocus();
+    ipc::CommandReply reply;
+    reply.status = "ok";
+    return Reply(std::move(reply));
+}
+
+std::string WlrServer::IpcFlipAxis(const std::string &, const std::vector<std::string> &args)
+{
+    if (!compositor_) {
+        return Error("Compositor unavailable");
+    }
+
+    std::uint64_t id = 0;
+    if (!args.empty() && !ParsePositiveU64(args[0], id)) {
+        return Error("Invalid container or boundary id");
+    }
+
+    const bool ok = compositor_->GetTreeEngine().FlipContainerAxis(id);
+    if (!ok) {
+        return Error("Failed to flip container axis");
+    }
+
+    ArrangeXdgViews();
+    SynchronizeXdgFocus();
+    ipc::CommandReply reply;
+    reply.status = "ok";
     return Reply(std::move(reply));
 }
 

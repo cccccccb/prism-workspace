@@ -90,9 +90,7 @@ void WlrServer::HandleNewXdgToplevel(struct wlr_xdg_toplevel *toplevel)
     view->y = 0;
     if (role) {
         const auto output = PrimaryLogicalBounds();
-        auto bounds = role == static_cast<int>(contracts::WindowRole::LayoutControls)
-                          ? core::Rect{0, 0, 48, 48}
-                          : theme_.ShellRect(role, int(output.width), int(output.height));
+        auto bounds = theme_.ShellRect(role, int(output.width), int(output.height));
         bounds.x += output.x;
         bounds.y += output.y;
         view->x = static_cast<int>(bounds.x);
@@ -192,16 +190,9 @@ void WlrServer::HandleXdgUnmap(WlrXdgView *view)
     if (surface_geometry_ && surface_geometry_->View() == view) {
         surface_geometry_.reset();
     }
-    if (view->shell_role == static_cast<int>(contracts::WindowRole::LayoutControls) &&
-        control_fade_) {
-        control_fade_->Reset(surface_effects_.get());
-    }
 
     if (!view->dialog) {
         layout_controls_.Revoke({view->instance});
-    }
-    if (dragged_xdg_view_ == view) {
-        dragged_xdg_view_ = nullptr;
     }
     view->mapped = false;
     view->visible = false;
@@ -238,9 +229,6 @@ void WlrServer::HandleXdgDestroy(WlrXdgView *view)
     }
     if (!view->dialog) {
         layout_controls_.Revoke({view->instance});
-    }
-    if (dragged_xdg_view_ == view) {
-        dragged_xdg_view_ = nullptr;
     }
     if (view->managed && compositor_) {
         compositor_->DestroyWindow(view->managed);
@@ -382,8 +370,7 @@ void WlrServer::ArrangeXdgViews()
         }
     }
     for (auto &view : xdg_views_) {
-        if (view->dialog ||
-            view->shell_role == static_cast<int>(contracts::WindowRole::LayoutControls)) {
+        if (view->dialog) {
             continue;
         }
         core::Rect bounds{};
@@ -470,7 +457,6 @@ void WlrServer::ArrangeXdgViews()
         surface_geometry_.reset();
     }
     InvalidateLayoutSnapshot();
-    UpdateBoundaryControl();
     UpdateXdgPointerFocus(static_cast<uint32_t>(core::CurrentTimeNs() / 1000000));
     InvalidateEffects();
     ScheduleFrames(FrameReason::Layout);

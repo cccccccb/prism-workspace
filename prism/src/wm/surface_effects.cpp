@@ -313,7 +313,7 @@ bool SurfaceEffects::Supported() const
 void SurfaceEffects::SetWakeHandler(std::function<void()> handler)
 {
     impl_->wake_handler = std::move(handler);
-    if (impl_->needs_update) {
+    if (impl_->needs_update || impl_->rim_only_dirty) {
         impl_->NotifyWake();
     }
 }
@@ -321,6 +321,11 @@ void SurfaceEffects::SetWakeHandler(std::function<void()> handler)
 void SurfaceEffects::MarkDirty()
 {
     impl_->MarkDirty();
+}
+
+void SurfaceEffects::MarkRimDirty()
+{
+    impl_->MarkRimDirty();
 }
 
 void SurfaceEffects::NotifySurfaceCommit(wlr_surface *surface)
@@ -361,7 +366,7 @@ std::uint64_t SurfaceEffects::PresentationRevision(wlr_scene_node *node) const
 
 bool SurfaceEffects::NeedsUpdate() const
 {
-    return impl_->needs_update;
+    return impl_->needs_update || impl_->rim_only_dirty;
 }
 
 const SurfaceEffects::WorkCounters &SurfaceEffects::Counters() const

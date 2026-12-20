@@ -97,7 +97,6 @@ struct WlrTouchBinding;
 struct WlrPointerBinding;
 class XdgDialogManager;
 class SurfaceEffects;
-class SurfaceFade;
 class SurfaceGeometry;
 class SurfaceProjection;
 class GroupSurfaceGeometry;
@@ -159,6 +158,8 @@ struct WlrServerSignals {
  */
 class WlrServer : public core::NonCopyable, private LayoutControlApplier {
 public:
+    enum class HighlightSource : std::uint8_t { BlueprintHover, BlueprintDrag, AiTarget };
+
     explicit WlrServer(std::shared_ptr<Compositor> compositor, WlrServerConfig config = {});
     ~WlrServer();
 
@@ -329,6 +330,12 @@ private:
     std::string IpcTheme(const std::string &, const std::vector<std::string> &);
     std::string IpcFold(const std::string &, const std::vector<std::string> &);
     std::string IpcFullscreen(const std::string &, const std::vector<std::string> &);
+    std::string IpcPreset(const std::string &, const std::vector<std::string> &);
+    std::string IpcEqualize(const std::string &, const std::vector<std::string> &);
+    std::string IpcMoveNode(const std::string &, const std::vector<std::string> &);
+    std::string IpcSetBoundaryRatio(const std::string &, const std::vector<std::string> &);
+    std::string IpcFlipAxis(const std::string &, const std::vector<std::string> &);
+    std::string IpcHighlight(const std::string &, const std::vector<std::string> &);
     std::string IpcAction(const std::string &, const std::vector<std::string> &);
     std::string IpcBenchmark(const std::string &, const std::vector<std::string> &);
 
@@ -365,6 +372,7 @@ private:
     enum class FrameReason { Layout, Effects, Mode };
     void ScheduleFrames(FrameReason reason);
     void InvalidateEffects();
+    void InvalidateRimEffects();
     std::vector<SurfaceEffects::Target> PopupEffectTargets() const;
     bool UpdateSurfaceEffects();
     void ReconcileDialogPresentations();
@@ -482,21 +490,11 @@ private:
         contracts::LayoutControlError error = contracts::LayoutControlError::InvalidInput);
     contracts::LayoutControlError ApplyLayoutIntent(const contracts::LayoutControlRequest &,
                                                     contracts::LayoutControlResult &) override;
-    contracts::LayoutControlError TrackLayoutIntent(const contracts::LayoutControlRequest &,
-                                                    contracts::LayoutControlResult &) override;
-    contracts::LayoutControlError ApplyBoundaryIntent(const contracts::LayoutControlRequest &,
-                                                      contracts::LayoutControlResult &);
-    void CancelBoundaryPreview();
-    void UpdateBoundaryControl();
-    void SampleBoundaryPointer();
-    bool ConsumeWindowPointer(std::uint32_t button, std::uint32_t state, wlr_input_device *);
-    void CloseWindowControl(bool animate = false);
-    bool UpdateWindowControl();
-    WlrXdgView *WindowControlTarget() const;
-    contracts::LayoutControlError TrackWindowIntent(const contracts::LayoutControlRequest &) const;
-    contracts::LayoutControlError ApplyWindowIntent(const contracts::LayoutControlRequest &,
-                                                    contracts::LayoutControlResult &);
-    WlrXdgView *BoundaryControlView() const;
+    void SetWindowHighlight(HighlightSource source, std::uint64_t node_id,
+                            std::uint64_t ttl_ms = 0);
+    void ClearWindowHighlight(HighlightSource source);
+    void ClearAllWindowHighlights();
+    bool AdvanceWindowHighlights(std::uint64_t now_ns);
     void SubmitXdgSize(WlrXdgView *);
     tree::TreeLayoutConfig CurrentTreeLayout() const;
     void ReconcileGroupModes();
@@ -525,36 +523,22 @@ private:
     bool layout_snapshot_dirty_{true}, layout_subscribed_{};
     LayoutControlAuthority layout_controls_;
 
-    struct BoundaryPointer {
-        contracts::LayoutInputProof proof;
-        std::uint64_t boundary{};
-        contracts::LogicalPoint start, position;
-        double divider_position{};
-        bool released{};
+    struct HighlightSlot {
+        std::uint64_t node_id{};
+        std::uint64_t expires_ns{};
     };
 
-    struct BoundaryDrag {
-        std::uint64_t session{};
-        tree::BoundaryFractions original, last;
-    };
+    HighlightSlot &HighlightSlotFor(HighlightSource source) noexcept;
+    std::array<const Window *, 3> ResolveHighlightedWindows() const noexcept;
+    bool StepViewHighlight(WlrXdgView &view, const std::array<const Window *, 3> &targets, float dt,
+                           bool &any_active) const noexcept;
 
-    struct WindowControl {
-        std::uint64_t node{}, topology{}, layout{}, session{}, proof_node{};
-        contracts::LogicalRect bounds;
-        wlr_input_device *device{};
-        contracts::LayoutInputProof proof;
-        contracts::LogicalPoint release;
-        bool released{};
-    };
-
-    WindowControl window_control_;
-    std::unique_ptr<SurfaceFade> control_fade_;
+    std::array<HighlightSlot, 3> highlight_slots_{};
+    std::uint64_t highlight_last_tick_ns_{0};
+    float highlight_phase_{0.0f};
     std::unique_ptr<SurfaceGeometry> surface_geometry_;
     std::unique_ptr<GroupSurfaceGeometry> group_geometry_;
     bool arranging_group_transition_{};
-    std::optional<BoundaryPointer> boundary_pointer_;
-    std::optional<BoundaryDrag> boundary_drag_;
-    contracts::LayoutControlHandle boundary_handle_;
 
     struct GroupState {
         std::uint64_t output{}, revision{1};
@@ -574,7 +558,6 @@ private:
     std::vector<std::unique_ptr<WlrTouchBinding>> touches_;
     std::int32_t next_touch_id_{};
     WlrXdgView *focused_xdg_view_{nullptr};
-    WlrXdgView *dragged_xdg_view_{nullptr};
     ThemeGeometry theme_{};
     std::shared_ptr<const contracts::ThemeSnapshot> theme_snapshot_;
     uint64_t last_frame_time_ns_{0};

@@ -72,9 +72,9 @@ std::shared_ptr<const TreeSnapshot> TreeEngine::CaptureSnapshot() const
         snapshot->focused_node = focused->GetNodeId();
     }
     for (const auto &workspace : workspaces_) {
-        snapshot->workspaces.push_back({workspace->GetNodeId(),
-                                        workspace->GetRootContainer()->GetNodeId(),
-                                        workspace->GetName(), workspace->IsActive()});
+        snapshot->workspaces.push_back(
+            {workspace->GetNodeId(), workspace->GetRootContainer()->GetNodeId(),
+             workspace->GetName(), workspace->IsActive(), workspace->GetPreset()});
         AppendNode(*snapshot, workspace, workspace->GetNodeId());
     }
 

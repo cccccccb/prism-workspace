@@ -1,0 +1,348 @@
+#include "prism/ipc/wm_messages.hpp"
+#include "wlr_server_internal.hpp"
+
+#include <algorithm>
+#include <array>
+#include <charconv>
+#include <cmath>
+#include <numbers>
+#include <optional>
+#include <string_view>
+
+namespace prism::wm {
+namespace {
+
+constexpr std::uint64_t kDefaultAiHighlightTtlMs = 1800;
+constexpr std::uint64_t kMaxHighlightTtlMs = 15000;
+constexpr float kRimPhaseSpeedRadPerSec = 2.4f;
+constexpr float kRimAttackPerSec = 8.5f;
+constexpr float kRimDecayPerSec = 5.5f;
+constexpr float kRimEpsilon = 0.001f;
+
+enum class HighlightAction : std::uint8_t { ClearAll, ClearSource, SetTarget };
+
+struct HighlightSourceEntry {
+    std::string_view token;
+    WlrServer::HighlightSource source;
+};
+
+constexpr std::array<HighlightSourceEntry, 5> kSourceTokens = {{
+    {"blueprint", WlrServer::HighlightSource::BlueprintHover},
+    {"hover", WlrServer::HighlightSource::BlueprintHover},
+    {"drag", WlrServer::HighlightSource::BlueprintDrag},
+    {"ai", WlrServer::HighlightSource::AiTarget},
+    {"mcp", WlrServer::HighlightSource::AiTarget},
+}};
+
+constexpr std::array<std::string_view, 2> kClearTokens = {"clear", "off"};
+constexpr std::string_view kClearAllToken = "all";
+
+struct ParsedHighlightCommand {
+    HighlightAction action{HighlightAction::ClearAll};
+    WlrServer::HighlightSource source{WlrServer::HighlightSource::AiTarget};
+    std::string_view selector;
+    std::uint64_t ttl_ms{0};
+    std::string error;
+};
+
+bool ParseU64(std::string_view text, std::uint64_t &out) noexcept
+{
+    if (text.empty()) {
+        return false;
+    }
+    std::uint64_t value = 0;
+    const auto res = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (res.ec != std::errc{} || res.ptr != text.data() + text.size()) {
+        return false;
+    }
+    out = value;
+    return true;
+}
+
+bool IsClearToken(std::string_view token) noexcept
+{
+    for (const auto candidate : kClearTokens) {
+        if (token == candidate) {
+            return true;
+        }
+    }
+    return false;
+}
+
+std::optional<WlrServer::HighlightSource> ParseHighlightSource(std::string_view text) noexcept
+{
+    for (const auto &entry : kSourceTokens) {
+        if (entry.token == text) {
+            return entry.source;
+        }
+    }
+    return std::nullopt;
+}
+
+ParsedHighlightCommand ParseHighlightCommand(const std::vector<std::string> &args)
+{
+    ParsedHighlightCommand parsed;
+    if (args.empty()) {
+        parsed.action = HighlightAction::ClearAll;
+        return parsed;
+    }
+
+    if (IsClearToken(args[0])) {
+        if (args.size() < 2 || args[1] == kClearAllToken) {
+            parsed.action = HighlightAction::ClearAll;
+            return parsed;
+        }
+        const auto src = ParseHighlightSource(args[1]);
+        if (!src) {
+            parsed.error = "Unknown highlight source '" + args[1] + "'";
+            return parsed;
+        }
+        parsed.action = HighlightAction::ClearSource;
+        parsed.source = *src;
+        return parsed;
+    }
+
+    std::size_t idx = 0;
+    if (const auto src = ParseHighlightSource(args[0])) {
+        parsed.source = *src;
+        idx = 1;
+    }
+
+    if (idx >= args.size() || IsClearToken(args[idx])) {
+        parsed.action = HighlightAction::ClearSource;
+        return parsed;
+    }
+
+    parsed.action = HighlightAction::SetTarget;
+    parsed.selector = args[idx];
+    if (idx + 1 < args.size() && !ParseU64(args[idx + 1], parsed.ttl_ms)) {
+        parsed.error = "Invalid highlight ttl_ms";
+    }
+    return parsed;
+}
+
+bool MatchesHighlightedWindow(const WlrXdgView &view,
+                              const std::array<const Window *, 3> &targets) noexcept
+{
+    if (!view.managed || !view.mapped || !view.visible || view.fullscreen) {
+        return false;
+    }
+    const Window *raw = view.managed.get();
+    for (const Window *target : targets) {
+        if (target && target == raw) {
+            return true;
+        }
+    }
+    return false;
+}
+
+std::string HighlightReplyJson(ipc::CommandReply reply)
+{
+    return nlohmann::json(reply).dump();
+}
+
+std::string HighlightErrorJson(std::string message)
+{
+    ipc::CommandReply reply;
+    reply.status = "error";
+    reply.message = std::move(message);
+    return HighlightReplyJson(std::move(reply));
+}
+
+} // namespace
+
+WlrServer::HighlightSlot &WlrServer::HighlightSlotFor(HighlightSource source) noexcept
+{
+    const auto index = static_cast<std::size_t>(source);
+    return highlight_slots_[index < highlight_slots_.size() ? index : 0];
+}
+
+std::array<const Window *, 3> WlrServer::ResolveHighlightedWindows() const noexcept
+{
+    std::array<const Window *, 3> targets{};
+    if (!compositor_) {
+        return targets;
+    }
+    const auto &engine = compositor_->GetTreeEngine();
+    for (std::size_t i = 0; i < highlight_slots_.size(); ++i) {
+        if (highlight_slots_[i].node_id != 0) {
+            targets[i] = engine.FindWindowByNodeId(highlight_slots_[i].node_id);
+        }
+    }
+    return targets;
+}
+
+bool WlrServer::StepViewHighlight(WlrXdgView &view, const std::array<const Window *, 3> &targets,
+                                  float dt, bool &any_active) const noexcept
+{
+    const bool targeted = MatchesHighlightedWindow(view, targets);
+    const float prev_intensity = view.prism_rim_intensity;
+    const float prev_phase = view.prism_rim_phase;
+
+    if (targeted) {
+        view.prism_rim_intensity = std::min(1.0f, prev_intensity + dt * kRimAttackPerSec);
+    } else {
+        view.prism_rim_intensity = std::max(0.0f, prev_intensity - dt * kRimDecayPerSec);
+    }
+
+    if (view.prism_rim_intensity > kRimEpsilon) {
+        view.prism_rim_phase = highlight_phase_;
+        any_active = true;
+    } else {
+        view.prism_rim_intensity = 0.0f;
+    }
+
+    const bool intensity_changed = std::abs(view.prism_rim_intensity - prev_intensity) > 1e-4f;
+    const bool phase_changed = view.prism_rim_intensity > kRimEpsilon &&
+                               std::abs(view.prism_rim_phase - prev_phase) > 1e-4f;
+    return intensity_changed || phase_changed;
+}
+
+void WlrServer::SetWindowHighlight(HighlightSource source, std::uint64_t node_id,
+                                   std::uint64_t ttl_ms)
+{
+    if (!node_id) {
+        ClearWindowHighlight(source);
+        return;
+    }
+
+    const std::uint64_t now_ns = core::CurrentTimeNs();
+    std::uint64_t effective_ttl_ms = ttl_ms;
+    if (source == HighlightSource::AiTarget && effective_ttl_ms == 0) {
+        effective_ttl_ms = kDefaultAiHighlightTtlMs;
+    }
+    effective_ttl_ms = std::min(effective_ttl_ms, kMaxHighlightTtlMs);
+
+    HighlightSlot &slot = HighlightSlotFor(source);
+    slot.node_id = node_id;
+    slot.expires_ns = effective_ttl_ms > 0 ? (now_ns + effective_ttl_ms * 1000000ULL) : 0;
+    highlight_last_tick_ns_ = now_ns;
+    InvalidateRimEffects();
+    ScheduleFrames(FrameReason::Effects);
+}
+
+void WlrServer::ClearWindowHighlight(HighlightSource source)
+{
+    HighlightSlot &slot = HighlightSlotFor(source);
+    if (slot.node_id == 0 && slot.expires_ns == 0) {
+        return;
+    }
+
+    slot = {};
+    InvalidateRimEffects();
+    ScheduleFrames(FrameReason::Effects);
+}
+
+void WlrServer::ClearAllWindowHighlights()
+{
+    bool had_any = false;
+    for (auto &slot : highlight_slots_) {
+        if (slot.node_id != 0 || slot.expires_ns != 0) {
+            had_any = true;
+            slot = {};
+        }
+    }
+    if (had_any) {
+        InvalidateRimEffects();
+        ScheduleFrames(FrameReason::Effects);
+    }
+}
+
+bool WlrServer::AdvanceWindowHighlights(std::uint64_t now_ns)
+{
+    bool has_target = false;
+    for (auto &slot : highlight_slots_) {
+        if (slot.expires_ns && now_ns >= slot.expires_ns) {
+            slot = {};
+        }
+        has_target |= (slot.node_id != 0);
+    }
+
+    bool any_visible_rim = false;
+    for (const auto &view : xdg_views_) {
+        if (view && !view->shell_role && !view->dialog && view->prism_rim_intensity > kRimEpsilon) {
+            any_visible_rim = true;
+            break;
+        }
+    }
+
+    if (!has_target && !any_visible_rim) {
+        highlight_last_tick_ns_ = 0;
+        return false;
+    }
+
+    float dt = 1.0f / 60.0f;
+    if (highlight_last_tick_ns_ > 0 && now_ns > highlight_last_tick_ns_) {
+        dt = std::clamp(static_cast<float>(now_ns - highlight_last_tick_ns_) / 1e9f, 0.001f, 0.05f);
+    }
+    highlight_last_tick_ns_ = now_ns;
+
+    constexpr float kTwoPi = 2.0f * std::numbers::pi_v<float>;
+    highlight_phase_ = std::fmod(highlight_phase_ + dt * kRimPhaseSpeedRadPerSec, kTwoPi);
+
+    bool any_changed = false;
+    bool any_active = false;
+    const auto targets = ResolveHighlightedWindows();
+
+    for (auto &view : xdg_views_) {
+        if (!view || view->shell_role || view->dialog) {
+            continue;
+        }
+        any_changed |= StepViewHighlight(*view, targets, dt, any_active);
+    }
+
+    if (any_changed) {
+        InvalidateRimEffects();
+    }
+    if (!any_active) {
+        highlight_last_tick_ns_ = 0;
+    }
+    return any_active;
+}
+
+std::string WlrServer::IpcHighlight(const std::string &, const std::vector<std::string> &args)
+{
+    if (!compositor_) {
+        return HighlightErrorJson("Compositor unavailable");
+    }
+
+    const ParsedHighlightCommand cmd = ParseHighlightCommand(args);
+    if (!cmd.error.empty()) {
+        return HighlightErrorJson(cmd.error);
+    }
+
+    if (cmd.action == HighlightAction::ClearAll) {
+        ClearAllWindowHighlights();
+        ipc::CommandReply reply;
+        reply.status = "ok";
+        return HighlightReplyJson(std::move(reply));
+    }
+
+    if (cmd.action == HighlightAction::ClearSource) {
+        ClearWindowHighlight(cmd.source);
+        ipc::CommandReply reply;
+        reply.status = "ok";
+        return HighlightReplyJson(std::move(reply));
+    }
+
+    std::string err;
+    WlrXdgView *target = ResolveTargetXdgView(cmd.selector, err);
+    if (!target || !target->managed) {
+        return HighlightErrorJson(err.empty() ? "Highlight target not found" : err);
+    }
+
+    const auto node = compositor_->GetTreeEngine().FindViewForWindow(target->managed);
+    if (!node) {
+        return HighlightErrorJson("Target window has no tree node");
+    }
+
+    SetWindowHighlight(cmd.source, node->GetNodeId(), cmd.ttl_ms);
+    ipc::CommandReply reply;
+    reply.status = "ok";
+    reply.node_id = node->GetNodeId();
+    reply.instance_id = target->managed->GetInstance();
+    reply.app = target->managed->GetAppId();
+    return HighlightReplyJson(std::move(reply));
+}
+
+} // namespace prism::wm

@@ -88,7 +88,7 @@ void WlrServer::ArrangeGroupTransition()
     arranging_group_transition_ = false;
     const auto after = GetLayoutSnapshot();
 
-    if (!theme_snapshot_ || boundary_drag_) {
+    if (!theme_snapshot_) {
         UpdateXdgPointerFocus(static_cast<std::uint32_t>(core::CurrentTimeNs() / 1000000));
         return;
     }
@@ -107,8 +107,6 @@ void WlrServer::ArrangeGroupTransition()
         for (auto *view : views) {
             CancelTouchesForSurface(view->toplevel->base->surface);
         }
-        CloseWindowControl();
-        UpdateBoundaryControl();
         ScheduleFrames(FrameReason::Layout);
     }
     UpdateXdgPointerFocus(static_cast<std::uint32_t>(core::CurrentTimeNs() / 1000000));
@@ -166,13 +164,7 @@ void WlrServer::RestoreDesktopGroup(bool all)
 
 void WlrServer::HandleShellUnavailable(int role)
 {
-    if (role == static_cast<int>(contracts::WindowRole::LayoutControls)) {
-        // The surface may already have been destroyed; Close must not retain a live pointer.
-        control_fade_.reset();
-        CloseWindowControl();
-        CancelBoundaryPreview();
-        boundary_handle_ = {};
-    } else if (role) {
+    if (role) {
         RestoreDesktopGroup(true);
     }
 }
@@ -183,12 +175,6 @@ WlrServer::ApplyLayoutIntent(const contracts::LayoutControlRequest &request,
 {
     using enum contracts::LayoutControlError;
     using Intent = contracts::LayoutControlIntent;
-    if (request.operation == contracts::LayoutControlOperation::WindowGesture) {
-        return ApplyWindowIntent(request, result);
-    }
-    if (request.operation == contracts::LayoutControlOperation::BoundaryGesture) {
-        return ApplyBoundaryIntent(request, result);
-    }
     if (request.operation != contracts::LayoutControlOperation::GroupGesture ||
         request.input.kind != contracts::LayoutInputKind::Pointer ||
         (request.intent != Intent::EnterImmersive && request.intent != Intent::ExitImmersive)) {

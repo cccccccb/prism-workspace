@@ -105,6 +105,10 @@ export document Default {
         D.Number("topbar_handle_plate_radius", value: 0)
         D.Color("handleTrack", value: #1A293DDD)
         D.Color("surfaceRaised", value: #172231FF)
+        D.Color("auroraCyan", value: #7DE2FCFF)
+        D.Color("auroraBlue", value: #83B9FFFF)
+        D.Color("auroraPearl", value: #F4F8FFFF)
+        D.Color("auroraViolet", value: #B49BFFFF)
         // Interface-system control recipes; opt-in, independent of application accents.
         D.Number("space_xs", value: 4)
         D.Number("space_sm", value: 8)
@@ -176,6 +180,10 @@ export document Default {
             D.Color("indicator", value: #25384EFF)
             D.Color("appCenter", value: #344865FF)
             D.Color("handleTrack", value: #DCE3ECFF)
+            D.Color("auroraCyan", value: #1DA8D8FF)
+            D.Color("auroraBlue", value: #2F6EC3FF)
+            D.Color("auroraPearl", value: #6A8FE0FF)
+            D.Color("auroraViolet", value: #7B5CE0FF)
         }
         D.Material("window", tint: "@windowTint", radius: "@window_radius", blur: "@blur_radius",
                  borderWidth: 0, border: "@none", shadowBlur: 0, shadowY: 0, shadow: "@none",

@@ -20,9 +20,7 @@ void Service::Impl::Maintain()
 
     for (auto &[id, job] : jobs) {
         if (!job->state.Terminal() && !job->state.Activated() &&
-            ((job->role == WindowRole::LayoutControls ? !job->mapped
-                                                      : !job->state.FirstPresented()) ||
-             !job->state.BackendReady()) &&
+            (!job->state.FirstPresented() || !job->state.BackendReady()) &&
             now - job->created >= config.startup_timeout_ms * 1000000ULL) {
             Fail(*job, LaunchError::Timeout,
                  "Worker allocation/presentation/backend watchdog expired");
@@ -66,8 +64,8 @@ void Service::Impl::Maintain()
                 continue;
             }
             job->bound_sent = true;
-            if (!worker.stream->Queue(launch::EncodeWorker(launch::WorkerBind{
-                    job->request, job->instance, job->role == WindowRole::LayoutControls}))) {
+            if (!worker.stream->Queue(
+                    launch::EncodeWorker(launch::WorkerBind{job->request, job->instance, false}))) {
                 Fail(*job, LaunchError::RuntimeFailed, "Worker bind failed");
             }
         }
@@ -128,8 +126,8 @@ void Service::Impl::Maintain()
                 SendControl(launch::ControlType::Grant, *job);
             } else {
                 job->bound_sent = true;
-                if (!worker.stream->Queue(launch::EncodeWorker(launch::WorkerBind{
-                        job->request, job->instance, job->role == WindowRole::LayoutControls}))) {
+                if (!worker.stream->Queue(launch::EncodeWorker(
+                        launch::WorkerBind{job->request, job->instance, false}))) {
                     Fail(*job, LaunchError::RuntimeFailed, "Worker assignment send failed");
                 }
             }
@@ -224,9 +222,7 @@ int Service::Impl::WaitTimeout() const
 
     for (const auto &[id, job] : jobs) {
         if (!job->state.Terminal() && !job->state.Activated() &&
-            ((job->role == WindowRole::LayoutControls ? !job->mapped
-                                                      : !job->state.FirstPresented()) ||
-             !job->state.BackendReady())) {
+            (!job->state.FirstPresented() || !job->state.BackendReady())) {
             host::Earlier(deadline,
                           host::After(job->created, config.startup_timeout_ms * 1000000ULL));
         }

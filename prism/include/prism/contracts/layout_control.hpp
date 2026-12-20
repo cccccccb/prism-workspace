@@ -7,22 +7,16 @@ namespace prism::contracts {
 
 inline constexpr std::uint16_t kLayoutControlVersion = 1;
 inline constexpr std::size_t kLayoutControlPayload = 118;
-inline constexpr std::size_t kWindowControlPayload = 126;
 inline constexpr std::size_t kLayoutControlResultPayload = 77;
 inline constexpr std::size_t kMaxLayoutStatePayload = kMaxLayoutSnapshotPayload + 11;
 inline constexpr double kMaxLayoutControlCoordinate = 1000000.0;
 
 enum class LayoutControlPhase : std::uint8_t { Begin, Update, End, Cancel };
-enum class LayoutControlOperation : std::uint8_t { GroupGesture, BoundaryGesture, WindowGesture };
+enum class LayoutControlOperation : std::uint8_t { GroupGesture };
 enum class LayoutControlIntent : std::uint8_t {
     None,
     EnterImmersive,
     ExitImmersive,
-    ApplyBoundary,
-    EnterWindowFullscreen,
-    ExitWindowFullscreen,
-    SplitHorizontal,
-    SplitVertical
 };
 enum class LayoutInputKind : std::uint8_t { Pointer, Touch };
 enum class LayoutControlStatus : std::uint8_t { Began, Updated, Ended, Cancelled, Rejected };
@@ -44,7 +38,6 @@ enum class LayoutControlError : std::uint8_t {
 struct LayoutControlTarget {
     std::uint64_t wm_session{}, output{}, workspace{}, root{}, boundary{};
     std::uint64_t topology_revision{}, layout_revision{};
-    std::uint64_t node{};
     bool operator==(const LayoutControlTarget &) const = default;
 };
 

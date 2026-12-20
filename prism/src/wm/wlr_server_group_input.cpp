@@ -53,8 +53,7 @@ bool WlrServer::ConsumeGroupPointer(std::uint32_t button, std::uint32_t state,
     }
     if (button != PrimaryButton || state != WLR_BUTTON_PRESSED || outputs_.size() != 1 ||
         !outputs_.front()->wlr_output->enabled || !GroupControlsHidden() ||
-        seat_->pointer_state.button_count || dragged_xdg_view_ ||
-        wlr_seat_pointer_has_grab(seat_)) {
+        seat_->pointer_state.button_count || wlr_seat_pointer_has_grab(seat_)) {
         return false;
     }
 

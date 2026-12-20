@@ -1,10 +1,29 @@
 #include "surface_effects_internal.hpp"
 
+#include <algorithm>
+#include <array>
+#include <cmath>
+
 namespace prism::wm {
 namespace {
+
+using effect_detail::AuroraPalette;
+using effect_detail::BuildViewRimParams;
+using effect_detail::kRimEpsilon;
+using effect_detail::kRimHaloExtent;
+using effect_detail::ResolveAuroraPalette;
+
 struct PaintGeometry {
     int x{}, y{}, width{}, height{};
     double local_x{}, local_y{};
+};
+
+struct EffectTarget {
+    wlr_surface *surface{};
+    wlr_scene_tree *tree{};
+    WlrXdgView *view{};
+    contracts::LogicalRect bounds{};
+    int parent_x{}, parent_y{};
 };
 
 std::optional<PaintGeometry> Geometry(const Region &region, contracts::LogicalRect view,
@@ -25,8 +44,8 @@ std::optional<PaintGeometry> Geometry(const Region &region, contracts::LogicalRe
     const double y = std::floor(top) - padding;
     const double width = std::ceil(right) - x + padding;
     const double height = std::ceil(bottom) - y + padding;
-    constexpr double origin_limit = 1e8;
-    if (std::abs(x) > origin_limit || std::abs(y) > origin_limit || width <= 0 || height <= 0 ||
+    constexpr double kOriginLimit = 1e8;
+    if (std::abs(x) > kOriginLimit || std::abs(y) > kOriginLimit || width <= 0 || height <= 0 ||
         width > 8192 || height > 8192) {
         return std::nullopt;
     }
@@ -37,14 +56,6 @@ bool RejectEffectInput(wlr_scene_buffer *, double *, double *)
 {
     return false;
 }
-
-struct EffectTarget {
-    wlr_surface *surface{};
-    wlr_scene_tree *tree{};
-    WlrXdgView *view{};
-    contracts::LogicalRect bounds{};
-    int parent_x{}, parent_y{};
-};
 
 struct SurfaceOrigin {
     wlr_surface *surface{};
@@ -98,7 +109,406 @@ void CollectOrderedTargets(wlr_scene_node *node,
         CollectOrderedTargets(child, by_node, ordered);
     }
 }
+
+bool IsFrameRegion(const Region &region, const contracts::ThemeDecoration &style,
+                   const contracts::LogicalRect &bounds)
+{
+    return !region.contour && style.enabled && std::abs(region.bounds.x) < 0.01 &&
+           std::abs(region.bounds.y) < 0.01 &&
+           std::abs(region.bounds.width - bounds.width) < 0.01 &&
+           std::abs(region.bounds.height - bounds.height) < 0.01;
+}
+
+std::span<const Region> ResolveTargetRegions(const WlrXdgView *view,
+                                             std::span<const Region> committed,
+                                             const contracts::ThemeDecoration &style,
+                                             const contracts::LogicalRect &bounds,
+                                             std::vector<Region> &scratch)
+{
+    scratch.clear();
+    std::span<const Region> regions = committed;
+
+    if (view && view->presentation) {
+        scratch.assign(regions.begin(), regions.end());
+        const auto &source = view->presentation->source;
+        const double scale_x = bounds.width / source.width;
+        const double scale_y = bounds.height / source.height;
+        for (auto &region : scratch) {
+            if (region.contour) {
+                for (auto &point : region.contour->points) {
+                    point.x = (point.x - source.x) * scale_x;
+                    point.y = (point.y - source.y) * scale_y;
+                }
+                region.bounds = contracts::ContourBounds(*region.contour);
+            } else {
+                region.bounds = {(region.bounds.x - source.x) * scale_x,
+                                 (region.bounds.y - source.y) * scale_y,
+                                 region.bounds.width * scale_x, region.bounds.height * scale_y};
+            }
+            region.corner_radius *= std::min(scale_x, scale_y);
+        }
+        regions = scratch;
+    }
+
+    if (style.enabled) {
+        bool has_frame = false;
+        for (const auto &region : regions) {
+            if (IsFrameRegion(region, style, bounds)) {
+                has_frame = true;
+                break;
+            }
+        }
+        if (!has_frame) {
+            if (scratch.empty()) {
+                scratch.assign(regions.begin(), regions.end());
+            }
+            scratch.insert(scratch.begin(), {{0, 0, bounds.width, bounds.height}, style.radius, 0});
+            regions = scratch;
+        }
+    }
+    return regions;
+}
+
+void HashRegionInputs(Walk &walk, const Region &region, const PaintGeometry &geometry,
+                      bool decoration, const contracts::ThemeDecoration &style,
+                      const PrismRimParams &rim, std::uint64_t &backdrop_hash)
+{
+    walk.Value(region.bounds.x);
+    walk.Value(region.bounds.y);
+    walk.Value(region.bounds.width);
+    walk.Value(region.bounds.height);
+    walk.Value(bool(region.contour));
+    if (region.contour) {
+        walk.Value(region.contour->points.size());
+        for (auto point : region.contour->points) {
+            walk.Value(point.x);
+            walk.Value(point.y);
+        }
+    }
+    walk.Value(geometry.local_x);
+    walk.Value(geometry.local_y);
+    walk.Hash(&region.corner_radius, sizeof(region.corner_radius));
+    walk.Hash(&region.blur_radius, sizeof(region.blur_radius));
+    walk.Hash(&decoration, sizeof(decoration));
+
+    if (decoration) {
+        walk.Hash(&style.enabled, sizeof(style.enabled));
+        walk.Hash(&style.radius, sizeof(style.radius));
+        walk.Hash(&style.border_width, sizeof(style.border_width));
+        walk.Hash(&style.border, sizeof(style.border));
+        walk.Hash(&style.shadow_blur, sizeof(style.shadow_blur));
+        walk.Hash(&style.shadow_y, sizeof(style.shadow_y));
+        walk.Hash(&style.shadow, sizeof(style.shadow));
+    }
+
+    walk.Hash(&geometry.x, sizeof(geometry.x));
+    walk.Hash(&geometry.y, sizeof(geometry.y));
+    backdrop_hash = walk.hash;
+
+    if (decoration && rim.intensity > kRimEpsilon) {
+        const int q_intensity = static_cast<int>(std::lround(rim.intensity * 1000.0f));
+        const int q_phase = static_cast<int>(std::lround(rim.phase * 1000.0f));
+        walk.Hash(&q_intensity, sizeof(q_intensity));
+        walk.Hash(&q_phase, sizeof(q_phase));
+        walk.Hash(&rim.c0, sizeof(rim.c0));
+        walk.Hash(&rim.c1, sizeof(rim.c1));
+        walk.Hash(&rim.c2, sizeof(rim.c2));
+        walk.Hash(&rim.c3, sizeof(rim.c3));
+    }
+}
+
+void CommitPaintBuffer(Paint &paint, const LogicalRect &damage, int x, int y, int w, int h,
+                       bool full)
+{
+    if (full) {
+        wlr_scene_buffer_set_buffer(paint.node, paint.result->buffer);
+        return;
+    }
+
+    const int left = std::clamp(int(std::floor(damage.x - x)), 0, w);
+    const int top = std::clamp(int(std::floor(damage.y - y)), 0, h);
+    const int right = std::clamp(int(std::ceil(damage.x + damage.width - x)), left, w);
+    const int bottom = std::clamp(int(std::ceil(damage.y + damage.height - y)), top, h);
+    pixman_region32_t local;
+    pixman_region32_init_rect(&local, left, top, right - left, bottom - top);
+    wlr_scene_buffer_set_buffer_with_damage(paint.node, paint.result->buffer, &local);
+    pixman_region32_fini(&local);
+}
+
 } // namespace
+
+void SurfaceEffects::Impl::FailPaint(Paint &paint, UpdateResult &result)
+{
+    ++counters.failed_regions;
+    paint.valid = false;
+    paint.had_rim = false;
+    if (paint.tree && paint.tree->node.enabled) {
+        wlr_scene_node_set_enabled(&paint.tree->node, false);
+        result.scene_changed = true;
+    }
+}
+
+bool SurfaceEffects::Impl::CaptureAndBlurBackdrop(Paint &paint, const Region &region,
+                                                  wlr_scene *scene, wlr_scene_node *target_node,
+                                                  const std::set<wlr_scene_node *> &own,
+                                                  const LogicalRect &footprint, int x, int y,
+                                                  const std::optional<effects::RepaintPlan> &repair)
+{
+    ++counters.capture_pass_attempts;
+    auto *pass = wlr_renderer_begin_buffer_pass(renderer, paint.source->buffer, nullptr);
+    if (!pass) {
+        PRISM_LOG_ERROR("SURFACE-EFFECT", "Capture pass failed");
+        return false;
+    }
+
+    wlr_render_rect_options clear{};
+    clear.box = {0, 0, paint.source->buffer->width, paint.source->buffer->height};
+    clear.blend_mode = WLR_RENDER_BLEND_MODE_NONE;
+    const effects::PixelRegion capture_area =
+        repair
+            ? repair->capture
+            : effects::PixelRegion{0, 0, paint.source->buffer->width, paint.source->buffer->height};
+
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(capture_area.x, capture_area.y, capture_area.width, capture_area.height);
+    wlr_render_pass_add_rect(pass, &clear);
+    Walk capture{target_node, &paint.tree->node, renderer, pass, double(x), double(y), 0.5};
+    capture.excluded = &own;
+    capture.footprint = footprint;
+    capture.counters = &counters;
+    capture.Node(&scene->tree.node);
+    glDisable(GL_SCISSOR_TEST);
+
+    const bool submitted = wlr_render_pass_submit(pass);
+    const bool captured = submitted && !capture.capture_failed;
+    if (captured) {
+        ++counters.capture_passes;
+        counters.capture_pixels += capture_area.Area();
+    }
+    if (!captured ||
+        !Blur(*paint.intermediate, *paint.source, region.blur_radius / 2, true,
+              repair ? &repair->horizontal : nullptr) ||
+        !Blur(*paint.source, *paint.intermediate, region.blur_radius / 2, false,
+              repair ? &repair->vertical : nullptr)) {
+        PRISM_LOG_ERROR("SURFACE-EFFECT", "Capture or blur submission failed");
+        return false;
+    }
+    return true;
+}
+
+bool SurfaceEffects::Impl::EnsurePaintBuffers(Paint &paint, int w, int h, bool backdrop)
+{
+    if (paint.width != w || paint.height != h) {
+        paint.source.reset();
+        paint.intermediate.reset();
+        paint.result.reset();
+        paint.width = w;
+        paint.height = h;
+    }
+
+    if (!backdrop) {
+        paint.source.reset();
+        paint.intermediate.reset();
+    } else {
+        if (!paint.source) {
+            paint.source = Allocate((w + 1) / 2, (h + 1) / 2);
+        }
+        if (!paint.intermediate) {
+            paint.intermediate = Allocate((w + 1) / 2, (h + 1) / 2);
+        }
+    }
+
+    if (!paint.result) {
+        paint.result = Allocate(w, h);
+    }
+    if (!paint.result || (backdrop && (!paint.source || !paint.intermediate))) {
+        PRISM_LOG_ERROR("SURFACE-EFFECT", "Buffer allocation failed");
+        return false;
+    }
+    return true;
+}
+
+void SurfaceEffects::Impl::SyncTargetPaints(wlr_surface *surface, wlr_scene_node *target_node,
+                                            std::size_t region_count,
+                                            std::map<wlr_scene_buffer *, Paint *> &paint_contents,
+                                            std::set<wlr_scene_node *> &own, UpdateResult &result)
+{
+    auto &list = paints[surface];
+    while (list.size() > region_count) {
+        paint_contents.erase(list.back()->node);
+        list.pop_back();
+        ++counters.removed_regions;
+        result.scene_changed = true;
+    }
+    while (list.size() < region_count) {
+        list.push_back(std::make_unique<Paint>());
+        list.back()->identity = ++next_surface_identity;
+    }
+
+    for (auto &paint : list) {
+        if (paint->tree) {
+            continue;
+        }
+        paint->tree = wlr_scene_tree_create(target_node->parent);
+        if (!paint->tree) {
+            throw std::bad_alloc();
+        }
+        wl_signal_add(&paint->tree->node.events.destroy, &paint->tree_destroy.listener);
+        paint->node = wlr_scene_buffer_create(paint->tree, nullptr);
+        if (!paint->node) {
+            throw std::bad_alloc();
+        }
+        paint->node->point_accepts_input = RejectEffectInput;
+        result.scene_changed = true;
+    }
+
+    auto *successor = target_node;
+    for (auto it = list.rbegin(); it != list.rend(); ++it) {
+        auto *node = &(*it)->tree->node;
+        if (node->link.next != &successor->link) {
+            wlr_scene_node_place_below(node, successor);
+            ++counters.scene_reorders;
+            result.scene_changed = true;
+        }
+        successor = node;
+    }
+
+    own.clear();
+    for (const auto &paint : list) {
+        if (paint->tree) {
+            own.insert(&paint->tree->node);
+        }
+    }
+}
+
+void SurfaceEffects::Impl::UpdateTargetRegion(
+    Paint &p, const Region &source_region, wlr_scene *scene, wlr_scene_node *target_node,
+    int parent_x, int parent_y, const contracts::LogicalRect &bounds,
+    const contracts::ThemeDecoration &style, const PrismRimParams &rim,
+    const std::set<wlr_scene_node *> &own, std::map<wlr_scene_buffer *, Paint *> &paint_contents,
+    UpdateResult &result)
+{
+    ++counters.regions_checked;
+    const bool decoration = IsFrameRegion(source_region, style, bounds);
+    Region frame;
+    if (decoration) {
+        frame = source_region;
+        frame.corner_radius = style.radius;
+    }
+    const auto &r = decoration ? frame : source_region;
+
+    const bool want_rim = decoration && rim.intensity > kRimEpsilon;
+    const double rim_extent = want_rim ? kRimHaloExtent : 0.0;
+    const double decoration_extent =
+        decoration ? std::max({style.border_width, style.shadow_blur + std::abs(style.shadow_y),
+                               rim_extent})
+                   : 0.0;
+    const auto geometry = Geometry(r, bounds, decoration_extent);
+    if (!geometry) {
+        ++counters.invalid_regions;
+        FailPaint(p, result);
+        return;
+    }
+    if (!p.tree->node.enabled) {
+        wlr_scene_node_set_enabled(&p.tree->node, true);
+        result.scene_changed = true;
+    }
+
+    const int x = geometry->x;
+    const int y = geometry->y;
+    const int w = geometry->width;
+    const int h = geometry->height;
+    if (p.tree->node.x != x - parent_x || p.tree->node.y != y - parent_y) {
+        wlr_scene_node_set_position(&p.tree->node, x - parent_x, y - parent_y);
+        result.scene_changed = true;
+    }
+
+    Walk walk{target_node, &p.tree->node, renderer};
+    walk.excluded = &own;
+    walk.paint_contents = &paint_contents;
+    walk.footprint = effects::CaptureFootprint(x, y, w, h);
+    walk.contents = &contents;
+    walk.previous = &p.dependencies;
+    walk.counters = &counters;
+    if (r.blur_radius > 0) {
+        walk.Node(&scene->tree.node);
+    }
+
+    std::uint64_t backdrop_hash = 0;
+    HashRegionInputs(walk, r, *geometry, decoration, style, rim, backdrop_hash);
+    if (p.valid && !walk.dependency_changed && p.key == walk.hash && p.width == w &&
+        p.height == h) {
+        ++counters.cache_hits;
+        if (walk.advanced_without_damage) {
+            ++counters.partial_damage_cache_hits;
+        }
+        p.dependencies = std::move(walk.candidates);
+        return;
+    }
+
+    ++counters.cache_misses;
+    const LogicalRect output_bounds{double(x), double(y), double(w), double(h)};
+    const bool reuse_backdrop = p.valid && !walk.dependency_changed &&
+                                p.backdrop_key == backdrop_hash && p.width == w && p.height == h &&
+                                (!r.blur_radius || p.source != nullptr);
+    const bool full = reuse_backdrop || !p.valid || !p.result ||
+                      (r.blur_radius > 0 && (!p.source || !p.intermediate)) || walk.full_damage ||
+                      p.structure_key != walk.structure_hash || p.bounds != output_bounds ||
+                      effects::IsEmpty(walk.damage);
+    const auto damage = effects::MaterialDamage(walk.damage, output_bounds, r.blur_radius);
+    const auto repair =
+        full ? std::nullopt : effects::PlanRepaint(damage, output_bounds, r.blur_radius);
+
+    if (!PrepareMask(p, r, w, h, geometry->local_x, geometry->local_y)) {
+        FailPaint(p, result);
+        return;
+    }
+
+    const bool backdrop = r.blur_radius > 0;
+    if (!EnsurePaintBuffers(p, w, h, backdrop)) {
+        FailPaint(p, result);
+        return;
+    }
+    if (backdrop && !reuse_backdrop &&
+        !CaptureAndBlurBackdrop(p, r, scene, target_node, own, walk.footprint, x, y, repair)) {
+        FailPaint(p, result);
+        return;
+    }
+    const std::array<effects::PixelRegion, 1> single_repair = {repair ? repair->material
+                                                                      : effects::PixelRegion{}};
+    const std::span<const effects::PixelRegion> repair_span =
+        repair ? std::span<const effects::PixelRegion>(single_repair)
+               : std::span<const effects::PixelRegion>{};
+    if (!Draw(*p.result, p.source.get(), backdrop ? material : decoration_material, w, h, &r,
+              geometry->local_x, geometry->local_y, decoration ? &style : nullptr, &p, repair_span,
+              want_rim ? &rim : nullptr)) {
+        PRISM_LOG_ERROR("SURFACE-EFFECT", "Material pass failed");
+        FailPaint(p, result);
+        return;
+    }
+
+    CommitPaintBuffer(p, damage, x, y, w, h, full);
+    const std::array damages{damage};
+    p.history.Record(damages, 0, full);
+    p.bounds = output_bounds;
+    p.structure_key = walk.structure_hash;
+    p.backdrop_key = backdrop_hash;
+    p.key = walk.hash;
+    p.had_rim = want_rim;
+    p.last_is_decoration = decoration;
+    p.last_style = style;
+    p.last_region = r;
+    p.last_local_x = geometry->local_x;
+    p.last_local_y = geometry->local_y;
+    p.valid = true;
+    p.dependencies = std::move(walk.candidates);
+    p.generation = ++generated;
+    paint_contents[p.node] = &p;
+    counters.partial_regions += repair.has_value();
+    ++counters.rendered_regions;
+    counters.rendered_pixels += std::uint64_t(w) * std::uint64_t(h);
+    result.scene_changed = true;
+}
 
 SurfaceEffects::UpdateResult SurfaceEffects::Impl::Update(wlr_scene *scene,
                                                           std::span<WlrXdgView *const> views,
@@ -107,17 +517,28 @@ SurfaceEffects::UpdateResult SurfaceEffects::Impl::Update(wlr_scene *scene,
                                                           std::span<const Target> popups)
 {
     ++counters.update_calls;
-    if (!needs_update) {
+    if (!needs_update && !rim_only_dirty) {
         ++counters.skipped_updates;
         return {};
     }
+
+    const bool full_dirty = needs_update;
     needs_update = false;
+    rim_only_dirty = false;
     if (!supported) {
         ++counters.unsupported_updates;
         return {};
     }
 
+    if (!full_dirty) {
+        if (auto fast = UpdateRimOnlyFastPath(views, theme)) {
+            return *fast;
+        }
+    }
+
     UpdateResult result{true, false};
+    const AuroraPalette aurora = ResolveAuroraPalette(theme);
+
     std::set<wlr_surface *> alive;
     std::map<wlr_scene_node *, EffectTarget> by_node;
     for (auto *view : views) {
@@ -127,7 +548,6 @@ SurfaceEffects::UpdateResult SurfaceEffects::Impl::Update(wlr_scene *scene,
                             EffectTarget{view->toplevel->base->surface, view->scene_tree, view});
         }
     }
-
     for (const auto &popup : popups) {
         if (auto target = PreparePopupTarget(popup)) {
             alive.insert(target->surface);
@@ -135,8 +555,6 @@ SurfaceEffects::UpdateResult SurfaceEffects::Impl::Update(wlr_scene *scene,
         }
     }
 
-    // Retire hidden materials before sampling, otherwise old workspace
-    // paints could appear as backdrop siblings of a now hidden client.
     for (auto it = paints.begin(); it != paints.end();) {
         if (!alive.contains(it->first)) {
             counters.removed_regions += it->second.size();
@@ -155,10 +573,14 @@ SurfaceEffects::UpdateResult SurfaceEffects::Impl::Update(wlr_scene *scene,
             }
         }
     }
+
     std::vector<const EffectTarget *> ordered;
+    ordered.reserve(by_node.size());
     CollectOrderedTargets(&scene->tree.node, by_node, ordered);
-    // Resolve and paint in actual lower-to-upper scene order. A reused GPU
-    // buffer carries a content generation, not just its stable pointer.
+
+    std::vector<Region> prepared_regions;
+    std::set<wlr_scene_node *> own;
+
     for (const auto *target : ordered) {
         auto *view = target->view;
         auto *surface = target->surface;
@@ -167,7 +589,6 @@ SurfaceEffects::UpdateResult SurfaceEffects::Impl::Update(wlr_scene *scene,
                               !view || view->shell_role != 0);
         auto style = view && view->presentation ? view->presentation->decoration : state.style;
         if (!view) {
-            // Popup content, border and shadow are painted by its own DSL target.
             style.enabled = false;
         }
         const auto bounds = !view ? target->bounds
@@ -175,313 +596,19 @@ SurfaceEffects::UpdateResult SurfaceEffects::Impl::Update(wlr_scene *scene,
                                 ? view->presentation->bounds
                                 : contracts::LogicalRect{double(view->x), double(view->y),
                                                          double(view->width), double(view->height)};
-        std::vector<Region> prepared_regions;
-        std::span<const Region> regions;
+
+        std::span<const Region> committed;
         if (auto it = states.find(surface); it != states.end()) {
-            regions = it->second->current;
+            committed = it->second->current;
         }
-        if (view && view->presentation) {
-            prepared_regions.assign(regions.begin(), regions.end());
-            const auto &source = view->presentation->source;
-            const double scale_x = bounds.width / source.width,
-                         scale_y = bounds.height / source.height;
-            for (auto &region : prepared_regions) {
-                if (region.contour) {
-                    // The transported polygon remains canonical in State. This
-                    // copy is mapped once into presentation space without a
-                    // second quantization or independent curve preparation.
-                    for (auto &point : region.contour->points) {
-                        point.x = (point.x - source.x) * scale_x;
-                        point.y = (point.y - source.y) * scale_y;
-                    }
-                    region.bounds = contracts::ContourBounds(*region.contour);
-                } else {
-                    region.bounds = {(region.bounds.x - source.x) * scale_x,
-                                     (region.bounds.y - source.y) * scale_y,
-                                     region.bounds.width * scale_x, region.bounds.height * scale_y};
-                }
-                region.corner_radius *= std::min(scale_x, scale_y);
-            }
-            regions = prepared_regions;
-        }
-        auto is_frame = [&](const Region &r) {
-            return !r.contour && style.enabled && std::abs(r.bounds.x) < .01 &&
-                   std::abs(r.bounds.y) < .01 && std::abs(r.bounds.width - bounds.width) < .01 &&
-                   std::abs(r.bounds.height - bounds.height) < .01;
-        };
-        if (style.enabled && std::none_of(regions.begin(), regions.end(), is_frame)) {
-            if (prepared_regions.empty()) {
-                prepared_regions.assign(regions.begin(), regions.end());
-            }
-            prepared_regions.insert(prepared_regions.begin(),
-                                    {{0, 0, bounds.width, bounds.height}, style.radius, 0});
-            regions = prepared_regions;
-        }
+        const auto regions = ResolveTargetRegions(view, committed, style, bounds, prepared_regions);
+
+        SyncTargetPaints(surface, &target->tree->node, regions.size(), paint_contents, own, result);
+        const PrismRimParams rim = BuildViewRimParams(view, aurora);
         auto &list = paints[surface];
-        while (list.size() > regions.size()) {
-            paint_contents.erase(list.back()->node);
-            list.pop_back();
-            ++counters.removed_regions;
-            result.scene_changed = true;
-        }
-        while (list.size() < regions.size()) {
-            list.push_back(std::make_unique<Paint>());
-            list.back()->identity = ++next_surface_identity;
-        }
-        for (auto &paint : list) {
-            if (!paint->tree) {
-                paint->tree = wlr_scene_tree_create(target->tree->node.parent);
-                if (!paint->tree) {
-                    throw std::bad_alloc();
-                }
-                wl_signal_add(&paint->tree->node.events.destroy, &paint->tree_destroy.listener);
-                paint->node = wlr_scene_buffer_create(paint->tree, nullptr);
-                if (!paint->node) {
-                    throw std::bad_alloc();
-                }
-                paint->node->point_accepts_input = RejectEffectInput;
-                result.scene_changed = true;
-            }
-        }
-
-        // Anchor from the client backwards. Moving a successor later in
-        // forward order could separate earlier paints from their client.
-        auto *successor = &target->tree->node;
-        for (auto it = list.rbegin(); it != list.rend(); ++it) {
-            auto *node = &(*it)->tree->node;
-            if (node->link.next != &successor->link) {
-                wlr_scene_node_place_below(node, successor);
-                ++counters.scene_reorders;
-                result.scene_changed = true;
-            }
-            successor = node;
-        }
-
-        std::set<wlr_scene_node *> own;
-        for (const auto &paint : list) {
-            if (paint->tree) {
-                own.insert(&paint->tree->node);
-            }
-        }
-
         for (std::size_t i = 0; i < regions.size(); ++i) {
-            ++counters.regions_checked;
-            const bool decoration = is_frame(regions[i]);
-            Region frame;
-            if (decoration) {
-                frame = regions[i];
-                frame.corner_radius = style.radius;
-            }
-            const auto &r = decoration ? frame : regions[i];
-            auto &p = *list[i];
-            const double decoration_extent =
-                decoration
-                    ? std::max(style.border_width, style.shadow_blur + std::abs(style.shadow_y))
-                    : 0;
-            const auto geometry = Geometry(r, bounds, decoration_extent);
-            auto fail = [&]() {
-                ++counters.failed_regions;
-                p.valid = false;
-                if (p.tree && p.tree->node.enabled) {
-                    wlr_scene_node_set_enabled(&p.tree->node, false);
-                    result.scene_changed = true;
-                }
-            };
-            if (!geometry) {
-                ++counters.invalid_regions;
-                fail();
-                continue;
-            }
-            if (!p.tree->node.enabled) {
-                wlr_scene_node_set_enabled(&p.tree->node, true);
-                result.scene_changed = true;
-            }
-            const int x = geometry->x;
-            const int y = geometry->y;
-            const int w = geometry->width;
-            const int h = geometry->height;
-            const int parent_x = target->parent_x;
-            const int parent_y = target->parent_y;
-            if (p.tree->node.x != x - parent_x || p.tree->node.y != y - parent_y) {
-                wlr_scene_node_set_position(&p.tree->node, x - parent_x, y - parent_y);
-                result.scene_changed = true;
-            }
-
-            Walk walk{&target->tree->node, &p.tree->node, renderer};
-            walk.excluded = &own;
-            walk.paint_contents = &paint_contents;
-            walk.footprint = effects::CaptureFootprint(x, y, w, h);
-            walk.contents = &contents;
-            walk.previous = &p.dependencies;
-            walk.counters = &counters;
-
-            if (r.blur_radius > 0) {
-                walk.Node(&scene->tree.node);
-            }
-            walk.Value(r.bounds.x);
-            walk.Value(r.bounds.y);
-            walk.Value(r.bounds.width);
-            walk.Value(r.bounds.height);
-            walk.Value(bool(r.contour));
-            if (r.contour) {
-                walk.Value(r.contour->points.size());
-                for (auto point : r.contour->points) {
-                    walk.Value(point.x);
-                    walk.Value(point.y);
-                }
-            }
-            walk.Value(geometry->local_x);
-            walk.Value(geometry->local_y);
-            walk.Hash(&r.corner_radius, sizeof(r.corner_radius));
-            walk.Hash(&r.blur_radius, sizeof(r.blur_radius));
-            walk.Hash(&decoration, sizeof(decoration));
-            // Hash individual fields to avoid compiler padding in structs.
-            if (decoration) {
-                walk.Hash(&style.enabled, sizeof(style.enabled));
-                walk.Hash(&style.radius, sizeof(style.radius));
-                walk.Hash(&style.border_width, sizeof(style.border_width));
-                walk.Hash(&style.border, sizeof(style.border));
-                walk.Hash(&style.shadow_blur, sizeof(style.shadow_blur));
-                walk.Hash(&style.shadow_y, sizeof(style.shadow_y));
-                walk.Hash(&style.shadow, sizeof(style.shadow));
-            }
-            walk.Hash(&x, sizeof(x));
-            walk.Hash(&y, sizeof(y));
-            if (p.valid && !walk.dependency_changed && p.key == walk.hash && p.width == w &&
-                p.height == h) {
-                ++counters.cache_hits;
-                if (walk.advanced_without_damage) {
-                    ++counters.partial_damage_cache_hits;
-                }
-                p.dependencies = std::move(walk.candidates);
-                continue;
-            }
-
-            ++counters.cache_misses;
-            const LogicalRect output_bounds{double(x), double(y), double(w), double(h)};
-            const bool full = !p.valid || !p.result ||
-                              (r.blur_radius > 0 && (!p.source || !p.intermediate)) ||
-                              walk.full_damage || p.structure_key != walk.structure_hash ||
-                              p.bounds != output_bounds || effects::IsEmpty(walk.damage);
-            const auto damage = effects::MaterialDamage(walk.damage, output_bounds, r.blur_radius);
-            const auto repair =
-                full ? std::nullopt : effects::PlanRepaint(damage, output_bounds, r.blur_radius);
-
-            if (!PrepareMask(p, r, w, h, geometry->local_x, geometry->local_y)) {
-                fail();
-                continue;
-            }
-            if (p.width != w || p.height != h) {
-                p.source.reset();
-                p.intermediate.reset();
-                p.result.reset();
-                p.width = w;
-                p.height = h;
-            }
-            const bool backdrop = r.blur_radius > 0;
-            if (!backdrop) {
-                p.source.reset();
-                p.intermediate.reset();
-            } else {
-                if (!p.source) {
-                    p.source = Allocate((w + 1) / 2, (h + 1) / 2);
-                }
-                if (!p.intermediate) {
-                    p.intermediate = Allocate((w + 1) / 2, (h + 1) / 2);
-                }
-            }
-            if (!p.result) {
-                p.result = Allocate(w, h);
-            }
-            if (!p.result || (backdrop && (!p.source || !p.intermediate))) {
-                PRISM_LOG_ERROR("SURFACE-EFFECT", "Buffer allocation failed");
-                fail();
-                continue;
-            }
-
-            if (r.blur_radius > 0) {
-                ++counters.capture_pass_attempts;
-                auto *pass = wlr_renderer_begin_buffer_pass(renderer, p.source->buffer, nullptr);
-                if (!pass) {
-                    fail();
-                    PRISM_LOG_ERROR("SURFACE-EFFECT", "Capture pass failed");
-                    continue;
-                }
-                wlr_render_rect_options clear{};
-                clear.box = {0, 0, p.source->buffer->width, p.source->buffer->height};
-                clear.blend_mode = WLR_RENDER_BLEND_MODE_NONE;
-                const effects::PixelRegion capture_area =
-                    repair ? repair->capture
-                           : effects::PixelRegion{0, 0, p.source->buffer->width,
-                                                  p.source->buffer->height};
-                // wlroots clip regenerates vertices and can change bilinear
-                // rounding. Preserve full-pass geometry and limit only writes.
-                glEnable(GL_SCISSOR_TEST);
-                glScissor(capture_area.x, capture_area.y, capture_area.width, capture_area.height);
-                wlr_render_pass_add_rect(pass, &clear);
-                Walk capture{&target->tree->node, &p.tree->node, renderer, pass,
-                             double(x),           double(y),     .5};
-                capture.excluded = &own;
-                capture.footprint = walk.footprint;
-                capture.counters = &counters;
-                capture.Node(&scene->tree.node);
-                glDisable(GL_SCISSOR_TEST);
-                const bool submitted = wlr_render_pass_submit(pass);
-                const bool captured = submitted && !capture.capture_failed;
-                if (captured) {
-                    ++counters.capture_passes;
-                    counters.capture_pixels += capture_area.Area();
-                }
-                if (!captured ||
-                    !Blur(*p.intermediate, *p.source, r.blur_radius / 2, true,
-                          repair ? &repair->horizontal : nullptr) ||
-                    !Blur(*p.source, *p.intermediate, r.blur_radius / 2, false,
-                          repair ? &repair->vertical : nullptr)) {
-                    fail();
-                    PRISM_LOG_ERROR("SURFACE-EFFECT", "Capture or blur submission failed");
-                    continue;
-                }
-            }
-
-            if (!Draw(*p.result, p.source.get(), backdrop ? material : decoration_material, w, h,
-                      &r, geometry->local_x, geometry->local_y, decoration ? &style : nullptr, &p,
-                      repair ? &repair->material : nullptr)) {
-                fail();
-                PRISM_LOG_ERROR("SURFACE-EFFECT", "Material pass failed");
-                continue;
-            }
-
-            if (full) {
-                wlr_scene_buffer_set_buffer(p.node, p.result->buffer);
-            } else {
-                // Scene damage is in result-buffer pixels, not world coordinates.
-                const int left = std::clamp(int(std::floor(damage.x - x)), 0, w);
-                const int top = std::clamp(int(std::floor(damage.y - y)), 0, h);
-                const int right = std::clamp(int(std::ceil(damage.x + damage.width - x)), left, w);
-                const int bottom = std::clamp(int(std::ceil(damage.y + damage.height - y)), top, h);
-                pixman_region32_t local;
-                pixman_region32_init_rect(&local, left, top, right - left, bottom - top);
-                wlr_scene_buffer_set_buffer_with_damage(p.node, p.result->buffer, &local);
-                pixman_region32_fini(&local);
-            }
-            const std::array damages{damage};
-            p.history.Record(damages, 0, full);
-            p.bounds = output_bounds;
-            p.structure_key = walk.structure_hash;
-            p.key = walk.hash;
-            p.valid = true;
-            p.dependencies = std::move(walk.candidates);
-            p.generation = ++generated;
-            paint_contents[p.node] = &p;
-            counters.partial_regions += repair.has_value();
-            ++counters.rendered_regions;
-            counters.rendered_pixels += std::uint64_t(w) * std::uint64_t(h);
-            result.scene_changed = true;
-            if (generated <= 12) {
-                PRISM_LOG_INFO("SURFACE-EFFECT",
-                               "Rendered region %dx%d blur=%.1f lower-scene-only shell=%d", w, h,
-                               r.blur_radius, view ? view->shell_role : -1);
-            }
+            UpdateTargetRegion(*list[i], regions[i], scene, &target->tree->node, target->parent_x,
+                               target->parent_y, bounds, style, rim, own, paint_contents, result);
         }
     }
     return result;

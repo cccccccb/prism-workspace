@@ -29,6 +29,20 @@ public:
         return root_container_;
     }
 
+    WorkspacePreset GetPreset() const noexcept
+    {
+        return preset_;
+    }
+
+    void SetPreset(WorkspacePreset preset)
+    {
+        if (preset_ == preset) {
+            return;
+        }
+        preset_ = preset;
+        MarkTopologyChanged();
+    }
+
     // Arrange the entire workspace subtree
     void Arrange(const core::Rect &screen_area, int inner_gap, int outer_gap, bool smart_gaps,
                  float header_height);
@@ -55,6 +69,7 @@ private:
     int id_{1};
     std::string name_{"1"};
     bool is_active_{false};
+    WorkspacePreset preset_{WorkspacePreset::AutoBsp};
     std::shared_ptr<ContainerNode> root_container_;
 };
 

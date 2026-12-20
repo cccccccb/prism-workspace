@@ -16,8 +16,7 @@ struct ShellPackage {
 
 constexpr ShellPackage kShellPackages[]{{"prism_desktop", WindowRole::Desktop},
                                         {"prism_topbar", WindowRole::TopBar},
-                                        {"prism_dock", WindowRole::Dock},
-                                        {"prism_layout_controls", WindowRole::LayoutControls}};
+                                        {"prism_dock", WindowRole::Dock}};
 
 bool IsShellPackage(std::string_view app)
 {

@@ -36,11 +36,6 @@ void WlrServer::HandleXdgCommit(WlrXdgView *view)
             view->managed->GetMinimumHeight() != state.min_height) {
             view->managed->SetMinimumSize(state.min_width, state.min_height);
             ++layout_constraints_generation_;
-            if (const auto *control = BoundaryControlView()) {
-                layout_controls_.CancelInstance({control->instance},
-                                                contracts::LayoutControlError::StaleLayout);
-            }
-            CancelBoundaryPreview();
             InvalidateLayoutSnapshot();
             ArrangeXdgViews();
         }

@@ -24,6 +24,10 @@ enum class LayoutMode { None, SplitHorizontal, SplitVertical, Tabbed, Stacked };
 
 enum class Direction { Left, Right, Up, Down };
 
+enum class WorkspacePreset : std::uint8_t { AutoBsp, MasterStack, Columns, Rows, Grid };
+
+enum class BlueprintDropZone : std::uint8_t { Center, Left, Right, Up, Down };
+
 class WorkspaceNode;
 class ContainerNode;
 class TreeEngine;

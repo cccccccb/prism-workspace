@@ -17,11 +17,10 @@
 
 namespace {
 
-constexpr std::array<std::string_view, 7> kBuiltApps = {{
+constexpr std::array<std::string_view, 6> kBuiltApps = {{
     "prism_desktop",
     "prism_topbar",
     "prism_dock",
-    "prism_layout_controls",
     "prism_notepad",
     "demo_settings",
     "demo_player",

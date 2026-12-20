@@ -80,12 +80,12 @@
         "properties": {
           "op": {
             "type": "string",
-            "enum": ["focus", "swap", "workspace", "move_workspace", "layout", "fold", "fullscreen", "close", "get_theme", "set_theme", "set_color_scheme"],
-            "description": "Window or theme operation to perform."
+            "enum": ["focus", "swap", "workspace", "move_workspace", "layout", "preset", "equalize", "flip_axis", "highlight", "fold", "fullscreen", "close", "get_theme", "set_theme", "set_color_scheme"],
+            "description": "Window, spatial layout preset, prism highlight, or theme operation to perform."
           },
           "value": {
             "type": "string",
-            "description": "Operation argument (e.g. left/right/up/down, splith/splitv, workspace name, on/off/toggle, glass/square/translucent/transparent, dark/light). Optional for focus when node_id/instance_id/app_id is provided."
+            "description": "Operation argument (e.g. left/right/up/down, splith/splitv, auto_bsp/master/columns/rows/grid, ai/blueprint/clear, workspace name, on/off/toggle, glass/square/translucent/transparent, dark/light). Optional for focus/highlight when node_id/instance_id/app_id is provided."
           },
           "node_id": {
             "type": "integer",

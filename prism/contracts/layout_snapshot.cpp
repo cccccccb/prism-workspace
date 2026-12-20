@@ -120,6 +120,7 @@ void WriteWorkspace(Writer &writer, const LayoutWorkspace &workspace)
     writer.U(workspace.active, 1);
     writer.U(static_cast<unsigned>(workspace.mode), 1);
     writer.U(workspace.mode_revision, 8);
+    writer.U(static_cast<unsigned>(workspace.preset), 1);
 }
 
 LayoutWorkspace ReadWorkspace(Reader &reader)
@@ -132,6 +133,7 @@ LayoutWorkspace ReadWorkspace(Reader &reader)
     workspace.active = reader.Flag();
     workspace.mode = static_cast<LayoutGroupMode>(reader.U(1));
     workspace.mode_revision = reader.U(8);
+    workspace.preset = static_cast<LayoutWorkspacePreset>(reader.U(1));
     return workspace;
 }
 
@@ -152,6 +154,8 @@ void WriteNode(Writer &writer, const LayoutNode &node)
     writer.Number(node.width_fraction);
     writer.Number(node.height_fraction);
     writer.U(node.instance.value, 8);
+    writer.Text(node.app_id);
+    writer.Text(node.title);
     writer.U(node.focused, 1);
     writer.U(node.visible, 1);
     writer.U(node.fullscreen, 1);
@@ -177,6 +181,8 @@ LayoutNode ReadNode(Reader &reader, std::size_t &total_children)
     node.width_fraction = reader.Number();
     node.height_fraction = reader.Number();
     node.instance = {reader.U(8)};
+    node.app_id = reader.Text();
+    node.title = reader.Text();
     node.focused = reader.Flag();
     node.visible = reader.Flag();
     node.fullscreen = reader.Flag();
@@ -241,10 +247,6 @@ std::vector<std::uint8_t> EncodeLayoutSnapshot(const LayoutSnapshot &snapshot)
     for (const auto &boundary : snapshot.boundaries) {
         WriteBoundary(writer, boundary);
     }
-    writer.U(snapshot.control_handle.boundary, 8);
-    writer.Rect(snapshot.control_handle.bounds);
-    writer.U(snapshot.control_handle.visible, 1);
-    writer.U(snapshot.control_handle.node, 8);
 
     Require(writer.bytes.size() <= kMaxLayoutSnapshotPayload);
     return std::move(writer.bytes);
@@ -255,7 +257,7 @@ LayoutSnapshot DecodeLayoutSnapshot(std::span<const std::uint8_t> bytes)
     Require(bytes.size() <= kMaxLayoutSnapshotPayload);
     Reader reader{bytes};
     const auto version = reader.U(2);
-    Require(version >= 1 && version <= kLayoutSnapshotVersion);
+    Require(version == kLayoutSnapshotVersion);
 
     LayoutSnapshot snapshot;
     snapshot.session = reader.U(8);
@@ -279,18 +281,7 @@ LayoutSnapshot DecodeLayoutSnapshot(std::span<const std::uint8_t> bytes)
         snapshot.nodes.push_back(ReadNode(reader, total_children));
     }
     for (std::size_t i = 0; i < boundaries; ++i) {
-        auto boundary = ReadBoundary(reader);
-        Require(version >= 2 || !boundary.resizable);
-        snapshot.boundaries.push_back(boundary);
-    }
-    if (version >= 2) {
-        snapshot.control_handle.boundary = reader.U(8);
-        snapshot.control_handle.bounds = reader.Rect();
-        snapshot.control_handle.visible = reader.Flag();
-    }
-
-    if (version >= 3) {
-        snapshot.control_handle.node = reader.U(8);
+        snapshot.boundaries.push_back(ReadBoundary(reader));
     }
     Require(reader.at == bytes.size());
     ValidateLayoutSnapshot(snapshot);

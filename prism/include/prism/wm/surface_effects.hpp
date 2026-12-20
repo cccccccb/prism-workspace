@@ -64,6 +64,7 @@ public:
     // ordering, visibility, focus and theme changes; callbacks only request a frame.
     void SetWakeHandler(std::function<void()>);
     void MarkDirty();
+    void MarkRimDirty();
     // Call after wlroots applies current state, before commit filtering. Damage
     // and mapping are copied here; buffer identity and callback sequence are not
     // content versions. Forget on destruction before a surface address is reused.

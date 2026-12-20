@@ -49,6 +49,10 @@ enum class WmCommand {
     Fold,
     Fullscreen,
     Close,
+    Preset,
+    Equalize,
+    FlipAxis,
+    Highlight,
 };
 
 enum class WindowControlOp {
@@ -57,6 +61,10 @@ enum class WindowControlOp {
     Workspace,
     MoveWorkspace,
     Layout,
+    Preset,
+    Equalize,
+    FlipAxis,
+    Highlight,
     Fold,
     Fullscreen,
     Close,
@@ -75,7 +83,7 @@ struct WmCommandEntry {
     std::string_view name;
 };
 
-constexpr std::array<WmCommandEntry, 11> kWmCommands = {{
+constexpr std::array<WmCommandEntry, 15> kWmCommands = {{
     {WmCommand::GetOutputs, "get_outputs"},
     {WmCommand::GetTree, "get_tree"},
     {WmCommand::GetStatus, "get_status"},
@@ -87,6 +95,10 @@ constexpr std::array<WmCommandEntry, 11> kWmCommands = {{
     {WmCommand::Fold, "fold"},
     {WmCommand::Fullscreen, "fullscreen"},
     {WmCommand::Close, "close"},
+    {WmCommand::Preset, "preset"},
+    {WmCommand::Equalize, "equalize"},
+    {WmCommand::FlipAxis, "flip_axis"},
+    {WmCommand::Highlight, "highlight"},
 }};
 
 struct WindowControlOpSpec {
@@ -98,7 +110,7 @@ struct WindowControlOpSpec {
     bool supports_target;
 };
 
-constexpr std::array<WindowControlOpSpec, 11> kControlOps = {{
+constexpr std::array<WindowControlOpSpec, 15> kControlOps = {{
     {WindowControlOp::Focus, "focus", WindowControlCategory::WmDirect, WmCommand::Focus, true,
      true},
     {WindowControlOp::Swap, "swap", WindowControlCategory::WmDirect, WmCommand::Swap, true, false},
@@ -108,6 +120,14 @@ constexpr std::array<WindowControlOpSpec, 11> kControlOps = {{
      WmCommand::MoveWorkspace, true, true},
     {WindowControlOp::Layout, "layout", WindowControlCategory::WmDirect, WmCommand::Layout, true,
      false},
+    {WindowControlOp::Preset, "preset", WindowControlCategory::WmDirect, WmCommand::Preset, true,
+     false},
+    {WindowControlOp::Equalize, "equalize", WindowControlCategory::WmDirect, WmCommand::Equalize,
+     false, false},
+    {WindowControlOp::FlipAxis, "flip_axis", WindowControlCategory::WmDirect, WmCommand::FlipAxis,
+     false, false},
+    {WindowControlOp::Highlight, "highlight", WindowControlCategory::WmDirect, WmCommand::Highlight,
+     false, true},
     {WindowControlOp::Fold, "fold", WindowControlCategory::WmDirect, WmCommand::Fold, false, false},
     {WindowControlOp::Fullscreen, "fullscreen", WindowControlCategory::WmDirect,
      WmCommand::Fullscreen, false, true},

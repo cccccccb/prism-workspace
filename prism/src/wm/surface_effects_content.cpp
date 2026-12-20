@@ -18,6 +18,17 @@ void SurfaceEffects::Impl::MarkDirty()
     }
 }
 
+void SurfaceEffects::Impl::MarkRimDirty()
+{
+    if (!rim_only_dirty) {
+        rim_only_dirty = true;
+        if (!needs_update) {
+            ++counters.dirty_transitions;
+            NotifyWake();
+        }
+    }
+}
+
 void SurfaceEffects::Impl::NotifySurfaceCommit(wlr_surface *surface)
 {
     if (!surface) {

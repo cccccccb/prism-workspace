@@ -334,15 +334,7 @@ std::shared_ptr<Window> Compositor::ManageNativeWindow(const std::string &app_id
         windows_.pop_back();
         return nullptr;
     }
-    auto mode = tree_engine_.GetActiveWorkspace()->GetRootContainer()->GetLayoutMode();
-    if (auto focused = tree_engine_.GetFocusedNode()) {
-        if (auto parent = focused->GetParentContainer()) {
-            mode = parent->GetLayoutMode();
-        }
-    }
-    if (!tree_engine_.InsertWindow(win, mode == tree::LayoutMode::SplitVertical
-                                            ? tree::Direction::Down
-                                            : tree::Direction::Right)) {
+    if (!tree_engine_.InsertWindowAuto(win)) {
         layer_manager_.UnregisterWindow(win);
         windows_.pop_back();
         return nullptr;

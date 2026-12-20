@@ -30,16 +30,31 @@ public:
             workspaces.push_back({workspace.id, workspace.root, workspace.output,
                                   workspace.name.data(), workspace.name.size(), workspace.active,
                                   static_cast<std::uint32_t>(workspace.mode),
-                                  workspace.mode_revision});
+                                  workspace.mode_revision,
+                                  static_cast<std::uint32_t>(workspace.preset)});
         }
         nodes.reserve(snapshot.nodes.size());
         for (const auto &node : snapshot.nodes) {
-            nodes.push_back({node.id, node.parent, node.workspace,
+            nodes.push_back({node.id,
+                             node.parent,
+                             node.workspace,
                              static_cast<std::uint32_t>(node.kind),
-                             static_cast<std::uint32_t>(node.layout), node.children.data(),
-                             node.children.size(), Rect(node.tile_bounds), Rect(node.target_bounds),
-                             Rect(node.committed_bounds), node.width_fraction, node.height_fraction,
-                             node.instance.value, node.focused, node.visible, node.fullscreen,
+                             static_cast<std::uint32_t>(node.layout),
+                             node.children.data(),
+                             node.children.size(),
+                             Rect(node.tile_bounds),
+                             Rect(node.target_bounds),
+                             Rect(node.committed_bounds),
+                             node.width_fraction,
+                             node.height_fraction,
+                             node.instance.value,
+                             node.app_id.data(),
+                             node.app_id.size(),
+                             node.title.data(),
+                             node.title.size(),
+                             node.focused,
+                             node.visible,
+                             node.fullscreen,
                              node.has_committed});
         }
         boundaries.reserve(snapshot.boundaries.size());
@@ -48,9 +63,6 @@ public:
                                   boundary.workspace, static_cast<std::uint32_t>(boundary.axis),
                                   Rect(boundary.bounds), boundary.visible, boundary.resizable});
         }
-        const auto &selected = snapshot.control_handle;
-        handle = {sizeof(handle), selected.boundary, Rect(selected.bounds), selected.visible,
-                  selected.node};
 
         state = {sizeof(state),
                  static_cast<std::uint32_t>(event.status),
@@ -68,14 +80,12 @@ public:
                  nodes.data(),
                  nodes.size(),
                  boundaries.data(),
-                 boundaries.size(),
-                 event.status == contracts::LayoutStateStatus::Current ? &handle : nullptr};
+                 boundaries.size()};
     }
 
     PrismLayoutStateV1 state{};
 
 private:
-    PrismLayoutControlHandleV1 handle{};
     std::vector<PrismLayoutOutputV1> outputs;
     std::vector<PrismLayoutWorkspaceV1> workspaces;
     std::vector<PrismLayoutNodeV1> nodes;
@@ -110,7 +120,7 @@ uint64_t ModuleSession::SubscribeLayout(void *context, uint32_t enabled) noexcep
 int32_t ModuleSession::ControlGesture(void *context, const PrismLayoutCommandV1 *command) noexcept
 {
     if (!context || !command || !static_cast<ModuleSession *>(context)->OnOwnerThread() ||
-        command->struct_size < offsetof(PrismLayoutCommandV1, node) ||
+        command->struct_size < sizeof(PrismLayoutCommandV1) ||
         command->phase > PRISM_GESTURE_CANCEL_V1) {
         return -1;
     }
@@ -124,21 +134,14 @@ int32_t ModuleSession::ControlGesture(void *context, const PrismLayoutCommandV1 
         const auto phase = static_cast<contracts::GesturePhase>(command->phase);
         bool accepted = false;
         if (phase == contracts::GesturePhase::Begin && !command->intent &&
-            command->operation <= PRISM_LAYOUT_WINDOW_GESTURE_V1) {
+            command->operation == PRISM_LAYOUT_GROUP_GESTURE_V1) {
             const auto &target = command->target;
-            const auto node =
-                command->struct_size >= offsetof(PrismLayoutCommandV1, node) + sizeof(command->node)
-                    ? command->node
-                    : 0;
-            if ((command->operation == PRISM_LAYOUT_WINDOW_GESTURE_V1) != bool(node)) {
-                return -1;
-            }
             accepted = self.controls_.Begin(
                 gesture, static_cast<contracts::LayoutControlOperation>(command->operation),
                 {target.wm_session, target.output, target.workspace, target.root, target.boundary,
-                 target.topology_revision, target.layout_revision, node});
+                 target.topology_revision, target.layout_revision});
         } else if (phase == contracts::GesturePhase::End &&
-                   command->intent <= PRISM_LAYOUT_SPLIT_VERTICAL_V1) {
+                   command->intent <= PRISM_LAYOUT_EXIT_IMMERSIVE_V1) {
             accepted = self.controls_.EndIntent(
                 gesture, static_cast<contracts::LayoutControlIntent>(command->intent));
         } else if (phase == contracts::GesturePhase::Cancel && !command->intent) {

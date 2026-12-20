@@ -38,7 +38,9 @@ struct WlrXdgView {
     std::uint32_t tiled_edges{~std::uint32_t{0}};
     std::uint64_t instance{}, authorized_instance{};
     pid_t pid{};
-    int shell_role{}; // 0 ordinary, 1 desktop, 2 topbar, 3 dock, 4 layout controls
+    int shell_role{}; // 0 ordinary, 1 desktop, 2 topbar, 3 dock
+    float prism_rim_intensity{0.0f};
+    float prism_rim_phase{0.0f};
     WlrXdgView();
     ~WlrXdgView();
 };

@@ -24,6 +24,7 @@ enum class LayoutNodeKind : std::uint8_t { Container, View };
 enum class LayoutArrangement : std::uint8_t { None, Horizontal, Vertical, Tabbed, Stacked };
 enum class LayoutBoundaryAxis : std::uint8_t { X, Y };
 enum class LayoutGroupMode : std::uint8_t { Normal, Immersive };
+enum class LayoutWorkspacePreset : std::uint8_t { AutoBsp, MasterStack, Columns, Rows, Grid };
 
 struct LayoutOutput {
     std::uint64_t id{};
@@ -43,6 +44,7 @@ struct LayoutWorkspace {
     bool active{};
     LayoutGroupMode mode{LayoutGroupMode::Normal};
     std::uint64_t mode_revision{1};
+    LayoutWorkspacePreset preset{LayoutWorkspacePreset::AutoBsp};
     bool operator==(const LayoutWorkspace &) const = default;
 };
 
@@ -60,6 +62,8 @@ struct LayoutNode {
     double width_fraction{};
     double height_fraction{};
     InstanceId instance;
+    std::string app_id;
+    std::string title;
     bool focused{};
     bool visible{};
     bool fullscreen{};
@@ -81,14 +85,6 @@ struct LayoutBoundary {
     bool operator==(const LayoutBoundary &) const = default;
 };
 
-struct LayoutControlHandle {
-    std::uint64_t boundary{};
-    LogicalRect bounds;
-    bool visible{};
-    std::uint64_t node{};
-    bool operator==(const LayoutControlHandle &) const = default;
-};
-
 struct LayoutSnapshot {
     std::uint64_t session{};
     std::uint64_t revision{};
@@ -100,7 +96,6 @@ struct LayoutSnapshot {
     std::vector<LayoutWorkspace> workspaces;
     std::vector<LayoutNode> nodes;
     std::vector<LayoutBoundary> boundaries;
-    LayoutControlHandle control_handle;
     bool operator==(const LayoutSnapshot &) const = default;
 };
 

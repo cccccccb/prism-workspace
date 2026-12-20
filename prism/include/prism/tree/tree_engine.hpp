@@ -33,6 +33,7 @@ public:
     std::shared_ptr<ViewNode> InsertWindow(std::shared_ptr<wm::Window> win,
                                            Direction dir = Direction::Right,
                                            std::shared_ptr<TreeNode> target = nullptr);
+    std::shared_ptr<ViewNode> InsertWindowAuto(std::shared_ptr<wm::Window> win);
 
     // Group into Tabbed / Stacked Container
     std::shared_ptr<ContainerNode> GroupTabbed(std::shared_ptr<TreeNode> target,
@@ -47,6 +48,11 @@ public:
     bool SetLayoutMode(std::shared_ptr<TreeNode> target, LayoutMode mode);
     bool SplitFocused(LayoutMode mode);
     bool MoveWindowToWorkspace(const std::shared_ptr<wm::Window> &win, const std::string &name);
+    bool ApplyWorkspacePreset(WorkspacePreset preset);
+    bool MoveNodeRelative(std::uint64_t source_id, std::uint64_t target_id, BlueprintDropZone zone);
+    bool FlipContainerAxis(std::uint64_t boundary_or_container_id);
+    bool SetBoundaryRatio(std::uint64_t boundary_id, double ratio, const TreeLayoutConfig &config);
+    bool EqualizeWorkspace();
 
     // Focus & Navigation
     void SetFocus(std::shared_ptr<TreeNode> node);
@@ -82,6 +88,8 @@ public:
 
     // Search helpers
     std::shared_ptr<ViewNode> FindViewForWindow(const std::shared_ptr<wm::Window> &win) const;
+    std::shared_ptr<TreeNode> FindNodeById(std::uint64_t node_id) const;
+    const wm::Window *FindWindowByNodeId(std::uint64_t node_id) const noexcept;
 
 private:
     bool HasNodeCapacity(std::size_t additional) const;

@@ -46,7 +46,7 @@ bool LayoutControlBridge::EndIntent(std::uint64_t gesture, LayoutControlIntent i
     const auto it = controls_.find(gesture);
     if (!observed_ || observed_->id != gesture || observed_->phase != GesturePhase::End ||
         it == controls_.end() || it->second.terminal ||
-        intent > LayoutControlIntent::SplitVertical) {
+        intent > LayoutControlIntent::ExitImmersive) {
         return false;
     }
     if (!AllowsLayoutIntent(it->second.last.operation, intent)) {

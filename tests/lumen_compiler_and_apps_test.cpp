@@ -20,11 +20,10 @@ struct AppSpec {
     bool has_video_surface{false};
 };
 
-constexpr std::array<AppSpec, 7> kWorkspaceApps = {{
+constexpr std::array<AppSpec, 6> kWorkspaceApps = {{
     {"prism-desktop", "ui/desktop.prism", "prism::desktop", false},
     {"prism-topbar", "ui/topbar.prism", "prism::topbar", false},
     {"prism-dock", "ui/dock.prism", "prism::dock", false},
-    {"prism-layout-controls", "ui/handle.prism", "prism::layout_controls", false},
     {"prism-notepad", "app.prism", "prism::notepad", false},
     {"demos/demo_settings", "app.prism", "prism::settings", false},
     {"demos/demo_player", "app.prism", "prism::player", true},

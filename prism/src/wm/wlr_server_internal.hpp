@@ -14,7 +14,6 @@
 #include "wlr_output_frame_reuse.hpp"
 #include "wlr_server_dialog_p.hpp"
 #include "wlr_server_popup_p.hpp"
-#include "wlr_surface_fade.hpp"
 #include "wlr_surface_geometry.hpp"
 #include "wlr_surface_projection.hpp"
 

@@ -50,12 +50,21 @@ enum PrismLayoutGroupModeV1 {
     PRISM_LAYOUT_GROUP_IMMERSIVE_V1 = 1
 };
 
+enum PrismLayoutPresetV1 {
+    PRISM_LAYOUT_PRESET_AUTO_BSP_V1 = 0,
+    PRISM_LAYOUT_PRESET_MASTER_STACK_V1 = 1,
+    PRISM_LAYOUT_PRESET_COLUMNS_V1 = 2,
+    PRISM_LAYOUT_PRESET_ROWS_V1 = 3,
+    PRISM_LAYOUT_PRESET_GRID_V1 = 4
+};
+
 typedef struct PrismLayoutWorkspaceV1 {
     uint64_t id, root, output;
     const char *name;
     size_t name_size;
     uint32_t active, mode; /* PrismLayoutGroupModeV1. */
     uint64_t mode_revision;
+    uint32_t preset; /* PrismLayoutPresetV1. */
 } PrismLayoutWorkspaceV1;
 
 typedef struct PrismLayoutNodeV1 {
@@ -67,6 +76,10 @@ typedef struct PrismLayoutNodeV1 {
     PrismLogicalRectV1 tile_bounds, target_bounds, committed_bounds;
     double width_fraction, height_fraction;
     uint64_t instance_id;
+    const char *app_id;
+    size_t app_id_size;
+    const char *title;
+    size_t title_size;
     uint32_t focused, visible, fullscreen, has_committed;
 } PrismLayoutNodeV1;
 
@@ -76,14 +89,6 @@ typedef struct PrismLayoutBoundaryV1 {
     PrismLogicalRectV1 bounds;
     uint32_t visible, resizable;
 } PrismLayoutBoundaryV1;
-
-typedef struct PrismLayoutControlHandleV1 {
-    uint32_t struct_size;
-    uint64_t boundary;
-    PrismLogicalRectV1 bounds;
-    uint32_t visible;
-    uint64_t node; /* Optional tail: stable WM ViewNodeId for a window palette. */
-} PrismLayoutControlHandleV1;
 
 typedef struct PrismLayoutStateV1 {
     uint32_t struct_size;
@@ -99,25 +104,14 @@ typedef struct PrismLayoutStateV1 {
     size_t nodes_size;
     const PrismLayoutBoundaryV1 *boundaries;
     size_t boundaries_size;
-    /* Optional tail: inspect struct_size before reading this borrowed pointer. */
-    const PrismLayoutControlHandleV1 *control_handle;
 } PrismLayoutStateV1;
 
-enum PrismLayoutOperationV1 {
-    PRISM_LAYOUT_GROUP_GESTURE_V1 = 0,
-    PRISM_LAYOUT_BOUNDARY_GESTURE_V1 = 1,
-    PRISM_LAYOUT_WINDOW_GESTURE_V1 = 2
-};
+enum PrismLayoutOperationV1 { PRISM_LAYOUT_GROUP_GESTURE_V1 = 0 };
 
 enum PrismLayoutIntentV1 {
     PRISM_LAYOUT_INTENT_NONE_V1 = 0,
     PRISM_LAYOUT_ENTER_IMMERSIVE_V1 = 1,
-    PRISM_LAYOUT_EXIT_IMMERSIVE_V1 = 2,
-    PRISM_LAYOUT_APPLY_BOUNDARY_V1 = 3,
-    PRISM_LAYOUT_ENTER_WINDOW_FULLSCREEN_V1 = 4,
-    PRISM_LAYOUT_EXIT_WINDOW_FULLSCREEN_V1 = 5,
-    PRISM_LAYOUT_SPLIT_HORIZONTAL_V1 = 6,
-    PRISM_LAYOUT_SPLIT_VERTICAL_V1 = 7
+    PRISM_LAYOUT_EXIT_IMMERSIVE_V1 = 2
 };
 
 typedef struct PrismLayoutTargetV1 {
@@ -137,7 +131,6 @@ typedef struct PrismLayoutCommandV1 {
     uint32_t operation;
     uint32_t intent;
     PrismLayoutTargetV1 target; /* Used only by Begin. */
-    uint64_t node;              /* Optional tail for WindowGesture; not a Scene node ID. */
 } PrismLayoutCommandV1;
 
 enum PrismLayoutStatusV1 {

@@ -77,7 +77,7 @@ std::vector<std::uint8_t> EncodeControl(const ControlMessage &m)
 {
     Check(static_cast<unsigned>(m.type) >= 1 && static_cast<unsigned>(m.type) <= 14);
     Check(m.permit.session && static_cast<unsigned>(m.permit.role) <=
-                                  static_cast<unsigned>(contracts::WindowRole::LayoutControls));
+                                  static_cast<unsigned>(contracts::WindowRole::Dock));
     std::vector<std::uint8_t> body;
     const auto &p = m.permit;
     Put(body, p.session, 8);
@@ -138,8 +138,7 @@ std::size_t ControlFrameSize(std::span<const std::uint8_t> b)
     } else if (t == 12) {
         Check(n >= 8 && n <= contracts::kMaxLayoutSnapshotPayload + 8);
     } else {
-        Check((t == 13 && n == 70 + contracts::kWindowControlPayload) ||
-              n == 70 + (t == 13 ? contracts::kLayoutControlPayload
+        Check(n == 70 + (t == 13 ? contracts::kLayoutControlPayload
                                  : contracts::kLayoutControlResultPayload));
     }
     return 12 + n;
@@ -181,7 +180,7 @@ ControlMessage DecodeControl(std::span<const std::uint8_t> b)
     p.instance = {h.Get(8)};
     p.pid = h.Get(4);
     auto role = h.Get(1);
-    Check(role <= static_cast<unsigned>(contracts::WindowRole::LayoutControls));
+    Check(role <= static_cast<unsigned>(contracts::WindowRole::Dock));
     p.role = static_cast<contracts::WindowRole>(role);
     for (auto &v : p.token) {
         v = h.Get(1);

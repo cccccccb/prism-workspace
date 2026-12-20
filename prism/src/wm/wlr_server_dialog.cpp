@@ -111,9 +111,6 @@ void WlrServer::HandleXdgParentChanged(WlrXdgView *view)
     if (view->modal && view->dialog_parent) {
         CloseXdgPopups(view->dialog_parent);
         CancelTouchesForSurface(view->dialog_parent->toplevel->base->surface);
-        if (dragged_xdg_view_ == view->dialog_parent) {
-            dragged_xdg_view_ = nullptr;
-        }
     }
     ArrangeXdgViews();
     ReconcileDialogPresentations();

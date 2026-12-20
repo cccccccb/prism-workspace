@@ -43,6 +43,13 @@ void WlrServer::InvalidateEffects()
     }
 }
 
+void WlrServer::InvalidateRimEffects()
+{
+    if (surface_effects_) {
+        surface_effects_->MarkRimDirty();
+    }
+}
+
 bool WlrServer::UpdateSurfaceEffects()
 {
     if (!surface_effects_ || !surface_effects_->NeedsUpdate() || !scene_) {
@@ -85,9 +92,6 @@ void WlrServer::HandleOutputCommit(const void *data)
         CloseXdgPopups();
         group_geometry_.reset();
         surface_geometry_.reset();
-        if (control_fade_) {
-            control_fade_->Reset(surface_effects_.get());
-        }
         ArrangeXdgViews();
     }
 }
@@ -237,9 +241,6 @@ void WlrServer::RemoveOutput(WlrOutput *output)
     ClearDialogPresentations();
     group_geometry_.reset();
     surface_geometry_.reset();
-    if (control_fade_) {
-        control_fade_->Reset(surface_effects_.get());
-    }
     for (auto it = outputs_.begin(); it != outputs_.end(); ++it) {
         if (it->get() == output) {
             PRISM_LOG_INFO("WLR-OUTPUT", "Output removed: %s", output->wlr_output->name);
@@ -309,11 +310,11 @@ void WlrServer::HandleOutputFrame(WlrOutput *output)
         }
         InvalidateEffects();
     }
+    const bool highlight_active = AdvanceWindowHighlights(frame_start);
     const bool effects_updated = PrepareDialogPresentations();
-    const bool motion_active = (control_fade_ && control_fade_->Advance(surface_effects_.get())) ||
-                               (surface_geometry_ && surface_geometry_->NeedsFrame()) ||
-                               (group_geometry_ && group_geometry_->NeedsFrame()) ||
-                               DialogPresentationsNeedFrame();
+    const bool motion_active =
+        highlight_active || (surface_geometry_ && surface_geometry_->NeedsFrame()) ||
+        (group_geometry_ && group_geometry_->NeedsFrame()) || DialogPresentationsNeedFrame();
     // The headless backend can emit periodic frame events while idle. Damage
     // and needs_frame are the same wlroots 0.18 gates used by scene commit.
     // Callback-only commits set needs_frame through wlr_scene_surface.

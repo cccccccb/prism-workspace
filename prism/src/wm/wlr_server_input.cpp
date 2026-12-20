@@ -97,12 +97,6 @@ void WlrServer::HandleKeyboardKey(WlrKeyboardBinding *binding, void *data)
         handled = binding->consumed_keys[event->keycode];
         binding->consumed_keys[event->keycode] = false;
     }
-    if (event->state == WL_KEYBOARD_KEY_STATE_PRESSED && window_control_.node &&
-        xkb_state_key_get_one_sym(binding->keyboard->xkb_state, event->keycode + 8) ==
-            XKB_KEY_Escape) {
-        CloseWindowControl(true);
-        handled = true;
-    }
     const auto mods = wlr_keyboard_get_modifiers(binding->keyboard);
     if (event->state == WL_KEYBOARD_KEY_STATE_PRESSED && (mods & WLR_MODIFIER_LOGO)) {
         const xkb_keysym_t *symbols{};
@@ -257,7 +251,6 @@ void WlrServer::HandleCursorMotion(uint32_t time_msec, double dx, double dy,
     moving_cursor_ = true;
     wlr_cursor_move(cursor_, device, dx, dy);
     moving_cursor_ = false;
-    SampleBoundaryPointer();
     UpdateGroupRecovery();
     UpdateXdgPointerFocus(time_msec);
     if (compositor_) {
@@ -284,7 +277,6 @@ void WlrServer::HandleCursorMotionAbsolute(uint32_t time_msec, double x, double 
     moving_cursor_ = true;
     wlr_cursor_warp_absolute(cursor_, device, x, y);
     moving_cursor_ = false;
-    SampleBoundaryPointer();
     UpdateGroupRecovery();
     UpdateXdgPointerFocus(time_msec);
     if (compositor_) {
@@ -300,13 +292,12 @@ void WlrServer::HandleCursorMotionAbsolute(uint32_t time_msec, double x, double 
 void WlrServer::HandleCursorButton(uint32_t time_msec, uint32_t button, uint32_t state,
                                    wlr_input_device *device)
 {
-    if (ConsumeGroupPointer(button, state, device) || ConsumeWindowPointer(button, state, device)) {
+    if (ConsumeGroupPointer(button, state, device)) {
         return;
     }
-    SampleBoundaryPointer();
     UpdateGroupRecovery();
     auto *hit = UpdateXdgPointerFocus(time_msec);
-    if (state == WLR_BUTTON_PRESSED && !dragged_xdg_view_ && !seat_->pointer_state.button_count &&
+    if (state == WLR_BUTTON_PRESSED && !seat_->pointer_state.button_count &&
         !wlr_seat_pointer_has_grab(seat_)) {
         auto *modal = hit ? ActiveModalDialog(hit) : nullptr;
         if (modal && modal->visible) {
@@ -319,48 +310,6 @@ void WlrServer::HandleCursorButton(uint32_t time_msec, uint32_t button, uint32_t
         }
     }
 
-    WlrXdgView *pointed = nullptr;
-    if (seat_->pointer_state.focused_surface) {
-        auto *owner = XdgOwner(seat_->pointer_state.focused_surface);
-        if (owner && owner->visible && !owner->shell_role) {
-            pointed = owner;
-        }
-    }
-    auto *keyboard = wlr_seat_get_keyboard(seat_);
-    if (button == 272 && state == WLR_BUTTON_PRESSED && pointed && !pointed->dialog &&
-        !pointed->fullscreen && !FindXdgPopup(seat_->pointer_state.focused_surface) &&
-        !wlr_seat_pointer_has_grab(seat_) && keyboard &&
-        (wlr_keyboard_get_modifiers(keyboard) & WLR_MODIFIER_LOGO)) {
-        FocusXdgView(pointed);
-        layout_controls_.CancelInput(contracts::LayoutInputKind::Pointer, 0);
-        dragged_xdg_view_ = pointed;
-        return;
-    }
-    if (button == 272 && state == WLR_BUTTON_RELEASED && dragged_xdg_view_) {
-        auto *source = dragged_xdg_view_;
-        dragged_xdg_view_ = nullptr;
-        if (pointed && pointed != source && !pointed->dialog && !pointed->fullscreen) {
-            auto &tree = compositor_->GetTreeEngine();
-            auto target = tree.FindViewForWindow(pointed->managed);
-            auto source_node = tree.FindViewForWindow(source->managed);
-            const double dx = (cursor_->x - pointed->x) / std::max(1, pointed->width) - 0.5;
-            const double dy = (cursor_->y - pointed->y) / std::max(1, pointed->height) - 0.5;
-            if (std::abs(dx) < 0.18 && std::abs(dy) < 0.18) {
-                tree.SwapNodes(source_node, target);
-            } else {
-                const auto direction =
-                    std::abs(dx) > std::abs(dy)
-                        ? (dx < 0 ? tree::Direction::Left : tree::Direction::Right)
-                        : (dy < 0 ? tree::Direction::Up : tree::Direction::Down);
-                if (tree.RemoveWindow(source->managed)) {
-                    tree.InsertWindow(source->managed, direction, target);
-                }
-            }
-            ArrangeXdgViews();
-            SynchronizeXdgFocus();
-        }
-        return;
-    }
     if (state == WLR_BUTTON_PRESSED && seat_->pointer_state.focused_surface) {
         if (auto *owner = XdgOwner(seat_->pointer_state.focused_surface)) {
             FocusXdgView(owner);
@@ -374,13 +323,6 @@ void WlrServer::HandleCursorButton(uint32_t time_msec, uint32_t button, uint32_t
             control_pointer_device_ = device;
             RecordLayoutInput(surface, {contracts::LayoutInputKind::Pointer, serial, 0});
         } else {
-            if (boundary_pointer_) {
-                boundary_pointer_->released = true;
-            }
-            if (window_control_.proof_node) {
-                window_control_.released = true;
-                window_control_.release = {cursor_->x, cursor_->y};
-            }
             layout_controls_.ReleaseInput(contracts::LayoutInputKind::Pointer, 0,
                                           launch::MonotonicNs());
         }
@@ -507,7 +449,6 @@ WlrXdgView *WlrServer::UpdateXdgPointerFocus(uint32_t time_msec)
     if (arranging_group_transition_ || !windows_tree_ || !seat_ || !cursor_) {
         return nullptr;
     }
-    UpdateBoundaryControl();
     if (!recovery_buttons_.empty()) {
         wlr_seat_pointer_notify_clear_focus(seat_);
         return nullptr;

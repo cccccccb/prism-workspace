@@ -24,6 +24,7 @@ struct TreeWorkspaceSnapshot {
     std::uint64_t root{0};
     std::string name;
     bool active{false};
+    WorkspacePreset preset{WorkspacePreset::AutoBsp};
 };
 
 struct TreeBoundarySnapshot {

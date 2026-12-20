@@ -138,59 +138,6 @@ void ValidateBoundaries(const LayoutSnapshot &snapshot, const Nodes &nodes)
     }
 }
 
-void ValidateControlHandle(const LayoutSnapshot &snapshot)
-{
-    const auto &handle = snapshot.control_handle;
-    if (!handle.visible) {
-        Require(handle == LayoutControlHandle{});
-        return;
-    }
-
-    Rect(handle.bounds);
-    Require(handle.bounds.width > 0 && handle.bounds.height > 0);
-    Require(bool(handle.boundary) != bool(handle.node));
-    std::uint64_t workspace_id{};
-    const LayoutBoundary *selected{};
-    for (const auto &boundary : snapshot.boundaries) {
-        if (boundary.id == handle.boundary) {
-            selected = &boundary;
-            break;
-        }
-    }
-    if (handle.boundary) {
-        Require(selected && selected->visible && selected->resizable);
-        workspace_id = selected->workspace;
-    } else {
-        for (const auto &node : snapshot.nodes) {
-            if (node.id == handle.node) {
-                Require(node.kind == LayoutNodeKind::View && node.visible);
-                workspace_id = node.workspace;
-                break;
-            }
-        }
-        Require(workspace_id != 0);
-    }
-
-    std::uint64_t output_id{};
-    for (const auto &workspace : snapshot.workspaces) {
-        if (workspace.id == workspace_id) {
-            Require(workspace.active);
-            output_id = workspace.output;
-            break;
-        }
-    }
-    for (const auto &output : snapshot.outputs) {
-        if (output.id == output_id) {
-            const auto &bounds = output.logical_bounds;
-            Require(output.supported && handle.bounds.x >= bounds.x &&
-                    handle.bounds.y >= bounds.y &&
-                    handle.bounds.x + handle.bounds.width <= bounds.x + bounds.width &&
-                    handle.bounds.y + handle.bounds.height <= bounds.y + bounds.height);
-            return;
-        }
-    }
-    Require(false);
-}
 } // namespace
 
 void ValidateLayoutSnapshot(const LayoutSnapshot &snapshot)
@@ -226,6 +173,8 @@ void ValidateLayoutSnapshot(const LayoutSnapshot &snapshot)
                 workspaces.emplace(workspace.id, &workspace).second && Text(workspace.name));
         Require(workspace.mode == LayoutGroupMode::Normal ||
                 workspace.mode == LayoutGroupMode::Immersive);
+        Require(static_cast<unsigned>(workspace.preset) <=
+                static_cast<unsigned>(LayoutWorkspacePreset::Grid));
         Require(!workspace.output || outputs.contains(workspace.output));
         if (workspace.active) {
             Require(!active_workspace && workspace.output == primary_output);
@@ -251,8 +200,11 @@ void ValidateLayoutSnapshot(const LayoutSnapshot &snapshot)
         Number(node.height_fraction, 0, 1000000);
         if (node.kind == LayoutNodeKind::View) {
             Require(node.children.empty() && node.layout == LayoutArrangement::None);
+            Require(node.app_id.empty() || Text(node.app_id));
+            Require(node.title.empty() || Text(node.title));
         } else {
-            Require(!node.instance.value && !node.fullscreen && !node.has_committed);
+            Require(!node.instance.value && node.app_id.empty() && node.title.empty() &&
+                    !node.fullscreen && !node.has_committed);
         }
         if (!node.has_committed) {
             Require(node.committed_bounds == LogicalRect{});
@@ -268,6 +220,5 @@ void ValidateLayoutSnapshot(const LayoutSnapshot &snapshot)
 
     ValidateGraph(snapshot, nodes, workspaces);
     ValidateBoundaries(snapshot, nodes);
-    ValidateControlHandle(snapshot);
 }
 } // namespace prism::contracts

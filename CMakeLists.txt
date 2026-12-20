@@ -80,7 +80,6 @@ add_subdirectory(demos)
 add_subdirectory(prism-desktop)
 add_subdirectory(prism-topbar)
 add_subdirectory(prism-dock)
-add_subdirectory(prism-layout-controls)
 add_subdirectory(prism-notepad)
 
 # 4. Tests and manual diagnostics are excluded from production builds.

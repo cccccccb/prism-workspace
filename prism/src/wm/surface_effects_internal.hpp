@@ -163,7 +163,14 @@ precision highp float;varying vec2 uv;uniform sampler2D image;uniform vec2 size;
 uniform sampler2D contour_mask;uniform float contour_enabled;uniform vec2 image_uv_scale;
 uniform vec4 box;uniform float radius;uniform float shadow;uniform float blur_enabled;
 uniform float border_width;uniform vec4 border_color;uniform vec4 shadow_color;uniform float shadow_offset;
+uniform float rim_intensity;uniform float rim_phase;
+uniform vec3 rim_c0;uniform vec3 rim_c1;uniform vec3 rim_c2;uniform vec3 rim_c3;
 float distance_box(vec2 p){vec2 q=abs(p-(box.xy+box.zw*0.5))-(box.zw*0.5-vec2(radius));return length(max(q,0.0))+min(max(q.x,q.y),0.0)-radius;}
+vec3 prism_spectrum(float t){float s=fract(t)*4.0;
+if(s<1.0)return mix(rim_c0,rim_c1,smoothstep(0.0,1.0,s));
+if(s<2.0)return mix(rim_c1,rim_c2,smoothstep(0.0,1.0,s-1.0));
+if(s<3.0)return mix(rim_c2,rim_c3,smoothstep(0.0,1.0,s-2.0));
+return mix(rim_c3,rim_c0,smoothstep(0.0,1.0,s-3.0));}
 void main(){vec2 logical_uv=uv;vec2 p=logical_uv*size;
 float d=distance_box(p);float inside=contour_enabled>0.5?texture2D(contour_mask,logical_uv).a:1.0-smoothstep(-0.5,0.5,d);
 vec2 image_uv=uv*image_uv_scale;
@@ -177,7 +184,73 @@ float a=shadow>0.0?exp(-sd*sd/(shadow*shadow*0.32))*shadow_color.a*(1.0-inside):
 c+=vec4(shadow_color.rgb*a,a)*(1.0-c.a);
 float ring=(1.0-smoothstep(border_width-0.5,border_width+0.5,abs(d)))*(1.0-inside);
 vec4 b=vec4(border_color.rgb*border_color.a,border_color.a)*ring;c=b+c*(1.0-b.a);
+if(rim_intensity>0.001){
+vec2 rel=p-(box.xy+box.zw*0.5);
+float ang=atan(rel.y,rel.x)/6.2831853+0.5;
+vec3 rim_rgb=prism_spectrum(ang-rim_phase*0.15915494);
+float rim_w=max(border_width,1.8);
+float rim_ring=(1.0-smoothstep(rim_w-0.45,rim_w+0.65,abs(d)))*(1.0-inside);
+float rim_halo=exp(-max(d,0.0)*max(d,0.0)/16.0)*0.28*(1.0-inside);
+float rim_a=clamp((rim_ring+rim_halo)*rim_intensity,0.0,1.0);
+vec4 rb=vec4(rim_rgb*rim_a,rim_a);c=rb+c*(1.0-rb.a);
+}
 gl_FragColor=c;})";
+
+struct PrismRimParams {
+    float intensity{0.0f};
+    float phase{0.0f};
+    contracts::Color c0{0x7D, 0xE2, 0xFC, 0xFF};
+    contracts::Color c1{0x83, 0xB9, 0xFF, 0xFF};
+    contracts::Color c2{0xF4, 0xF8, 0xFF, 0xFF};
+    contracts::Color c3{0xB4, 0x9B, 0xFF, 0xFF};
+};
+
+inline constexpr float kRimEpsilon = 0.001f;
+inline constexpr double kRimHaloExtent = 10.0;
+
+struct AuroraPalette {
+    contracts::Color c0{0x7D, 0xE2, 0xFC, 0xFF};
+    contracts::Color c1{0x83, 0xB9, 0xFF, 0xFF};
+    contracts::Color c2{0xF4, 0xF8, 0xFF, 0xFF};
+    contracts::Color c3{0xB4, 0x9B, 0xFF, 0xFF};
+};
+
+inline AuroraPalette ResolveAuroraPalette(const contracts::ThemeSnapshot *theme)
+{
+    AuroraPalette palette;
+    if (!theme) {
+        return palette;
+    }
+    if (const auto c = contracts::ThemeColorValue(*theme, "auroraCyan")) {
+        palette.c0 = *c;
+    }
+    if (const auto c = contracts::ThemeColorValue(*theme, "auroraBlue")) {
+        palette.c1 = *c;
+    }
+    if (const auto c = contracts::ThemeColorValue(*theme, "auroraPearl")) {
+        palette.c2 = *c;
+    }
+    if (const auto c = contracts::ThemeColorValue(*theme, "auroraViolet")) {
+        palette.c3 = *c;
+    }
+    return palette;
+}
+
+inline PrismRimParams BuildViewRimParams(const WlrXdgView *view,
+                                         const AuroraPalette &palette) noexcept
+{
+    PrismRimParams rim;
+    if (!view || view->shell_role || view->dialog || view->prism_rim_intensity <= kRimEpsilon) {
+        return rim;
+    }
+    rim.intensity = view->prism_rim_intensity;
+    rim.phase = view->prism_rim_phase;
+    rim.c0 = palette.c0;
+    rim.c1 = palette.c1;
+    rim.c2 = palette.c2;
+    rim.c3 = palette.c3;
+    return rim;
+}
 
 struct Buffer {
     wlr_buffer *buffer{};
@@ -212,10 +285,15 @@ struct Paint {
     std::unique_ptr<Buffer> source, intermediate, result;
     std::unique_ptr<ContourMask> mask;
     int width{}, height{};
-    std::uint64_t key{}, generation{}, identity{}, structure_key{};
+    std::uint64_t key{}, backdrop_key{}, generation{}, identity{}, structure_key{};
     effects::DamageHistory history;
     LogicalRect bounds;
     bool valid{};
+    bool had_rim{};
+    bool last_is_decoration{};
+    contracts::ThemeDecoration last_style{};
+    Region last_region{};
+    double last_local_x{}, last_local_y{};
     std::map<wlr_scene_buffer *, effects::DependencyStamp> dependencies;
 
     struct TreeListener {
@@ -434,6 +512,7 @@ using effect_detail::ContextScope;
 using effect_detail::LogicalRect;
 using effect_detail::material_shader;
 using effect_detail::Paint;
+using effect_detail::PrismRimParams;
 using effect_detail::Program;
 using effect_detail::Region;
 using effect_detail::SurfaceContent;
@@ -476,17 +555,24 @@ struct SurfaceEffects::Impl {
         GLint shadow_color{-1};
         GLint shadow_offset{-1};
         GLint step_size{-1};
+        GLint rim_intensity{-1};
+        GLint rim_phase{-1};
+        GLint rim_c0{-1};
+        GLint rim_c1{-1};
+        GLint rim_c2{-1};
+        GLint rim_c3{-1};
         void Load(GLuint program);
     };
 
     Uniforms blur_uniforms, material_uniforms, decoration_uniforms;
 
-    bool supported{}, needs_update{true};
+    bool supported{}, needs_update{true}, rim_only_dirty{false};
     std::uint64_t generated{};
     WorkCounters counters;
     std::function<void()> wake_handler;
     void NotifyWake();
     void MarkDirty();
+    void MarkRimDirty();
     void NotifySurfaceCommit(wlr_surface *surface);
     void ForgetSurface(wlr_surface *surface);
     Impl(wl_display *display, wlr_renderer *r, wlr_allocator *a);
@@ -509,11 +595,31 @@ struct SurfaceEffects::Impl {
     bool Draw(Buffer &target, Buffer *source, GLuint program, int width, int height,
               const Region *region = nullptr, double origin_x = 0, double origin_y = 0,
               const contracts::ThemeDecoration *decoration = nullptr, Paint *paint = nullptr,
-              const effects::PixelRegion *repair = nullptr);
+              std::span<const effects::PixelRegion> repairs = {},
+              const PrismRimParams *rim = nullptr);
     bool PrepareMask(Paint &paint, const Region &region, int width, int height, double origin_x,
                      double origin_y);
     bool Blur(Buffer &target, Buffer &source, double radius, bool horizontal,
               const effects::PixelRegion *repair = nullptr);
+    std::optional<UpdateResult> UpdateRimOnlyFastPath(std::span<WlrXdgView *const> views,
+                                                      const contracts::ThemeSnapshot *theme);
+    void FailPaint(Paint &paint, UpdateResult &result);
+    bool EnsurePaintBuffers(Paint &paint, int w, int h, bool backdrop);
+    bool CaptureAndBlurBackdrop(Paint &paint, const Region &region, wlr_scene *scene,
+                                wlr_scene_node *target_node, const std::set<wlr_scene_node *> &own,
+                                const LogicalRect &footprint, int x, int y,
+                                const std::optional<effects::RepaintPlan> &repair);
+    void SyncTargetPaints(wlr_surface *surface, wlr_scene_node *target_node,
+                          std::size_t region_count,
+                          std::map<wlr_scene_buffer *, Paint *> &paint_contents,
+                          std::set<wlr_scene_node *> &own, UpdateResult &result);
+    void UpdateTargetRegion(Paint &paint, const Region &source_region, wlr_scene *scene,
+                            wlr_scene_node *target_node, int parent_x, int parent_y,
+                            const contracts::LogicalRect &bounds,
+                            const contracts::ThemeDecoration &style, const PrismRimParams &rim,
+                            const std::set<wlr_scene_node *> &own,
+                            std::map<wlr_scene_buffer *, Paint *> &paint_contents,
+                            UpdateResult &result);
     UpdateResult Update(wlr_scene *scene, std::span<WlrXdgView *const> views, WlrXdgView *focused,
                         const contracts::ThemeSnapshot *theme, std::span<const Target> popups);
 };

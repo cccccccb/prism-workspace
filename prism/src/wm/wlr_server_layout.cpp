@@ -35,6 +35,23 @@ contracts::LayoutArrangement Arrangement(tree::LayoutMode mode)
     throw std::logic_error("Unknown tree layout mode");
 }
 
+contracts::LayoutWorkspacePreset WorkspacePresetContract(tree::WorkspacePreset preset)
+{
+    switch (preset) {
+    case tree::WorkspacePreset::AutoBsp:
+        return contracts::LayoutWorkspacePreset::AutoBsp;
+    case tree::WorkspacePreset::MasterStack:
+        return contracts::LayoutWorkspacePreset::MasterStack;
+    case tree::WorkspacePreset::Columns:
+        return contracts::LayoutWorkspacePreset::Columns;
+    case tree::WorkspacePreset::Rows:
+        return contracts::LayoutWorkspacePreset::Rows;
+    case tree::WorkspacePreset::Grid:
+        return contracts::LayoutWorkspacePreset::Grid;
+    }
+    return contracts::LayoutWorkspacePreset::AutoBsp;
+}
+
 bool SameOutputIdentities(const contracts::LayoutSnapshot &a, const contracts::LayoutSnapshot &b)
 {
     if (a.outputs.size() != b.outputs.size()) {
@@ -59,7 +76,8 @@ bool SameGeometry(const contracts::LayoutSnapshot &a, const contracts::LayoutSna
         const auto &y = b.nodes[i];
         if (x.id != y.id || x.tile_bounds != y.tile_bounds || x.target_bounds != y.target_bounds ||
             x.width_fraction != y.width_fraction || x.height_fraction != y.height_fraction ||
-            x.visible != y.visible || x.fullscreen != y.fullscreen) {
+            x.app_id != y.app_id || x.title != y.title || x.visible != y.visible ||
+            x.fullscreen != y.fullscreen) {
             return false;
         }
     }
@@ -79,16 +97,22 @@ std::uint64_t FocusedNode(const contracts::LayoutSnapshot &snapshot)
 void AppendNodes(contracts::LayoutSnapshot &result, const tree::TreeSnapshot &snapshot,
                  tree::TreeEngine &engine, const Window *focused, bool output_enabled)
 {
-    std::unordered_map<std::uint64_t, std::shared_ptr<Window>> windows;
+    std::unordered_map<std::uint64_t, const Window *> windows;
+    std::vector<std::shared_ptr<tree::TreeNode>> views;
     for (const auto &workspace : engine.GetWorkspaces()) {
-        std::vector<std::shared_ptr<tree::TreeNode>> views;
+        views.clear();
         workspace->CollectViews(views);
         for (const auto &view : views) {
-            windows.emplace(view->GetNodeId(), view->GetWindow());
+            if (const auto win = view->GetWindow()) {
+                windows.emplace(view->GetNodeId(), win.get());
+            }
         }
     }
 
+    result.nodes.reserve(snapshot.nodes.size());
+    result.boundaries.reserve(snapshot.boundaries.size());
     std::unordered_map<std::uint64_t, std::size_t> indices;
+    indices.reserve(snapshot.nodes.size());
     for (const auto &source : snapshot.nodes) {
         if (source.type == tree::NodeType::Workspace) {
             continue;
@@ -109,6 +133,12 @@ void AppendNodes(contracts::LayoutSnapshot &result, const tree::TreeSnapshot &sn
         if (const auto it = windows.find(node.id); it != windows.end() && it->second) {
             const auto &window = *it->second;
             node.instance = {window.GetInstance()};
+            if (!window.GetAppId().empty()) {
+                node.app_id = contracts::LayoutDisplayName(window.GetAppId());
+            }
+            if (!window.GetTitle().empty()) {
+                node.title = contracts::LayoutDisplayName(window.GetTitle());
+            }
             node.target_bounds = Rect(window.GetBounds());
             const auto committed = Rect(window.GetCommittedBounds());
             node.has_committed = committed.width > 0 && committed.height > 0;
@@ -157,6 +187,15 @@ void AppendNodes(contracts::LayoutSnapshot &result, const tree::TreeSnapshot &sn
 void WlrServer::InvalidateLayoutSnapshot() noexcept
 {
     layout_snapshot_dirty_ = true;
+}
+
+tree::TreeLayoutConfig WlrServer::CurrentTreeLayout() const
+{
+    auto config = theme_.TreeLayout();
+    if (GroupImmersive()) {
+        config.outer_gap = 0;
+    }
+    return config;
 }
 
 core::Rect WlrServer::PrimaryLogicalBounds() const
@@ -213,7 +252,8 @@ std::shared_ptr<const contracts::LayoutSnapshot> WlrServer::GetLayoutSnapshot()
         next.workspaces.push_back(
             {workspace.id, workspace.root,
              workspace.active && !next.outputs.empty() ? next.outputs.front().id : 0,
-             contracts::LayoutDisplayName(workspace.name), workspace.active, mode, mode_revision});
+             contracts::LayoutDisplayName(workspace.name), workspace.active, mode, mode_revision,
+             WorkspacePresetContract(workspace.preset)});
     }
     AppendNodes(next, *tree, engine, focused_xdg_view_ ? focused_xdg_view_->managed.get() : nullptr,
                 !outputs_.empty() && outputs_.front()->wlr_output->enabled);
@@ -221,24 +261,6 @@ std::shared_ptr<const contracts::LayoutSnapshot> WlrServer::GetLayoutSnapshot()
     for (auto &boundary : next.boundaries) {
         const auto range = engine.GetBoundaryRange(boundary.id, CurrentTreeLayout());
         boundary.resizable = boundary.visible && range && range->feasible;
-    }
-    if (boundary_handle_.visible) {
-        const auto selected = std::find_if(
-            next.boundaries.begin(), next.boundaries.end(),
-            [this](const auto &boundary) { return boundary.id == boundary_handle_.boundary; });
-        const auto output = PrimaryLogicalBounds();
-        const auto &bounds = boundary_handle_.bounds;
-        const bool window =
-            std::any_of(next.nodes.begin(), next.nodes.end(), [this](const auto &node) {
-                return node.id == boundary_handle_.node &&
-                       node.kind == contracts::LayoutNodeKind::View && node.visible;
-            });
-        if (((selected != next.boundaries.end() && selected->resizable) || window) &&
-            next.outputs.size() == 1 && next.outputs.front().supported && bounds.x >= output.x &&
-            bounds.y >= output.y && bounds.x + bounds.width <= output.x + output.width &&
-            bounds.y + bounds.height <= output.y + output.height) {
-            next.control_handle = boundary_handle_;
-        }
     }
 
     const auto &old_tree = layout_tree_snapshot_;
@@ -307,9 +329,7 @@ void WlrServer::PublishLayoutSnapshot()
         control_->Close();
     }
     if (control_failed_) {
-        CloseWindowControl();
         layout_controls_.Reset();
-        CancelBoundaryPreview();
     }
 }
 
