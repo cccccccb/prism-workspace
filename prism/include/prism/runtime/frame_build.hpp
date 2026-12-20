@@ -33,6 +33,7 @@ struct FrameBuildPublication {
     std::optional<PopupSurfaceRequest> popup_surface_request;
     std::optional<PopupSurfacePlan> popup_surface_plan;
     bool separate_surface_excluded{};
+    bool popup_inline_rendered{};
     bool popup_adoption_revoked{};
     bool popup_fallback_rejected{};
     std::optional<PopupSurfaceIdentity> rejected_popup_identity;

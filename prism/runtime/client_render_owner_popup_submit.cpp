@@ -73,7 +73,9 @@ bool ClientRenderOwner::AdvancePopup()
         return true;
     }
     const auto frame = popup_frame_;
-    const bool effects_ready = popup_clean_parent_;
+    const bool effects_ready =
+        popup_clean_parent_ ||
+        (root_target_.committed_frame && !root_target_.committed_frame->popup_inline_rendered);
     if (popup_effects_ready_ == effects_ready && !popup_force_pixels_ &&
         !popup_.SurfaceStatePending() && popup_committed_frame_ &&
         frame->sequence <= popup_committed_frame_->sequence) {

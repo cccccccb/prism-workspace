@@ -43,14 +43,15 @@ struct FramePacket {
     std::optional<TaskPresentationStamp> task_presentation;
     // Optional Host export intent from the same UI sample. It neither creates
     // a native child nor authorizes input/submission to an existing target.
-    // Eligible Popup/Menu leave the root list only after an actual child
-    // pixel submission and verified Scene adoption. Unsupported plans stay
-    // in the root; metadata adoption cannot replace the first pixel barrier.
+    // Eligible Popup/Menu leave the root display list while native creation
+    // is pending or active; inline fallback occurs only when rejected and the
+    // popup fits within the parent viewport.
     std::shared_ptr<const PopupSurfaceRequest> popup_surface_request;
     std::shared_ptr<const PopupFramePacket> popup_surface_frame;
-    // The root list excludes this successfully adopted child. Effects wait for
-    // this packet to reach a matching actual root pixel baseline.
+    // The root list excludes this successfully adopted child.
     PopupSurfaceIdentity popup_surface_excluded{};
+    // True iff display_list actually painted an inline popup/modal fallback.
+    bool popup_inline_rendered{false};
 };
 
 } // namespace prism::runtime

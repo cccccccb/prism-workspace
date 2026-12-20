@@ -41,6 +41,7 @@ private:
     std::size_t RunPaint(std::size_t, std::chrono::steady_clock::time_point);
 
     bool EscalatePopupFallback();
+    bool HandleRejectedNativePopup(const SceneSnapshot *source_snapshot);
 
     const Scene &scene_;
     Scene::BuildPreparation &work_;

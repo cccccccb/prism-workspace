@@ -63,6 +63,13 @@ void ClientRenderOwner::ReconcilePopup()
         if (!popup_.Open(window_, *request, config_.app_id, config_.title)) {
             blocked_popup_request_ = request;
             popup_request_.reset();
+            if (issued_event_sequence_ < std::numeric_limits<std::uint64_t>::max()) {
+                const runtime::PopupSurfaceIdentity failed_id{worker_generation_.value, 0, 0, 0, 0};
+                const runtime::PopupClosedEvent failed_event{
+                    popup_ui_, failed_id, ++issued_event_sequence_, request,
+                    platform::WaylandPopupCloseReason::CompositorDismissed};
+                QueueEvent(runtime::RenderEvent(failed_event));
+            }
             return;
         }
     }

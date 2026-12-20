@@ -593,6 +593,7 @@ void ClientApplication::Close()
     }
     impl_->scene.reset();
     impl_->last_list.reset();
+    impl_->last_list_inline_popup = false;
     impl_->last_image_uses.reset();
     const auto discarded_images = impl_->scene_images;
     impl_->scene_images.clear();

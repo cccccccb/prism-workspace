@@ -137,6 +137,7 @@ ClientFrameCoordinator::AssembleFramePacket(ClientApplication::Impl &app,
             app.last_list =
                 std::make_shared<const contracts::DisplayList>(std::move(*published.display_list));
         }
+        app.last_list_inline_popup = published.popup_inline_rendered;
         app.last_image_uses = app.CollectImageUses(*app.last_list);
     }
     if (pending.needs_pixels && !app.last_list) {
@@ -152,6 +153,7 @@ ClientFrameCoordinator::AssembleFramePacket(ClientApplication::Impl &app,
     packet.buffer_size = pending.buffer_size;
     packet.scale = pending.scale;
     packet.display_list = app.last_list;
+    packet.popup_inline_rendered = app.last_list_inline_popup;
     packet.image_uses = app.last_image_uses;
     app.ApplyPublishedPopupResult(published, packet);
     packet.surface_effects = app.scene->SurfaceEffects();

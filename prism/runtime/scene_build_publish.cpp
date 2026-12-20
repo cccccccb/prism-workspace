@@ -144,7 +144,9 @@ void FrameBuildPublisher::FinalizePopupPublication(Scene::BuildPreparation &work
         publication.popup_surface_plan = std::move(work.popup_plan);
     }
 
-    publication.separate_surface_excluded = work.separate_surface && !work.revoke_popup_adoption;
+    publication.separate_surface_excluded =
+        work.exclude_native_from_parent && !work.revoke_popup_adoption;
+    publication.popup_inline_rendered = work.popup_inline_rendered;
     publication.popup_adoption_revoked = work.revoke_popup_adoption;
     publication.popup_fallback_rejected = work.popup_fallback_rejected;
     publication.rejected_popup_identity = work.rejected_popup_identity;
@@ -174,6 +176,9 @@ FrameBuildPublication FrameBuildPublisher::Publish()
     }
 
     if (work->input_only) {
+        if (work->close_popup_unavailable) {
+            ApplyFloatingDecisions(*work);
+        }
         if (work->revoke_popup_adoption) {
             RevokeAdoptedPopupWithoutDirty();
         }

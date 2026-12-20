@@ -16,6 +16,7 @@ inline bool CanEnablePopupBackdrop(const runtime::FramePacket &metadata,
                                    runtime::UiLoadId ui, int parent_configure) noexcept
 {
     const auto &excluded = metadata.popup_surface_excluded;
+    const bool clean_parent_baseline = pixels && !pixels->popup_inline_rendered;
     if (!ui.owner || !ui.generation || !pixels || metadata.ui != ui || pixels->ui != ui ||
         parent_configure <= 0 || metadata.configure_count != parent_configure ||
         !metadata.popup_surface_request ||
@@ -23,11 +24,15 @@ inline bool CanEnablePopupBackdrop(const runtime::FramePacket &metadata,
             static_cast<std::uint64_t>(parent_configure) ||
         !adopted_child.worker || !adopted_child.target ||
         adopted_child.target != adopted_child.lifetime || !adopted_child.configure_generation ||
-        !adopted_child.submission_sequence || !excluded.submission_sequence ||
-        excluded.submission_sequence > adopted_child.submission_sequence ||
-        excluded.worker != adopted_child.worker || excluded.target != adopted_child.target ||
-        excluded.lifetime != adopted_child.lifetime ||
-        excluded.configure_generation != adopted_child.configure_generation) {
+        !adopted_child.submission_sequence) {
+        return false;
+    }
+    if (!clean_parent_baseline &&
+        (!excluded.submission_sequence ||
+         excluded.submission_sequence > adopted_child.submission_sequence ||
+         excluded.worker != adopted_child.worker || excluded.target != adopted_child.target ||
+         excluded.lifetime != adopted_child.lifetime ||
+         excluded.configure_generation != adopted_child.configure_generation)) {
         return false;
     }
 

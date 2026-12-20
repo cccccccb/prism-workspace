@@ -339,6 +339,7 @@ struct ClientApplication::Impl {
     std::unique_ptr<runtime::Scene> scene;
     std::optional<contracts::ThemeSnapshot> theme;
     std::shared_ptr<const contracts::DisplayList> last_list;
+    bool last_list_inline_popup{false};
     std::shared_ptr<const std::vector<runtime::ImageVersion>> last_image_uses;
     std::shared_ptr<const runtime::FramePacket> queued_frame, ui_submitted_frame;
     std::shared_ptr<const runtime::FramePacket> ui_root_metadata_frame;

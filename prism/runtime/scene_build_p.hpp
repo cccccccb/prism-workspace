@@ -79,6 +79,7 @@ struct Scene::BuildPreparation {
     FrameBuildOptions options{};
     FrameBuildSourceIdentity source{};
     bool input_only{}, empty_scene{}, layout_changed{}, separate_surface{}, native_visible{};
+    bool exclude_native_from_parent{}, popup_inline_rendered{};
     bool close_popup_unavailable{}, hide_tooltip_unavailable{};
     bool revoke_popup_adoption{}, popup_fallback_rejected{}, popup_fallback_rebuilt{};
     bool popup_metadata_refreshed{}, failed{}, stale{};

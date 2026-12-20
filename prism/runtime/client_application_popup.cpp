@@ -106,7 +106,18 @@ void ClientApplication::Impl::HandlePopupClosed(const runtime::PopupClosedEvent 
         popup_configuration && SameNativeTarget(event.identity, popup_configuration->identity);
     const bool submitted =
         ui_popup_submitted_frame && SameNativeTarget(event.identity, ui_popup_submitted_identity);
-    if (!configured && !submitted) {
+    const bool open_failed =
+        !configured && !submitted && event.identity.target == 0 && event.request &&
+        CurrentRequest(*scene, *event.request, ui_configure_count, ui_metrics.logical_size);
+    if (!configured && !submitted && !open_failed) {
+        return;
+    }
+
+    if (open_failed) {
+        rejected_popup_request = event.request;
+        InvalidateQueuedFrame();
+        force_frame_capture = true;
+        QueueRenderUpdate(true);
         return;
     }
 
@@ -179,7 +190,9 @@ void ClientApplication::Impl::HandlePopupSubmitted(const runtime::PopupSubmitted
 
     ui_popup_submitted_frame = event.frame;
     ui_popup_submitted_identity = event.identity;
-    if (first || runtime::Has(scene->PendingDirty(), runtime::Dirty::Layout) ||
+    const bool parent_needs_cleanup =
+        first && ui_submitted_frame && ui_submitted_frame->popup_inline_rendered;
+    if (parent_needs_cleanup || runtime::Has(scene->PendingDirty(), runtime::Dirty::Layout) ||
         runtime::Has(scene->PendingDirty(), runtime::Dirty::Paint)) {
         InvalidateQueuedFrame();
         force_frame_capture = true;

@@ -32,6 +32,7 @@ void ClientApplication::Impl::CommitScene(runtime::UiLoadId load,
     pending_animation_finish_sequence.reset();
     ui_presentation.Install(load);
     last_list.reset();
+    last_list_inline_popup = false;
     last_image_uses.reset();
     queued_frame.reset();
     ui_submitted_frame.reset();

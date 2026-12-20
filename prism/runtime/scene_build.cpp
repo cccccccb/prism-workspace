@@ -6,6 +6,7 @@
 
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <stdexcept>
 #include <utility>
 
@@ -32,6 +33,33 @@ FindProjectedState(const std::vector<std::pair<contracts::NodeId, InteractionSta
         }
     }
     return nullptr;
+}
+
+static bool CanFitPopupInline(const SceneSnapshot &snapshot, contracts::NodeId popup_id,
+                              contracts::LogicalSize viewport) noexcept
+{
+    if (!popup_id) {
+        return false;
+    }
+    const auto &node = snapshot.Get(popup_id);
+    const double req_w = node.style.width > 0.0 ? node.style.width : node.bounds.width;
+    const double req_h = node.style.height > 0.0 ? node.style.height : node.bounds.height;
+    return req_w <= viewport.width + 0.5 && req_h <= viewport.height + 0.5;
+}
+
+static void PopulateSnapshotTheme(SceneSnapshot &snapshot, const contracts::ThemeSnapshot &theme)
+{
+    snapshot.controls = theme.controls;
+    snapshot.icon_theme = theme.icon_theme;
+    if (const auto accent = contracts::ThemeColorValue(theme, "accent")) {
+        snapshot.icon_palette.accent = *accent;
+    }
+    if (const auto success = contracts::ThemeColorValue(theme, "feedbackSuccess")) {
+        snapshot.icon_palette.success = *success;
+    }
+    if (const auto error = contracts::ThemeColorValue(theme, "feedbackError")) {
+        snapshot.icon_palette.error = *error;
+    }
 }
 
 FrameBuildWorkflow::FrameBuildWorkflow(const Scene &scene, Scene::BuildPreparation &work) noexcept
@@ -111,6 +139,33 @@ bool FrameBuildWorkflow::EscalatePopupFallback()
     return false;
 }
 
+bool FrameBuildWorkflow::HandleRejectedNativePopup(const SceneSnapshot *source_snapshot)
+{
+    const bool is_popup = work_.native_root && work_.native_root == scene_.active_popup_;
+    if (is_popup && source_snapshot &&
+        !CanFitPopupInline(*source_snapshot, work_.native_root, scene_.viewport_)) {
+        std::fprintf(stderr,
+                     "[prism-sdk] native popup unavailable and exceeds parent viewport "
+                     "(%.0fx%.0f); closing instead of clipping inline\n",
+                     scene_.viewport_.width, scene_.viewport_.height);
+        work_.close_popup_unavailable = true;
+        work_.exclude_native_from_parent = true;
+        if (scene_.HasPopupSurfacePresentation()) {
+            work_.revoke_popup_adoption = true;
+            work_.separate_surface = false;
+        }
+        return false;
+    }
+
+    work_.exclude_native_from_parent = false;
+    if (scene_.HasPopupSurfacePresentation()) {
+        work_.revoke_popup_adoption = true;
+        work_.separate_surface = false;
+        return EscalatePopupFallback();
+    }
+    return false;
+}
+
 std::size_t FrameBuildWorkflow::RunStart(std::size_t, std::chrono::steady_clock::time_point)
 {
     if (!scene_.root_ || !work_.window || !scene_detail::ValidSize(scene_.viewport_)) {
@@ -130,7 +185,7 @@ std::size_t FrameBuildWorkflow::RunStart(std::size_t, std::chrono::steady_clock:
     work_.layout_changed = work_.popup_fallback_rebuilt || Has(scene_.dirty_, Dirty::Layout);
     work_.snapshot.root = scene_.root_->id;
     if (scene_.theme_) {
-        work_.snapshot.controls = scene_.theme_->controls;
+        PopulateSnapshotTheme(work_.snapshot, *scene_.theme_);
     }
     work_.snapshot.nodes.reserve(scene_.nodes_.size());
     work_.Next(Phase::Capture);
@@ -342,6 +397,7 @@ std::size_t FrameBuildWorkflow::RunPopupSurface(std::size_t, std::chrono::steady
         work_.close_popup_unavailable ? contracts::NodeId{} : scene_.NativeSurfaceRoot();
     work_.separate_surface = !work_.close_popup_unavailable && !work_.revoke_popup_adoption &&
                              scene_.HasPopupSurfacePresentation();
+    work_.exclude_native_from_parent = work_.separate_surface;
 
     if (!work_.options.popup || work_.popup_fallback_rejected) {
         work_.Next(Phase::RootInputSnapshot);
@@ -350,9 +406,17 @@ std::size_t FrameBuildWorkflow::RunPopupSurface(std::size_t, std::chrono::steady
 
     const auto &popup_config = *work_.options.popup;
     if (work_.close_popup_unavailable || !work_.native_root || popup_config.scale != 1.0) {
-        if (scene_.HasPopupSurfacePresentation()) {
+        const SceneSnapshot *snap =
+            work_.input_only ? scene_.popup_snapshot_.get() : &work_.snapshot;
+        if (work_.native_root && !work_.close_popup_unavailable &&
+            HandleRejectedNativePopup(snap)) {
+            return 1;
+        }
+        if (scene_.HasPopupSurfacePresentation() &&
+            (work_.close_popup_unavailable || !work_.native_root)) {
             work_.revoke_popup_adoption = true;
             work_.separate_surface = false;
+            work_.exclude_native_from_parent = false;
             if (EscalatePopupFallback()) {
                 return 1;
             }
@@ -388,12 +452,8 @@ std::size_t FrameBuildWorkflow::RunPopupSurface(std::size_t, std::chrono::steady
         scene_, source_snapshot, full_input, window_id, popup_config.parent_configure_generation,
         parent_window_geometry, source);
     if (!request) {
-        if (scene_.HasPopupSurfacePresentation()) {
-            work_.revoke_popup_adoption = true;
-            work_.separate_surface = false;
-            if (EscalatePopupFallback()) {
-                return 1;
-            }
+        if (HandleRejectedNativePopup(source_snapshot.get())) {
+            return 1;
         }
         work_.Next(Phase::RootInputSnapshot);
         return 1;
@@ -403,12 +463,8 @@ std::size_t FrameBuildWorkflow::RunPopupSurface(std::size_t, std::chrono::steady
     if (popup_config.rejected_request &&
         SameChildSurfaceIntent(*request, *popup_config.rejected_request) &&
         request->theme_generation == popup_config.rejected_request->theme_generation) {
-        if (scene_.HasPopupSurfacePresentation()) {
-            work_.revoke_popup_adoption = true;
-            work_.separate_surface = false;
-            if (EscalatePopupFallback()) {
-                return 1;
-            }
+        if (HandleRejectedNativePopup(source_snapshot.get())) {
+            return 1;
         }
         work_.Next(Phase::RootInputSnapshot);
         return 1;
@@ -416,6 +472,7 @@ std::size_t FrameBuildWorkflow::RunPopupSurface(std::size_t, std::chrono::steady
 
     work_.popup_request = std::move(*request);
     work_.popup_source = std::move(source);
+    work_.exclude_native_from_parent = true;
 
     if (popup_config.has_configure && popup_config.configured_request &&
         SameChildSurfaceIntent(*work_.popup_request, *popup_config.configured_request)) {
@@ -430,12 +487,8 @@ std::size_t FrameBuildWorkflow::RunPopupSurface(std::size_t, std::chrono::steady
             work_.popup_diagnostic = std::move(diagnostic);
             work_.popup_request.reset();
             work_.popup_source.reset();
-            if (scene_.HasPopupSurfacePresentation()) {
-                work_.revoke_popup_adoption = true;
-                work_.separate_surface = false;
-                if (EscalatePopupFallback()) {
-                    return 1;
-                }
+            if (HandleRejectedNativePopup(source_snapshot.get())) {
+                return 1;
             }
         }
     }
@@ -449,11 +502,12 @@ std::size_t FrameBuildWorkflow::RunRootInputSnapshot(std::size_t budget,
 {
     if (!work_.root_input) {
         const auto full = work_.prepared_input.FullSnapshot();
-        const auto excluded = work_.separate_surface ? work_.native_root : contracts::NodeId{};
+        const auto excluded =
+            work_.exclude_native_from_parent ? work_.native_root : contracts::NodeId{};
         work_.root_input = std::make_unique<Scene::RootInputSnapshotWork>(
             scene_, full.get(), work_.prepared_input.reused_full, work_.prepared_input.full_changed,
             Scene::RootInputSnapshotWork::Options{work_.revoke_popup_adoption,
-                                                  work_.separate_surface, excluded});
+                                                  work_.exclude_native_from_parent, excluded});
     }
 
     const auto before = work_.root_input->completed;
@@ -473,9 +527,10 @@ std::size_t FrameBuildWorkflow::RunRenderStart(std::size_t, std::chrono::steady_
 {
     work_.native_visible =
         work_.native_root ? work_.snapshot.Get(work_.native_root).style.visible : false;
-    if (work_.separate_surface && work_.native_root) {
+    if (work_.exclude_native_from_parent && work_.native_root) {
         work_.snapshot.Get(work_.native_root).style.visible = false;
     }
+    work_.popup_inline_rendered = work_.native_visible && !work_.exclude_native_from_parent;
     work_.previous_render_tree = scene_.render_tree_;
     work_.render =
         std::make_unique<RenderTreeBuildWork>(work_.snapshot, work_.previous_render_tree);
@@ -499,7 +554,7 @@ std::size_t FrameBuildWorkflow::RunRender(std::size_t budget,
 
 std::size_t FrameBuildWorkflow::RunPaintStart(std::size_t, std::chrono::steady_clock::time_point)
 {
-    if (work_.separate_surface && work_.native_root) {
+    if (work_.exclude_native_from_parent && work_.native_root) {
         work_.snapshot.Get(work_.native_root).style.visible = work_.native_visible;
     }
     work_.paint_state = scene_.paint_state_ ? scene_.paint_state_ : MakePaintBuilderState();
