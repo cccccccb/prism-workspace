@@ -80,6 +80,7 @@ Scene::Node *Scene::MakeShallowNode(Blueprint blueprint, std::size_t depth,
         throw std::invalid_argument("Invalid Blueprint node kind");
     }
     node->EditContent().kind = blueprint.kind;
+    descriptor->source_key = blueprint.source_key;
     descriptor->property_contract = std::move(blueprint.property_contract);
     descriptor->model_contract = std::move(blueprint.model_contract);
     descriptor->component_trace = std::move(blueprint.component_trace);
@@ -304,7 +305,12 @@ Scene::Node *Scene::MakeShallowNode(Blueprint blueprint, std::size_t depth,
     }
     descriptor->state_rules = std::move(blueprint.state_rules);
     PrepareNodeStates(*node);
-    return AdoptNode(std::move(node));
+    const std::uint64_t source_key = descriptor->source_key;
+    Node *adopted = AdoptNode(std::move(node));
+    if (source_key != 0) {
+        keyed_nodes_[source_key] = adopted->id;
+    }
+    return adopted;
 }
 
 Blueprint Scene::CurrentBlueprint(const Node &node) const
@@ -324,6 +330,7 @@ Blueprint Scene::CurrentBlueprint(const Node &node) const
     result.state_rules = node.Content().descriptor->state_rules;
     result.gesture = node.Content().gesture;
     result.allowed_properties = node.Content().descriptor->allowed_properties;
+    result.source_key = node.Content().descriptor->source_key;
     result.property_contract = node.Content().descriptor->property_contract;
     result.model_contract = node.Content().descriptor->model_contract;
     result.component_trace = node.Content().descriptor->component_trace;

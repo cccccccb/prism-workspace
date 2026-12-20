@@ -4,11 +4,11 @@
 
 namespace prism::runtime {
 // This limit belongs only to the current native Scene lowering, not the Catalog.
-static_assert(static_cast<unsigned>(DslProperty::Last) < 64);
+static_assert(static_cast<unsigned>(DslProperty::Last) < 128);
 
-constexpr std::uint64_t PropertyBit(DslProperty id)
+constexpr PropertyMask PropertyBit(DslProperty id)
 {
-    return 1ULL << static_cast<unsigned>(id);
+    return PropertyMask::Bit(id);
 }
 
 constexpr std::uint64_t KindBit(Kind kind)

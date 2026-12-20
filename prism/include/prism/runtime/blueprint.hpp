@@ -94,7 +94,8 @@ struct Blueprint {
     std::vector<TransitionSpec> transitions;
     std::vector<StateRule> state_rules;
     std::optional<GestureSpec> gesture;
-    std::uint64_t allowed_properties{UINT64_MAX};
+    PropertyMask allowed_properties{PropertyMask::All()};
+    std::uint64_t source_key{0};
     std::vector<Blueprint> children;
     std::shared_ptr<const NodePropertyContract> property_contract;
     std::shared_ptr<const ComponentModelContract> model_contract;

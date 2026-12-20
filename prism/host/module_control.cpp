@@ -180,6 +180,10 @@ void ModuleSession::Gesture(const contracts::GestureEvent &event)
                                       event.serial,
                                       Point(event.start),
                                       Point(event.position),
+                                      Point(event.local_start),
+                                      Point(event.local_position),
+                                      Rect(event.target_bounds),
+                                      Rect(event.parent_bounds),
                                       event.time_ns,
                                       event.snapshot_scene,
                                       event.snapshot_version};

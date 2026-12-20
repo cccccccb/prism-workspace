@@ -69,27 +69,36 @@ const RenderNode &RenderTree::Get(contracts::NodeId id) const
 }
 
 namespace {
-RenderNode BuildRenderNode(const SceneSnapshot &snapshot, const SnapshotNode &source,
-                           const RenderTree *previous, bool visible)
+
+const RenderNode *FindPreviousNode(const RenderTree *previous, contracts::NodeId id) noexcept
 {
-    const RenderNode *old = nullptr;
-    if (previous && source.id.index < previous->nodes.size() &&
-        previous->nodes[source.id.index].id == source.id) {
-        old = &previous->nodes[source.id.index];
+    if (!previous || id.index >= previous->nodes.size()) {
+        return nullptr;
     }
-    if (old && old->source_revision == source.revision && SameBounds(old->bounds, source.bounds) &&
-        old->children == source.children && old->visible == visible &&
-        old->presentation == source.presentation &&
-        old->backdrop_blur == source.style.backdrop_blur &&
-        SameContour(old->contour, source.contour)) {
-        auto node = *old;
-        node.contour = source.contour;
-        return node;
-    }
-    const auto radius =
-        source.contour
-            ? 0
-            : contracts::NormalizeRoundedRegion({source.bounds, source.style.radius}).corner_radius;
+    const auto &candidate = previous->nodes[id.index];
+    return candidate.id == id ? &candidate : nullptr;
+}
+
+bool CanReuseRenderNode(const RenderNode &old, const SnapshotNode &source, bool visible) noexcept
+{
+    return old.source_revision == source.revision && SameBounds(old.bounds, source.bounds) &&
+           old.children == source.children && old.visible == visible &&
+           old.presentation == source.presentation &&
+           old.backdrop_blur == source.style.backdrop_blur &&
+           SameContour(old.contour, source.contour);
+}
+
+bool SameRenderShell(const RenderNode &a, const RenderNode &b) noexcept
+{
+    return SameBounds(a.bounds, b.bounds) && a.visible == b.visible && a.clip == b.clip &&
+           a.clip_radius == b.clip_radius && a.presentation_scope == b.presentation_scope &&
+           a.backdrop_blur == b.backdrop_blur && a.cache_local_ink == b.cache_local_ink &&
+           a.presentation == b.presentation && SameContour(a.contour, b.contour);
+}
+
+RenderNode InitRenderNodeHeader(const SnapshotNode &source, const RenderNode *old, bool visible,
+                                double radius)
+{
     RenderNode node;
     node.id = source.id;
     node.bounds = source.bounds;
@@ -102,95 +111,170 @@ RenderNode BuildRenderNode(const SceneSnapshot &snapshot, const SnapshotNode &so
     node.presentation_scope =
         source.presentation_scope_override.value_or(source.kind == Kind::Visual);
     node.backdrop_blur = source.style.backdrop_blur;
-    if (source.cache_boundary && source.style.backdrop_blur <= 0 && visible &&
-        source.bounds.width > 0 && source.bounds.height > 0) {
+    if (source.cache_boundary && source.style.backdrop_blur <= 0.0 && visible &&
+        source.bounds.width > 0.0 && source.bounds.height > 0.0) {
         node.cache_local_ink = source.bounds;
     }
     node.presentation = source.presentation;
     node.children = source.children;
     node.source_revision = source.revision;
     node.render_generation = old ? old->render_generation + 1 : 1;
+    return node;
+}
 
-    if (!node.visible) {
-        return node;
-    }
-    std::vector<Visual> visuals;
-    if (source.style.ambient_shadow_color.a && source.style.ambient_shadow_blur > 0) {
+void AppendShadowAndFillVisuals(const SnapshotNode &source, double radius,
+                                std::vector<Visual> &visuals)
+{
+    const auto &style = source.style;
+    if (style.ambient_shadow_color.a && style.ambient_shadow_blur > 0.0) {
         visuals.emplace_back(ShadowVisual{
-            radius, source.style.ambient_shadow_blur, source.style.ambient_shadow_y,
-            source.style.ambient_shadow_color, false, 0.0, source.style.ambient_shadow_spread,
-            contracts::ShadowStyle::Outer, std::nullopt});
+            radius, style.ambient_shadow_blur, style.ambient_shadow_y, style.ambient_shadow_color,
+            false, 0.0, style.ambient_shadow_spread, contracts::ShadowStyle::Outer, std::nullopt});
     }
-    if ((source.style.shadow_color.a || source.style.shadow_gradient) &&
-        source.style.shadow_blur > 0) {
-        visuals.emplace_back(ShadowVisual{radius, source.style.shadow_blur, source.style.shadow_y,
-                                          source.style.shadow_color, false, source.style.shadow_x,
-                                          source.style.shadow_spread, source.style.shadow_style,
-                                          source.style.shadow_gradient});
+    if ((style.shadow_color.a || style.shadow_gradient) && style.shadow_blur > 0.0) {
+        visuals.emplace_back(ShadowVisual{
+            radius, style.shadow_blur, style.shadow_y, style.shadow_color, false, style.shadow_x,
+            style.shadow_spread, style.shadow_style, style.shadow_gradient});
     }
-    if (source.style.background.a || source.style.background_gradient ||
-        source.kind == Kind::Visual) {
-        if (radius > 0) {
-            visuals.emplace_back(RoundedRectVisual{radius, source.style.background,
-                                                   source.style.background_gradient});
-        } else {
+    if (style.background.a || style.background_gradient || source.kind == Kind::Visual) {
+        if (radius > 0.0) {
             visuals.emplace_back(
-                RectVisual{source.style.background, source.style.background_gradient});
+                RoundedRectVisual{radius, style.background, style.background_gradient});
+        } else {
+            visuals.emplace_back(RectVisual{style.background, style.background_gradient});
         }
     }
-    if (!IsFloatingKind(source.kind) && !IsInteractionOwner(source.kind) &&
-        source.interaction.hovered && snapshot.controls.hover.a) {
+}
+
+void AppendBorderAndOverlayVisuals(const SceneSnapshot &snapshot, const SnapshotNode &source,
+                                   double radius, std::vector<Visual> &visuals)
+{
+    const auto &style = source.style;
+    const bool standard_control = !IsFloatingKind(source.kind) && !IsInteractionOwner(source.kind);
+
+    if (standard_control && source.interaction.hovered && snapshot.controls.hover.a) {
         visuals.emplace_back(RoundedRectVisual{radius, snapshot.controls.hover, std::nullopt});
     }
-    if (source.style.inner_shadow_color.a && source.style.inner_shadow_blur > 0) {
-        visuals.emplace_back(ShadowVisual{radius, source.style.inner_shadow_blur,
-                                          source.style.inner_shadow_y,
-                                          source.style.inner_shadow_color, true});
+    if (style.inner_shadow_color.a && style.inner_shadow_blur > 0.0) {
+        ShadowVisual inner{};
+        inner.radius = radius;
+        inner.blur = style.inner_shadow_blur;
+        inner.offset_y = style.inner_shadow_y;
+        inner.color = style.inner_shadow_color;
+        inner.inset = true;
+        visuals.emplace_back(std::move(inner));
     }
-    if (source.style.border_width > 0 &&
-        (source.style.border_color.a || source.style.border_gradient)) {
-        visuals.emplace_back(BorderVisual{radius, source.style.border_width,
-                                          source.style.border_color, source.style.border_gradient});
+    if (style.border_width > 0.0 && (style.border_color.a || style.border_gradient)) {
+        visuals.emplace_back(
+            BorderVisual{radius, style.border_width, style.border_color, style.border_gradient});
     }
-    if (!IsFloatingKind(source.kind) && !IsInteractionOwner(source.kind) &&
-        source.interaction.focusVisible && snapshot.controls.focus_width > 0 &&
-        snapshot.controls.focus.a) {
+    if (standard_control && source.interaction.focusVisible &&
+        snapshot.controls.focus_width > 0.0 && snapshot.controls.focus.a) {
         visuals.emplace_back(BorderVisual{radius, snapshot.controls.focus_width,
                                           snapshot.controls.focus, std::nullopt});
     }
+}
 
-    const bool editor = source.kind == Kind::TextField || source.kind == Kind::TextArea;
-    if (editor) {
+void AppendEditorVisuals(const SnapshotNode &source, std::vector<Visual> &visuals)
+{
+    if (!source.text_selection.empty()) {
         auto selection = source.style.foreground;
         selection.a = 55;
         visuals.emplace_back(TextSelectionVisual{source.text_selection, selection});
-        if (source.interaction.focused) {
-            visuals.emplace_back(TextSelectionVisual{{source.text_caret}, source.style.foreground});
-        }
     }
-    if ((source.kind == Kind::Text || editor) && !source.shaped.glyphs.empty()) {
+    if (source.interaction.focused) {
+        visuals.emplace_back(TextSelectionVisual{{source.text_caret}, source.style.foreground});
+    }
+    if (!source.shaped.glyphs.empty()) {
         visuals.emplace_back(
             TextVisual{source.shaped, source.style.font_size, source.style.foreground});
+    } else if (source.text.empty() && !source.placeholder_shaped.glyphs.empty()) {
+        const contracts::Color fallback_color{
+            source.style.foreground.r, source.style.foreground.g, source.style.foreground.b,
+            static_cast<std::uint8_t>(source.style.foreground.a / 2)};
+        const contracts::Color color = source.style.placeholder_color.value_or(fallback_color);
+        visuals.emplace_back(TextVisual{source.placeholder_shaped, source.style.font_size, color});
     }
-    if (source.kind == Kind::Image && source.image_ready) {
-        visuals.emplace_back(ImageVisual{source.image, source.style.image_fit});
-    }
-    if ((source.kind == Kind::Icon || source.kind == Kind::IconButton) && !source.icon.empty()) {
-        contracts::IconPalette palette = snapshot.icon_palette;
-        palette.foreground = source.style.foreground;
-        visuals.emplace_back(
-            IconVisual{source.icon, snapshot.icon_theme, palette, source.style.padding});
-    }
-    if (source.kind == Kind::Progress) {
+}
+
+void AppendContentVisuals(const SceneSnapshot &snapshot, const SnapshotNode &source, double radius,
+                          std::vector<Visual> &visuals)
+{
+    switch (source.kind) {
+    case Kind::TextField:
+    case Kind::TextArea:
+        AppendEditorVisuals(source, visuals);
+        break;
+    case Kind::Text:
+        if (!source.shaped.glyphs.empty()) {
+            visuals.emplace_back(
+                TextVisual{source.shaped, source.style.font_size, source.style.foreground});
+        }
+        break;
+    case Kind::Image:
+        if (source.image_ready) {
+            visuals.emplace_back(ImageVisual{source.image, source.style.image_fit});
+        }
+        break;
+    case Kind::Icon:
+    case Kind::IconButton:
+        if (!source.icon.empty()) {
+            contracts::IconPalette palette = snapshot.icon_palette;
+            palette.foreground = source.style.foreground;
+            visuals.emplace_back(
+                IconVisual{source.icon, snapshot.icon_theme, palette, source.style.padding});
+        }
+        break;
+    case Kind::Progress:
         visuals.emplace_back(ProgressVisual{source.value, radius, source.style.foreground});
-    }
-    if (source.kind == Kind::Toggle) {
+        break;
+    case Kind::Toggle:
         visuals.emplace_back(
             ToggleVisual{source.checked, source.style.foreground, snapshot.controls});
+        break;
+    default:
+        break;
     }
+}
+
+RenderNode BuildRenderNode(const SceneSnapshot &snapshot, const SnapshotNode &source,
+                           const RenderTree *previous, bool visible)
+{
+    const RenderNode *old = FindPreviousNode(previous, source.id);
+    if (old && CanReuseRenderNode(*old, source, visible)) {
+        auto node = *old;
+        node.contour = source.contour;
+        return node;
+    }
+
+    const double radius =
+        source.contour
+            ? 0.0
+            : contracts::NormalizeRoundedRegion({source.bounds, source.style.radius}).corner_radius;
+    RenderNode node = InitRenderNodeHeader(source, old, visible, radius);
+    if (!node.visible) {
+        return node;
+    }
+
+    std::vector<Visual> visuals;
+    visuals.reserve(6);
+    AppendShadowAndFillVisuals(source, radius, visuals);
+    AppendBorderAndOverlayVisuals(snapshot, source, radius, visuals);
+    AppendContentVisuals(snapshot, source, radius, visuals);
+
+    if (old && visuals.size() == old->visuals.Values().size() &&
+        std::equal(visuals.begin(), visuals.end(), old->visuals.Values().begin())) {
+        node.visuals = old->visuals;
+        if (SameRenderShell(*old, node)) {
+            node.render_generation = old->render_generation;
+        }
+        return node;
+    }
+
     node.visuals = VisualContent(std::move(visuals));
     return node;
 }
+
 } // namespace
 
 RenderTreeBuildWork::RenderTreeBuildWork(const SceneSnapshot &snapshot, const RenderTree *previous)

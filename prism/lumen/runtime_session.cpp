@@ -112,6 +112,7 @@ SlotBindResult LumenSession::InstallIR(std::shared_ptr<const ir::CompiledPackage
         state_.InitializeForIR(*ir_);
     }
     reconciler_.Reset();
+    RebuildPatchIndex();
     ++ir_generation_;
     return bind;
 }
@@ -369,6 +370,13 @@ std::vector<NodePropPatch> LumenSession::EvaluateDirtyPatches(const BatchDelta &
             [](const ir::SlotDepEdge &edge, std::uint32_t key) { return edge.slot_id < key; });
 
         for (auto it = begin; it != ir_->slot_deps.end() && it->slot_id == slot_id; ++it) {
+            if (it->template_node >= ir_->nodes.size()) {
+                continue;
+            }
+            const auto kind = ir_->nodes[it->template_node].kind;
+            if (kind == ir::ControlKind::Conditional || kind == ir::ControlKind::KeyedList) {
+                continue;
+            }
             if (it->binding_index >= ir_->dyn_bindings.size()) {
                 continue;
             }
@@ -380,8 +388,9 @@ std::vector<NodePropPatch> LumenSession::EvaluateDirtyPatches(const BatchDelta &
             }
 
             const auto &binding = ir_->dyn_bindings[it->binding_index];
-            patches.push_back(
-                {it->template_node, binding.prop, EvaluateExpr(ctx, binding.expr_index)});
+            patches.push_back({it->template_node, binding.prop,
+                               EvaluateExpr(ctx, binding.expr_index),
+                               (static_cast<std::uint64_t>(it->template_node) + 1ULL) << 32U});
         }
     }
 
@@ -403,7 +412,8 @@ BatchDelta LumenSession::ComputeDeltaForSlots(std::span<const std::uint32_t> dir
                 if (ir_->keyed_lists[list_idx].source_slot == slot_id) {
                     const auto diff = reconciler_.Reconcile(list_idx, state_.List(slot_id));
                     if (!diff.added_indices.empty() || !diff.removed_keys.empty() ||
-                        diff.order_changed) {
+                        diff.order_changed ||
+                        ir_->keyed_lists[list_idx].filter_expr != ir::kInvalidIndex) {
                         delta.structure_changed = true;
                     }
                 }
@@ -417,7 +427,8 @@ BatchDelta LumenSession::ComputeDeltaForSlots(std::span<const std::uint32_t> dir
         for (auto it = begin; it != ir_->slot_deps.end() && it->slot_id == slot_id; ++it) {
             delta.impact = delta.impact | it->impact;
             AppendUnique(delta.dirty_chunks, it->chunk_id);
-            if (ir::HasImpact(it->impact, ir::ImpactFlags::FullLayout)) {
+            if (it->template_node < ir_->nodes.size() &&
+                ir_->nodes[it->template_node].kind == ir::ControlKind::Conditional) {
                 delta.structure_changed = true;
             }
         }

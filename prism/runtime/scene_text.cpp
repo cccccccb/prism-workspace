@@ -23,11 +23,8 @@ bool Scene::HandleTextInput(const contracts::WindowEvent &event, InteractionResu
         }
     } else if (key || text) {
         const auto seat = key ? key->source.seat : text->source.seat;
-        for (const auto &focus : input_state_->focus) {
-            if (focus.seat == seat) {
-                node = EditNode(focus.node);
-                break;
-            }
+        if (const auto focused = ResolveSeatFocus(seat)) {
+            node = EditNode(focused);
         }
     }
     if (!node ||

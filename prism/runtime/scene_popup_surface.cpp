@@ -129,6 +129,20 @@ void PopupSurfaceController::CollectSubtreeControls(const Scene &scene, const Sc
     }
 }
 
+void PopupSurfaceController::CollectSubtreeEditors(const Scene &scene, const Scene::Node &node,
+                                                   std::vector<PopupTextEditorState> &editors)
+{
+    const auto kind = node.Content().kind;
+    if (kind == Kind::TextField || kind == Kind::TextArea) {
+        const auto &editor = node.runtime.editor;
+        editors.push_back({node.id, editor.Cursor(), editor.Anchor(), editor.scroll_x,
+                           editor.scroll_y, editor.reveal, node.runtime.text_preparation});
+    }
+    for (const auto *child : scene.Children(node)) {
+        CollectSubtreeEditors(scene, *child, editors);
+    }
+}
+
 bool PopupSurfaceController::PopulatePopupGeometry(const SceneSnapshot &snapshot,
                                                    const Scene::Node &popup,
                                                    contracts::LogicalRect parent_window_geometry,
@@ -241,6 +255,7 @@ std::optional<PopupSurfaceRequest> PopupSurfaceController::BuildPreparedRequest(
     source->input = input;
     source->window = window;
     CollectSubtreeControls(scene, *popup, source->controls);
+    CollectSubtreeEditors(scene, *popup, source->text_editors);
     request.source = source;
     source_out = std::move(source);
     return request;
@@ -454,6 +469,7 @@ SnapshotNode Scene::CaptureSnapshotNode(std::size_t index, SnapshotMode mode) co
     item.style = node->Content().style;
     item.style.visible = IsVisible(*node);
     item.text = node->Content().text;
+    item.placeholder = node->Content().placeholder;
     item.icon = node->Content().icon;
     item.value = node->Content().value;
     item.scroll_offset = node->layout.scroll_offset;

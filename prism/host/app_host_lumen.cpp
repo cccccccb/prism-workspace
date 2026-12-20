@@ -179,6 +179,8 @@ bool AppHostLumenController::LoadPackage(const launch::AppPackage &package, std:
         }
 
         dirty_ = false;
+        force_full_rebuild_ = false;
+        pending_delta_ = {};
         return true;
     } catch (const std::exception &error) {
         if (diagnostic) {
@@ -200,6 +202,29 @@ runtime::Blueprint AppHostLumenController::BuildBlueprint() const
     return session_.BuildBlueprint();
 }
 
+void AppHostLumenController::AccumulateDelta(const lumen::BatchDelta &delta)
+{
+    if (delta.dirty_slots.empty() && !delta.structure_changed) {
+        return;
+    }
+
+    dirty_ = true;
+    pending_delta_.impact = pending_delta_.impact | delta.impact;
+    pending_delta_.structure_changed = pending_delta_.structure_changed || delta.structure_changed;
+    for (const std::uint32_t slot : delta.dirty_slots) {
+        if (std::find(pending_delta_.dirty_slots.begin(), pending_delta_.dirty_slots.end(), slot) ==
+            pending_delta_.dirty_slots.end()) {
+            pending_delta_.dirty_slots.push_back(slot);
+        }
+    }
+    for (const std::uint32_t chunk : delta.dirty_chunks) {
+        if (std::find(pending_delta_.dirty_chunks.begin(), pending_delta_.dirty_chunks.end(),
+                      chunk) == pending_delta_.dirty_chunks.end()) {
+            pending_delta_.dirty_chunks.push_back(chunk);
+        }
+    }
+}
+
 bool AppHostLumenController::FlushPendingBlueprint(ClientApplication &frontend,
                                                    std::string *diagnostic)
 {
@@ -207,7 +232,22 @@ bool AppHostLumenController::FlushPendingBlueprint(ClientApplication &frontend,
         return true;
     }
 
+    const lumen::BatchDelta delta = std::move(pending_delta_);
+    const bool must_rebuild = force_full_rebuild_ || delta.structure_changed;
+    pending_delta_ = {};
     dirty_ = false;
+    force_full_rebuild_ = false;
+
+    if (!must_rebuild) {
+        if (const auto patches = session_.EvaluateScenePatches(delta);
+            patches && frontend.ApplyNodePatches(*patches)) {
+            if (diagnostic) {
+                diagnostic->clear();
+            }
+            return true;
+        }
+    }
+
     const auto load = frontend.BeginUiLoad();
     return frontend.ReplaceBlueprint(load, session_.BuildBlueprint(), diagnostic);
 }
@@ -216,10 +256,7 @@ bool AppHostLumenController::HandleAction(std::string_view action, ModuleSession
 {
     std::uint32_t id = 0;
     if (ParsePrefixedId(action, PRISM_LUMEN_LOCAL_MUTATION_PREFIX, id)) {
-        const auto delta = session_.ApplyLocalMutation(id);
-        if (!delta.dirty_slots.empty() || delta.structure_changed) {
-            dirty_ = true;
-        }
+        AccumulateDelta(session_.ApplyLocalMutation(id));
         return true;
     }
 
@@ -325,6 +362,7 @@ bool AppHostLumenController::HotReloadSource(std::string_view source, std::strin
         }
 
         dirty_ = true;
+        force_full_rebuild_ = true;
         return true;
     } catch (const std::exception &error) {
         if (diagnostic) {
@@ -370,6 +408,7 @@ bool AppHostLumenController::HotReloadFile(const std::filesystem::path &path,
         }
 
         dirty_ = true;
+        force_full_rebuild_ = true;
         return true;
     } catch (const std::exception &error) {
         if (diagnostic) {

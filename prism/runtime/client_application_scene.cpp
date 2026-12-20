@@ -249,16 +249,16 @@ bool ClientApplication::Impl::InstallBlueprint(runtime::UiLoadId load, runtime::
         }
 
         const std::string preserved_popup = app.scene ? app.scene->ActivePopupFor() : std::string{};
-        const auto preserved_focus =
-            app.scene ? app.scene->FocusedTextAction() : std::optional<std::string>{};
+        const auto preserved_focus = app.scene ? app.scene->FocusedTextSnapshot()
+                                               : std::optional<runtime::Scene::FocusedTextState>{};
 
         app.CommitScene(load, std::move(next), std::move(images));
 
         if (!preserved_popup.empty() && app.scene) {
-            app.scene->OpenPopupByFor(preserved_popup);
+            app.scene->OpenPopupByFor(preserved_popup, preserved_focus ? preserved_focus->seat : 0);
         }
-        if (preserved_focus && !preserved_focus->empty() && app.scene) {
-            app.scene->RestoreFocusByAction(*preserved_focus);
+        if (preserved_focus && !preserved_focus->action.empty() && app.scene) {
+            app.scene->RestoreFocusedText(*preserved_focus);
         }
     } catch (const std::exception &error) {
         for (auto value : images) {
@@ -276,6 +276,23 @@ bool ClientApplication::Impl::InstallBlueprint(runtime::UiLoadId load, runtime::
     if (diagnostic) {
         diagnostic->clear();
     }
+    return true;
+}
+
+bool ClientApplication::ApplyNodePatches(std::span<const runtime::NodePatch> patches)
+{
+    auto &app = *impl_;
+    if (!app.opened_once || !app.scene || app.closed || app.failed || app.install) {
+        return false;
+    }
+    if (patches.empty()) {
+        return true;
+    }
+    if (!app.scene->ApplyNodePatches(patches)) {
+        return false;
+    }
+    app.InvalidateQueuedFrame();
+    app.QueueRenderUpdate(false);
     return true;
 }
 

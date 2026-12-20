@@ -163,6 +163,12 @@ void Scene::ApplyCachedProperty(Node &node, DslProperty id, const PropertyValue 
     case DslProperty::Height:
         content.style.height = std::get<double>(value);
         break;
+    case DslProperty::X:
+        content.style.x = std::get<double>(value);
+        break;
+    case DslProperty::Y:
+        content.style.y = std::get<double>(value);
+        break;
     case DslProperty::LineHeight:
         content.style.line_height = std::get<double>(value);
         break;
@@ -188,11 +194,20 @@ void Scene::ApplyCachedProperty(Node &node, DslProperty id, const PropertyValue 
     case DslProperty::Clip:
         content.style.clip = std::get<bool>(value);
         break;
-    case DslProperty::Text:
-        if (content.kind == Kind::TextField || content.kind == Kind::TextArea) {
-            node.runtime.editor.Assign(std::get<std::string>(value));
+    case DslProperty::Text: {
+        const auto &next_text = std::get<std::string>(value);
+        if ((content.kind == Kind::TextField || content.kind == Kind::TextArea) &&
+            node.runtime.editor.Text() != next_text) {
+            node.runtime.editor.Assign(next_text);
         }
-        content.text = std::get<std::string>(value);
+        content.text = next_text;
+        break;
+    }
+    case DslProperty::Placeholder:
+        content.placeholder = std::get<std::string>(value);
+        break;
+    case DslProperty::PlaceholderColor:
+        content.style.placeholder_color = std::get<contracts::Color>(value);
         break;
     case DslProperty::Action:
         content.action = std::get<std::string>(value);
@@ -356,6 +371,10 @@ PropertyValue Scene::CurrentProperty(const Node &node, DslProperty id) const
         return content.style.width;
     case DslProperty::Height:
         return content.style.height;
+    case DslProperty::X:
+        return content.style.x.value_or(0.0);
+    case DslProperty::Y:
+        return content.style.y.value_or(0.0);
     case DslProperty::LineHeight:
         return content.style.line_height;
     case DslProperty::Font:
@@ -380,6 +399,10 @@ PropertyValue Scene::CurrentProperty(const Node &node, DslProperty id) const
         return content.style.clip;
     case DslProperty::Text:
         return content.text;
+    case DslProperty::Placeholder:
+        return content.placeholder;
+    case DslProperty::PlaceholderColor:
+        return content.style.placeholder_color.value_or(contracts::Color{0, 0, 0, 0});
     case DslProperty::Action:
         return content.action;
     case DslProperty::Source:

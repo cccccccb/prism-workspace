@@ -61,7 +61,7 @@ struct TypeDescriptor {
     std::optional<TypeKey> label_type;
     double default_spacing{};
     // Derived native execution mask; never used to identify public properties.
-    std::uint64_t allowed_properties{};
+    PropertyMask allowed_properties{};
     std::vector<PropertyKey> required_properties;
     std::vector<PropertyBounds> bounds;
     TypeLowering lowering{TypeLowering::Native};

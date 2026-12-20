@@ -44,19 +44,23 @@ public:
     }
 
 private:
+    void AccumulateDelta(const lumen::BatchDelta &delta);
+
     struct BatchObserver {
         AppHostLumenController *controller{nullptr};
 
-        void operator()(const lumen::BatchDelta &delta) const noexcept
+        void operator()(const lumen::BatchDelta &delta) const
         {
-            if (controller && (!delta.dirty_slots.empty() || delta.structure_changed)) {
-                controller->dirty_ = true;
+            if (controller) {
+                controller->AccumulateDelta(delta);
             }
         }
     };
 
     lumen::LumenSession session_;
+    lumen::BatchDelta pending_delta_{};
     bool dirty_{false};
+    bool force_full_rebuild_{false};
 };
 
 } // namespace prism::sdk

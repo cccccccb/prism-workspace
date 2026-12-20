@@ -16,7 +16,8 @@
 
 namespace prism::runtime {
 struct Blueprint;
-}
+struct NodePatch;
+} // namespace prism::runtime
 
 #define PRISM_LUMEN_ACTION_CALL_PREFIX "__lumen_call:"
 #define PRISM_LUMEN_LOCAL_MUTATION_PREFIX "__lumen_local:"
@@ -79,6 +80,7 @@ struct NodePropPatch {
     std::uint32_t template_node{ir::kInvalidIndex};
     ir::PropId prop{ir::PropId::Width};
     RuntimeValue value;
+    std::uint64_t source_key{0};
 };
 
 struct TypedActionEvent {
@@ -211,6 +213,8 @@ public:
     std::optional<std::string> ResolvePopupActionId(std::string_view action_name) const;
 
     std::vector<NodePropPatch> EvaluateDirtyPatches(const BatchDelta &delta) const;
+    std::optional<std::vector<runtime::NodePatch>>
+    EvaluateScenePatches(const BatchDelta &delta) const;
 
     SemanticSnapshot CaptureSemanticSnapshot() const;
     runtime::Blueprint BuildBlueprint() const;
@@ -231,12 +235,19 @@ public:
     }
 
 private:
+    struct PatchIndex {
+        std::vector<std::uint32_t> node_list_owner;
+        std::vector<std::vector<std::uint32_t>> list_bindings;
+    };
+
     BatchDelta ComputeDeltaForSlots(std::span<const std::uint32_t> dirty_slots);
+    void RebuildPatchIndex();
 
     std::shared_ptr<const ir::CompiledPackageIR> ir_;
     StateStore state_;
     SlotBinder binder_;
     KeyedListReconciler reconciler_;
+    PatchIndex patch_index_;
     std::uint64_t ir_generation_{0};
 };
 

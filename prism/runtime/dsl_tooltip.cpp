@@ -116,7 +116,7 @@ void ValidateTooltip(const PreparedNode &node, const PreparedNode &root,
         if (!NormalAnchor(root, *anchor) || DynamicProperty(*anchor, DslProperty::Action) ||
             IsFloatingKind(anchor->kind) || IsChoiceGroup(anchor->kind) ||
             anchor->kind == Kind::ScrollView ||
-            !((anchor->allowed_properties & PropertyBit(DslProperty::Action)) != 0)) {
+            !(anchor->allowed_properties & PropertyBit(DslProperty::Action))) {
             Error(source, anchor->line, "Tooltip anchor must be a fixed action target");
         }
         ++matches;

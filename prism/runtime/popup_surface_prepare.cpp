@@ -4,7 +4,9 @@
 #include "prism/runtime/display_list_builder.hpp"
 #include "prism/runtime/layout_engine.hpp"
 #include "prism/runtime/render_tree.hpp"
+#include "prism/runtime/text_buffer.hpp"
 #include "scene_contour_p.hpp"
+#include "scene_text_preparation_p.hpp"
 
 #include <algorithm>
 #include <array>
@@ -182,32 +184,21 @@ void TranslateSubtree(SceneSnapshot &snapshot, contracts::NodeId id, contracts::
     }
 }
 
-void RefreshPopupTextFields(SceneSnapshot &snapshot, contracts::NodeId id, const ShapeText &shaper)
+void ComputePopupTextEditors(SceneSnapshot &snapshot, const PopupSurfaceSource &source,
+                             const ShapeText &shaper, contracts::ResourceId font)
 {
-    auto &node = snapshot.Get(id);
-    if (!node.style.visible) {
-        return;
-    }
-    if (node.kind == Kind::TextField &&
-        (node.shaped.glyphs.empty() || node.text_caret.height <= 0.0)) {
-        const double padding = node.style.padding;
-        const auto metrics = shaper(node.text, node.style.font_size);
-        const double line_h = std::max(
-            1.0, node.style.line_height > 0 ? node.style.line_height : node.style.font_size * 1.5);
-        if (node.shaped.glyphs.empty() && !node.text.empty()) {
-            node.shaped = metrics;
-            const double dy = padding + std::max(0.0, (line_h - metrics.height) / 2.0);
-            for (auto &glyph : node.shaped.glyphs) {
-                glyph.origin.x += padding;
-                glyph.origin.y += dy;
-            }
+    for (const auto &editor : source.text_editors) {
+        auto &item = snapshot.Get(editor.node);
+        if (!item.style.visible || item.bounds.width <= 0.0 || item.bounds.height <= 0.0) {
+            continue;
         }
-        if (node.text_caret.height <= 0.0) {
-            node.text_caret = contracts::LogicalRect{padding + metrics.width, padding, 1.5, line_h};
-        }
-    }
-    for (auto child : node.children) {
-        RefreshPopupTextFields(snapshot, child, shaper);
+        const std::uint64_t scene_id = editor.layout ? editor.layout->scene : 0;
+        const TextLayoutKey key{scene_id, font, item.kind, item.style.font_size,
+                                item.style.line_height};
+        const auto prepared = PrepareTextLayout(key, item.text, shaper, editor.layout);
+        const TextEditorProjectionInput input{editor.cursor, editor.anchor, editor.scroll_x,
+                                              editor.scroll_y, editor.reveal};
+        ProjectTextEditorVisual(*prepared, input, item, shaper);
     }
 }
 } // namespace
@@ -243,7 +234,7 @@ PopupSurfacePlan PreparePopupSurfaceValues(const PopupSurfaceRequest &request,
     if (!dialog) {
         popup.popup_placement = placement;
         ApplyPopupControlVisuals(snapshot, *request.source);
-        RefreshPopupTextFields(snapshot, request.active_node, shaper);
+        ComputePopupTextEditors(snapshot, *request.source, shaper, font);
         PrepareSceneContours(snapshot);
     }
     const auto functional =

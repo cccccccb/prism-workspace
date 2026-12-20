@@ -87,7 +87,7 @@ struct PreparedNode {
     std::optional<GestureSpec> gesture;
     std::optional<contracts::Contour> contour;
     std::optional<AttachedPanelRecipe> contour_recipe;
-    std::uint64_t allowed_properties{UINT64_MAX};
+    PropertyMask allowed_properties{PropertyMask::All()};
     std::vector<PreparedNode> children;
     std::shared_ptr<const NodePropertyContract> property_contract;
     std::shared_ptr<const ComponentModelContract> model_contract;

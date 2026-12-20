@@ -93,11 +93,11 @@ void RegisterStandardDsl(CatalogBuilder &builder)
     RegisterStandardExtensions(builder);
     RegisterStandardGeometry(builder);
     RegisterStandardDomains(builder);
-    const auto size = P(DslProperty::Width) | P(DslProperty::Height) | P(DslProperty::Flex) |
-                      P(DslProperty::Inset) | P(DslProperty::Anchor) | P(DslProperty::Visible) |
-                      P(DslProperty::Enabled) | P(DslProperty::MinViewportWidth) |
-                      P(DslProperty::MaxViewportWidth) | P(DslProperty::MinViewportHeight) |
-                      P(DslProperty::MaxViewportHeight);
+    const auto size = P(DslProperty::Width) | P(DslProperty::Height) | P(DslProperty::X) |
+                      P(DslProperty::Y) | P(DslProperty::Flex) | P(DslProperty::Inset) |
+                      P(DslProperty::Anchor) | P(DslProperty::Visible) | P(DslProperty::Enabled) |
+                      P(DslProperty::MinViewportWidth) | P(DslProperty::MaxViewportWidth) |
+                      P(DslProperty::MinViewportHeight) | P(DslProperty::MaxViewportHeight);
     const auto effects = P(DslProperty::BorderWidth) | P(DslProperty::BorderColor) |
                          P(DslProperty::ShadowBlur) | P(DslProperty::ShadowX) |
                          P(DslProperty::ShadowY) | P(DslProperty::ShadowSpread) |
@@ -141,11 +141,13 @@ void RegisterStandardDsl(CatalogBuilder &builder)
         Type(109, "VStack", Kind::Column, DslProperty::Text, false, true, false, container, 8),
         Type(110, "Card", Kind::Box, DslProperty::Text, false, true, false, container, 8),
         Type(111, "TextField", Kind::TextField, DslProperty::Text, true, false, false,
-             container | P(DslProperty::Text) | P(DslProperty::Action) | P(DslProperty::Font) |
+             container | P(DslProperty::Text) | P(DslProperty::Placeholder) |
+                 P(DslProperty::PlaceholderColor) | P(DslProperty::Action) | P(DslProperty::Font) |
                  P(DslProperty::LineHeight) | P(DslProperty::Foreground),
              0),
         Type(112, "TextArea", Kind::TextArea, DslProperty::Text, true, false, false,
-             container | P(DslProperty::Text) | P(DslProperty::Action) | P(DslProperty::Font) |
+             container | P(DslProperty::Text) | P(DslProperty::Placeholder) |
+                 P(DslProperty::PlaceholderColor) | P(DslProperty::Action) | P(DslProperty::Font) |
                  P(DslProperty::LineHeight) | P(DslProperty::Foreground),
              0),
         Type(113, "Text", Kind::Text, DslProperty::Text, true, false, false,

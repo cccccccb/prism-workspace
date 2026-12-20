@@ -233,26 +233,35 @@ void PlaceNode(SceneSnapshot &snapshot, contracts::NodeId id, Rect bounds,
             const double margin = style.inset;
             const double available_w = std::max(0.0, inner.width - 2 * margin),
                          available_h = std::max(0.0, inner.height - 2 * margin);
+            const bool positioned = style.x.has_value() || style.y.has_value();
             const double side_limit =
-                centered_width > 0 && (style.anchor == "left" || style.anchor == "right")
+                !positioned && centered_width > 0 &&
+                        (style.anchor == "left" || style.anchor == "right")
                     ? std::max(0.0, (available_w - centered_width) / 2 - node.style.spacing)
                     : available_w;
             const bool anchored = style.anchor != "fill";
-            const double w = std::min(side_limit, style.width > 0 ? style.width
-                                                  : anchored      ? child.intrinsic_size.width
-                                                                  : available_w);
+            const double w = style.x && style.width > 0
+                                 ? style.width
+                                 : std::min(side_limit, style.width > 0 ? style.width
+                                                        : anchored      ? child.intrinsic_size.width
+                                                                        : available_w);
             const double h =
-                std::min(available_h, style.height > 0           ? style.height
-                                      : child.kind == Kind::Text ? child.intrinsic_size.height
-                                                                 : available_h);
+                style.y && style.height > 0
+                    ? style.height
+                    : std::min(available_h, style.height > 0           ? style.height
+                                            : child.kind == Kind::Text ? child.intrinsic_size.height
+                                                                       : available_h);
             const auto horizontal = style.anchor == "left"     ? "start"
                                     : style.anchor == "center" ? "center"
                                     : style.anchor == "right"  ? "end"
                                                                : node.style.align.c_str();
-            pending.push_back(
-                {child_id,
-                 {inner.x + margin + Offset(horizontal, available_w, w),
-                  inner.y + margin + Offset(node.style.justify, available_h, h), w, h}});
+            const double place_x = style.x
+                                       ? (inner.x + *style.x)
+                                       : (inner.x + margin + Offset(horizontal, available_w, w));
+            const double place_y =
+                style.y ? (inner.y + *style.y)
+                        : (inner.y + margin + Offset(node.style.justify, available_h, h));
+            pending.push_back({child_id, {place_x, place_y, w, h}});
         }
         return;
     }

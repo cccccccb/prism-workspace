@@ -145,10 +145,8 @@ const Scene::Node *Scene::ChoiceTabStop(const Node &group, const InputSnapshot *
 std::optional<Activation> Scene::HandleChoiceKey(const contracts::KeyEvent &event,
                                                  const InputSnapshot *snapshot, bool submitted)
 {
-    const auto focus = std::find_if(
-        input_state_->focus.begin(), input_state_->focus.end(),
-        [&event](const InputState::Focus &item) { return item.seat == event.source.seat; });
-    auto *current = focus == input_state_->focus.end() ? nullptr : Find(focus->node);
+    const auto focused_node = ResolveSeatFocus(event.source.seat);
+    auto *current = focused_node ? Find(focused_node) : nullptr;
     if (!current || !IsChoiceOption(current->Content().kind) || !IsInteractive(current->id)) {
         return std::nullopt;
     }

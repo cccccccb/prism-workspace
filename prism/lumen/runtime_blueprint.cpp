@@ -1,4 +1,5 @@
 #include "catalog_p.hpp"
+#include "runtime_blueprint_p.hpp"
 
 #include "prism/lumen/runtime.hpp"
 
@@ -45,9 +46,11 @@ constexpr std::array<std::pair<ir::ControlKind, runtime::Kind>, 28> kControlKind
     {ir::ControlKind::VideoSurface, runtime::Kind::Box},
 }};
 
-constexpr std::array<std::pair<ir::PropId, runtime::DslProperty>, 62> kPropMap = {{
+constexpr std::array<std::pair<ir::PropId, runtime::DslProperty>, 66> kPropMap = {{
     {ir::PropId::Width, runtime::DslProperty::Width},
     {ir::PropId::Height, runtime::DslProperty::Height},
+    {ir::PropId::X, runtime::DslProperty::X},
+    {ir::PropId::Y, runtime::DslProperty::Y},
     {ir::PropId::Flex, runtime::DslProperty::Flex},
     {ir::PropId::Spacing, runtime::DslProperty::Spacing},
     {ir::PropId::Padding, runtime::DslProperty::Padding},
@@ -79,6 +82,8 @@ constexpr std::array<std::pair<ir::PropId, runtime::DslProperty>, 62> kPropMap =
     {ir::PropId::Font, runtime::DslProperty::Font},
     {ir::PropId::LineHeight, runtime::DslProperty::LineHeight},
     {ir::PropId::Text, runtime::DslProperty::Text},
+    {ir::PropId::Placeholder, runtime::DslProperty::Placeholder},
+    {ir::PropId::PlaceholderColor, runtime::DslProperty::PlaceholderColor},
     {ir::PropId::Icon, runtime::DslProperty::Icon},
     {ir::PropId::Source, runtime::DslProperty::Source},
     {ir::PropId::ImageFit, runtime::DslProperty::ImageFit},
@@ -130,7 +135,11 @@ static runtime::Kind MapControlKind(ir::ControlKind kind) noexcept
     return runtime::Kind::Box;
 }
 
-static std::optional<runtime::DslProperty> MapPropId(ir::PropId id) noexcept
+} // namespace
+
+namespace detail {
+
+std::optional<runtime::DslProperty> MapPropId(ir::PropId id) noexcept
 {
     for (const auto &[src, dst] : kPropMap) {
         if (src == id) {
@@ -139,6 +148,52 @@ static std::optional<runtime::DslProperty> MapPropId(ir::PropId id) noexcept
     }
     return std::nullopt;
 }
+
+contracts::Color UnpackColor(std::uint32_t rgba) noexcept
+{
+    return {static_cast<std::uint8_t>((rgba >> 24U) & 0xFFU),
+            static_cast<std::uint8_t>((rgba >> 16U) & 0xFFU),
+            static_cast<std::uint8_t>((rgba >> 8U) & 0xFFU),
+            static_cast<std::uint8_t>(rgba & 0xFFU)};
+}
+
+std::string NormalizePropString(runtime::DslProperty prop, std::string value)
+{
+    if (prop == runtime::DslProperty::Icon && !value.starts_with("asset:")) {
+        for (char &ch : value) {
+            if (ch == '_') {
+                ch = '-';
+            }
+        }
+    }
+    return value;
+}
+
+std::uint64_t MakeNodeSourceKey(std::uint32_t template_node, bool has_row, std::uint32_t list_slot,
+                                std::int64_t row_key) noexcept
+{
+    if (!has_row) {
+        return (static_cast<std::uint64_t>(template_node) + 1ULL) << 32U;
+    }
+    std::uint64_t h = 14695981039346656037ULL;
+    auto mix = [&h](std::uint64_t v) noexcept {
+        h ^= v;
+        h *= 1099511628211ULL;
+    };
+    mix(static_cast<std::uint64_t>(template_node) + 1ULL);
+    mix(static_cast<std::uint64_t>(list_slot) + 0x9E3779B9ULL);
+    mix(static_cast<std::uint64_t>(row_key));
+    return h == 0ULL ? 1ULL : h;
+}
+
+} // namespace detail
+
+namespace {
+
+using detail::MakeNodeSourceKey;
+using detail::MapPropId;
+using detail::NormalizePropString;
+using detail::UnpackColor;
 
 static bool SupportsBlueprintTransition(runtime::Kind kind, runtime::DslProperty prop) noexcept
 {
@@ -164,26 +219,6 @@ static bool SupportsBlueprintTransition(runtime::Kind kind, runtime::DslProperty
 static bool SupportsBlueprintState(runtime::Kind kind, runtime::DslProperty prop) noexcept
 {
     return prop != runtime::DslProperty::Value && SupportsBlueprintTransition(kind, prop);
-}
-
-static contracts::Color UnpackColor(std::uint32_t rgba) noexcept
-{
-    return {static_cast<std::uint8_t>((rgba >> 24U) & 0xFFU),
-            static_cast<std::uint8_t>((rgba >> 16U) & 0xFFU),
-            static_cast<std::uint8_t>((rgba >> 8U) & 0xFFU),
-            static_cast<std::uint8_t>(rgba & 0xFFU)};
-}
-
-static std::string NormalizePropString(runtime::DslProperty prop, std::string value)
-{
-    if (prop == runtime::DslProperty::Icon && !value.starts_with("asset:")) {
-        for (char &ch : value) {
-            if (ch == '_') {
-                ch = '-';
-            }
-        }
-    }
-    return value;
 }
 
 static void ErasePropEntries(runtime::Blueprint &bp, runtime::DslProperty prop)
@@ -318,6 +353,8 @@ public:
         const auto &node = ir_.nodes.at(node_id);
         runtime::Blueprint bp;
         bp.kind = MapControlKind(node.kind);
+        bp.source_key =
+            MakeNodeSourceKey(node_id, has_item_context_, item_list_slot_, item_row_key_);
         bp.presentation_scope_override = node.needs_presentation_scope;
 
         if (node.chunk_id < ir_.chunks.size()) {

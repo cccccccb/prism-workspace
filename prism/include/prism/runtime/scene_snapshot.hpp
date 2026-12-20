@@ -18,6 +18,7 @@ struct SnapshotNode {
     Style style{};
     VisualPresentation presentation{};
     std::string text;
+    std::string placeholder;
     std::string icon;
     double value{0};
     double scroll_offset{}, scroll_content_height{};
@@ -34,6 +35,7 @@ struct SnapshotNode {
     std::shared_ptr<const contracts::Contour> contour_prepared;
     std::optional<PopupPlacement> popup_placement;
     ShapedText shaped{};
+    ShapedText placeholder_shaped{};
     std::vector<contracts::LogicalRect> text_selection;
     contracts::LogicalRect text_caret{};
     std::vector<contracts::NodeId> children;

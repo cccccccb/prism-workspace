@@ -164,6 +164,7 @@ std::optional<Activation> Scene::HandleInputKey(const contracts::KeyEvent &event
         return std::nullopt;
     }
 
+    const auto focused_node = ResolveSeatFocus(event.source.seat);
     const auto focus = std::find_if(
         input_state_->focus.begin(), input_state_->focus.end(),
         [&event](const InputState::Focus &item) { return item.seat == event.source.seat; });
@@ -173,11 +174,11 @@ std::optional<Activation> Scene::HandleInputKey(const contracts::KeyEvent &event
             return key.source == event.source;
         });
     if (down) {
-        if (current != keys.end() || focus == input_state_->focus.end() ||
-            !IsInteractive(focus->node) || (submitted && !IsInteractive(focus->node, snapshot))) {
+        if (current != keys.end() || focus == input_state_->focus.end() || !focused_node ||
+            !IsInteractive(focused_node) || (submitted && !IsInteractive(focused_node, snapshot))) {
             return std::nullopt;
         }
-        const auto *node = Find(focus->node);
+        const auto *node = Find(focused_node);
         if (node->Content().kind == Kind::Checkbox && event.physical_key != SpaceKey) {
             return std::nullopt;
         }

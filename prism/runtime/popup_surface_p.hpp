@@ -7,6 +7,7 @@
 
 namespace prism::runtime {
 class PaintBuilderState;
+struct PreparedTextLayout;
 
 enum class PopupControlRole : std::uint8_t { Track, Fill, Thumb };
 
@@ -22,12 +23,23 @@ struct PopupControlLayout {
     std::vector<PopupVisualPart> parts;
 };
 
+struct PopupTextEditorState {
+    contracts::NodeId node;
+    std::size_t cursor{};
+    std::size_t anchor{};
+    double scroll_x{};
+    double scroll_y{};
+    bool reveal{};
+    std::shared_ptr<const PreparedTextLayout> layout;
+};
+
 struct PopupSurfaceSource {
     PopupSurfaceRequest metadata; // The source field is empty, avoiding a reference cycle.
     std::shared_ptr<const SceneSnapshot> snapshot;
     std::shared_ptr<const InputSnapshot> input;
     contracts::WindowId window;
     std::vector<PopupControlLayout> controls;
+    std::vector<PopupTextEditorState> text_editors;
 };
 
 struct PopupSurfacePrepared {

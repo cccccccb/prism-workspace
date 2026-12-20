@@ -48,9 +48,11 @@ constexpr std::array<ControlDescriptor, 29> kControls = {{
     {"Slot", ControlKind::Slot, PropId::SlotTarget, A11yRole::None, false, false, 0},
 }};
 
-constexpr std::array<PropDescriptor, 74> kProps = {{
+constexpr std::array<PropDescriptor, 78> kProps = {{
     {"width", PropId::Width, ValueType::Number, EnumDomain::None, ImpactFlags::FullLayout, false},
     {"height", PropId::Height, ValueType::Number, EnumDomain::None, ImpactFlags::FullLayout, false},
+    {"x", PropId::X, ValueType::Number, EnumDomain::None, ImpactFlags::LocalLayout, false},
+    {"y", PropId::Y, ValueType::Number, EnumDomain::None, ImpactFlags::LocalLayout, false},
     {"flex", PropId::Flex, ValueType::Number, EnumDomain::None, ImpactFlags::FullLayout, false},
     {"spacing", PropId::Spacing, ValueType::Number, EnumDomain::None, ImpactFlags::LocalLayout,
      false},
@@ -111,6 +113,10 @@ constexpr std::array<PropDescriptor, 74> kProps = {{
     {"lineHeight", PropId::LineHeight, ValueType::Number, EnumDomain::None,
      ImpactFlags::LocalLayout, false},
     {"text", PropId::Text, ValueType::String, EnumDomain::None, ImpactFlags::LocalLayout, false},
+    {"placeholder", PropId::Placeholder, ValueType::String, EnumDomain::None,
+     ImpactFlags::PaintOnly, false},
+    {"placeholderColor", PropId::PlaceholderColor, ValueType::Color, EnumDomain::None,
+     ImpactFlags::PaintOnly, false},
     {"icon", PropId::Icon, ValueType::Icon, EnumDomain::Icon, ImpactFlags::PaintOnly, false},
     {"src", PropId::Source, ValueType::Asset, EnumDomain::None, ImpactFlags::PaintOnly, false},
     {"stream", PropId::StreamId, ValueType::String, EnumDomain::None, ImpactFlags::PaintOnly,

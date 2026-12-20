@@ -33,6 +33,8 @@ typedef struct PrismGestureEventV1 {
     int32_t contact;
     uint32_t serial;
     PrismLogicalPointV1 start, position;
+    PrismLogicalPointV1 local_start, local_position;
+    PrismLogicalRectV1 target_bounds, parent_bounds;
     uint64_t monotonic_ns, snapshot_scene, snapshot_version;
 } PrismGestureEventV1;
 

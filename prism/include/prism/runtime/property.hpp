@@ -81,8 +81,56 @@ enum class DslProperty {
     ShadowX,
     ShadowSpread,
     ShadowStyle,
-    Last = ShadowStyle
+    X,
+    Y,
+    Placeholder,
+    PlaceholderColor,
+    Last = PlaceholderColor
 };
+
+struct PropertyMask {
+    std::uint64_t lo{0};
+    std::uint64_t hi{0};
+
+    static constexpr PropertyMask All() noexcept
+    {
+        return {~0ULL, ~0ULL};
+    }
+
+    static constexpr PropertyMask Bit(DslProperty id) noexcept
+    {
+        const auto bit = static_cast<unsigned>(id);
+        if (bit < 64U) {
+            return {1ULL << bit, 0ULL};
+        }
+        return {0ULL, 1ULL << (bit - 64U)};
+    }
+
+    constexpr PropertyMask operator|(PropertyMask rhs) const noexcept
+    {
+        return {lo | rhs.lo, hi | rhs.hi};
+    }
+
+    constexpr PropertyMask &operator|=(PropertyMask rhs) noexcept
+    {
+        lo |= rhs.lo;
+        hi |= rhs.hi;
+        return *this;
+    }
+
+    constexpr PropertyMask operator&(PropertyMask rhs) const noexcept
+    {
+        return {lo & rhs.lo, hi & rhs.hi};
+    }
+
+    constexpr explicit operator bool() const noexcept
+    {
+        return (lo | hi) != 0ULL;
+    }
+
+    constexpr bool operator==(const PropertyMask &) const noexcept = default;
+};
+
 using PropertyValue =
     std::variant<double, bool, std::string, contracts::Color, contracts::ResourceId>;
 
@@ -110,5 +158,11 @@ struct GradientSpecRef {
     DslProperty target;
 
     bool operator==(const GradientSpecRef &) const = default;
+};
+
+struct NodePatch {
+    std::uint64_t source_key{0};
+    DslProperty property{DslProperty::Width};
+    std::variant<PropertyValue, ThemeRef, GradientSpecRef> value;
 };
 } // namespace prism::runtime

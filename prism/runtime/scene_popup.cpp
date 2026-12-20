@@ -246,7 +246,7 @@ bool Scene::TogglePopupByFor(std::string_view popup_for, std::uint64_t seat)
     return OpenPopupByFor(popup_for, seat);
 }
 
-std::optional<std::string> Scene::FocusedTextAction() const
+std::optional<Scene::FocusedTextState> Scene::FocusedTextSnapshot() const
 {
     if (!input_state_) {
         return std::nullopt;
@@ -256,20 +256,32 @@ std::optional<std::string> Scene::FocusedTextAction() const
         if (node &&
             (node->Content().kind == Kind::TextField || node->Content().kind == Kind::TextArea) &&
             !node->Content().action.empty()) {
-            return node->Content().action;
+            const auto &editor = node->runtime.editor;
+            return FocusedTextState{node->Content().action, focus.seat,      focus.visible,
+                                    editor.Cursor(),        editor.Anchor(), editor.scroll_x,
+                                    editor.scroll_y};
         }
     }
     return std::nullopt;
 }
 
-bool Scene::RestoreFocusByAction(std::string_view action, std::uint64_t seat)
+bool Scene::RestoreFocusedText(const FocusedTextState &state)
 {
-    if (!root_ || action.empty()) {
+    if (!root_ || state.action.empty()) {
         return false;
     }
     for (const auto *node : nodes_) {
-        if (node && node->Content().action == action && IsInteractive(node->id)) {
-            SetInputFocus(node->id, seat, false);
+        if (node && node->Content().action == state.action && IsInteractive(node->id)) {
+            if (auto *editable = EditNode(node->id)) {
+                auto &editor = editable->runtime.editor;
+                editor.Select(state.anchor, false);
+                editor.Select(state.cursor, true);
+                editor.scroll_x = state.scroll_x;
+                editor.scroll_y = state.scroll_y;
+                editor.reveal = true;
+            }
+            SetInputFocus(node->id, state.seat, state.visible);
+            RefreshInputStates();
             return true;
         }
     }

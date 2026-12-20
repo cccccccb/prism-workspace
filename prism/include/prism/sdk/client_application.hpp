@@ -149,6 +149,7 @@ public:
     bool Pump(int timeout_ms, std::span<pollfd> wake_fds = {});
     bool SetSlot(std::string_view name, std::string value);
     bool SetBinding(std::string_view name, runtime::PropertyValue value);
+    bool ApplyNodePatches(std::span<const runtime::NodePatch> patches);
     bool ApplyTheme(const contracts::ThemeSnapshot &, std::string *diagnostic = nullptr);
     std::uint64_t ThemeGeneration() const;
     // Host/provider C++ interface. The named region must already be mounted,

@@ -42,6 +42,23 @@ public:
         Write().theme_refs.push_back(ref);
     }
 
+    void SetThemeRef(const ThemeRef &ref)
+    {
+        auto &data = Write();
+        data.explicit_properties.insert(ref.target);
+        std::erase_if(data.theme_refs, [target = ref.target](const ThemeRef &item) {
+            return item.target == target;
+        });
+        data.theme_refs.push_back(ref);
+    }
+
+    void ClearThemeRef(DslProperty property)
+    {
+        auto &data = Write();
+        std::erase_if(data.theme_refs,
+                      [property](const ThemeRef &item) { return item.target == property; });
+    }
+
     void SetAuthored(DslProperty property, const PropertyValue &value)
     {
         auto &data = Write();

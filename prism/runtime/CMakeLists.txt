@@ -114,6 +114,7 @@ add_library(prism_client_scene STATIC
     scene_region_preparation.cpp
     scene_region_projection.cpp
     scene_properties.cpp
+    scene_node_patches.cpp
     scene_property_contract.cpp
     scene_regions.cpp
     scene_snapshot.cpp

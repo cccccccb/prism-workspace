@@ -164,52 +164,42 @@ app PrismTopBar {
                         }
 
                         for tile in state.blueprint_tiles key tile.node_id {
-                            VStack(width: 304, height: 148) {
-                                Card(height: tile.pos_y, visible: tile.pos_y > 0) {}
-                                HStack(height: tile.tile_h) {
-                                    Card(width: tile.pos_x, visible: tile.pos_x > 0) {}
-                                    InteractionTarget(width: tile.tile_w, height: tile.tile_h,
-                                                      action: actions.focus_tile(tile.node_id),
-                                                      onHover: actions.hover_tile(tile.node_id),
-                                                      gestureAction: "blueprint:drag-tile",
-                                                      gestureThreshold: 5,
-                                                      a11y.label: tile.label) {
-                                        Visual(preset: BlueprintTileSurface,
-                                               background: tile.ai_targeted ? @surfaceItemTarget : (tile.focused ? @surfaceItemActive : @surfaceItem),
-                                               borderColor: tile.ai_targeted ? @auroraCyan : (tile.focused ? @auroraBlue : @subtleBorder),
-                                               shadowBlur: tile.ai_targeted ? 10 : (tile.focused ? 6 : 0),
-                                               shadowStyle: .outer,
-                                               shadowColor: tile.ai_targeted ? @auroraCyan : @auroraBlue) {
-                                            VStack(height: tile.tile_h, align: .center,
-                                                   justify: .center, spacing: 5, padding: 6,
-                                                   overflow: .clip) {
-                                                Icon(tile.icon_name, width: 20, height: 20,
-                                                     foreground: tile.ai_targeted ? @auroraCyan : @text)
-                                                Text(tile.label, font: 12,
-                                                     foreground: @text, overflow: .clip)
-                                            }
-                                        }
+                            InteractionTarget(x: tile.pos_x, y: tile.pos_y,
+                                              width: tile.tile_w, height: tile.tile_h,
+                                              action: actions.focus_tile(tile.node_id),
+                                              onHover: actions.hover_tile(tile.node_id),
+                                              gestureAction: "blueprint:drag-tile",
+                                              gestureThreshold: 5,
+                                              a11y.label: tile.label) {
+                                Visual(preset: BlueprintTileSurface,
+                                       background: tile.ai_targeted ? @surfaceItemTarget : (tile.focused ? @surfaceItemActive : @surfaceItem),
+                                       borderColor: tile.ai_targeted ? @auroraCyan : (tile.focused ? @auroraBlue : @subtleBorder),
+                                       shadowBlur: tile.ai_targeted ? 10 : (tile.focused ? 6 : 0),
+                                       shadowStyle: .outer,
+                                       shadowColor: tile.ai_targeted ? @auroraCyan : @auroraBlue) {
+                                    VStack(height: tile.tile_h, align: .center,
+                                           justify: .center, spacing: 5, padding: 6,
+                                           overflow: .clip) {
+                                        Icon(tile.icon_name, width: 20, height: 20,
+                                             foreground: tile.ai_targeted ? @auroraCyan : @text)
+                                        Text(tile.label, font: 12,
+                                             foreground: @text, overflow: .clip)
                                     }
                                 }
                             }
                         }
 
                         for seam in state.blueprint_seams key seam.seam_id {
-                            VStack(width: 304, height: 148) {
-                                Card(height: seam.pos_y, visible: seam.pos_y > 0) {}
-                                HStack(height: seam.seam_h) {
-                                    Card(width: seam.pos_x, visible: seam.pos_x > 0) {}
-                                    InteractionTarget(width: seam.seam_w, height: seam.seam_h,
-                                                      action: actions.flip_seam(seam.parent_id),
-                                                      gestureAction: "blueprint:drag-seam",
-                                                      gestureThreshold: 3,
-                                                      a11y.label: "Drag split ratio or click to flip axis") {
-                                        Visual(preset: BlueprintSeamBadge) {
-                                            HStack(height: 22, align: .center, justify: .center) {
-                                                Icon(.swap, width: 12, height: 12,
-                                                     foreground: @mutedText)
-                                            }
-                                        }
+                            InteractionTarget(x: seam.pos_x, y: seam.pos_y,
+                                              width: seam.seam_w, height: seam.seam_h,
+                                              action: actions.flip_seam(seam.parent_id),
+                                              gestureAction: "blueprint:drag-seam",
+                                              gestureThreshold: 3,
+                                              a11y.label: "Drag split ratio or click to flip axis") {
+                                Visual(preset: BlueprintSeamBadge) {
+                                    HStack(height: 22, align: .center, justify: .center) {
+                                        Icon(.swap, width: 12, height: 12,
+                                             foreground: @mutedText)
                                     }
                                 }
                             }
@@ -343,17 +333,12 @@ app PrismTopBar {
                     // Row 1: Integrated AI / Command Input + Super + Space Badge.
                     HStack(height: 34, align: .center, spacing: 10) {
                         Icon(.sparkle, width: 18, height: 18, foreground: @auroraBlue)
-                        Card(flex: 1, height: 28, justify: .center) {
-                            if (!state.has_lens_query) {
-                                HStack(height: 28, paddingX: 6, align: .center) {
-                                    Text("Ask Prism AI or run a command...", font: 14,
-                                         foreground: @mutedText, overflow: .clip)
-                                }
-                            }
-                            TextField(state.lens_query, onEdit: actions.edit_lens_query(),
-                                      height: 28, padding: 4, font: 14, foreground: @text,
-                                      a11y.label: "Ask Prism AI or run a command")
-                        }
+                        TextField(state.lens_query, onEdit: actions.edit_lens_query(),
+                                  flex: 1, height: 28, padding: 4, font: 14,
+                                  foreground: @text,
+                                  placeholder: "Ask Prism AI or run a command...",
+                                  placeholderColor: @mutedText,
+                                  a11y.label: "Ask Prism AI or run a command")
                         Card(width: 96, height: 24, paddingX: 8, background: @surfaceItem,
                              cornerRadius: 6, borderWidth: 1, borderColor: @subtleBorder) {
                             HStack(height: 24, align: .center, justify: .center) {

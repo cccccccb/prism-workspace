@@ -15,8 +15,6 @@ constexpr std::string_view kSeamDragGestureAction = "blueprint:drag-seam";
 
 constexpr double kGroupCommitDistance = 24.0;
 constexpr std::uint64_t kSeamThrottleNs = 32000000ULL;
-constexpr double kBlueprintCanvasOriginX = 14.0;
-constexpr double kBlueprintCanvasOriginY = 61.0;
 
 enum class TopbarGestureKind : std::uint8_t {
     Unknown = 0,
@@ -234,8 +232,8 @@ void TopbarGestureController::HandleTileDragGesture(const PrismGestureEventV1 &e
             }
         }
         if (!start_tile) {
-            start_tile = blueprint_.FindTileAtCanvas(event.start.x - kBlueprintCanvasOriginX,
-                                                     event.start.y - kBlueprintCanvasOriginY);
+            start_tile = blueprint_.FindTileAtCanvas(event.start.x - event.parent_bounds.x,
+                                                     event.start.y - event.parent_bounds.y);
         }
         if (!start_tile) {
             return;
@@ -284,7 +282,7 @@ void TopbarGestureController::HandleSeamDragGesture(const PrismGestureEventV1 &e
 {
     if (event.phase == PRISM_GESTURE_BEGIN_V1) {
         const ProjectedSeam *seam = blueprint_.FindSeamAtCanvas(
-            event.start.x - kBlueprintCanvasOriginX, event.start.y - kBlueprintCanvasOriginY);
+            event.start.x - event.parent_bounds.x, event.start.y - event.parent_bounds.y);
         if (!seam && !blueprint_.Seams().empty()) {
             seam = &blueprint_.Seams().front();
         }

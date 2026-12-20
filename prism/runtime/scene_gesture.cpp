@@ -51,6 +51,31 @@ std::uint64_t Scene::StartGesture(contracts::NodeId id, contracts::InputSource s
         throw std::length_error("Undrained gesture stream limit exceeded");
     }
 
+    contracts::LogicalRect target_bounds = node->layout.bounds;
+    if (snapshot) {
+        if (const auto *hit = snapshot->Find(id)) {
+            target_bounds = hit->bounds;
+        }
+    }
+    contracts::LogicalRect parent_bounds{};
+    if (const auto parent_id = node->topology.Parent()) {
+        if (snapshot) {
+            if (const auto *phit = snapshot->Find(parent_id)) {
+                parent_bounds = phit->bounds;
+            }
+        }
+        if (parent_bounds.width <= 0.0 && parent_bounds.height <= 0.0) {
+            if (const auto *parent_node = Find(parent_id)) {
+                const double dx = target_bounds.x - node->layout.bounds.x;
+                const double dy = target_bounds.y - node->layout.bounds.y;
+                parent_bounds = {
+                    parent_node->layout.bounds.x + dx, parent_node->layout.bounds.y + dy,
+                    parent_node->layout.bounds.width, parent_node->layout.bounds.height};
+            }
+        }
+    }
+    const contracts::LogicalPoint local_point{point.x - target_bounds.x, point.y - target_bounds.y};
+
     InputState::Gesture gesture;
     gesture.event = {contracts::GesturePhase::Begin,
                      NextGestureId(),
@@ -62,6 +87,10 @@ std::uint64_t Scene::StartGesture(contracts::NodeId id, contracts::InputSource s
                      serial,
                      point,
                      point,
+                     local_point,
+                     local_point,
+                     target_bounds,
+                     parent_bounds,
                      time_ns,
                      snapshot ? snapshot->scene : input_scene_id_,
                      snapshot ? snapshot->version : 0};
@@ -90,6 +119,8 @@ void Scene::MoveGesture(std::uint64_t id, contracts::LogicalPoint point,
         }
         const auto previous = gesture.event.position;
         gesture.event.position = point;
+        gesture.event.local_position = {point.x - gesture.event.target_bounds.x,
+                                        point.y - gesture.event.target_bounds.y};
         gesture.event.time_ns = std::max(time_ns, gesture.event.time_ns);
         if (!gesture.dragging &&
             std::hypot(point.x - gesture.event.start.x, point.y - gesture.event.start.y) >=
@@ -166,6 +197,8 @@ std::vector<contracts::GestureEvent> Scene::TakeGestureEvents()
             auto event = gesture.event;
             event.phase = contracts::GesturePhase::Begin;
             event.position = gesture.begin_position;
+            event.local_position = {event.position.x - event.target_bounds.x,
+                                    event.position.y - event.target_bounds.y};
             event.time_ns = gesture.begin_time_ns;
             result.push_back(std::move(event));
         }

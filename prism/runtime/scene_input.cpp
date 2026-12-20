@@ -299,6 +299,25 @@ void Scene::CancelSeatInput(std::uint64_t seat) noexcept
                   [seat](const InputState::Touch &touch) { return touch.source.seat == seat; });
 }
 
+contracts::NodeId Scene::ResolveSeatFocus(std::uint64_t seat)
+{
+    auto &focus = input_state_->focus;
+    for (const auto &item : focus) {
+        if (item.seat == seat) {
+            return item.node;
+        }
+    }
+    if (seat != 0) {
+        for (auto &item : focus) {
+            if (item.seat == 0 && item.node) {
+                item.seat = seat;
+                return item.node;
+            }
+        }
+    }
+    return {};
+}
+
 bool Scene::SetInputFocus(contracts::NodeId id, std::uint64_t seat, bool visible)
 {
     auto &focus = input_state_->focus;
@@ -356,10 +375,7 @@ bool Scene::MoveInputFocus(std::uint64_t seat, bool reverse, const InputSnapshot
     if (order.empty()) {
         return false;
     }
-    const auto focus =
-        std::find_if(input_state_->focus.begin(), input_state_->focus.end(),
-                     [seat](const InputState::Focus &item) { return item.seat == seat; });
-    auto current = focus == input_state_->focus.end() ? contracts::NodeId{} : focus->node;
+    auto current = ResolveSeatFocus(seat);
     if (const auto *node = Find(current); node && IsChoiceOption(node->Content().kind)) {
         const auto *stop = ChoiceTabStop(*Parent(*node), snapshot, submitted);
         current = stop ? stop->id : contracts::NodeId{};

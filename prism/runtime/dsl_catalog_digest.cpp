@@ -111,22 +111,23 @@ void to_json(Json &json, const TypeDescriptor &value)
         bounds.push_back(
             Json{{"property", Key(key)}, {"min", bound->minimum}, {"max", bound->maximum}});
     }
-    json = Json{{"key", Key(value.key)},
-                {"name", value.name},
-                {"kind", value.kind},
-                {"lowering", value.lowering},
-                {"content_type", OptionalKey(value.content_type)},
-                {"slot_component", OptionalKey(value.slot_component)},
-                {"base", OptionalKey(value.base)},
-                {"dependencies", Keys(value.dependencies)},
-                {"properties", Keys(value.properties)},
-                {"positional", Keys(value.positional, true)},
-                {"children", value.allows_children},
-                {"label", OptionalKey(value.label_type)},
-                {"spacing", value.default_spacing},
-                {"native_mask", value.allowed_properties},
-                {"required", Keys(value.required_properties)},
-                {"bounds", bounds}};
+    json = Json{
+        {"key", Key(value.key)},
+        {"name", value.name},
+        {"kind", value.kind},
+        {"lowering", value.lowering},
+        {"content_type", OptionalKey(value.content_type)},
+        {"slot_component", OptionalKey(value.slot_component)},
+        {"base", OptionalKey(value.base)},
+        {"dependencies", Keys(value.dependencies)},
+        {"properties", Keys(value.properties)},
+        {"positional", Keys(value.positional, true)},
+        {"children", value.allows_children},
+        {"label", OptionalKey(value.label_type)},
+        {"spacing", value.default_spacing},
+        {"native_mask", Json::array({value.allowed_properties.lo, value.allowed_properties.hi})},
+        {"required", Keys(value.required_properties)},
+        {"bounds", bounds}};
 }
 
 void to_json(Json &json, const ValueTypeDescriptor &value)

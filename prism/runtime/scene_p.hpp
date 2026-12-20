@@ -28,7 +28,8 @@ struct NodeDescriptor {
     std::vector<PropertyBinding> bindings;
     std::vector<TransitionSpec> transitions;
     std::vector<StateRule> state_rules;
-    std::uint64_t allowed_properties{UINT64_MAX};
+    PropertyMask allowed_properties{PropertyMask::All()};
+    std::uint64_t source_key{0};
     std::shared_ptr<const NodePropertyContract> property_contract;
     std::shared_ptr<const ComponentModelContract> model_contract;
     std::shared_ptr<const ComponentTrace> component_trace;
@@ -56,6 +57,7 @@ struct Scene::NodeValues {
     NodeProperties authored;
     std::vector<GradientSpecRef> gradient_specs;
     std::string text;
+    std::string placeholder;
     std::string action;
     std::string hover_action;
     std::string icon;

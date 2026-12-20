@@ -100,6 +100,8 @@ enum class ControlKind : std::uint8_t {
 enum class PropId : std::uint16_t {
     Width = 0,
     Height,
+    X,
+    Y,
     Flex,
     Spacing,
     Padding,
@@ -133,6 +135,8 @@ enum class PropId : std::uint16_t {
     Font,
     LineHeight,
     Text,
+    Placeholder,
+    PlaceholderColor,
     Icon,
     Source,
     ImageFit,

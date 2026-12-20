@@ -1,0 +1,288 @@
+#include "catalog_p.hpp"
+#include "runtime_blueprint_p.hpp"
+
+#include <algorithm>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <variant>
+#include <vector>
+
+namespace prism::lumen {
+
+namespace {
+
+bool IsPatchableDslProperty(runtime::DslProperty prop) noexcept
+{
+    switch (prop) {
+    case runtime::DslProperty::Source:
+    case runtime::DslProperty::PopupFor:
+    case runtime::DslProperty::TooltipFor:
+    case runtime::DslProperty::Material:
+        return false;
+    default:
+        return true;
+    }
+}
+
+std::optional<runtime::NodePatch> BuildScenePatch(std::uint64_t source_key, ir::PropId ir_prop,
+                                                  runtime::DslProperty prop,
+                                                  const RuntimeValue &val)
+{
+    runtime::NodePatch patch;
+    patch.source_key = source_key;
+    patch.property = prop;
+
+    if (const auto *n = std::get_if<double>(&val)) {
+        patch.value = runtime::PropertyValue{*n};
+        return patch;
+    }
+    if (const auto *b = std::get_if<bool>(&val)) {
+        patch.value = runtime::PropertyValue{*b};
+        return patch;
+    }
+    if (const auto *s = std::get_if<std::string>(&val)) {
+        constexpr std::string_view kGrad = PRISM_LUMEN_GRADIENT_PREFIX;
+        if (s->starts_with(kGrad)) {
+            patch.value = runtime::GradientSpecRef{s->substr(kGrad.size()), prop};
+            return patch;
+        }
+        constexpr std::string_view kTheme = PRISM_LUMEN_THEME_TOKEN_PREFIX;
+        if (s->starts_with(kTheme)) {
+            patch.value = runtime::ThemeRef{s->substr(kTheme.size()), prop};
+            return patch;
+        }
+        patch.value = runtime::PropertyValue{detail::NormalizePropString(prop, *s)};
+        return patch;
+    }
+    if (const auto *u = std::get_if<std::uint32_t>(&val)) {
+        if (const auto *desc = DescribeProp(ir_prop); desc &&
+                                                      desc->enum_domain != EnumDomain::None &&
+                                                      desc->enum_domain != EnumDomain::Icon) {
+            if (const auto name = ResolveEnumName(desc->enum_domain, *u)) {
+                patch.value = runtime::PropertyValue{std::string(*name)};
+                return patch;
+            }
+            return std::nullopt;
+        }
+        patch.value = runtime::PropertyValue{detail::UnpackColor(*u)};
+        return patch;
+    }
+    return std::nullopt;
+}
+
+bool NodeIsMountedInConditionals(const ir::CompiledPackageIR &ir, const StateStore &state,
+                                 std::uint32_t node_id, const StructRow *item_row)
+{
+    std::uint32_t child = node_id;
+    std::uint32_t parent = ir.nodes[node_id].parent;
+    while (parent != ir::kInvalidIndex) {
+        const auto &pnode = ir.nodes[parent];
+        if (pnode.kind == ir::ControlKind::Conditional &&
+            pnode.control_flow_index < ir.conditionals.size()) {
+            const auto &cond = ir.conditionals[pnode.control_flow_index];
+            const ExprEvalContext ctx{ir, state, item_row};
+            const bool taken = EvaluateBoolExpr(ctx, cond.condition_expr);
+            const auto range = taken ? cond.then_children : cond.else_children;
+            if (child < range.offset || child >= range.offset + range.count) {
+                return false;
+            }
+        }
+        child = parent;
+        parent = pnode.parent;
+    }
+    return true;
+}
+
+bool AppendRowPatches(const ir::CompiledPackageIR &ir, const StateStore &state,
+                      std::uint32_t template_node, const ir::DynamicBinding &binding,
+                      runtime::DslProperty mapped, std::uint32_t list_idx,
+                      std::vector<runtime::NodePatch> &out)
+{
+    const auto &list_desc = ir.keyed_lists[list_idx];
+    const auto &rows = state.List(list_desc.source_slot).rows;
+    const std::size_t limit = std::min<std::size_t>(rows.size(), list_desc.max_items);
+
+    for (std::size_t i = 0; i < limit; ++i) {
+        const StructRow &row = rows[i];
+        if (list_desc.filter_expr != ir::kInvalidIndex) {
+            const ExprEvalContext fctx{ir, state, &row};
+            if (!EvaluateBoolExpr(fctx, list_desc.filter_expr)) {
+                continue;
+            }
+        }
+        if (!NodeIsMountedInConditionals(ir, state, template_node, &row)) {
+            continue;
+        }
+
+        const ExprEvalContext ctx{ir, state, &row};
+        const RuntimeValue val = EvaluateExpr(ctx, binding.expr_index);
+        const std::uint64_t key =
+            detail::MakeNodeSourceKey(template_node, true, list_desc.source_slot, row.key);
+        auto patch = BuildScenePatch(key, binding.prop, mapped, val);
+        if (!patch) {
+            return false;
+        }
+        out.push_back(std::move(*patch));
+    }
+    return true;
+}
+
+struct PatchEvalContext {
+    const ir::CompiledPackageIR &ir;
+    const StateStore &state;
+    const std::vector<std::uint32_t> &node_list_owner;
+    std::vector<std::uint8_t> &visited_bindings;
+    std::vector<runtime::NodePatch> &out;
+};
+
+bool EmitBindingPatch(PatchEvalContext &ctx, std::uint32_t binding_idx)
+{
+    if (binding_idx >= ctx.ir.dyn_bindings.size() || ctx.visited_bindings[binding_idx]) {
+        return true;
+    }
+    ctx.visited_bindings[binding_idx] = 1;
+
+    const auto &binding = ctx.ir.dyn_bindings[binding_idx];
+    const auto mapped = detail::MapPropId(binding.prop);
+    if (!mapped) {
+        return true;
+    }
+    if (!IsPatchableDslProperty(*mapped)) {
+        return false;
+    }
+
+    const std::uint32_t node_id = binding.node_index;
+    if (node_id >= ctx.node_list_owner.size()) {
+        return false;
+    }
+
+    const std::uint32_t list_idx = ctx.node_list_owner[node_id];
+    if (list_idx != ir::kInvalidIndex) {
+        return AppendRowPatches(ctx.ir, ctx.state, node_id, binding, *mapped, list_idx, ctx.out);
+    }
+
+    if (!NodeIsMountedInConditionals(ctx.ir, ctx.state, node_id, nullptr)) {
+        return true;
+    }
+
+    const ExprEvalContext eval_ctx{ctx.ir, ctx.state, nullptr};
+    const RuntimeValue val = EvaluateExpr(eval_ctx, binding.expr_index);
+    const std::uint64_t key = detail::MakeNodeSourceKey(node_id, false, 0, 0);
+    auto patch = BuildScenePatch(key, binding.prop, *mapped, val);
+    if (!patch) {
+        return false;
+    }
+    ctx.out.push_back(std::move(*patch));
+    return true;
+}
+
+bool EmitKeyedListPatches(PatchEvalContext &ctx,
+                          const std::vector<std::vector<std::uint32_t>> &list_bindings,
+                          std::uint32_t list_idx)
+{
+    if (list_idx >= list_bindings.size()) {
+        return false;
+    }
+    for (const std::uint32_t binding_idx : list_bindings[list_idx]) {
+        if (!EmitBindingPatch(ctx, binding_idx)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+} // namespace
+
+void LumenSession::RebuildPatchIndex()
+{
+    patch_index_.node_list_owner.clear();
+    patch_index_.list_bindings.clear();
+    if (!ir_) {
+        return;
+    }
+
+    const std::size_t node_count = ir_->nodes.size();
+    patch_index_.node_list_owner.assign(node_count, ir::kInvalidIndex);
+    patch_index_.list_bindings.resize(ir_->keyed_lists.size());
+
+    // Single O(N) pass: IR nodes are emitted in topological parent-before-child order,
+    // with a bounded fallback walk if an out-of-order parent is ever encountered.
+    for (std::uint32_t i = 0; i < node_count; ++i) {
+        const auto &node = ir_->nodes[i];
+        if (node.parent == ir::kInvalidIndex || node.parent >= node_count) {
+            continue;
+        }
+        const auto &pnode = ir_->nodes[node.parent];
+        if (pnode.kind == ir::ControlKind::KeyedList &&
+            pnode.control_flow_index < ir_->keyed_lists.size()) {
+            patch_index_.node_list_owner[i] = pnode.control_flow_index;
+        } else if (node.parent < i) {
+            patch_index_.node_list_owner[i] = patch_index_.node_list_owner[node.parent];
+        } else {
+            std::uint32_t cur = node.parent;
+            while (cur != ir::kInvalidIndex && cur < node_count) {
+                const auto &anc = ir_->nodes[cur];
+                if (anc.kind == ir::ControlKind::KeyedList &&
+                    anc.control_flow_index < ir_->keyed_lists.size()) {
+                    patch_index_.node_list_owner[i] = anc.control_flow_index;
+                    break;
+                }
+                cur = anc.parent;
+            }
+        }
+    }
+
+    for (std::uint32_t b_idx = 0; b_idx < ir_->dyn_bindings.size(); ++b_idx) {
+        const std::uint32_t node_id = ir_->dyn_bindings[b_idx].node_index;
+        if (node_id < node_count) {
+            const std::uint32_t list_idx = patch_index_.node_list_owner[node_id];
+            if (list_idx != ir::kInvalidIndex && list_idx < patch_index_.list_bindings.size()) {
+                patch_index_.list_bindings[list_idx].push_back(b_idx);
+            }
+        }
+    }
+}
+
+std::optional<std::vector<runtime::NodePatch>>
+LumenSession::EvaluateScenePatches(const BatchDelta &delta) const
+{
+    if (!ir_ || delta.structure_changed) {
+        return std::nullopt;
+    }
+
+    std::vector<runtime::NodePatch> out;
+    if (delta.dirty_slots.empty()) {
+        return out;
+    }
+
+    std::vector<std::uint8_t> visited_bindings(ir_->dyn_bindings.size(), 0);
+    PatchEvalContext ctx{*ir_, state_, patch_index_.node_list_owner, visited_bindings, out};
+
+    for (const std::uint32_t slot_id : delta.dirty_slots) {
+        const auto begin = std::lower_bound(
+            ir_->slot_deps.begin(), ir_->slot_deps.end(), slot_id,
+            [](const ir::SlotDepEdge &edge, std::uint32_t key) { return edge.slot_id < key; });
+
+        for (auto it = begin; it != ir_->slot_deps.end() && it->slot_id == slot_id; ++it) {
+            if (it->template_node >= ir_->nodes.size()) {
+                continue;
+            }
+            const auto &node = ir_->nodes[it->template_node];
+            if (node.kind == ir::ControlKind::Conditional) {
+                continue;
+            }
+            const bool ok =
+                node.kind == ir::ControlKind::KeyedList
+                    ? EmitKeyedListPatches(ctx, patch_index_.list_bindings, node.control_flow_index)
+                    : EmitBindingPatch(ctx, it->binding_index);
+            if (!ok) {
+                return std::nullopt;
+            }
+        }
+    }
+
+    return out;
+}
+
+} // namespace prism::lumen

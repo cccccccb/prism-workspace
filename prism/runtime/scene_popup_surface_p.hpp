@@ -62,6 +62,8 @@ private:
                                        PopupSurfaceRequest &request);
     static void CollectSubtreeControls(const Scene &scene, const Scene::Node &node,
                                        std::vector<PopupControlLayout> &controls);
+    static void CollectSubtreeEditors(const Scene &scene, const Scene::Node &node,
+                                      std::vector<PopupTextEditorState> &editors);
     static double ExtractSliderFraction(const Scene &scene, const Scene::Node &node);
     static std::optional<PopupControlRole> ExtractSliderPartRole(const Scene::Node &node) noexcept;
     static std::optional<PopupControlRole> ExtractScrollPartRole(const Scene::Node &node) noexcept;

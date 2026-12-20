@@ -20,6 +20,10 @@ struct GestureEvent {
     std::uint32_t serial{};
     LogicalPoint start{};
     LogicalPoint position{};
+    LogicalPoint local_start{};
+    LogicalPoint local_position{};
+    LogicalRect target_bounds{};
+    LogicalRect parent_bounds{};
     std::uint64_t time_ns{};
     std::uint64_t snapshot_scene{};
     std::uint64_t snapshot_version{};

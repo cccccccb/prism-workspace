@@ -64,12 +64,15 @@ struct Style {
 
     double width{0};  // automatic: intrinsic leaves, remaining-space containers
     double height{0}; // automatic; Card fills containers and measures text
+    std::optional<double> x;
+    std::optional<double> y;
     double padding{0};
     double spacing{0};
     double radius{0};
     contracts::Color background{0, 0, 0, 0};
     std::optional<contracts::Gradient> background_gradient;
     contracts::Color foreground{255, 255, 255, 255};
+    std::optional<contracts::Color> placeholder_color;
     double font_size{16};
     double line_height{0}; // 0 keeps the component default; positive values set a minimum.
     bool clip{false};
@@ -251,6 +254,7 @@ public:
 
     bool SetViewport(contracts::LogicalSize size);
     bool SetBackground(contracts::NodeId id, contracts::Color color);
+    bool ApplyNodePatches(std::span<const NodePatch> patches);
     bool ImageReady(contracts::ResourceId image, contracts::LogicalSize intrinsic_size);
     std::optional<contracts::DisplayList> Build(contracts::WindowId window);
     std::optional<std::string> ActionAt(contracts::LogicalPoint point) const;
@@ -337,8 +341,19 @@ public:
     std::string ActivePopupFor() const;
     bool OpenPopupByFor(std::string_view popup_for, std::uint64_t seat = 0);
     bool TogglePopupByFor(std::string_view popup_for, std::uint64_t seat = 0);
-    std::optional<std::string> FocusedTextAction() const;
-    bool RestoreFocusByAction(std::string_view action, std::uint64_t seat = 0);
+
+    struct FocusedTextState {
+        std::string action;
+        std::uint64_t seat{};
+        bool visible{};
+        std::size_t cursor{};
+        std::size_t anchor{};
+        double scroll_x{};
+        double scroll_y{};
+    };
+
+    std::optional<FocusedTextState> FocusedTextSnapshot() const;
+    bool RestoreFocusedText(const FocusedTextState &state);
     std::uint64_t PopupToken() const noexcept;
     std::uint64_t NativeSurfaceToken() const noexcept;
     contracts::NodeId NativeSurfaceRoot() const noexcept;
@@ -586,6 +601,7 @@ private:
     std::optional<Activation> HandleChoiceKey(const contracts::KeyEvent &event,
                                               const InputSnapshot *snapshot, bool submitted);
     std::optional<ControlEdit> CommitControl(const Activation &activation);
+    contracts::NodeId ResolveSeatFocus(std::uint64_t seat);
     bool SetInputFocus(contracts::NodeId id, std::uint64_t seat, bool visible);
     bool MoveInputFocus(std::uint64_t seat, bool reverse, const InputSnapshot *snapshot = nullptr,
                         bool submitted = false);
@@ -666,6 +682,7 @@ private:
     };
 
     std::unordered_map<std::string, std::vector<BindingTarget>> bindings_;
+    std::unordered_map<std::uint64_t, contracts::NodeId> keyed_nodes_;
     Dirty dirty_{Dirty::Layout | Dirty::Paint};
     std::uint64_t transaction_revision_{1};
     std::uint64_t generation_{0};
@@ -684,6 +701,7 @@ private:
     std::uint64_t popup_parent_configure_generation_{};
     mutable std::shared_ptr<const PopupSurfacePrepared> popup_surface_prepared_;
     mutable PopupSurfacePreparationStats popup_surface_preparation_stats_;
+    struct NodePatchApplier;
     struct PopupSurfaceAdoption;
     std::unique_ptr<PopupSurfaceAdoption> popup_surface_adoption_;
     std::unique_ptr<AnimationState> animation_state_;
