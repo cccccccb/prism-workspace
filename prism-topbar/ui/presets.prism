@@ -3,9 +3,11 @@ pub preset AuroraFilamentShell {
     height: @topbar_handle_height
     anchor: .center
     cornerRadius: @topbar_handle_radius
-    clip: true
+    background: @auroraSpectrum
     shadowBlur: @topbar_aurora_glow_blur
-    shadowColor: @auroraBlue
+    shadowSpread: @topbar_aurora_glow_spread
+    shadowStyle: .outer
+    shadowColor: @auroraSpectrum
 
     on hovered      { scaleX: 1.08 }
     on pressed      { scaleX: 0.96 }
@@ -19,7 +21,7 @@ pub preset AuroraActiveSweep {
     height: @topbar_handle_height
     anchor: .center
     cornerRadius: @topbar_handle_radius
-    background: #FFFFFF48
+    background: @auroraSheen
 
     on dragging { opacity: 0.45 }
 
@@ -42,11 +44,11 @@ pub preset TopbarBrandPill {
 
 pub preset BlueprintTileSurface {
     cornerRadius: 10
-    background: #1E2C3EFF
+    background: @surfaceItem
     borderWidth: 1
-    borderColor: #FFFFFF26
+    borderColor: @subtleBorder
 
-    on hovered { background: #2B3F59FF }
+    on hovered { background: @surfaceItemHover }
     on pressed { scale: 0.98 }
 
     motion (background, scaleX, scaleY): "control.feedback"
@@ -56,14 +58,14 @@ pub preset BlueprintSeamBadge {
     width: 22
     height: 22
     cornerRadius: 11
-    background: #162232FF
+    background: @surfaceBadge
     borderWidth: 1
-    borderColor: #FFFFFF44
+    borderColor: @surfaceBadgeBorder
     align: .center
     justify: .center
 
-    on hovered  { background: #263E5CFF }
-    on dragging { background: #2B4B72FF }
+    on hovered  { background: @surfaceItemHover }
+    on dragging { background: @surfaceItemActive }
     on pressed  { scale: 0.92 }
 
     motion (background, scaleX, scaleY): "control.feedback"
@@ -72,13 +74,13 @@ pub preset BlueprintSeamBadge {
 pub preset PresetTileSurface {
     height: 58
     cornerRadius: 10
-    background: #1C2A3BFF
+    background: @surfaceItem
     borderWidth: 1
-    borderColor: #FFFFFF22
+    borderColor: @subtleBorder
     align: .center
     justify: .center
 
-    on hovered { background: #25364CFF }
+    on hovered { background: @surfaceItemHover }
     on pressed { scale: 0.97 }
 
     motion (background, scaleX, scaleY): "control.feedback"
@@ -91,8 +93,8 @@ pub preset WorkspaceSegmentSurface {
     align: .center
     justify: .center
 
-    on hovered { background: #FFFFFF14 }
-    on pressed { background: #FFFFFF22 }
+    on hovered { background: @hoverSubtle }
+    on pressed { background: @pressedSubtle }
 
     motion (background): "control.feedback"
 }
@@ -101,13 +103,13 @@ pub preset EqualizePillSurface {
     height: 30
     paddingX: 10
     cornerRadius: 8
-    background: #1C2A3BFF
+    background: @surfaceItem
     borderWidth: 1
-    borderColor: #FFFFFF28
+    borderColor: @subtleBorder
     align: .center
     justify: .center
 
-    on hovered { background: #25364CFF }
+    on hovered { background: @surfaceItemHover }
     on pressed { scale: 0.97 }
 
     motion (background, scaleX, scaleY): "control.feedback"
@@ -116,13 +118,13 @@ pub preset EqualizePillSurface {
 pub preset LensQuickTileSurface {
     height: 68
     cornerRadius: 10
-    background: #1C2A3BFF
+    background: @surfaceItem
     borderWidth: 1
-    borderColor: #FFFFFF24
+    borderColor: @subtleBorder
     align: .center
     justify: .center
 
-    on hovered { background: #25364CFF }
+    on hovered { background: @surfaceItemHover }
     on pressed { scale: 0.97 }
 
     motion (background, scaleX, scaleY): "control.feedback"
@@ -135,7 +137,7 @@ pub preset LensResultSurface {
     background: @none
     justify: .center
 
-    on hovered { background: #FFFFFF14 }
+    on hovered { background: @hoverSubtle }
     on pressed { scale: 0.99 }
 
     motion (background, scaleX, scaleY): "control.feedback"

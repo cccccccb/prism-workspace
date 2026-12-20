@@ -1,6 +1,7 @@
 #include "paint_replay_p.hpp"
 
 #include "contour_renderer_p.hpp"
+#include "icon_theme_loader.hpp"
 #include "image_provider_p.hpp"
 #include "include/core/SkCanvas.h"
 #include "include/core/SkImage.h"
@@ -10,7 +11,6 @@
 #include "include/core/SkRegion.h"
 #include "render_geometry_p.hpp"
 #include "resource_table_p.hpp"
-#include "vector_icons.hpp"
 #include <algorithm>
 #include <cmath>
 #include <vector>
@@ -39,12 +39,14 @@ void ReplayPaintCommands(std::span<const contracts::DrawCommand *const> commands
         }
         const auto &command = *commands[index];
         if (auto *rect = std::get_if<contracts::FillRect>(&command)) {
-            auto paint = ColorPaint(rect->color);
-            canvas.drawRect(ToSkRect(rect->bounds), paint);
+            const auto sk_bounds = ToSkRect(rect->bounds);
+            auto paint = FillPaint(rect->color, rect->gradient, sk_bounds);
+            canvas.drawRect(sk_bounds, paint);
         } else if (auto *rect = std::get_if<contracts::FillRoundedRect>(&command)) {
-            auto paint = ColorPaint(rect->color);
+            const auto sk_bounds = ToSkRect(rect->bounds);
+            auto paint = FillPaint(rect->color, rect->gradient, sk_bounds);
             SkRRect rounded;
-            rounded.setRectXY(ToSkRect(rect->bounds), static_cast<SkScalar>(rect->radius),
+            rounded.setRectXY(sk_bounds, static_cast<SkScalar>(rect->radius),
                               static_cast<SkScalar>(rect->radius));
             canvas.drawRRect(rounded, paint);
         } else if (auto *rect = std::get_if<contracts::StrokeRoundedRect>(&command)) {
@@ -56,27 +58,40 @@ void ReplayPaintCommands(std::span<const contracts::DrawCommand *const> commands
                               std::max(0.0, rect->radius - rect->width / 2));
             canvas.drawRRect(rounded, paint);
         } else if (auto *shadow = std::get_if<contracts::RoundedRectShadow>(&command)) {
-            auto paint = ShadowPaint(*shadow);
             auto bounds = ToSkRect(shadow->bounds);
             SkRRect rounded;
-            rounded.setRectXY(bounds, shadow->radius, shadow->radius);
+            rounded.setRectXY(bounds, static_cast<SkScalar>(shadow->radius),
+                              static_cast<SkScalar>(shadow->radius));
             if (shadow->inset) {
+                auto paint = ShadowPaint(*shadow, bounds);
                 canvas.save();
                 canvas.clipRRect(rounded, true);
                 SkPath outside;
                 auto expanded = bounds;
-                expanded.outset(3 * shadow->blur + std::abs(shadow->offset_y) + 4,
-                                3 * shadow->blur + std::abs(shadow->offset_y) + 4);
+                const SkScalar margin =
+                    static_cast<SkScalar>(3 * shadow->blur + std::abs(shadow->offset_y) + 4);
+                expanded.outset(margin, margin);
                 outside.addRect(expanded);
-                bounds.offset(0, shadow->offset_y);
-                rounded.setRectXY(bounds, shadow->radius, shadow->radius);
+                bounds.offset(static_cast<SkScalar>(shadow->offset_x),
+                              static_cast<SkScalar>(shadow->offset_y));
+                rounded.setRectXY(bounds, static_cast<SkScalar>(shadow->radius),
+                                  static_cast<SkScalar>(shadow->radius));
                 outside.addRRect(rounded);
                 outside.setFillType(SkPathFillType::kEvenOdd);
                 canvas.drawPath(outside, paint);
                 canvas.restore();
             } else {
-                bounds.offset(0, shadow->offset_y);
-                rounded.setRectXY(bounds, shadow->radius, shadow->radius);
+                bounds.offset(static_cast<SkScalar>(shadow->offset_x),
+                              static_cast<SkScalar>(shadow->offset_y));
+                if (shadow->spread != 0.0) {
+                    bounds.outset(static_cast<SkScalar>(shadow->spread),
+                                  static_cast<SkScalar>(shadow->spread));
+                    bounds = bounds.makeSorted();
+                }
+                const SkScalar eff_radius =
+                    static_cast<SkScalar>(std::max(0.0, shadow->radius + shadow->spread));
+                rounded.setRectXY(bounds, eff_radius, eff_radius);
+                auto paint = ShadowPaint(*shadow, bounds);
                 canvas.drawRRect(rounded, paint);
             }
         } else if (auto *icon = std::get_if<contracts::DrawIcon>(&command)) {

@@ -46,6 +46,8 @@ struct SceneSnapshot {
     contracts::NodeId root{};
     std::vector<SnapshotNode> nodes;
     contracts::ThemeControls controls{{0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}};
+    std::string icon_theme{"prism-default"};
+    contracts::IconPalette icon_palette{};
     const SnapshotNode &Get(contracts::NodeId id) const;
     SnapshotNode &Get(contracts::NodeId id);
 };

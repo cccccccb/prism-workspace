@@ -1,0 +1,17 @@
+[Icon Theme]
+Name=Prism Default
+Comment=Project Prism default symbolic icon theme (freedesktop.org / GTK4 4-channel RGBA)
+Inherits=hicolor
+Directories=24x24/symbolic,48x48/symbolic
+
+[24x24/symbolic]
+Size=24
+Scale=1
+Context=Actions
+Type=Fixed
+
+[48x48/symbolic]
+Size=24
+Scale=2
+Context=Actions
+Type=Fixed

@@ -1,11 +1,14 @@
 #pragma once
 
 #include "prism/contracts/contour.hpp"
+#include "prism/contracts/gradient.hpp"
 #include "prism/contracts/projective.hpp"
 #include "prism/contracts/types.hpp"
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <optional>
+#include <string>
 #include <variant>
 #include <vector>
 
@@ -20,9 +23,12 @@ struct Color {
     constexpr bool operator==(const Color &) const noexcept = default;
 };
 
+enum class ShadowStyle : std::uint8_t { Normal = 0, Outer = 1 };
+
 struct FillRect {
     LogicalRect bounds{};
     Color color{};
+    std::optional<Gradient> gradient{};
     bool operator==(const FillRect &) const noexcept = default;
 };
 
@@ -30,6 +36,7 @@ struct FillRoundedRect {
     LogicalRect bounds{};
     double radius{0.0};
     Color color{};
+    std::optional<Gradient> gradient{};
     bool operator==(const FillRoundedRect &) const noexcept = default;
 };
 
@@ -38,6 +45,7 @@ struct StrokeRoundedRect {
     double radius{0};
     double width{1};
     Color color{};
+    std::optional<Gradient> gradient{};
     bool operator==(const StrokeRoundedRect &) const noexcept = default;
 };
 
@@ -48,67 +56,28 @@ struct RoundedRectShadow {
     double offset_y{0};
     Color color{};
     bool inset{false};
+    double offset_x{0};
+    double spread{0};
+    ShadowStyle style{ShadowStyle::Normal};
+    std::optional<Gradient> gradient{};
     bool operator==(const RoundedRectShadow &) const noexcept = default;
 };
-// SDK vector resources; these are geometric icons, independent of installed fonts.
-enum class VectorIcon {
-    Grid,
-    Music,
-    Settings,
-    Folder,
-    Terminal,
-    Play,
-    Pause,
-    Previous,
-    Next,
-    Volume,
-    Wifi,
-    Battery,
-    Search,
-    Sun,
-    Moon,
-    Power,
-    Check,
-    Chevron,
-    Refresh,
-    Cpu,
-    Memory,
-    Heart,
-    Layers,
-    Rectangle,
-    Drop,
-    WifiOff,
-    Error,
-    Fullscreen,
-    Restore,
-    SplitHorizontal,
-    SplitVertical,
-    Document,
-    DocumentAdd,
-    Save,
-    Close,
-    ArrowLeft,
-    ArrowRight,
-    Trash,
-    Info,
-    Monitor,
-    Brush,
-    Activity,
-    Clock,
-    Repeat,
-    HeartOutline,
-    Sparkle,
-    Camera,
-    Sliders,
-    Swap,
-    LayoutBsp,
-    LayoutColumns
+
+// Four-channel semantic palette for freedesktop/GTK4-isomorphic symbolic icon GPU tinting.
+struct IconPalette {
+    Color foreground{255, 255, 255, 255};
+    Color accent{131, 185, 255, 255};
+    Color success{128, 206, 174, 255};
+    Color error{238, 155, 148, 255};
+    constexpr bool operator==(const IconPalette &) const noexcept = default;
 };
 
+// Data-driven OS icon reference resolved through freedesktop icon theme / app assets.
 struct DrawIcon {
-    VectorIcon icon{VectorIcon::Grid};
+    std::string name;
+    std::string icon_theme;
     LogicalRect bounds{};
-    Color color{};
+    IconPalette palette{};
     bool operator==(const DrawIcon &) const noexcept = default;
 };
 enum class ImageFit { Fill, Contain, Cover };
@@ -178,6 +147,7 @@ struct PopOpacity {
 struct FillContour {
     Contour contour;
     Color color{};
+    std::optional<Gradient> gradient{};
     bool operator==(const FillContour &) const noexcept = default;
 };
 
@@ -186,6 +156,7 @@ struct StrokeContour {
     Contour contour;
     double width{1};
     Color color{};
+    std::optional<Gradient> gradient{};
     bool operator==(const StrokeContour &) const noexcept = default;
 };
 
@@ -195,6 +166,10 @@ struct ContourShadow {
     double offset_y{0};
     Color color{};
     bool inset{false};
+    double offset_x{0};
+    double spread{0};
+    ShadowStyle style{ShadowStyle::Normal};
+    std::optional<Gradient> gradient{};
     bool operator==(const ContourShadow &) const noexcept = default;
 };
 

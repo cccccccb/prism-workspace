@@ -68,18 +68,25 @@ DomainFieldDescriptor Enum(std::string name, Role role, unsigned symbol)
     return field;
 }
 
-std::array<DomainDescriptor, 8> Descriptors()
+DomainFieldDescriptor Optional(DomainFieldDescriptor field)
+{
+    field.required = false;
+    return field;
+}
+
+std::array<DomainDescriptor, 9> Descriptors()
 {
     return {
         {{{module, {1}},
           "Theme",
           Strategy::Theme,
           true,
-          {Text("id", Role::Id), Text("name", Role::Name, 256), Text("motion", Role::Motion)},
-          {Strategy::ThemeNumber, Strategy::ThemeColor, Strategy::ThemePalette,
-           Strategy::ThemeMaterial, Strategy::ThemeLayout, Strategy::ThemeControls,
-           Strategy::ThemeDecoration},
-          512,
+          {Text("id", Role::Id), Text("name", Role::Name, 256), Text("motion", Role::Motion),
+           Optional(Text("iconTheme", Role::IconTheme, 64))},
+          {Strategy::ThemeNumber, Strategy::ThemeColor, Strategy::ThemeGradient,
+           Strategy::ThemePalette, Strategy::ThemeMaterial, Strategy::ThemeLayout,
+           Strategy::ThemeControls, Strategy::ThemeDecoration},
+          768,
           {Role::Id}},
          {{module, {2}},
           "Number",
@@ -102,8 +109,8 @@ std::array<DomainDescriptor, 8> Descriptors()
           Strategy::ThemePalette,
           false,
           {Enum("scheme", Role::Scheme, 9)},
-          {Strategy::ThemeNumber, Strategy::ThemeColor},
-          128,
+          {Strategy::ThemeNumber, Strategy::ThemeColor, Strategy::ThemeGradient},
+          256,
           {Role::Scheme}},
          {{module, {5}},
           "Material",
@@ -114,6 +121,12 @@ std::array<DomainDescriptor, 8> Descriptors()
            Number("borderWidth", Role::BorderWidth, 0, 32), Color("border", Role::Border),
            Number("shadowBlur", Role::ShadowBlur, 0, 128),
            Number("shadowY", Role::ShadowY, -128, 128), Color("shadow", Role::Shadow),
+           Optional(Number("shadowSpread", Role::ShadowSpread, -64, 64)),
+           Optional(Enum("shadowStyle", Role::ShadowStyle, 13)),
+           Optional(Number("ambientShadowBlur", Role::AmbientShadowBlur, 0, 128)),
+           Optional(Number("ambientShadowY", Role::AmbientShadowY, -128, 128)),
+           Optional(Number("ambientShadowSpread", Role::AmbientShadowSpread, -64, 64)),
+           Optional(Color("ambientShadow", Role::AmbientShadow)),
            Number("innerShadowBlur", Role::InnerShadowBlur, 0, 128),
            Number("innerShadowY", Role::InnerShadowY, -128, 128),
            Color("innerShadow", Role::InnerShadow), Enum("inputShape", Role::InputShape, 10)},
@@ -155,7 +168,15 @@ std::array<DomainDescriptor, 8> Descriptors()
            Number("shadowY", Role::ShadowY, -128, 128), Color("shadow", Role::Shadow)},
           {},
           0,
-          {Role::State}}}};
+          {Role::State}},
+         {{module, {14}},
+          "Gradient",
+          Strategy::ThemeGradient,
+          false,
+          {Text("name", Role::Name), Text("value", Role::Value, 512)},
+          {},
+          0,
+          {Role::Name}}}};
 }
 
 ValueTypeDescriptor Enumeration(unsigned symbol, std::string name,
@@ -194,6 +215,9 @@ void RegisterStandardThemeDomains(CatalogBuilder &builder)
                                       {"Fullscreen", std::string("fullscreen"), 2}}));
     builder.AddValueType(
         Enumeration(12, "DecorationShape", {{"Window", std::string("window"), 0}}));
+    builder.AddValueType(
+        Enumeration(13, "ShadowStyle",
+                    {{"Normal", std::string("normal"), 0}, {"Outer", std::string("outer"), 1}}));
     for (const auto &descriptor : Descriptors()) {
         builder.AddDomain(descriptor);
     }

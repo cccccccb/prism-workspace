@@ -417,6 +417,16 @@ SceneSnapshot Scene::CaptureSnapshot(SnapshotMode mode) const
     SceneSnapshot snapshot;
     if (theme_) {
         snapshot.controls = theme_->controls;
+        snapshot.icon_theme = theme_->icon_theme;
+        if (const auto accent = contracts::ThemeColorValue(*theme_, "accent")) {
+            snapshot.icon_palette.accent = *accent;
+        }
+        if (const auto success = contracts::ThemeColorValue(*theme_, "feedbackSuccess")) {
+            snapshot.icon_palette.success = *success;
+        }
+        if (const auto error = contracts::ThemeColorValue(*theme_, "feedbackError")) {
+            snapshot.icon_palette.error = *error;
+        }
     }
     snapshot.root = root_->id;
     snapshot.nodes.reserve(nodes_.size());

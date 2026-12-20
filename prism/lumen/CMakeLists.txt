@@ -26,6 +26,9 @@ add_library(prism_lumen STATIC
 )
 target_include_directories(prism_lumen PUBLIC "${CMAKE_CURRENT_LIST_DIR}/../include")
 target_link_libraries(prism_lumen PRIVATE nlohmann_json::nlohmann_json)
+if(TARGET prism_theme_contract)
+    target_link_libraries(prism_lumen PUBLIC prism_theme_contract)
+endif()
 target_compile_features(prism_lumen PUBLIC cxx_std_20)
 
 add_executable(prismc prismc_main.cpp)

@@ -36,7 +36,7 @@ static RuntimeValue ScalarFromInitial(const ir::CompiledPackageIR &ir, const ir:
         return false;
     }
 
-    if (slot.type == ir::ValueType::String) {
+    if (slot.type == ir::ValueType::String || slot.type == ir::ValueType::Icon) {
         return std::string{};
     }
 
@@ -45,7 +45,7 @@ static RuntimeValue ScalarFromInitial(const ir::CompiledPackageIR &ir, const ir:
 
 static bool ValueMatchesType(const RuntimeValue &val, ir::ValueType type) noexcept
 {
-    if (type == ir::ValueType::String) {
+    if (type == ir::ValueType::String || type == ir::ValueType::Icon) {
         return std::holds_alternative<std::string>(val);
     }
 
@@ -66,7 +66,7 @@ static bool ValueMatchesType(const RuntimeValue &val, ir::ValueType type) noexce
 
 static bool ParseJsonScalar(const nlohmann::json &j, ir::ValueType type, RuntimeValue &out)
 {
-    if (type == ir::ValueType::String && j.is_string()) {
+    if ((type == ir::ValueType::String || type == ir::ValueType::Icon) && j.is_string()) {
         out = j.get<std::string>();
         return true;
     }

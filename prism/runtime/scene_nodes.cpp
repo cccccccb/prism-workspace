@@ -175,6 +175,10 @@ Scene::Node *Scene::MakeShallowNode(Blueprint blueprint, std::size_t depth,
                 {DslProperty::BorderColor, material->border},
                 {DslProperty::ShadowBlur, material->shadow_blur},
                 {DslProperty::ShadowY, material->shadow_y},
+                {DslProperty::ShadowSpread, material->shadow_spread},
+                {DslProperty::ShadowStyle,
+                 std::string(material->shadow_style == contracts::ShadowStyle::Outer ? "outer"
+                                                                                     : "normal")},
                 {DslProperty::ShadowColor, material->shadow},
                 {DslProperty::InnerShadowBlur, material->inner_shadow_blur},
                 {DslProperty::InnerShadowY, material->inner_shadow_y},
@@ -191,6 +195,11 @@ Scene::Node *Scene::MakeShallowNode(Blueprint blueprint, std::size_t depth,
                 node->EditContent().authored.SetResolved(value.id, value.value);
                 ApplyCachedProperty(*node, value.id, value.value);
             }
+            auto &style = node->EditContent().style;
+            style.ambient_shadow_blur = material->ambient_shadow_blur;
+            style.ambient_shadow_y = material->ambient_shadow_y;
+            style.ambient_shadow_spread = material->ambient_shadow_spread;
+            style.ambient_shadow_color = material->ambient_shadow;
         }
     }
     for (auto &property : blueprint.properties) {
@@ -206,6 +215,24 @@ Scene::Node *Scene::MakeShallowNode(Blueprint blueprint, std::size_t depth,
         if (!theme_) {
             throw std::invalid_argument("Theme reference requires a theme snapshot: " + ref.name);
         }
+        if (const auto gradient = contracts::ThemeGradientValue(*theme_, ref.name)) {
+            if (!(node->Content().descriptor->allowed_properties & PropertyBit(ref.target))) {
+                throw std::invalid_argument("Invalid gradient token for property: " + ref.name);
+            }
+            auto &style = node->EditContent().style;
+            if (ref.target == DslProperty::Background) {
+                style.background_gradient = *gradient;
+            } else if (ref.target == DslProperty::BorderColor) {
+                style.border_gradient = *gradient;
+            } else if (ref.target == DslProperty::ShadowColor) {
+                style.shadow_gradient = *gradient;
+            } else {
+                throw std::invalid_argument("Gradient token unsupported on property: " + ref.name);
+            }
+            node->EditContent().authored.MarkExplicit(ref.target);
+            node->EditContent().authored.AddThemeRef(ref);
+            continue;
+        }
         const auto value = ResolveThemeToken(*theme_, ref.name);
         const auto *descriptor = NodeProperty(*node, ref.target);
         if (!descriptor || !(descriptor->sources & SourceBit(ValueSource::Theme)) || !value ||
@@ -217,6 +244,30 @@ Scene::Node *Scene::MakeShallowNode(Blueprint blueprint, std::size_t depth,
         node->EditContent().authored.MarkExplicit(ref.target);
         ApplyCachedProperty(*node, ref.target, *value);
         node->EditContent().authored.AddThemeRef(ref);
+    }
+    for (const auto &spec_ref : blueprint.gradient_specs) {
+        if (!(node->Content().descriptor->allowed_properties & PropertyBit(spec_ref.target))) {
+            throw std::invalid_argument("Inline gradient unsupported on property");
+        }
+        const auto resolver = [this](std::string_view token) -> std::optional<contracts::Color> {
+            return theme_ ? contracts::ThemeColorValue(*theme_, token) : std::nullopt;
+        };
+        const auto parsed = contracts::ParseGradientSpec(spec_ref.spec, resolver);
+        if (!parsed) {
+            throw std::invalid_argument("Invalid gradient specification: " + spec_ref.spec);
+        }
+        auto &style = node->EditContent().style;
+        if (spec_ref.target == DslProperty::Background) {
+            style.background_gradient = *parsed;
+        } else if (spec_ref.target == DslProperty::BorderColor) {
+            style.border_gradient = *parsed;
+        } else if (spec_ref.target == DslProperty::ShadowColor) {
+            style.shadow_gradient = *parsed;
+        } else {
+            throw std::invalid_argument("Gradient unsupported on property");
+        }
+        node->EditContent().authored.MarkExplicit(spec_ref.target);
+        node->EditContent().gradient_specs.push_back(spec_ref);
     }
     for (auto &binding : blueprint.bindings) {
         const auto *descriptor = NodeProperty(*node, binding.target);
@@ -278,6 +329,7 @@ Blueprint Scene::CurrentBlueprint(const Node &node) const
     result.component_trace = node.Content().descriptor->component_trace;
     result.origin = node.Content().descriptor->origin;
     result.theme_refs = node.Content().authored.ThemeRefs();
+    result.gradient_specs = node.Content().gradient_specs;
     for (const auto id : node.Content().authored.Explicit()) {
         if (std::any_of(node.Content().authored.ThemeRefs().begin(),
                         node.Content().authored.ThemeRefs().end(),

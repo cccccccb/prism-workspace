@@ -127,7 +127,7 @@ std::span<const unsigned> NativeDomainCodes(DomainFieldRole role)
         return binding;
     }
     if (role == DomainFieldRole::Phase || role == DomainFieldRole::Scheme ||
-        role == DomainFieldRole::InputShape) {
+        role == DomainFieldRole::InputShape || role == DomainFieldRole::ShadowStyle) {
         return phase;
     }
     if (role == DomainFieldRole::State) {

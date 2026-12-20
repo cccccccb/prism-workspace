@@ -91,19 +91,11 @@ void SetStringRules(PropertyDescriptor &property)
     case DslProperty::ImageFit:
         property.accepted_strings = {"fill", "contain", "cover"};
         break;
+    case DslProperty::ShadowStyle:
+        property.accepted_strings = {"normal", "outer"};
+        break;
     case DslProperty::Icon:
-        property.accepted_strings = {
-            "grid",           "music",       "settings",     "folder",    "terminal",
-            "play",           "pause",       "previous",     "next",      "volume",
-            "wifi",           "battery",     "search",       "sun",       "moon",
-            "power",          "check",       "chevron",      "refresh",   "cpu",
-            "memory",         "heart",       "layers",       "rectangle", "drop",
-            "wifi-off",       "error",       "fullscreen",   "restore",   "split-horizontal",
-            "split-vertical", "document",    "document-add", "save",      "close",
-            "arrow-left",     "arrow-right", "trash",        "info",      "monitor",
-            "brush",          "activity",    "clock",        "repeat",    "heart-outline",
-            "sparkle",        "camera",      "sliders",      "swap",      "layout-bsp",
-            "layout-columns"};
+        property.string_limit = 256;
         break;
     default:
         break;
@@ -205,8 +197,14 @@ std::vector<PropertyDescriptor> BuildNativeProperties()
                  StoredValueType::Color),
         Property("shadowBlur", DslProperty::ShadowBlur, DslValueType::Number, Dirty::Paint,
                  StoredValueType::Number),
+        Property("shadowX", DslProperty::ShadowX, DslValueType::Number, Dirty::Paint,
+                 StoredValueType::Number, -16384),
         Property("shadowY", DslProperty::ShadowY, DslValueType::Number, Dirty::Paint,
                  StoredValueType::Number, -16384),
+        Property("shadowSpread", DslProperty::ShadowSpread, DslValueType::Number, Dirty::Paint,
+                 StoredValueType::Number, -64, 64),
+        Property("shadowStyle", DslProperty::ShadowStyle, DslValueType::String, Dirty::Paint,
+                 StoredValueType::String),
         Property("shadowColor", DslProperty::ShadowColor, DslValueType::Color, Dirty::Paint,
                  StoredValueType::Color),
         Property("innerShadowBlur", DslProperty::InnerShadowBlur, DslValueType::Number,

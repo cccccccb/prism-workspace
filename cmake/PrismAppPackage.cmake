@@ -78,6 +78,28 @@ function(prism_add_lumen_app)
         configure_file("${CMAKE_CURRENT_SOURCE_DIR}/${asset_file}" "${package}/${asset_file}" COPYONLY)
     endforeach()
 
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons")
+        set(app_icon_out "${package}/assets/icons")
+        set(app_icon_stamp "${app_icon_out}/.packed.stamp")
+        file(GLOB_RECURSE app_icon_svgs CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/*.svg")
+        if(app_icon_svgs)
+            add_custom_command(
+                OUTPUT "${app_icon_stamp}"
+                COMMAND "${PRISM_ICON_PYTHON}" "${CMAKE_SOURCE_DIR}/tools/prism-icon-pack.py"
+                        --src "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons"
+                        --out "${app_icon_out}"
+                        --rsvg-convert "${PRISM_RSVG_CONVERT}"
+                        --sizes "24,48"
+                        --stamp "${app_icon_stamp}"
+                DEPENDS ${app_icon_svgs} "${CMAKE_SOURCE_DIR}/tools/prism-icon-pack.py"
+                COMMENT "Preprocessing app-private icons for ${ARG_APP_ID}"
+                VERBATIM
+            )
+            add_custom_target(${ARG_TARGET}_icons_gen ALL DEPENDS "${app_icon_stamp}")
+            add_dependencies(${ARG_TARGET} ${ARG_TARGET}_icons_gen)
+        endif()
+    endif()
+
     install(TARGETS ${ARG_TARGET} LIBRARY DESTINATION "share/prism/apps/${ARG_APP_ID}")
     install(FILES manifest.json "${ARG_ENTRY_PRISM}" "${pir_out}"
             DESTINATION "share/prism/apps/${ARG_APP_ID}")

@@ -8,6 +8,9 @@ namespace prism::sdk {
 ClientApplication::ClientApplication(ClientConfig config)
     : impl_(std::make_unique<Impl>(std::move(config)))
 {
+    if (!impl_->config.assets_root.empty()) {
+        render_skia::AddIconSearchRoot(impl_->config.assets_root);
+    }
 }
 
 ClientApplication::~ClientApplication()
@@ -32,6 +35,9 @@ bool ClientApplication::ConfigureWindow(ClientConfig config)
         return false;
     }
     impl_->config = std::move(config);
+    if (!impl_->config.assets_root.empty()) {
+        render_skia::AddIconSearchRoot(impl_->config.assets_root);
+    }
     return true;
 }
 

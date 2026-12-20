@@ -17,8 +17,9 @@ struct TypeMapping {
     std::string_view value_packer;
 };
 
-constexpr std::array<TypeMapping, 7> kTypeMappings = {{
+constexpr std::array<TypeMapping, 8> kTypeMappings = {{
     {ir::ValueType::String, "std::string_view", "prism::ir::ValueType::String", "PackString"},
+    {ir::ValueType::Icon, "std::string_view", "prism::ir::ValueType::Icon", "PackString"},
     {ir::ValueType::Number, "double", "prism::ir::ValueType::Number", "PackNumber"},
     {ir::ValueType::Bool, "bool", "prism::ir::ValueType::Bool", "PackBool"},
     {ir::ValueType::Color, "std::uint32_t", "prism::ir::ValueType::Color", "PackColor"},

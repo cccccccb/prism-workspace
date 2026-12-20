@@ -96,20 +96,8 @@ app PrismTopBar {
                                       gestureThreshold: 6,
                                       a11y.label: "Prism AI Lens and Immersive Handle") {
                         Visual(preset: AuroraFilamentShell,
-                               shadowColor: state.ai_active ? @auroraCyan : @auroraBlue) {
-                            HStack(align: .stretch) {
-                                Card(flex: 1, background: #6EE0FCFF) {}
-                                Card(flex: 1, background: #76D6FDFF) {}
-                                Card(flex: 1, background: #7EC9FEFF) {}
-                                Card(flex: 1, background: #87BDFFFF) {}
-                                Card(flex: 1, background: #A9CEFFFF) {}
-                                Card(flex: 1, background: #D9EAFFFF) {}
-                                Card(flex: 1, background: #F4F8FFFF) {}
-                                Card(flex: 1, background: #E4E0FFFF) {}
-                                Card(flex: 1, background: #CEBEFFFF) {}
-                                Card(flex: 1, background: #BCAAFFFF) {}
-                                Card(flex: 1, background: #AE92FFFF) {}
-                            }
+                               shadowBlur: state.ai_active ? @topbar_aurora_active_glow_blur : @topbar_aurora_glow_blur,
+                               shadowSpread: state.ai_active ? @topbar_aurora_active_glow_spread : @topbar_aurora_glow_spread) {
                             Visual(preset: AuroraActiveSweep,
                                    opacity: state.aurora_pulse_opacity)
                             Visual(preset: AuroraActiveSweep,
@@ -161,11 +149,11 @@ app PrismTopBar {
                         Text(state.blueprint_summary, font: 12, foreground: @mutedText)
                     }
 
-                    Separator(height: 1, background: #FFFFFF1C)
+                    Separator(height: 1, background: @hairlineDivider)
 
                     // 1:1 Scaled Miniature Workspace Topology Canvas (304 x 148).
-                    Card(width: 304, height: 148, background: #101A27FF, cornerRadius: 10,
-                         borderWidth: 1, borderColor: #FFFFFF14, clip: true,
+                    Card(width: 304, height: 148, background: @surfaceWell, cornerRadius: 10,
+                         borderWidth: 1, borderColor: @surfaceWellBorder, clip: true,
                          a11y.label: "Workspace Blueprint Canvas") {
                         if (!state.has_tiles) {
                             VStack(align: .center, justify: .center, spacing: 6) {
@@ -187,9 +175,10 @@ app PrismTopBar {
                                                       gestureThreshold: 5,
                                                       a11y.label: tile.label) {
                                         Visual(preset: BlueprintTileSurface,
-                                               background: tile.ai_targeted ? #2B4262FF : (tile.focused ? #263952FF : #1D2B3DFF),
-                                               borderColor: tile.ai_targeted ? @auroraCyan : (tile.focused ? @auroraBlue : #FFFFFF24),
+                                               background: tile.ai_targeted ? @surfaceItemTarget : (tile.focused ? @surfaceItemActive : @surfaceItem),
+                                               borderColor: tile.ai_targeted ? @auroraCyan : (tile.focused ? @auroraBlue : @subtleBorder),
                                                shadowBlur: tile.ai_targeted ? 10 : (tile.focused ? 6 : 0),
+                                               shadowStyle: .outer,
                                                shadowColor: tile.ai_targeted ? @auroraCyan : @auroraBlue) {
                                             VStack(height: tile.tile_h, align: .center,
                                                    justify: .center, spacing: 5, padding: 6,
@@ -227,7 +216,7 @@ app PrismTopBar {
                         }
                     }
 
-                    Separator(height: 1, background: #FFFFFF1C)
+                    Separator(height: 1, background: @hairlineDivider)
 
                     // 4 Global Layout Presets.
                     HStack(height: 58, spacing: 8) {
@@ -235,8 +224,8 @@ app PrismTopBar {
                                           action: actions.apply_preset("auto_bsp"),
                                           a11y.label: "Auto BSP Preset") {
                             Visual(preset: PresetTileSurface,
-                                   background: state.active_preset == "auto_bsp" ? #233C5EFF : #1C2A3BFF,
-                                   borderColor: state.active_preset == "auto_bsp" ? @accent : #FFFFFF22) {
+                                   background: state.active_preset == "auto_bsp" ? @surfaceItemActive : @surfaceItem,
+                                   borderColor: state.active_preset == "auto_bsp" ? @accent : @subtleBorder) {
                                 VStack(height: 58, align: .center, justify: .center, spacing: 5) {
                                     Icon(.layout_bsp, width: 20, height: 20,
                                          foreground: state.active_preset == "auto_bsp" ? @text : @mutedText)
@@ -249,8 +238,8 @@ app PrismTopBar {
                                           action: actions.apply_preset("master_stack"),
                                           a11y.label: "Master Stack Preset") {
                             Visual(preset: PresetTileSurface,
-                                   background: state.active_preset == "master_stack" ? #233C5EFF : #1C2A3BFF,
-                                   borderColor: state.active_preset == "master_stack" ? @accent : #FFFFFF22) {
+                                   background: state.active_preset == "master_stack" ? @surfaceItemActive : @surfaceItem,
+                                   borderColor: state.active_preset == "master_stack" ? @accent : @subtleBorder) {
                                 VStack(height: 58, align: .center, justify: .center, spacing: 5) {
                                     Icon(.split_horizontal, width: 20, height: 20,
                                          foreground: state.active_preset == "master_stack" ? @text : @mutedText)
@@ -263,8 +252,8 @@ app PrismTopBar {
                                           action: actions.apply_preset("columns"),
                                           a11y.label: "Columns Preset") {
                             Visual(preset: PresetTileSurface,
-                                   background: state.active_preset == "columns" ? #233C5EFF : #1C2A3BFF,
-                                   borderColor: state.active_preset == "columns" ? @accent : #FFFFFF22) {
+                                   background: state.active_preset == "columns" ? @surfaceItemActive : @surfaceItem,
+                                   borderColor: state.active_preset == "columns" ? @accent : @subtleBorder) {
                                 VStack(height: 58, align: .center, justify: .center, spacing: 5) {
                                     Icon(.layout_columns, width: 20, height: 20,
                                          foreground: state.active_preset == "columns" ? @text : @mutedText)
@@ -277,8 +266,8 @@ app PrismTopBar {
                                           action: actions.apply_preset("grid"),
                                           a11y.label: "Grid Preset") {
                             Visual(preset: PresetTileSurface,
-                                   background: state.active_preset == "grid" ? #233C5EFF : #1C2A3BFF,
-                                   borderColor: state.active_preset == "grid" ? @accent : #FFFFFF22) {
+                                   background: state.active_preset == "grid" ? @surfaceItemActive : @surfaceItem,
+                                   borderColor: state.active_preset == "grid" ? @accent : @subtleBorder) {
                                 VStack(height: 58, align: .center, justify: .center, spacing: 5) {
                                     Icon(.grid, width: 20, height: 20,
                                          foreground: state.active_preset == "grid" ? @text : @mutedText)
@@ -289,12 +278,12 @@ app PrismTopBar {
                         }
                     }
 
-                    Separator(height: 1, background: #FFFFFF1C)
+                    Separator(height: 1, background: @hairlineDivider)
 
                     // Bottom Segmented Workspace Switcher (1 | 2 | 3 | +) + 50 : 50 Equalize Pill.
                     HStack(height: 30, align: .center, justify: .spaceBetween) {
-                        Card(width: state.ws_bar_width, height: 30, background: #141E2BFF,
-                             cornerRadius: 8, borderWidth: 1, borderColor: #FFFFFF26, clip: true) {
+                        Card(width: state.ws_bar_width, height: 30, background: @surfaceWell,
+                             cornerRadius: 8, borderWidth: 1, borderColor: @subtleBorder, clip: true) {
                             HStack(height: 30, spacing: 0, align: .center) {
                                 for ws in state.workspaces key ws.ws_id {
                                     HStack(width: 35, height: 30, spacing: 0, align: .center) {
@@ -302,7 +291,7 @@ app PrismTopBar {
                                                           action: actions.switch_workspace(ws.ws_id),
                                                           a11y.label: "Switch to space ${ws.name}") {
                                             Visual(preset: WorkspaceSegmentSurface,
-                                                   background: ws.active ? #253850FF : @none) {
+                                                   background: ws.active ? @surfaceItemActive : @none) {
                                                 VStack(height: 30, align: .stretch,
                                                        justify: .spaceBetween) {
                                                     Card(height: 2) {}
@@ -316,7 +305,7 @@ app PrismTopBar {
                                                 }
                                             }
                                         }
-                                        Card(width: 1, height: 30, background: #FFFFFF1A) {}
+                                        Card(width: 1, height: 30, background: @hairlineDivider) {}
                                     }
                                 }
                                 InteractionTarget(width: 34, height: 30,
@@ -365,15 +354,15 @@ app PrismTopBar {
                                       height: 28, padding: 4, font: 14, foreground: @text,
                                       a11y.label: "Ask Prism AI or run a command")
                         }
-                        Card(width: 96, height: 24, paddingX: 8, background: #1E2C3EFF,
-                             cornerRadius: 6, borderWidth: 1, borderColor: #FFFFFF22) {
+                        Card(width: 96, height: 24, paddingX: 8, background: @surfaceItem,
+                             cornerRadius: 6, borderWidth: 1, borderColor: @subtleBorder) {
                             HStack(height: 24, align: .center, justify: .center) {
                                 Text("Super + Space", font: 11, foreground: @mutedText)
                             }
                         }
                     }
 
-                    Separator(height: 1, background: #FFFFFF1C)
+                    Separator(height: 1, background: @hairlineDivider)
 
                     // Row 2: Live AI / MCP Activity Status Row.
                     HStack(height: 22, align: .center, justify: .spaceBetween) {
@@ -381,6 +370,7 @@ app PrismTopBar {
                             Card(width: 8, height: 8, cornerRadius: 4,
                                  background: state.ai_active ? @auroraCyan : @accent,
                                  shadowBlur: state.ai_active ? 6 : 0,
+                                 shadowStyle: .outer,
                                  shadowColor: @auroraCyan) {}
                             Text(state.ai_status_text, font: 12, foreground: @text)
                         }
@@ -388,7 +378,7 @@ app PrismTopBar {
                              overflow: .clip)
                     }
 
-                    Separator(height: 1, background: #FFFFFF1C)
+                    Separator(height: 1, background: @hairlineDivider)
 
                     // Row 3: 4 Square Vertical Icon + Label Quick Action Tiles.
                     HStack(height: 68, spacing: 10) {
@@ -396,8 +386,8 @@ app PrismTopBar {
                                           action: actions.run_quick_chip("auto_bsp"),
                                           a11y.label: "Quick Auto BSP") {
                             Visual(preset: LensQuickTileSurface,
-                                   background: state.active_preset == "auto_bsp" ? #233C5EFF : #1C2A3BFF,
-                                   borderColor: state.active_preset == "auto_bsp" ? @accent : #FFFFFF24) {
+                                   background: state.active_preset == "auto_bsp" ? @surfaceItemActive : @surfaceItem,
+                                   borderColor: state.active_preset == "auto_bsp" ? @accent : @subtleBorder) {
                                 VStack(height: 68, align: .center, justify: .center, spacing: 6) {
                                     Icon(.layout_bsp, width: 20, height: 20,
                                          foreground: state.active_preset == "auto_bsp" ? @text : @mutedText)
@@ -410,8 +400,8 @@ app PrismTopBar {
                                           action: actions.run_quick_chip("master_stack"),
                                           a11y.label: "Quick Master Stack") {
                             Visual(preset: LensQuickTileSurface,
-                                   background: state.active_preset == "master_stack" ? #233C5EFF : #1C2A3BFF,
-                                   borderColor: state.active_preset == "master_stack" ? @accent : #FFFFFF24) {
+                                   background: state.active_preset == "master_stack" ? @surfaceItemActive : @surfaceItem,
+                                   borderColor: state.active_preset == "master_stack" ? @accent : @subtleBorder) {
                                 VStack(height: 68, align: .center, justify: .center, spacing: 6) {
                                     Icon(.sliders, width: 20, height: 20,
                                          foreground: state.active_preset == "master_stack" ? @text : @mutedText)
@@ -444,7 +434,7 @@ app PrismTopBar {
 
                     // Row 4: Filtered App & Command Results (expands only while typing a query).
                     if (state.has_lens_query) {
-                        Separator(height: 1, background: #FFFFFF1C)
+                        Separator(height: 1, background: @hairlineDivider)
                         VStack(spacing: 4) {
                             for item in state.lens_results key item.item_id {
                                 InteractionTarget(height: 32,

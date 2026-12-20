@@ -51,7 +51,7 @@ add_library(prism_session_confirmation_contract STATIC session_confirmation.cpp)
 target_link_libraries(prism_session_confirmation_contract PUBLIC prism_contracts)
 
 # The binary theme transport is a backend independent value codec.
-add_library(prism_theme_contract STATIC theme.cpp motion.cpp)
+add_library(prism_theme_contract STATIC theme.cpp motion.cpp gradient.cpp)
 target_link_libraries(prism_theme_contract PUBLIC prism_contracts)
 
 # Structural drawing validation has no resource registry or backend dependency.
@@ -67,7 +67,8 @@ target_link_libraries(prism_popup_positioner_contract PUBLIC prism_contracts)
 
 add_library(prism_display_list_contract STATIC display_list_validation.cpp paint_content.cpp
     paint_command_view.cpp)
-target_link_libraries(prism_display_list_contract PUBLIC prism_contracts prism_contour_contract)
+target_link_libraries(prism_display_list_contract PUBLIC prism_contracts prism_contour_contract
+    prism_theme_contract)
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR AND BUILD_TESTING)
     add_executable(paint_content_test "${CMAKE_CURRENT_LIST_DIR}/../../tests/paint_content_test.cpp")
     target_link_libraries(paint_content_test PRIVATE prism_display_list_contract)

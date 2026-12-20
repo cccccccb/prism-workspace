@@ -51,6 +51,8 @@ endif()
 
 # 1. Core Framework Subdirectory
 include(cmake/PrismMcpProvider.cmake)
+include(cmake/PrismIconPack.cmake)
+prism_add_icon_theme(prism-default "${CMAKE_SOURCE_DIR}/resources/icons/prism-default")
 add_subdirectory(prism/mcp)
 add_subdirectory(prism/contracts)
 add_subdirectory(prism/animation)

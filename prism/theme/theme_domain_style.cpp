@@ -11,19 +11,28 @@ using Strategy = DomainStrategy;
 
 contracts::ThemeMaterial Material(const BoundDomain &node, ThemeTokenResolver &tokens)
 {
-    return {ThemeText(node, Role::Name),
-            tokens.Color(node, Role::Tint),
-            tokens.Number(node, Role::Radius),
-            tokens.Number(node, Role::Blur),
-            tokens.Number(node, Role::BorderWidth),
-            tokens.Color(node, Role::Border),
-            tokens.Number(node, Role::ShadowBlur),
-            tokens.Number(node, Role::ShadowY),
-            tokens.Color(node, Role::Shadow),
-            tokens.Number(node, Role::InnerShadowBlur),
-            tokens.Number(node, Role::InnerShadowY),
-            tokens.Color(node, Role::InnerShadow),
-            static_cast<contracts::ThemeInputShape>(ThemeCode(node, Role::InputShape))};
+    contracts::ThemeMaterial out;
+    out.name = ThemeText(node, Role::Name);
+    out.tint = tokens.Color(node, Role::Tint);
+    out.radius = tokens.Number(node, Role::Radius);
+    out.backdrop_blur = tokens.Number(node, Role::Blur);
+    out.border_width = tokens.Number(node, Role::BorderWidth);
+    out.border = tokens.Color(node, Role::Border);
+    out.shadow_blur = tokens.Number(node, Role::ShadowBlur);
+    out.shadow_y = tokens.Number(node, Role::ShadowY);
+    out.shadow = tokens.Color(node, Role::Shadow);
+    out.shadow_spread = tokens.OptionalNumber(node, Role::ShadowSpread, 0.0);
+    out.shadow_style =
+        static_cast<contracts::ShadowStyle>(OptionalThemeCode(node, Role::ShadowStyle).value_or(0));
+    out.ambient_shadow_blur = tokens.OptionalNumber(node, Role::AmbientShadowBlur, 0.0);
+    out.ambient_shadow_y = tokens.OptionalNumber(node, Role::AmbientShadowY, 0.0);
+    out.ambient_shadow_spread = tokens.OptionalNumber(node, Role::AmbientShadowSpread, 0.0);
+    out.ambient_shadow = tokens.OptionalColor(node, Role::AmbientShadow, contracts::Color{});
+    out.inner_shadow_blur = tokens.Number(node, Role::InnerShadowBlur);
+    out.inner_shadow_y = tokens.Number(node, Role::InnerShadowY);
+    out.inner_shadow = tokens.Color(node, Role::InnerShadow);
+    out.input_shape = static_cast<contracts::ThemeInputShape>(ThemeCode(node, Role::InputShape));
+    return out;
 }
 
 contracts::ThemeLayout Layout(const BoundDomain &node, ThemeTokenResolver &tokens)
@@ -68,6 +77,10 @@ contracts::ThemeSnapshot ThemeAppearance(const BoundDomain &root, CatalogLease c
     out.id = ThemeText(root, Role::Id);
     out.name = ThemeText(root, Role::Name);
     out.color_scheme = scheme == 0 ? "dark" : "light";
+    out.icon_theme = OptionalThemeText(root, Role::IconTheme).value_or("prism-default");
+    if (!ThemeIdentifier(out.icon_theme)) {
+        ThemeError(origin, root.span, "Invalid icon theme ID: " + out.icon_theme);
+    }
     tokens.Append(out);
 
     std::set<std::string> materials;

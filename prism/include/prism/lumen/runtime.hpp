@@ -21,6 +21,7 @@ struct Blueprint;
 #define PRISM_LUMEN_ACTION_CALL_PREFIX "__lumen_call:"
 #define PRISM_LUMEN_LOCAL_MUTATION_PREFIX "__lumen_local:"
 #define PRISM_LUMEN_THEME_TOKEN_PREFIX "@"
+#define PRISM_LUMEN_GRADIENT_PREFIX "__lumen_gradient:"
 
 namespace prism::lumen {
 

@@ -9,8 +9,10 @@ namespace prism::render_skia::detail {
 class ResourceTable;
 
 SkPaint ColorPaint(contracts::Color color);
+SkPaint FillPaint(contracts::Color fallback, const std::optional<contracts::Gradient> &gradient,
+                  const SkRect &bounds);
 SkPaint StrokePaint(const contracts::StrokeRoundedRect &rect);
-SkPaint ShadowPaint(const contracts::RoundedRectShadow &shadow);
+SkPaint ShadowPaint(const contracts::RoundedRectShadow &shadow, const SkRect &bounds);
 SkRect ToSkRect(contracts::LogicalRect rect);
 SkMatrix TransformMatrix(const contracts::PushTransform &transform);
 SkMatrix TransformMatrix(const contracts::PushProjectiveTransform &transform);

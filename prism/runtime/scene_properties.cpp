@@ -180,6 +180,7 @@ void Scene::ApplyCachedProperty(Node &node, DslProperty id, const PropertyValue 
         break;
     case DslProperty::Background:
         content.style.background = std::get<contracts::Color>(value);
+        content.style.background_gradient.reset();
         break;
     case DslProperty::Foreground:
         content.style.foreground = std::get<contracts::Color>(value);
@@ -225,15 +226,28 @@ void Scene::ApplyCachedProperty(Node &node, DslProperty id, const PropertyValue 
         break;
     case DslProperty::BorderColor:
         content.style.border_color = std::get<contracts::Color>(value);
+        content.style.border_gradient.reset();
         break;
     case DslProperty::ShadowBlur:
         content.style.shadow_blur = std::get<double>(value);
         break;
+    case DslProperty::ShadowX:
+        content.style.shadow_x = std::get<double>(value);
+        break;
     case DslProperty::ShadowY:
         content.style.shadow_y = std::get<double>(value);
         break;
+    case DslProperty::ShadowSpread:
+        content.style.shadow_spread = std::get<double>(value);
+        break;
+    case DslProperty::ShadowStyle:
+        content.style.shadow_style = std::get<std::string>(value) == "outer"
+                                         ? contracts::ShadowStyle::Outer
+                                         : contracts::ShadowStyle::Normal;
+        break;
     case DslProperty::ShadowColor:
         content.style.shadow_color = std::get<contracts::Color>(value);
+        content.style.shadow_gradient.reset();
         break;
     case DslProperty::InnerShadowBlur:
         content.style.inner_shadow_blur = std::get<double>(value);
@@ -392,8 +406,15 @@ PropertyValue Scene::CurrentProperty(const Node &node, DslProperty id) const
         return content.style.border_color;
     case DslProperty::ShadowBlur:
         return content.style.shadow_blur;
+    case DslProperty::ShadowX:
+        return content.style.shadow_x;
     case DslProperty::ShadowY:
         return content.style.shadow_y;
+    case DslProperty::ShadowSpread:
+        return content.style.shadow_spread;
+    case DslProperty::ShadowStyle:
+        return std::string(content.style.shadow_style == contracts::ShadowStyle::Outer ? "outer"
+                                                                                       : "normal");
     case DslProperty::ShadowColor:
         return content.style.shadow_color;
     case DslProperty::InnerShadowBlur:

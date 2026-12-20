@@ -21,13 +21,26 @@ bool Scene::ApplyTheme(const contracts::ThemeSnapshot &theme, std::string *diagn
         std::vector<std::pair<Node *, Node *>> pairs;
         CollectPairs(*root_, candidate, *candidate.root_, pairs);
         Dirty affected = Dirty::None;
-        const bool controls_changed = !theme_ || theme_->controls != theme.controls;
+        const bool controls_changed = !theme_ || theme_->controls != theme.controls ||
+                                      theme_->icon_theme != theme.icon_theme ||
+                                      theme_->gradients != theme.gradients;
         for (const auto &[live, prepared] : pairs) {
             if (!IsVisible(*live)) {
                 continue;
             }
             if (live->Content().contour_spec != prepared->Content().contour_spec) {
                 affected = affected | Dirty::Layout | Dirty::Paint | Dirty::Composite;
+            }
+            const auto &ls = live->Content().style;
+            const auto &ps = prepared->Content().style;
+            if (ls.background_gradient != ps.background_gradient ||
+                ls.border_gradient != ps.border_gradient ||
+                ls.shadow_gradient != ps.shadow_gradient ||
+                ls.ambient_shadow_blur != ps.ambient_shadow_blur ||
+                ls.ambient_shadow_y != ps.ambient_shadow_y ||
+                ls.ambient_shadow_spread != ps.ambient_shadow_spread ||
+                ls.ambient_shadow_color != ps.ambient_shadow_color) {
+                affected = affected | Dirty::Paint;
             }
             for (unsigned id = 0; id <= static_cast<unsigned>(DslProperty::Last); ++id) {
                 const auto property = static_cast<DslProperty>(id);

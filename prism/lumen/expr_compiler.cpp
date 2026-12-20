@@ -1,6 +1,8 @@
 #include "lowerer_p.hpp"
 
 #include "prism/compiler/error.hpp"
+#include "prism/contracts/display_list.hpp"
+#include "prism/contracts/gradient.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -115,12 +117,22 @@ private:
                 return out;
             }
             const auto &str = std::get<std::string>(lit->value);
+            if (enum_domain == EnumDomain::Icon) {
+                const auto normalized = NormalizeIconName(str);
+                if (!normalized) {
+                    lowerer_.Error(scope_.module_id, expr.span, "Invalid icon name '" + str + "'");
+                }
+                const auto slice = lowerer_.InternString(*normalized);
+                out.type = ir::ValueType::Icon;
+                out.static_value.kind = ir::ValueKind::String;
+                out.static_value.u32_a = slice.offset;
+                out.static_value.u32_b = slice.length;
+                return out;
+            }
             if (enum_domain != EnumDomain::None) {
                 if (const auto resolved = ResolveEnumValue(enum_domain, str)) {
-                    out.type =
-                        enum_domain == EnumDomain::Icon ? ir::ValueType::Icon : ir::ValueType::Enum;
-                    out.static_value.kind = enum_domain == EnumDomain::Icon ? ir::ValueKind::IconId
-                                                                            : ir::ValueKind::Enum;
+                    out.type = ir::ValueType::Enum;
+                    out.static_value.kind = ir::ValueKind::Enum;
                     out.static_value.u32_a = *resolved;
                     return out;
                 }
@@ -155,17 +167,51 @@ private:
                 lowerer_.Error(scope_.module_id, expr.span,
                                "Enum literal '." + en->name + "' used without typed enum context");
             }
+            if (domain == EnumDomain::Icon) {
+                const auto normalized = NormalizeIconName(en->name);
+                if (!normalized) {
+                    lowerer_.Error(scope_.module_id, expr.span,
+                                   "Invalid icon literal '." + en->name + "'");
+                }
+                const auto slice = lowerer_.InternString(*normalized);
+                BoundExpr out;
+                out.is_static = true;
+                out.type = ir::ValueType::Icon;
+                out.static_value.kind = ir::ValueKind::String;
+                out.static_value.u32_a = slice.offset;
+                out.static_value.u32_b = slice.length;
+                return out;
+            }
             const auto value = ResolveEnumValue(domain, en->name);
             if (!value) {
                 lowerer_.Error(scope_.module_id, expr.span,
-                               "Unknown enum/icon literal '." + en->name + "'");
+                               "Unknown enum literal '." + en->name + "'");
             }
             BoundExpr out;
             out.is_static = true;
-            out.type = domain == EnumDomain::Icon ? ir::ValueType::Icon : ir::ValueType::Enum;
-            out.static_value.kind =
-                domain == EnumDomain::Icon ? ir::ValueKind::IconId : ir::ValueKind::Enum;
+            out.type = ir::ValueType::Enum;
+            out.static_value.kind = ir::ValueKind::Enum;
             out.static_value.u32_a = *value;
+            return out;
+        }
+
+        if (const auto *grad = std::get_if<GradientExpr>(&expr.data)) {
+            const auto parsed = contracts::ParseGradientSpec(
+                grad->spec, [](std::string_view) -> std::optional<contracts::Color> {
+                    return contracts::Color{255, 255, 255, 255};
+                });
+            if (!parsed) {
+                lowerer_.Error(scope_.module_id, expr.span,
+                               "Invalid gradient expression '" + grad->spec + "'");
+            }
+            const auto slice = lowerer_.InternString(grad->spec);
+            BoundExpr out;
+            out.is_static = true;
+            out.uses_theme_token = grad->uses_theme_token;
+            out.type = ir::ValueType::Color;
+            out.static_value.kind = ir::ValueKind::Gradient;
+            out.static_value.u32_a = slice.offset;
+            out.static_value.u32_b = slice.length;
             return out;
         }
 
@@ -307,9 +353,10 @@ private:
             op.opcode = ir::ExprOpCode::PushAsset;
             op.arg_a = val.static_value.u32_a;
             break;
-        case ir::ValueKind::IconId:
-            op.opcode = ir::ExprOpCode::PushIcon;
+        case ir::ValueKind::Gradient:
+            op.opcode = ir::ExprOpCode::PushGradient;
             op.arg_a = val.static_value.u32_a;
+            op.arg_b = val.static_value.u32_b;
             break;
         default:
             op.opcode = ir::ExprOpCode::PushBool;

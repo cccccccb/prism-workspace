@@ -11,12 +11,14 @@ namespace prism::runtime {
 struct RectVisual {
     bool operator==(const RectVisual &) const = default;
     contracts::Color color;
+    std::optional<contracts::Gradient> gradient;
 };
 
 struct RoundedRectVisual {
     bool operator==(const RoundedRectVisual &) const = default;
     double radius;
     contracts::Color color;
+    std::optional<contracts::Gradient> gradient;
 };
 
 struct ImageVisual {
@@ -43,6 +45,7 @@ struct BorderVisual {
     double radius;
     double width;
     contracts::Color color;
+    std::optional<contracts::Gradient> gradient;
 };
 
 struct ShadowVisual {
@@ -52,12 +55,17 @@ struct ShadowVisual {
     double offset_y;
     contracts::Color color;
     bool inset;
+    double offset_x{0};
+    double spread{0};
+    contracts::ShadowStyle style{contracts::ShadowStyle::Normal};
+    std::optional<contracts::Gradient> gradient;
 };
 
 struct IconVisual {
     bool operator==(const IconVisual &) const = default;
-    contracts::VectorIcon icon;
-    contracts::Color color;
+    std::string name;
+    std::string icon_theme;
+    contracts::IconPalette palette;
     double padding;
 };
 

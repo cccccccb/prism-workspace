@@ -115,35 +115,48 @@ RenderNode BuildRenderNode(const SceneSnapshot &snapshot, const SnapshotNode &so
         return node;
     }
     std::vector<Visual> visuals;
-    if (source.style.shadow_color.a && source.style.shadow_blur > 0) {
-        visuals.emplace_back(ShadowVisual{radius, source.style.shadow_blur, source.style.shadow_y,
-                                          source.style.shadow_color, false});
+    if (source.style.ambient_shadow_color.a && source.style.ambient_shadow_blur > 0) {
+        visuals.emplace_back(ShadowVisual{
+            radius, source.style.ambient_shadow_blur, source.style.ambient_shadow_y,
+            source.style.ambient_shadow_color, false, 0.0, source.style.ambient_shadow_spread,
+            contracts::ShadowStyle::Outer, std::nullopt});
     }
-    if (source.style.background.a || source.kind == Kind::Visual) {
+    if ((source.style.shadow_color.a || source.style.shadow_gradient) &&
+        source.style.shadow_blur > 0) {
+        visuals.emplace_back(ShadowVisual{radius, source.style.shadow_blur, source.style.shadow_y,
+                                          source.style.shadow_color, false, source.style.shadow_x,
+                                          source.style.shadow_spread, source.style.shadow_style,
+                                          source.style.shadow_gradient});
+    }
+    if (source.style.background.a || source.style.background_gradient ||
+        source.kind == Kind::Visual) {
         if (radius > 0) {
-            visuals.emplace_back(RoundedRectVisual{radius, source.style.background});
+            visuals.emplace_back(RoundedRectVisual{radius, source.style.background,
+                                                   source.style.background_gradient});
         } else {
-            visuals.emplace_back(RectVisual{source.style.background});
+            visuals.emplace_back(
+                RectVisual{source.style.background, source.style.background_gradient});
         }
     }
     if (!IsFloatingKind(source.kind) && !IsInteractionOwner(source.kind) &&
         source.interaction.hovered && snapshot.controls.hover.a) {
-        visuals.emplace_back(RoundedRectVisual{radius, snapshot.controls.hover});
+        visuals.emplace_back(RoundedRectVisual{radius, snapshot.controls.hover, std::nullopt});
     }
     if (source.style.inner_shadow_color.a && source.style.inner_shadow_blur > 0) {
         visuals.emplace_back(ShadowVisual{radius, source.style.inner_shadow_blur,
                                           source.style.inner_shadow_y,
                                           source.style.inner_shadow_color, true});
     }
-    if (source.style.border_width > 0 && source.style.border_color.a) {
-        visuals.emplace_back(
-            BorderVisual{radius, source.style.border_width, source.style.border_color});
+    if (source.style.border_width > 0 &&
+        (source.style.border_color.a || source.style.border_gradient)) {
+        visuals.emplace_back(BorderVisual{radius, source.style.border_width,
+                                          source.style.border_color, source.style.border_gradient});
     }
     if (!IsFloatingKind(source.kind) && !IsInteractionOwner(source.kind) &&
         source.interaction.focusVisible && snapshot.controls.focus_width > 0 &&
         snapshot.controls.focus.a) {
-        visuals.emplace_back(
-            BorderVisual{radius, snapshot.controls.focus_width, snapshot.controls.focus});
+        visuals.emplace_back(BorderVisual{radius, snapshot.controls.focus_width,
+                                          snapshot.controls.focus, std::nullopt});
     }
 
     const bool editor = source.kind == Kind::TextField || source.kind == Kind::TextArea;
@@ -163,24 +176,10 @@ RenderNode BuildRenderNode(const SceneSnapshot &snapshot, const SnapshotNode &so
         visuals.emplace_back(ImageVisual{source.image, source.style.image_fit});
     }
     if ((source.kind == Kind::Icon || source.kind == Kind::IconButton) && !source.icon.empty()) {
-        constexpr std::string_view names[] = {
-            "grid",           "music",       "settings",     "folder",    "terminal",
-            "play",           "pause",       "previous",     "next",      "volume",
-            "wifi",           "battery",     "search",       "sun",       "moon",
-            "power",          "check",       "chevron",      "refresh",   "cpu",
-            "memory",         "heart",       "layers",       "rectangle", "drop",
-            "wifi-off",       "error",       "fullscreen",   "restore",   "split-horizontal",
-            "split-vertical", "document",    "document-add", "save",      "close",
-            "arrow-left",     "arrow-right", "trash",        "info",      "monitor",
-            "brush",          "activity",    "clock",        "repeat",    "heart-outline",
-            "sparkle",        "camera",      "sliders",      "swap",      "layout-bsp",
-            "layout-columns"};
-        const auto it = std::find(std::begin(names), std::end(names), source.icon);
-        if (it != std::end(names)) {
-            visuals.emplace_back(
-                IconVisual{static_cast<contracts::VectorIcon>(it - std::begin(names)),
-                           source.style.foreground, source.style.padding});
-        }
+        contracts::IconPalette palette = snapshot.icon_palette;
+        palette.foreground = source.style.foreground;
+        visuals.emplace_back(
+            IconVisual{source.icon, snapshot.icon_theme, palette, source.style.padding});
     }
     if (source.kind == Kind::Progress) {
         visuals.emplace_back(ProgressVisual{source.value, radius, source.style.foreground});

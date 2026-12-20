@@ -45,7 +45,7 @@ constexpr std::array<std::pair<ir::ControlKind, runtime::Kind>, 28> kControlKind
     {ir::ControlKind::VideoSurface, runtime::Kind::Box},
 }};
 
-constexpr std::array<std::pair<ir::PropId, runtime::DslProperty>, 59> kPropMap = {{
+constexpr std::array<std::pair<ir::PropId, runtime::DslProperty>, 62> kPropMap = {{
     {ir::PropId::Width, runtime::DslProperty::Width},
     {ir::PropId::Height, runtime::DslProperty::Height},
     {ir::PropId::Flex, runtime::DslProperty::Flex},
@@ -65,7 +65,10 @@ constexpr std::array<std::pair<ir::PropId, runtime::DslProperty>, 59> kPropMap =
     {ir::PropId::BorderWidth, runtime::DslProperty::BorderWidth},
     {ir::PropId::BorderColor, runtime::DslProperty::BorderColor},
     {ir::PropId::ShadowBlur, runtime::DslProperty::ShadowBlur},
+    {ir::PropId::ShadowX, runtime::DslProperty::ShadowX},
     {ir::PropId::ShadowY, runtime::DslProperty::ShadowY},
+    {ir::PropId::ShadowSpread, runtime::DslProperty::ShadowSpread},
+    {ir::PropId::ShadowStyle, runtime::DslProperty::ShadowStyle},
     {ir::PropId::ShadowColor, runtime::DslProperty::ShadowColor},
     {ir::PropId::InnerShadowBlur, runtime::DslProperty::InnerShadowBlur},
     {ir::PropId::InnerShadowY, runtime::DslProperty::InnerShadowY},
@@ -173,7 +176,7 @@ static contracts::Color UnpackColor(std::uint32_t rgba) noexcept
 
 static std::string NormalizePropString(runtime::DslProperty prop, std::string value)
 {
-    if (prop == runtime::DslProperty::Icon) {
+    if (prop == runtime::DslProperty::Icon && !value.starts_with("asset:")) {
         for (char &ch : value) {
             if (ch == '_') {
                 ch = '-';
@@ -183,6 +186,19 @@ static std::string NormalizePropString(runtime::DslProperty prop, std::string va
     return value;
 }
 
+static void ErasePropEntries(runtime::Blueprint &bp, runtime::DslProperty prop)
+{
+    for (auto it = bp.properties.begin(); it != bp.properties.end();) {
+        it = it->id == prop ? bp.properties.erase(it) : std::next(it);
+    }
+    for (auto it = bp.theme_refs.begin(); it != bp.theme_refs.end();) {
+        it = it->target == prop ? bp.theme_refs.erase(it) : std::next(it);
+    }
+    for (auto it = bp.gradient_specs.begin(); it != bp.gradient_specs.end();) {
+        it = it->target == prop ? bp.gradient_specs.erase(it) : std::next(it);
+    }
+}
+
 static void SetBlueprintProp(runtime::Blueprint &bp, runtime::DslProperty prop,
                              runtime::PropertyValue value)
 {
@@ -190,43 +206,22 @@ static void SetBlueprintProp(runtime::Blueprint &bp, runtime::DslProperty prop,
         *str = NormalizePropString(prop, std::move(*str));
     }
 
-    for (auto it = bp.theme_refs.begin(); it != bp.theme_refs.end();) {
-        if (it->target == prop) {
-            it = bp.theme_refs.erase(it);
-        } else {
-            ++it;
-        }
-    }
-
-    for (auto &existing : bp.properties) {
-        if (existing.id == prop) {
-            existing.value = std::move(value);
-            return;
-        }
-    }
-
+    ErasePropEntries(bp, prop);
     bp.properties.push_back({prop, std::move(value)});
 }
 
 static void SetBlueprintThemeRef(runtime::Blueprint &bp, runtime::DslProperty prop,
                                  std::string token)
 {
-    for (auto it = bp.properties.begin(); it != bp.properties.end();) {
-        if (it->id == prop) {
-            it = bp.properties.erase(it);
-        } else {
-            ++it;
-        }
-    }
-
-    for (auto &existing : bp.theme_refs) {
-        if (existing.target == prop) {
-            existing.name = std::move(token);
-            return;
-        }
-    }
-
+    ErasePropEntries(bp, prop);
     bp.theme_refs.push_back({std::move(token), prop});
+}
+
+static void SetBlueprintGradientSpec(runtime::Blueprint &bp, runtime::DslProperty prop,
+                                     std::string spec)
+{
+    ErasePropEntries(bp, prop);
+    bp.gradient_specs.push_back({std::move(spec), prop});
 }
 
 class RuntimeValuePropApplier {
@@ -253,6 +248,12 @@ public:
 
     void operator()(const std::string &s) const
     {
+        constexpr std::string_view kGradientPrefix = PRISM_LUMEN_GRADIENT_PREFIX;
+        if (s.starts_with(kGradientPrefix)) {
+            SetBlueprintGradientSpec(bp_, prop_, s.substr(kGradientPrefix.size()));
+            return;
+        }
+
         constexpr std::string_view kThemePrefix = PRISM_LUMEN_THEME_TOKEN_PREFIX;
         if (s.starts_with(kThemePrefix)) {
             SetBlueprintThemeRef(bp_, prop_, s.substr(kThemePrefix.size()));
@@ -264,15 +265,9 @@ public:
 
     void operator()(std::uint32_t value) const
     {
-        if (prop_ == runtime::DslProperty::Icon) {
-            if (const auto icon = ResolveBuiltinIconName(value)) {
-                SetBlueprintProp(bp_, prop_, std::string(*icon));
-            }
-            return;
-        }
-
-        if (const auto *desc = DescribeProp(ir_prop_);
-            desc && desc->enum_domain != EnumDomain::None) {
+        if (const auto *desc = DescribeProp(ir_prop_); desc &&
+                                                       desc->enum_domain != EnumDomain::None &&
+                                                       desc->enum_domain != EnumDomain::Icon) {
             if (const auto name = ResolveEnumName(desc->enum_domain, value)) {
                 SetBlueprintProp(bp_, prop_, std::string(*name));
             }
@@ -484,13 +479,12 @@ private:
             SetBlueprintProp(bp, *mapped, std::move(str));
         } else if (val.kind == ir::ValueKind::Color) {
             SetBlueprintProp(bp, *mapped, UnpackColor(val.u32_a));
-        } else if (val.kind == ir::ValueKind::IconId) {
-            if (const auto icon = ResolveBuiltinIconName(val.u32_a)) {
-                SetBlueprintProp(bp, *mapped, std::string(*icon));
-            }
+        } else if (val.kind == ir::ValueKind::Gradient) {
+            SetBlueprintGradientSpec(bp, *mapped, std::string(ir_.String({val.u32_a, val.u32_b})));
         } else if (val.kind == ir::ValueKind::Enum) {
             if (const auto *desc = DescribeProp(assign.prop);
-                desc && desc->enum_domain != EnumDomain::None) {
+                desc && desc->enum_domain != EnumDomain::None &&
+                desc->enum_domain != EnumDomain::Icon) {
                 if (const auto name = ResolveEnumName(desc->enum_domain, val.u32_a)) {
                     SetBlueprintProp(bp, *mapped, std::string(*name));
                 }
@@ -500,7 +494,11 @@ private:
             const auto uri = asset.logical_path.length > 0
                                  ? ir_.String(asset.logical_path)
                                  : ir_.String(asset.resolved_relative_path);
-            SetBlueprintProp(bp, *mapped, std::string(uri));
+            if (*mapped == runtime::DslProperty::Icon) {
+                SetBlueprintProp(bp, *mapped, "asset:" + std::string(uri));
+            } else {
+                SetBlueprintProp(bp, *mapped, std::string(uri));
+            }
         } else if (val.kind == ir::ValueKind::ActionCall) {
             std::string encoded =
                 std::string(PRISM_LUMEN_ACTION_CALL_PREFIX) + std::to_string(val.u32_a);

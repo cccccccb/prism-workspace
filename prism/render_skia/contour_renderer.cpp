@@ -22,7 +22,8 @@ SkPath ToSkContour(const contracts::Contour &contour)
 
 SkPaint ContourStrokePaint(const contracts::StrokeContour &stroke)
 {
-    auto paint = ColorPaint(stroke.color);
+    const auto bounds = ToSkRect(contracts::ContourBounds(stroke.contour));
+    auto paint = FillPaint(stroke.color, stroke.gradient, bounds);
     paint.setStyle(SkPaint::kStroke_Style);
     paint.setStrokeWidth(2 * stroke.width);
     paint.setStrokeJoin(SkPaint::kRound_Join);
@@ -31,16 +32,26 @@ SkPaint ContourStrokePaint(const contracts::StrokeContour &stroke)
 
 SkPaint ContourShadowPaint(const contracts::ContourShadow &shadow)
 {
-    auto paint = ColorPaint(shadow.color);
+    auto bounds = ToSkRect(contracts::ContourBounds(shadow.contour));
+    bounds.offset(static_cast<SkScalar>(shadow.offset_x), static_cast<SkScalar>(shadow.offset_y));
+    if (shadow.spread != 0.0) {
+        bounds.outset(static_cast<SkScalar>(shadow.spread), static_cast<SkScalar>(shadow.spread));
+        bounds = bounds.makeSorted();
+    }
+    auto paint = FillPaint(shadow.color, shadow.gradient, bounds);
     if (shadow.blur > 0) {
-        paint.setMaskFilter(SkMaskFilter::MakeBlur(kNormal_SkBlurStyle, shadow.blur));
+        const SkBlurStyle style = (!shadow.inset && shadow.style == contracts::ShadowStyle::Outer)
+                                      ? kOuter_SkBlurStyle
+                                      : kNormal_SkBlurStyle;
+        paint.setMaskFilter(SkMaskFilter::MakeBlur(style, static_cast<SkScalar>(shadow.blur)));
     }
     return paint;
 }
 
 void ReplayContour(SkCanvas *canvas, const contracts::FillContour &fill)
 {
-    canvas->drawPath(ToSkContour(fill.contour), ColorPaint(fill.color));
+    const auto bounds = ToSkRect(contracts::ContourBounds(fill.contour));
+    canvas->drawPath(ToSkContour(fill.contour), FillPaint(fill.color, fill.gradient, bounds));
 }
 
 void ReplayContour(SkCanvas *canvas, const contracts::StrokeContour &stroke)
@@ -60,8 +71,16 @@ void ReplayContour(SkCanvas *canvas, const contracts::ContourShadow &shadow)
     auto path = ToSkContour(shadow.contour);
     const auto paint = ContourShadowPaint(shadow);
     if (!shadow.inset) {
-        path.offset(0, shadow.offset_y);
-        canvas->drawPath(path, paint);
+        path.offset(static_cast<SkScalar>(shadow.offset_x), static_cast<SkScalar>(shadow.offset_y));
+        if (shadow.spread > 0.0) {
+            SkPaint spread_paint = paint;
+            spread_paint.setStyle(SkPaint::kStrokeAndFill_Style);
+            spread_paint.setStrokeWidth(static_cast<SkScalar>(2.0 * shadow.spread));
+            spread_paint.setStrokeJoin(SkPaint::kRound_Join);
+            canvas->drawPath(path, spread_paint);
+        } else {
+            canvas->drawPath(path, paint);
+        }
         return;
     }
 

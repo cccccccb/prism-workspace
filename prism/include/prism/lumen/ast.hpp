@@ -43,6 +43,7 @@ enum class TokenKind : std::uint8_t {
     Minus,
     Star,
     Slash,
+    Percent,
     Question,
     Colon,
     Comma,
@@ -157,6 +158,11 @@ struct AssetExpr {
     std::string path;
 };
 
+struct GradientExpr {
+    std::string spec;
+    bool uses_theme_token{false};
+};
+
 struct IdentExpr {
     std::string name;
 };
@@ -205,7 +211,7 @@ struct ListLiteralExpr {
 
 struct Expr {
     std::variant<LiteralExpr, ThemeTokenExpr, BuiltinRootExpr, EnumLiteralExpr, AssetExpr,
-                 IdentExpr, MemberExpr, CallExpr, UnaryExpr, BinaryExpr, TernaryExpr,
+                 GradientExpr, IdentExpr, MemberExpr, CallExpr, UnaryExpr, BinaryExpr, TernaryExpr,
                  StringInterpExpr, LocalMutationExpr, ListLiteralExpr>
         data;
     compiler::SourceSpan span{};

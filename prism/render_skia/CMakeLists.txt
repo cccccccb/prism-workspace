@@ -15,11 +15,12 @@ foreach(SKIA_SUPPORT_LIBRARY IN ITEMS libskcms.a libwuffs.a)
 endforeach()
 pkg_check_modules(PRISM_FONTCONFIG REQUIRED IMPORTED_TARGET fontconfig)
 pkg_check_modules(PRISM_SKIA_PNG REQUIRED IMPORTED_TARGET libpng)
-add_library(prism_skia_raster STATIC raster_renderer.cpp resource_table.cpp
+add_library(prism_skia_raster STATIC raster_renderer.cpp resource_table.cpp icon_theme_loader.cpp
     render_geometry.cpp display_list_damage.cpp opacity_layers.cpp contour_renderer.cpp paint_replay.cpp paint_replay_plan.cpp prepared_paint.cpp)
 target_include_directories(prism_skia_raster PRIVATE "${PRISM_SKIA_ROOT}")
 target_include_directories(prism_skia_raster PUBLIC "${CMAKE_CURRENT_LIST_DIR}/../include")
 target_link_libraries(prism_skia_raster PUBLIC prism_client_scene prism_display_list_contract
+    prism_png_codec nlohmann_json::nlohmann_json
     "${PRISM_SKIA_LIBRARY}"
     "${PRISM_SKIA_ROOT}/out/${PRISM_SKIA_VARIANT}/libskcms.a"
     "${PRISM_SKIA_ROOT}/out/${PRISM_SKIA_VARIANT}/libwuffs.a"

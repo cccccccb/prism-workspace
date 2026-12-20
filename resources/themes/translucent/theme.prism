@@ -1,7 +1,7 @@
 import Prism.Theme as D;
 
 export document Default {
-    D.Theme("translucent", name: "Prism Translucent", motion: "prism") {
+    D.Theme("translucent", name: "Prism Translucent", motion: "prism", iconTheme: "prism-default") {
         D.Number("topbar_height", value: 30)
         D.Number("shell_top_height", value: 52)
         D.Number("topbar_inset", value: 14)
@@ -102,11 +102,31 @@ export document Default {
         D.Number("topbar_handle_gap", value: 6)
         D.Number("topbar_aurora_zone_height", value: 6)
         D.Number("topbar_aurora_glow_blur", value: 10)
+        D.Number("topbar_aurora_glow_spread", value: 1)
+        D.Number("topbar_aurora_active_glow_blur", value: 14)
+        D.Number("topbar_aurora_active_glow_spread", value: 2)
+        D.Number("panel_ambient_shadow_blur", value: 28)
+        D.Number("panel_ambient_shadow_y", value: 10)
+        D.Color("ambientShadow", value: #02060E52)
         D.Color("surfaceRaised", value: #172231FF)
+        D.Color("surfaceWell", value: #101A27FF)
+        D.Color("surfaceWellBorder", value: #FFFFFF18)
+        D.Color("surfaceItem", value: #1C2A3BFF)
+        D.Color("surfaceItemHover", value: #25364CFF)
+        D.Color("surfaceItemActive", value: #233C5EFF)
+        D.Color("surfaceItemTarget", value: #2B4262FF)
+        D.Color("surfaceBadge", value: #162232FF)
+        D.Color("surfaceBadgeBorder", value: #FFFFFF44)
+        D.Color("hairlineDivider", value: #FFFFFF1C)
+        D.Color("subtleBorder", value: #FFFFFF24)
+        D.Color("hoverSubtle", value: #FFFFFF14)
+        D.Color("pressedSubtle", value: #FFFFFF22)
+        D.Color("auroraSheen", value: #FFFFFF48)
         D.Color("auroraCyan", value: #7DE2FCFF)
         D.Color("auroraBlue", value: #83B9FFFF)
         D.Color("auroraPearl", value: #F4F8FFFF)
         D.Color("auroraViolet", value: #B49BFFFF)
+        D.Gradient("auroraSpectrum", value: "linear(90deg, @auroraCyan 0%, @auroraBlue 34%, @auroraPearl 56%, @auroraViolet 100%)")
         // Interface-system control recipes; opt-in, independent of application accents.
         D.Number("space_xs", value: 4)
         D.Number("space_sm", value: 8)
@@ -149,7 +169,21 @@ export document Default {
             D.Color("controlError", value: #AF3434FF)
             D.Color("controlField", value: #FFFFFFFF)
 
+            D.Color("ambientShadow", value: #182A3B22)
             D.Color("surfaceRaised", value: #F8FAFCFF)
+            D.Color("surfaceWell", value: #E3EBF3FF)
+            D.Color("surfaceWellBorder", value: #1F354C20)
+            D.Color("surfaceItem", value: #EEF3F8FF)
+            D.Color("surfaceItemHover", value: #E2EAF3FF)
+            D.Color("surfaceItemActive", value: #D5E5FAFF)
+            D.Color("surfaceItemTarget", value: #CFE8FAFF)
+            D.Color("surfaceBadge", value: #F8FAFCFF)
+            D.Color("surfaceBadgeBorder", value: #2239503D)
+            D.Color("hairlineDivider", value: #1E344B20)
+            D.Color("subtleBorder", value: #1E344B26)
+            D.Color("hoverSubtle", value: #1B314912)
+            D.Color("pressedSubtle", value: #1B314920)
+            D.Color("auroraSheen", value: #FFFFFF66)
             D.Color("panelTint", value: #C5CFDBC0)
             D.Color("windowTint", value: #CED7E2DB)
             D.Color("cardTint", value: #E8EFF56C)
@@ -188,6 +222,8 @@ export document Default {
         D.Material("panel", tint: "@panelTint", radius: "@panel_radius", blur: "@blur_radius",
                  borderWidth: "@panel_border_width", border: "@border",
                  shadowBlur: "@panel_shadow_blur", shadowY: "@panel_shadow_y", shadow: "@shadow",
+                 shadowStyle: "outer", ambientShadowBlur: "@panel_ambient_shadow_blur",
+                 ambientShadowY: "@panel_ambient_shadow_y", ambientShadow: "@ambientShadow",
                  innerShadowBlur: "@panel_inner_shadow_blur", innerShadowY: "@inner_shadow_y",
                  innerShadow: "@innerShadow", inputShape: "bounds")
         D.Material("card", tint: "@cardTint", radius: "@card_radius", blur: 0,

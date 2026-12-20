@@ -72,6 +72,7 @@ private:
     ExprPtr ParseParenPrimary();
     ExprPtr ParseListPrimary();
     ExprPtr ParseIdentPrimary();
+    ExprPtr ParseGradientPrimary(const Token &fn_tok);
     ExprPtr ParseBoolPrimary();
     ExprPtr ParseAssetPrimary();
     ExprPtr ParseBuiltinRootPrimary();

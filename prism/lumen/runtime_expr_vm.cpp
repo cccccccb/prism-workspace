@@ -129,6 +129,12 @@ private:
              std::string(ctx_.ir.String({op.arg_a, op.arg_b})));
     }
 
+    void OpPushGradient(const ir::ExprOp &op)
+    {
+        Push(std::string(PRISM_LUMEN_GRADIENT_PREFIX) +
+             std::string(ctx_.ir.String({op.arg_a, op.arg_b})));
+    }
+
     void OpLoadSlot(const ir::ExprOp &op)
     {
         Push(ctx_.state.Scalar(op.arg_a));
@@ -271,7 +277,7 @@ private:
             &ExprVm::OpPushNumber, &ExprVm::OpPushBool,
             &ExprVm::OpPushString, &ExprVm::OpPushU32,
             &ExprVm::OpPushU32,    &ExprVm::OpPushThemeToken,
-            &ExprVm::OpPushU32,    &ExprVm::OpPushU32,
+            &ExprVm::OpPushU32,    &ExprVm::OpPushGradient,
             &ExprVm::OpLoadSlot,   &ExprVm::OpLoadItemField,
             &ExprVm::OpNot,        &ExprVm::OpNeg,
             &ExprVm::OpAnd,        &ExprVm::OpOr,

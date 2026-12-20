@@ -78,7 +78,10 @@ enum class DslProperty {
     TooltipFor,
     TooltipDelayMs,
     HoverAction,
-    Last = HoverAction
+    ShadowX,
+    ShadowSpread,
+    ShadowStyle,
+    Last = ShadowStyle
 };
 using PropertyValue =
     std::variant<double, bool, std::string, contracts::Color, contracts::ResourceId>;
@@ -100,5 +103,12 @@ struct ThemeRef {
     DslProperty target;
 
     bool operator==(const ThemeRef &) const = default;
+};
+
+struct GradientSpecRef {
+    std::string spec;
+    DslProperty target;
+
+    bool operator==(const GradientSpecRef &) const = default;
 };
 } // namespace prism::runtime

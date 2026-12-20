@@ -1,6 +1,8 @@
 #include "catalog_p.hpp"
 
 #include <array>
+#include <cctype>
+#include <string>
 
 namespace prism::lumen {
 
@@ -46,7 +48,7 @@ constexpr std::array<ControlDescriptor, 29> kControls = {{
     {"Slot", ControlKind::Slot, PropId::SlotTarget, A11yRole::None, false, false, 0},
 }};
 
-constexpr std::array<PropDescriptor, 71> kProps = {{
+constexpr std::array<PropDescriptor, 74> kProps = {{
     {"width", PropId::Width, ValueType::Number, EnumDomain::None, ImpactFlags::FullLayout, false},
     {"height", PropId::Height, ValueType::Number, EnumDomain::None, ImpactFlags::FullLayout, false},
     {"flex", PropId::Flex, ValueType::Number, EnumDomain::None, ImpactFlags::FullLayout, false},
@@ -83,8 +85,14 @@ constexpr std::array<PropDescriptor, 71> kProps = {{
      true},
     {"shadowBlur", PropId::ShadowBlur, ValueType::Number, EnumDomain::None, ImpactFlags::PaintOnly,
      false},
+    {"shadowX", PropId::ShadowX, ValueType::Number, EnumDomain::None, ImpactFlags::PaintOnly,
+     false},
     {"shadowY", PropId::ShadowY, ValueType::Number, EnumDomain::None, ImpactFlags::PaintOnly,
      false},
+    {"shadowSpread", PropId::ShadowSpread, ValueType::Number, EnumDomain::None,
+     ImpactFlags::PaintOnly, false},
+    {"shadowStyle", PropId::ShadowStyle, ValueType::Enum, EnumDomain::ShadowStyle,
+     ImpactFlags::PaintOnly, false},
     {"shadowColor", PropId::ShadowColor, ValueType::Color, EnumDomain::None, ImpactFlags::PaintOnly,
      false},
     {"innerShadowBlur", PropId::InnerShadowBlur, ValueType::Number, EnumDomain::None,
@@ -179,7 +187,7 @@ struct EnumEntry {
     std::uint32_t value;
 };
 
-constexpr std::array<EnumEntry, 42> kEnumEntries = {{
+constexpr std::array<EnumEntry, 44> kEnumEntries = {{
     {EnumDomain::Align, "start", 0},
     {EnumDomain::Align, "center", 1},
     {EnumDomain::Align, "end", 2},
@@ -208,6 +216,8 @@ constexpr std::array<EnumEntry, 42> kEnumEntries = {{
     {EnumDomain::SliderPart, "track", 1},
     {EnumDomain::SliderPart, "fill", 2},
     {EnumDomain::SliderPart, "thumb", 3},
+    {EnumDomain::ShadowStyle, "normal", 0},
+    {EnumDomain::ShadowStyle, "outer", 1},
     {EnumDomain::A11yRole, "window", static_cast<std::uint32_t>(A11yRole::Window)},
     {EnumDomain::A11yRole, "toolbar", static_cast<std::uint32_t>(A11yRole::Toolbar)},
     {EnumDomain::A11yRole, "button", static_cast<std::uint32_t>(A11yRole::Button)},
@@ -255,57 +265,6 @@ constexpr std::array<PropShorthandEntry, 1> kPropShorthands = {{
     {"scale", {PropId::ScaleX, PropId::ScaleY}},
 }};
 
-constexpr std::array<std::string_view, 48> kBuiltinIcons = {{
-    "document",
-    "document_add",
-    "folder",
-    "save",
-    "layers",
-    "close",
-    "check",
-    "arrow_left",
-    "arrow_right",
-    "grid",
-    "music",
-    "settings",
-    "play",
-    "pause",
-    "previous",
-    "next",
-    "repeat",
-    "heart",
-    "heart_outline",
-    "volume",
-    "volume_mute",
-    "cpu",
-    "memory",
-    "monitor",
-    "brush",
-    "activity",
-    "clock",
-    "sun",
-    "moon",
-    "wifi",
-    "wifi_off",
-    "power",
-    "battery",
-    "search",
-    "plus",
-    "minus",
-    "error",
-    "refresh",
-    "fullscreen",
-    "restore",
-    "split_horizontal",
-    "split_vertical",
-    "sparkle",
-    "camera",
-    "sliders",
-    "swap",
-    "layout_bsp",
-    "layout_columns",
-}};
-
 constexpr std::array<std::pair<std::string_view, ValueType>, 7> kBuiltinTypes = {{
     {"string", ValueType::String},
     {"number", ValueType::Number},
@@ -315,22 +274,6 @@ constexpr std::array<std::pair<std::string_view, ValueType>, 7> kBuiltinTypes = 
     {"asset", ValueType::Asset},
     {"ActionRef", ValueType::ActionRef},
 }};
-
-static bool IconNameMatches(std::string_view builtin, std::string_view query) noexcept
-{
-    if (builtin.size() != query.size()) {
-        return false;
-    }
-
-    for (std::size_t i = 0; i < builtin.size(); ++i) {
-        const char a = builtin[i];
-        const char b = query[i] == '-' ? '_' : query[i];
-        if (a != b) {
-            return false;
-        }
-    }
-    return true;
-}
 
 } // namespace
 
@@ -406,10 +349,6 @@ std::optional<FocusRingProp> FindFocusRingProp(std::string_view name) noexcept
 
 std::optional<std::uint32_t> ResolveEnumValue(EnumDomain domain, std::string_view name) noexcept
 {
-    if (domain == EnumDomain::Icon) {
-        return FindBuiltinIcon(name);
-    }
-
     for (const auto &entry : kEnumEntries) {
         if (entry.domain == domain && entry.name == name) {
             return entry.value;
@@ -420,10 +359,6 @@ std::optional<std::uint32_t> ResolveEnumValue(EnumDomain domain, std::string_vie
 
 std::optional<std::string_view> ResolveEnumName(EnumDomain domain, std::uint32_t value) noexcept
 {
-    if (domain == EnumDomain::Icon) {
-        return ResolveBuiltinIconName(value);
-    }
-
     for (const auto &entry : kEnumEntries) {
         if (entry.domain == domain && entry.value == value) {
             return entry.name;
@@ -432,23 +367,25 @@ std::optional<std::string_view> ResolveEnumName(EnumDomain domain, std::uint32_t
     return std::nullopt;
 }
 
-std::optional<std::uint32_t> FindBuiltinIcon(std::string_view name) noexcept
+std::optional<std::string> NormalizeIconName(std::string_view name)
 {
-    for (std::size_t i = 0; i < kBuiltinIcons.size(); ++i) {
-        if (IconNameMatches(kBuiltinIcons[i], name)) {
-            return static_cast<std::uint32_t>(i);
-        }
-    }
-    return std::nullopt;
-}
-
-std::optional<std::string_view> ResolveBuiltinIconName(std::uint32_t icon_id) noexcept
-{
-    if (icon_id >= kBuiltinIcons.size()) {
+    if (name.empty() || name.size() > 256) {
         return std::nullopt;
     }
 
-    return kBuiltinIcons[icon_id];
+    std::string out;
+    out.reserve(name.size());
+    for (const char ch : name) {
+        const auto uch = static_cast<unsigned char>(ch);
+        if (ch == '_') {
+            out.push_back('-');
+        } else if (std::isalnum(uch) != 0 || ch == '-' || ch == '.' || ch == '/' || ch == ':') {
+            out.push_back(ch);
+        } else {
+            return std::nullopt;
+        }
+    }
+    return out;
 }
 
 std::optional<ir::ValueType> FindBuiltinType(std::string_view name) noexcept
@@ -467,7 +404,8 @@ std::optional<ir::ValueType> InferThemeTokenType(std::string_view name) noexcept
         name.ends_with("_width") || name.ends_with("_height") || name.ends_with("_size") ||
         name.ends_with("_radius") || name.ends_with("_padding") || name.ends_with("_padding_x") ||
         name.ends_with("_padding_y") || name.ends_with("_inset") || name.ends_with("_gap") ||
-        name.ends_with("_spacing") || name.ends_with("_blur") || name.ends_with("_y")) {
+        name.ends_with("_spacing") || name.ends_with("_blur") || name.ends_with("_spread") ||
+        name.ends_with("_y")) {
         return ValueType::Number;
     }
 

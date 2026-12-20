@@ -1,3 +1,4 @@
+#include "prism/contracts/gradient.hpp"
 #include "theme_domain_p.hpp"
 #include <algorithm>
 #include <utility>
@@ -8,14 +9,38 @@ const BoundDomainField &ThemeField(const BoundDomain &node, DomainFieldRole role
     return node.fields.at(role);
 }
 
+const BoundDomainField *FindThemeField(const BoundDomain &node, DomainFieldRole role)
+{
+    const auto it = node.fields.find(role);
+    return it == node.fields.end() ? nullptr : &it->second;
+}
+
 std::string ThemeText(const BoundDomain &node, DomainFieldRole role)
 {
     return std::get<std::string>(std::get<PropertyValue>(ThemeField(node, role).value));
 }
 
+std::optional<std::string> OptionalThemeText(const BoundDomain &node, DomainFieldRole role)
+{
+    const auto *field = FindThemeField(node, role);
+    if (!field) {
+        return std::nullopt;
+    }
+    return std::get<std::string>(std::get<PropertyValue>(field->value));
+}
+
 unsigned ThemeCode(const BoundDomain &node, DomainFieldRole role)
 {
     return ThemeField(node, role).code.value();
+}
+
+std::optional<unsigned> OptionalThemeCode(const BoundDomain &node, DomainFieldRole role)
+{
+    const auto *field = FindThemeField(node, role);
+    if (!field || !field->code) {
+        return std::nullopt;
+    }
+    return *field->code;
 }
 
 bool ThemeIdentifier(std::string_view text)
@@ -78,6 +103,10 @@ PropertyValue ThemeTokenResolver::Resolve(std::string_view name, SourceSpan span
     if (token == tokens_.end()) {
         ThemeError(origin_, span, "Unknown theme token: " + std::string(name));
     }
+    if (token->second->strategy == DomainStrategy::ThemeGradient) {
+        ThemeError(origin_, span,
+                   "Gradient token cannot be used where scalar is required: " + std::string(name));
+    }
     if (const auto cached = values_.find(token->first); cached != values_.end()) {
         return cached->second;
     }
@@ -99,19 +128,71 @@ double ThemeTokenResolver::Number(const BoundDomain &node, DomainFieldRole role)
     return std::get<double>(Value(ThemeField(node, role), StoredValueType::Number));
 }
 
+double ThemeTokenResolver::OptionalNumber(const BoundDomain &node, DomainFieldRole role,
+                                          double fallback)
+{
+    const auto *field = FindThemeField(node, role);
+    if (!field) {
+        return fallback;
+    }
+    return std::get<double>(Value(*field, StoredValueType::Number));
+}
+
 contracts::Color ThemeTokenResolver::Color(const BoundDomain &node, DomainFieldRole role)
 {
     return std::get<contracts::Color>(Value(ThemeField(node, role), StoredValueType::Color));
 }
 
+contracts::Color ThemeTokenResolver::OptionalColor(const BoundDomain &node, DomainFieldRole role,
+                                                   contracts::Color fallback)
+{
+    const auto *field = FindThemeField(node, role);
+    if (!field) {
+        return fallback;
+    }
+    return std::get<contracts::Color>(Value(*field, StoredValueType::Color));
+}
+
+contracts::Gradient ThemeTokenResolver::ResolveGradient(const BoundDomain &node)
+{
+    const auto spec = ThemeText(node, DomainFieldRole::Value);
+    const auto parsed = contracts::ParseGradientSpec(
+        spec,
+        [this, span = node.span](std::string_view token_name) -> std::optional<contracts::Color> {
+            const auto it = tokens_.find(std::string(token_name));
+            if (it == tokens_.end() || it->second->strategy != DomainStrategy::ThemeColor) {
+                return std::nullopt;
+            }
+            const auto resolved = Resolve(token_name, span);
+            if (const auto *color = std::get_if<contracts::Color>(&resolved)) {
+                return *color;
+            }
+            return std::nullopt;
+        });
+    if (!parsed) {
+        ThemeError(origin_, node.span,
+                   "Invalid theme gradient '" + ThemeText(node, DomainFieldRole::Name) +
+                       "': " + spec);
+    }
+    return *parsed;
+}
+
 void ThemeTokenResolver::Append(contracts::ThemeSnapshot &out)
 {
     for (const auto &[name, token] : tokens_) {
+        if (token->strategy == DomainStrategy::ThemeGradient) {
+            continue;
+        }
         const auto value = Resolve(name, token->span);
         if (token->strategy == DomainStrategy::ThemeNumber) {
             out.numbers.push_back({name, std::get<double>(value)});
         } else {
             out.colors.push_back({name, std::get<contracts::Color>(value)});
+        }
+    }
+    for (const auto &[name, token] : tokens_) {
+        if (token->strategy == DomainStrategy::ThemeGradient) {
+            out.gradients.push_back({name, ResolveGradient(*token)});
         }
     }
 }

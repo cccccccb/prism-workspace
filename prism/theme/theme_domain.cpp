@@ -24,7 +24,8 @@ using Strategy = DomainStrategy;
 
 bool Token(const BoundDomain &node)
 {
-    return node.strategy == Strategy::ThemeNumber || node.strategy == Strategy::ThemeColor;
+    return node.strategy == Strategy::ThemeNumber || node.strategy == Strategy::ThemeColor ||
+           node.strategy == Strategy::ThemeGradient;
 }
 
 ThemeTokens BaseTokens(const BoundDomain &root, const SourceOrigin &origin)
@@ -39,7 +40,7 @@ ThemeTokens BaseTokens(const BoundDomain &root, const SourceOrigin &origin)
             ThemeError(origin, node.span, "Invalid or duplicate theme token: " + name);
         }
     }
-    if (tokens.size() > 256) {
+    if (tokens.size() > 384) {
         ThemeError(origin, root.span, "Theme token budget exceeded");
     }
     return tokens;

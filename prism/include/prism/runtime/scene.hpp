@@ -68,6 +68,7 @@ struct Style {
     double spacing{0};
     double radius{0};
     contracts::Color background{0, 0, 0, 0};
+    std::optional<contracts::Gradient> background_gradient;
     contracts::Color foreground{255, 255, 255, 255};
     double font_size{16};
     double line_height{0}; // 0 keeps the component default; positive values set a minimum.
@@ -81,8 +82,13 @@ struct Style {
     double padding_x{-1}, padding_y{-1};
     double border_width{0};
     contracts::Color border_color{255, 255, 255, 0};
-    double shadow_blur{0}, shadow_y{0};
+    std::optional<contracts::Gradient> border_gradient;
+    double shadow_blur{0}, shadow_x{0}, shadow_y{0}, shadow_spread{0};
+    contracts::ShadowStyle shadow_style{contracts::ShadowStyle::Normal};
     contracts::Color shadow_color{0, 0, 0, 0};
+    std::optional<contracts::Gradient> shadow_gradient;
+    double ambient_shadow_blur{0}, ambient_shadow_y{0}, ambient_shadow_spread{0};
+    contracts::Color ambient_shadow_color{0, 0, 0, 0};
     double inner_shadow_blur{0};
     double inner_shadow_y{0};
     contracts::Color inner_shadow_color{0, 0, 0, 0};

@@ -371,7 +371,7 @@ Token LumenLexer::ScanOperatorOrPunctuation()
         return MakeToken(TokenKind::OrOr, start, "||");
     }
 
-    constexpr std::array<std::pair<char, TokenKind>, 17> kSingleChar = {{
+    constexpr std::array<std::pair<char, TokenKind>, 18> kSingleChar = {{
         {'{', TokenKind::OpenBrace},
         {'}', TokenKind::CloseBrace},
         {'(', TokenKind::OpenParen},
@@ -386,6 +386,7 @@ Token LumenLexer::ScanOperatorOrPunctuation()
         {'-', TokenKind::Minus},
         {'*', TokenKind::Star},
         {'/', TokenKind::Slash},
+        {'%', TokenKind::Percent},
         {'?', TokenKind::Question},
         {':', TokenKind::Colon},
         {',', TokenKind::Comma},

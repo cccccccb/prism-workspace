@@ -245,9 +245,102 @@ ExprPtr LumenParser::ParseListPrimary()
                     {origin_.id, open.span.begin, close.span.end});
 }
 
+ExprPtr LumenParser::ParseGradientPrimary(const Token &fn_tok)
+{
+    Expect(TokenKind::OpenParen, "Expected '(' after gradient function");
+    std::string spec = fn_tok.text + "(";
+    bool uses_theme_token = false;
+    bool need_space = false;
+    bool prev_number = false;
+    bool prev_minus = false;
+
+    while (!Check(TokenKind::CloseParen) && !Check(TokenKind::EndOfFile)) {
+        const Token tok = Advance();
+        if (tok.kind == TokenKind::Comma) {
+            spec += ", ";
+            need_space = false;
+            prev_number = false;
+            prev_minus = false;
+            continue;
+        }
+        if (tok.kind == TokenKind::Percent) {
+            if (!prev_number) {
+                ErrorAt(tok, "'%' in gradient must immediately follow a number");
+            }
+            spec.push_back('%');
+            need_space = true;
+            prev_number = false;
+            prev_minus = false;
+            continue;
+        }
+        if (tok.kind == TokenKind::Identifier && tok.text == "deg") {
+            if (!prev_number) {
+                ErrorAt(tok, "'deg' in gradient must immediately follow a number");
+            }
+            spec += "deg";
+            need_space = true;
+            prev_number = false;
+            prev_minus = false;
+            continue;
+        }
+        if (tok.kind == TokenKind::Minus) {
+            if (need_space) {
+                spec.push_back(' ');
+            }
+            spec.push_back('-');
+            need_space = false;
+            prev_number = false;
+            prev_minus = true;
+            continue;
+        }
+        if (tok.kind == TokenKind::NumberLiteral) {
+            if (need_space && !prev_minus) {
+                spec.push_back(' ');
+            }
+            spec += tok.text;
+            need_space = true;
+            prev_number = true;
+            prev_minus = false;
+            continue;
+        }
+        if (tok.kind == TokenKind::ColorLiteral) {
+            if (need_space) {
+                spec.push_back(' ');
+            }
+            spec += tok.text;
+            need_space = true;
+            prev_number = false;
+            prev_minus = false;
+            continue;
+        }
+        if (tok.kind == TokenKind::ThemeToken) {
+            if (need_space) {
+                spec.push_back(' ');
+            }
+            spec.push_back('@');
+            spec += tok.text;
+            uses_theme_token = true;
+            need_space = true;
+            prev_number = false;
+            prev_minus = false;
+            continue;
+        }
+        ErrorAt(tok, "Unexpected token '" + tok.text + "' inside " + fn_tok.text + "(...)");
+    }
+
+    const Token close = Expect(TokenKind::CloseParen, "Expected ')' after gradient arguments");
+    spec.push_back(')');
+    return MakeExpr(GradientExpr{std::move(spec), uses_theme_token},
+                    {origin_.id, fn_tok.span.begin, close.span.end});
+}
+
 ExprPtr LumenParser::ParseIdentPrimary()
 {
     const Token ident = Advance();
+    if ((ident.text == "linear" || ident.text == "radial" || ident.text == "sweep") &&
+        Check(TokenKind::OpenParen)) {
+        return ParseGradientPrimary(ident);
+    }
     return MakeExpr(IdentExpr{ident.text}, ident.span);
 }
 

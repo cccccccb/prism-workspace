@@ -3,6 +3,7 @@
 #include "prism/contracts/display_list.hpp"
 #include "prism/runtime/image_resources.hpp"
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
@@ -64,5 +65,7 @@ private:
     std::unique_ptr<Impl> impl_;
     contracts::ResourceId default_font_{1};
 };
+
+void AddIconSearchRoot(std::filesystem::path root);
 
 } // namespace prism::render_skia

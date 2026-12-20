@@ -21,10 +21,12 @@ void EmitShadow(const RenderNode &node, const ShadowVisual &shadow, contracts::D
 {
     if (node.contour) {
         list.commands.emplace_back(contracts::ContourShadow{
-            *node.contour, shadow.blur, shadow.offset_y, shadow.color, shadow.inset});
+            *node.contour, shadow.blur, shadow.offset_y, shadow.color, shadow.inset,
+            shadow.offset_x, shadow.spread, shadow.style, shadow.gradient});
     } else {
         list.commands.emplace_back(contracts::RoundedRectShadow{
-            node.bounds, shadow.radius, shadow.blur, shadow.offset_y, shadow.color, shadow.inset});
+            node.bounds, shadow.radius, shadow.blur, shadow.offset_y, shadow.color, shadow.inset,
+            shadow.offset_x, shadow.spread, shadow.style, shadow.gradient});
     }
 }
 
@@ -42,19 +44,21 @@ void EmitClip(const RenderNode &node, contracts::DisplayList &list)
 void EmitFill(const RenderNode &node, const RectVisual &visual, contracts::DisplayList &list)
 {
     if (node.contour) {
-        list.commands.emplace_back(contracts::FillContour{*node.contour, visual.color});
+        list.commands.emplace_back(
+            contracts::FillContour{*node.contour, visual.color, visual.gradient});
     } else {
-        list.commands.emplace_back(contracts::FillRect{node.bounds, visual.color});
+        list.commands.emplace_back(contracts::FillRect{node.bounds, visual.color, visual.gradient});
     }
 }
 
 void EmitFill(const RenderNode &node, const RoundedRectVisual &visual, contracts::DisplayList &list)
 {
     if (node.contour) {
-        list.commands.emplace_back(contracts::FillContour{*node.contour, visual.color});
+        list.commands.emplace_back(
+            contracts::FillContour{*node.contour, visual.color, visual.gradient});
     } else {
         list.commands.emplace_back(
-            contracts::FillRoundedRect{node.bounds, visual.radius, visual.color});
+            contracts::FillRoundedRect{node.bounds, visual.radius, visual.color, visual.gradient});
     }
 }
 
@@ -62,10 +66,10 @@ void EmitBorder(const RenderNode &node, const BorderVisual &border, contracts::D
 {
     if (node.contour) {
         list.commands.emplace_back(
-            contracts::StrokeContour{*node.contour, border.width, border.color});
+            contracts::StrokeContour{*node.contour, border.width, border.color, border.gradient});
     } else {
-        list.commands.emplace_back(
-            contracts::StrokeRoundedRect{node.bounds, border.radius, border.width, border.color});
+        list.commands.emplace_back(contracts::StrokeRoundedRect{
+            node.bounds, border.radius, border.width, border.color, border.gradient});
     }
 }
 
@@ -139,10 +143,11 @@ public:
         const auto size =
             std::max(0.0, std::min(node_.bounds.width, node_.bounds.height) - 2 * icon.padding);
         visuals_.commands.emplace_back(
-            contracts::DrawIcon{icon.icon,
+            contracts::DrawIcon{icon.name,
+                                icon.icon_theme,
                                 {node_.bounds.x + (node_.bounds.width - size) / 2,
                                  node_.bounds.y + (node_.bounds.height - size) / 2, size, size},
-                                icon.color});
+                                icon.palette});
     }
 
     void operator()(const ProgressVisual &progress)

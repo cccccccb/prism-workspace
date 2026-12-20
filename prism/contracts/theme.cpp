@@ -6,7 +6,7 @@
 
 namespace prism::contracts {
 namespace {
-constexpr std::size_t kMaxThemeTokens = 256; // Combined number and color tokens.
+constexpr std::size_t kMaxThemeTokens = 384; // Combined number, color and gradient tokens.
 
 void Check(bool ok, const char *message)
 {
@@ -255,6 +255,16 @@ std::optional<Color> ThemeColorValue(const ThemeSnapshot &t, std::string_view n)
     return {};
 }
 
+std::optional<Gradient> ThemeGradientValue(const ThemeSnapshot &t, std::string_view n)
+{
+    for (auto &v : t.gradients) {
+        if (v.name == n) {
+            return v.value;
+        }
+    }
+    return {};
+}
+
 const ThemeMaterial *FindThemeMaterial(const ThemeSnapshot &t, std::string_view n)
 {
     for (auto &v : t.materials) {
@@ -270,8 +280,9 @@ void ValidateThemeAppearance(const ThemeSnapshot &t)
     Check(Identifier(t.id) && !t.name.empty() && t.name.size() <= 256 && Utf8(t.name),
           "Invalid theme identity");
     Check(ColorScheme(t.color_scheme), "Unsupported theme color scheme");
-    Check(t.numbers.size() <= kMaxThemeTokens &&
-              t.colors.size() <= kMaxThemeTokens - t.numbers.size() && t.materials.size() <= 32,
+    Check(Identifier(t.icon_theme), "Invalid icon theme identifier");
+    Check(t.numbers.size() + t.colors.size() + t.gradients.size() <= kMaxThemeTokens &&
+              t.materials.size() <= 32,
           "Theme exceeds item limits");
     std::set<std::string> names;
     for (auto &v : t.numbers) {
@@ -282,6 +293,11 @@ void ValidateThemeAppearance(const ThemeSnapshot &t)
     for (auto &v : t.colors) {
         Check(Identifier(v.name) && names.insert(v.name).second,
               "Duplicate or invalid theme token");
+    }
+    for (auto &v : t.gradients) {
+        Check(Identifier(v.name) && names.insert(v.name).second,
+              "Duplicate or invalid theme gradient token");
+        ValidateGradient(v.value);
     }
     names.clear();
     for (auto &m : t.materials) {
@@ -294,6 +310,11 @@ void ValidateThemeAppearance(const ThemeSnapshot &t)
         Range(m.inner_shadow_blur, 0, 128);
         Range(m.inner_shadow_y, -128, 128);
         Check(static_cast<unsigned>(m.input_shape) <= 1, "Invalid material input shape");
+        Range(m.shadow_spread, -64, 64);
+        Check(m.shadow_style <= ShadowStyle::Outer, "Invalid material shadow style");
+        Range(m.ambient_shadow_blur, 0, 128);
+        Range(m.ambient_shadow_y, -128, 128);
+        Range(m.ambient_shadow_spread, -64, 64);
     }
     Range(t.layout.topbar_surface_height, 0, 4096);
     Range(t.layout.dock_surface_height, 0, 4096);
@@ -362,6 +383,12 @@ std::vector<std::uint8_t> EncodeTheme(const ThemeSnapshot &t)
         w.Number(m.inner_shadow_y);
         w.ColorValue(m.inner_shadow);
         w.U(static_cast<unsigned>(m.input_shape), 1);
+        w.Number(m.shadow_spread);
+        w.U(static_cast<unsigned>(m.shadow_style), 1);
+        w.Number(m.ambient_shadow_blur);
+        w.Number(m.ambient_shadow_y);
+        w.Number(m.ambient_shadow_spread);
+        w.ColorValue(m.ambient_shadow);
     }
     const auto &l = t.layout;
     w.Number(l.topbar_surface_height);
@@ -415,6 +442,18 @@ std::vector<std::uint8_t> EncodeTheme(const ThemeSnapshot &t)
             w.Number(projection->rotate_x_degrees);
             w.Number(projection->distance);
         }
+        w.Text(t.icon_theme);
+        w.U(t.gradients.size(), 2);
+        for (const auto &g : t.gradients) {
+            w.Text(g.name);
+            w.U(static_cast<unsigned>(g.value.kind), 1);
+            w.Number(g.value.angle_deg);
+            w.U(g.value.stops.size(), 1);
+            for (const auto &stop : g.value.stops) {
+                w.Number(stop.offset);
+                w.ColorValue({stop.r, stop.g, stop.b, stop.a});
+            }
+        }
     }
     Check(w.bytes.size() <= kMaxThemePayload, "Theme payload too large");
     return w.bytes;
@@ -457,6 +496,12 @@ ThemeSnapshot DecodeTheme(std::span<const std::uint8_t> bytes)
         m.inner_shadow_y = r.Number();
         m.inner_shadow = r.ColorValue();
         m.input_shape = static_cast<ThemeInputShape>(r.U(1));
+        m.shadow_spread = r.Number();
+        m.shadow_style = static_cast<ShadowStyle>(r.U(1));
+        m.ambient_shadow_blur = r.Number();
+        m.ambient_shadow_y = r.Number();
+        m.ambient_shadow_spread = r.Number();
+        m.ambient_shadow = r.ColorValue();
         t.materials.push_back(std::move(m));
     }
     auto &l = t.layout;
@@ -512,6 +557,23 @@ ThemeSnapshot DecodeTheme(std::span<const std::uint8_t> bytes)
         if (present) {
             t.motion.task_geometry->panel_projection =
                 TaskMotionGeometry::PanelProjection{r.Number(), r.Number()};
+        }
+        t.icon_theme = r.Text();
+        auto gcount = r.U(2);
+        Check(gcount <= kMaxThemeTokens, "Too many theme gradients");
+        while (gcount--) {
+            ThemeGradient g;
+            g.name = r.Text();
+            g.value.kind = static_cast<GradientKind>(r.U(1));
+            g.value.angle_deg = r.Number();
+            auto scount = r.U(1);
+            Check(scount <= 8, "Too many gradient stops");
+            while (scount--) {
+                const double off = r.Number();
+                const auto col = r.ColorValue();
+                g.value.stops.push_back({off, col.r, col.g, col.b, col.a});
+            }
+            t.gradients.push_back(std::move(g));
         }
     }
     r.Done();

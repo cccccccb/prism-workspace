@@ -94,34 +94,60 @@ struct PaintValidationWork::Impl {
         const auto &command = *expanded[index];
         if (const auto *rect = std::get_if<FillRect>(&command)) {
             Check(ValidRect(rect->bounds), index, "invalid rectangle bounds");
+            if (rect->gradient) {
+                ValidateGradient(*rect->gradient);
+            }
         } else if (const auto *rect = std::get_if<FillRoundedRect>(&command)) {
             Check(ValidRect(rect->bounds) && std::isfinite(rect->radius) && rect->radius >= 0,
                   index, "invalid rounded rectangle bounds/radius");
+            if (rect->gradient) {
+                ValidateGradient(*rect->gradient);
+            }
         } else if (const auto *rect = std::get_if<StrokeRoundedRect>(&command)) {
             Check(ValidRect(rect->bounds) && std::isfinite(rect->radius) && rect->radius >= 0 &&
                       std::isfinite(rect->width) && rect->width >= 0 && rect->width <= 512,
                   index, "invalid rounded stroke bounds/radius/width");
+            if (rect->gradient) {
+                ValidateGradient(*rect->gradient);
+            }
         } else if (const auto *shadow = std::get_if<RoundedRectShadow>(&command)) {
             Check(ValidRect(shadow->bounds) && std::isfinite(shadow->radius) &&
                       shadow->radius >= 0 && std::isfinite(shadow->blur) && shadow->blur >= 0 &&
                       shadow->blur <= 512 && std::isfinite(shadow->offset_y) &&
-                      std::abs(shadow->offset_y) <= 16384,
-                  index, "invalid shadow bounds/radius/blur/offset");
+                      std::abs(shadow->offset_y) <= 16384 && std::isfinite(shadow->offset_x) &&
+                      std::abs(shadow->offset_x) <= 16384 && std::isfinite(shadow->spread) &&
+                      std::abs(shadow->spread) <= 256 && shadow->style <= ShadowStyle::Outer,
+                  index, "invalid shadow bounds/radius/blur/offset/spread");
+            if (shadow->gradient) {
+                ValidateGradient(*shadow->gradient);
+            }
         } else if (const auto *fill = std::get_if<FillContour>(&command)) {
             ValidateContour(fill->contour);
+            if (fill->gradient) {
+                ValidateGradient(*fill->gradient);
+            }
         } else if (const auto *stroke = std::get_if<StrokeContour>(&command)) {
             ValidateContour(stroke->contour);
             Check(std::isfinite(stroke->width) && stroke->width >= 0 && stroke->width <= 512, index,
                   "invalid contour stroke width");
+            if (stroke->gradient) {
+                ValidateGradient(*stroke->gradient);
+            }
         } else if (const auto *shadow = std::get_if<ContourShadow>(&command)) {
             ValidateContour(shadow->contour);
             Check(std::isfinite(shadow->blur) && shadow->blur >= 0 && shadow->blur <= 512 &&
-                      std::isfinite(shadow->offset_y) && std::abs(shadow->offset_y) <= 16384,
-                  index, "invalid contour shadow blur/offset");
+                      std::isfinite(shadow->offset_y) && std::abs(shadow->offset_y) <= 16384 &&
+                      std::isfinite(shadow->offset_x) && std::abs(shadow->offset_x) <= 16384 &&
+                      std::isfinite(shadow->spread) && std::abs(shadow->spread) <= 256 &&
+                      shadow->style <= ShadowStyle::Outer,
+                  index, "invalid contour shadow blur/offset/spread");
+            if (shadow->gradient) {
+                ValidateGradient(*shadow->gradient);
+            }
         } else if (const auto *icon = std::get_if<DrawIcon>(&command)) {
-            Check(ValidRect(icon->bounds) && icon->icon >= VectorIcon::Grid &&
-                      icon->icon <= VectorIcon::LayoutColumns,
-                  index, "invalid icon bounds/type");
+            Check(ValidRect(icon->bounds) && !icon->name.empty() && icon->name.size() <= 256 &&
+                      icon->icon_theme.size() <= 64,
+                  index, "invalid icon bounds/name");
         } else if (const auto *image = std::get_if<DrawImage>(&command)) {
             Check(ValidRect(image->destination) && image->fit >= ImageFit::Fill &&
                       image->fit <= ImageFit::Cover,

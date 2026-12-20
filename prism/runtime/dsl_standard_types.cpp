@@ -98,11 +98,13 @@ void RegisterStandardDsl(CatalogBuilder &builder)
                       P(DslProperty::Enabled) | P(DslProperty::MinViewportWidth) |
                       P(DslProperty::MaxViewportWidth) | P(DslProperty::MinViewportHeight) |
                       P(DslProperty::MaxViewportHeight);
-    const auto effects =
-        P(DslProperty::BorderWidth) | P(DslProperty::BorderColor) | P(DslProperty::ShadowBlur) |
-        P(DslProperty::ShadowY) | P(DslProperty::ShadowColor) | P(DslProperty::InnerShadowBlur) |
-        P(DslProperty::InnerShadowColor) | P(DslProperty::BackdropBlur) | P(DslProperty::Material) |
-        P(DslProperty::InputShape) | P(DslProperty::InnerShadowY);
+    const auto effects = P(DslProperty::BorderWidth) | P(DslProperty::BorderColor) |
+                         P(DslProperty::ShadowBlur) | P(DslProperty::ShadowX) |
+                         P(DslProperty::ShadowY) | P(DslProperty::ShadowSpread) |
+                         P(DslProperty::ShadowStyle) | P(DslProperty::ShadowColor) |
+                         P(DslProperty::InnerShadowBlur) | P(DslProperty::InnerShadowColor) |
+                         P(DslProperty::BackdropBlur) | P(DslProperty::Material) |
+                         P(DslProperty::InputShape) | P(DslProperty::InnerShadowY);
     const auto container = size | P(DslProperty::Spacing) | P(DslProperty::Background) |
                            P(DslProperty::Padding) | P(DslProperty::Radius) | P(DslProperty::Clip) |
                            P(DslProperty::PaddingX) | P(DslProperty::PaddingY) |

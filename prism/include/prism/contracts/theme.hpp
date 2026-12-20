@@ -8,7 +8,7 @@
 #include <vector>
 
 namespace prism::contracts {
-inline constexpr std::size_t kMaxThemePayload = 65536;
+inline constexpr std::size_t kMaxThemePayload = 131072;
 
 struct ThemeNumber {
     std::string name;
@@ -21,6 +21,13 @@ struct ThemeColor {
     Color value{};
     bool operator==(const ThemeColor &) const = default;
 };
+
+struct ThemeGradient {
+    std::string name;
+    Gradient value{};
+    bool operator==(const ThemeGradient &) const = default;
+};
+
 enum class ThemeInputShape : std::uint8_t { Visible, Bounds };
 
 struct ThemeMaterial {
@@ -33,6 +40,10 @@ struct ThemeMaterial {
     double inner_shadow_blur{}, inner_shadow_y{};
     Color inner_shadow{};
     ThemeInputShape input_shape{ThemeInputShape::Bounds};
+    double shadow_spread{};
+    ShadowStyle shadow_style{ShadowStyle::Normal};
+    double ambient_shadow_blur{}, ambient_shadow_y{}, ambient_shadow_spread{};
+    Color ambient_shadow{};
     bool operator==(const ThemeMaterial &) const = default;
 };
 
@@ -65,17 +76,20 @@ struct ThemeSnapshot {
     std::string id, name;
     std::vector<ThemeNumber> numbers;
     std::vector<ThemeColor> colors;
+    std::vector<ThemeGradient> gradients;
     std::vector<ThemeMaterial> materials;
     ThemeLayout layout;
     ThemeDecoration normal, focused, fullscreen;
     ThemeControls controls;
     std::string color_scheme{"dark"};
+    std::string icon_theme{"prism-default"};
     MotionSet motion;
     bool operator==(const ThemeSnapshot &) const = default;
 };
 
 std::optional<double> ThemeNumberValue(const ThemeSnapshot &, std::string_view);
 std::optional<Color> ThemeColorValue(const ThemeSnapshot &, std::string_view);
+std::optional<Gradient> ThemeGradientValue(const ThemeSnapshot &, std::string_view);
 const ThemeMaterial *FindThemeMaterial(const ThemeSnapshot &, std::string_view);
 // Throws invalid_argument before any state mutation on an invalid or oversized snapshot.
 // Validates appearance independently of MotionSet preparation and wire schema.
