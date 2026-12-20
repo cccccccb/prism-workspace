@@ -241,6 +241,20 @@ InteractionResult Scene::DispatchInput(const contracts::WindowEvent &event,
     if (HandlePopupInput(event, snapshot, submitted)) {
         result.changed = ReconcileInput() || pixels_revision_ != previous_pixels;
         ResolveInteractionStyles();
+        std::string next_hover;
+        if (active_popup_ && !input_state_->pointers.empty()) {
+            const auto *hovered = Find(input_state_->pointers.back().hovered);
+            for (const auto *cur = hovered; cur; cur = Parent(*cur)) {
+                if (!cur->Content().hover_action.empty()) {
+                    next_hover = cur->Content().hover_action;
+                    break;
+                }
+            }
+        }
+        if (next_hover != input_state_->active_hover_action) {
+            input_state_->active_hover_action = next_hover;
+            result.hover_action = std::move(next_hover);
+        }
         return result;
     }
     if (HandleScrollInput(event, snapshot, submitted)) {
@@ -317,6 +331,20 @@ InteractionResult Scene::DispatchInput(const contracts::WindowEvent &event,
 
     result.changed = ReconcileInput() || result.changed || pixels_revision_ != previous_pixels;
     ResolveInteractionStyles();
+    std::string next_hover;
+    if (!input_state_->pointers.empty()) {
+        const auto *hovered = Find(input_state_->pointers.back().hovered);
+        for (const auto *cur = hovered; cur; cur = Parent(*cur)) {
+            if (!cur->Content().hover_action.empty()) {
+                next_hover = cur->Content().hover_action;
+                break;
+            }
+        }
+    }
+    if (next_hover != input_state_->active_hover_action) {
+        input_state_->active_hover_action = next_hover;
+        result.hover_action = std::move(next_hover);
+    }
     return result;
 }
 } // namespace prism::runtime

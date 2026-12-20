@@ -135,6 +135,28 @@ void AppHost::Impl::HandleAction(std::string_view action)
     }
 }
 
+void AppHost::Impl::HandleHoverAction(std::string_view action)
+{
+    if (lumen) {
+        lumen->HandleHoverAction(action, business.get());
+    }
+}
+
+bool AppHost::Impl::TogglePopup(std::string_view popup_for)
+{
+    if (!frontend) {
+        return false;
+    }
+
+    if (popup_for.empty()) {
+        return frontend->ClosePopup();
+    }
+
+    const std::string resolved =
+        lumen ? lumen->ResolvePopupTarget(popup_for) : std::string(popup_for);
+    return frontend->TogglePopup(resolved);
+}
+
 void AppHost::Impl::HandleGesture(const contracts::GestureEvent &event)
 {
     if (business) {
@@ -156,6 +178,7 @@ void AppHost::Impl::PrepareBusiness()
         std::bind_front(&Impl::SubmitOwnerFeedback, this),
         std::bind_front(&Impl::DismissOwnerFeedback, this),
         std::bind_front(&Impl::OwnerFeedbackCapabilities, this));
+    prepared_business->SetPopupToggleSink(std::bind_front(&Impl::TogglePopup, this));
 }
 
 bool AppHost::Impl::StartBusiness()
@@ -172,6 +195,7 @@ bool AppHost::Impl::StartBusiness()
     frontend->OnControlValue(std::bind_front(&Impl::HandleControlValue, this));
     frontend->OnTextEdit(std::bind_front(&Impl::HandleTextEdit, this));
     frontend->OnAction(std::bind_front(&Impl::HandleAction, this));
+    frontend->OnHoverAction(std::bind_front(&Impl::HandleHoverAction, this));
     frontend->OnGesture(std::bind_front(&Impl::HandleGesture, this));
 
     if (config.initial_theme) {

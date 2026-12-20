@@ -69,7 +69,8 @@ ModuleSession::ModuleSession(const std::filesystem::path &module, std::string ap
             InvokeService,
             CancelServiceCall,
             SubscribeService,
-            UnsubscribeService},
+            UnsubscribeService,
+            TogglePopup},
       limits_(limits), work_(std::make_unique<ModuleWorkState>()),
       tasks_(std::make_unique<ModuleTaskState>(std::move(tasks), std::move(cancel_tasks),
                                                std::move(task_capabilities))),
@@ -97,6 +98,28 @@ ModuleSession::~ModuleSession()
     ShutdownServiceBus();
     DestroyInstance();
     // AppModule unload follows work join and instance destruction.
+}
+
+void ModuleSession::SetPopupToggleSink(PopupToggleSink sink)
+{
+    popup_toggle_sink_ = std::move(sink);
+}
+
+int32_t ModuleSession::TogglePopup(void *raw, PrismStringViewV1 popup_for) noexcept
+{
+    auto *self = static_cast<ModuleSession *>(raw);
+    if (!self || !self->OnOwnerThread() || self->closed_ || !self->popup_toggle_sink_) {
+        return -1;
+    }
+
+    try {
+        const std::string_view name = (popup_for.data && popup_for.size > 0)
+                                          ? std::string_view(popup_for.data, popup_for.size)
+                                          : std::string_view{};
+        return self->popup_toggle_sink_(name) ? 0 : 1;
+    } catch (...) {
+        return -1;
+    }
 }
 
 bool ModuleSession::Start()

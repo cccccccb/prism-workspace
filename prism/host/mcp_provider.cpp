@@ -1,4 +1,5 @@
 #include "prism/lumen/host_inspect.hpp"
+#include "prism/mcp/ai_presence.hpp"
 #include "prism/mcp/provider_abi.h"
 #include "prism/mcp/provider_dto.hpp"
 
@@ -602,6 +603,11 @@ private:
                                                  {{"action", *action}});
         }
 
+        const std::string pulse_target = reply.instance_id
+                                             ? ("instance:" + std::to_string(reply.instance_id))
+                                             : ("app:" + reply.app_id);
+        prism::mcp::PulseAiHighlight(pulse_target, "Action_" + *action);
+
         const bool changed = reply.state_revision != before.state_revision;
         const InvokeAppActionResultDto dto{
             reply.app_id,         reply.instance_id, *action,          before.state_revision,
@@ -666,6 +672,11 @@ private:
         if (!reply.ok) {
             return prism::mcp::MakeProviderError(std::string(kErrHotReloadFailed), reply.error);
         }
+
+        const std::string pulse_target = reply.instance_id
+                                             ? ("instance:" + std::to_string(reply.instance_id))
+                                             : ("app:" + reply.app_id);
+        prism::mcp::PulseAiHighlight(pulse_target, "HotReload_" + reply.app_id);
 
         const bool gen_advanced = reply.ir_generation > before.ir_generation;
         const LumenHotReloadResultDto dto{

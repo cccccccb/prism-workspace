@@ -242,6 +242,9 @@ void ClientApplication::Impl::CompleteInteractionResult(const runtime::Interacti
         control_delivery.Enqueue(input_ui, *result.control_edit);
     }
     DeliverInteractionEvents();
+    if (result.hover_action && on_hover_action && input_ui == installed_ui && !closed && !failed) {
+        on_hover_action(*result.hover_action);
+    }
     if (result.text_edit && on_text_edit && input_ui == installed_ui && !closed && !failed) {
         on_text_edit(result.text_edit->action, result.text_edit->text);
     }

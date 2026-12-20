@@ -17,6 +17,45 @@ namespace {
 
 constexpr std::size_t kMaxHotReloadSourceBytes = 256U * 1024U;
 
+struct ParsedActionCall {
+    std::uint32_t call_id{0};
+    bool has_row{false};
+    std::uint32_t list_slot{0};
+    std::int64_t row_key{0};
+};
+
+static bool ParseUnsigned(std::string_view text, std::uint32_t &out) noexcept
+{
+    if (text.empty()) {
+        return false;
+    }
+
+    std::uint32_t parsed = 0;
+    const auto [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), parsed);
+    if (ec != std::errc{} || ptr != text.data() + text.size()) {
+        return false;
+    }
+
+    out = parsed;
+    return true;
+}
+
+static bool ParseSigned(std::string_view text, std::int64_t &out) noexcept
+{
+    if (text.empty()) {
+        return false;
+    }
+
+    std::int64_t parsed = 0;
+    const auto [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), parsed);
+    if (ec != std::errc{} || ptr != text.data() + text.size()) {
+        return false;
+    }
+
+    out = parsed;
+    return true;
+}
+
 static bool ParsePrefixedId(std::string_view text, std::string_view prefix,
                             std::uint32_t &out_id) noexcept
 {
@@ -24,19 +63,36 @@ static bool ParsePrefixedId(std::string_view text, std::string_view prefix,
         return false;
     }
 
-    const std::string_view rest = text.substr(prefix.size());
-    if (rest.empty()) {
+    return ParseUnsigned(text.substr(prefix.size()), out_id);
+}
+
+static bool ParseActionCallTarget(std::string_view text, ParsedActionCall &out) noexcept
+{
+    constexpr std::string_view kPrefix = PRISM_LUMEN_ACTION_CALL_PREFIX;
+    if (!text.starts_with(kPrefix)) {
         return false;
     }
 
-    std::uint32_t parsed = 0;
-    const auto [ptr, ec] = std::from_chars(rest.data(), rest.data() + rest.size(), parsed);
-    if (ec != std::errc{} || ptr != rest.data() + rest.size()) {
+    const std::string_view rest = text.substr(kPrefix.size());
+    const std::size_t at = rest.find('@');
+    if (at == std::string_view::npos) {
+        out.has_row = false;
+        return ParseUnsigned(rest, out.call_id);
+    }
+
+    if (!ParseUnsigned(rest.substr(0, at), out.call_id)) {
         return false;
     }
 
-    out_id = parsed;
-    return true;
+    const std::string_view row_part = rest.substr(at + 1);
+    const std::size_t colon = row_part.find(':');
+    if (colon == std::string_view::npos) {
+        return false;
+    }
+
+    out.has_row = true;
+    return ParseUnsigned(row_part.substr(0, colon), out.list_slot) &&
+           ParseSigned(row_part.substr(colon + 1), out.row_key);
 }
 
 class ControlValueConverter {
@@ -167,8 +223,11 @@ bool AppHostLumenController::HandleAction(std::string_view action, ModuleSession
         return true;
     }
 
-    if (ParsePrefixedId(action, PRISM_LUMEN_ACTION_CALL_PREFIX, id)) {
-        const auto event = session_.ResolveActionCall(id, nullptr, std::nullopt);
+    ParsedActionCall parsed{};
+    if (ParseActionCallTarget(action, parsed)) {
+        const lumen::StructRow *row =
+            parsed.has_row ? session_.FindListRow(parsed.list_slot, parsed.row_key) : nullptr;
+        const auto event = session_.ResolveActionCall(parsed.call_id, row, std::nullopt);
         if (event && business) {
             business->DeliverTypedAction(*event);
         }
@@ -178,15 +237,32 @@ bool AppHostLumenController::HandleAction(std::string_view action, ModuleSession
     return false;
 }
 
+bool AppHostLumenController::HandleHoverAction(std::string_view action, ModuleSession *business)
+{
+    if (!action.empty()) {
+        return HandleAction(action, business);
+    }
+
+    const auto event = session_.ResolveNamedAction("clear_hover", {});
+    if (event && business) {
+        business->DeliverTypedAction(*event);
+        return true;
+    }
+
+    return false;
+}
+
 bool AppHostLumenController::HandleTextEdit(std::string_view action, std::string_view text,
                                             ModuleSession *business)
 {
-    std::uint32_t id = 0;
-    if (!ParsePrefixedId(action, PRISM_LUMEN_ACTION_CALL_PREFIX, id)) {
+    ParsedActionCall parsed{};
+    if (!ParseActionCallTarget(action, parsed)) {
         return false;
     }
 
-    const auto event = session_.ResolveActionCall(id, nullptr, text);
+    const lumen::StructRow *row =
+        parsed.has_row ? session_.FindListRow(parsed.list_slot, parsed.row_key) : nullptr;
+    const auto event = session_.ResolveActionCall(parsed.call_id, row, text);
     if (event && business) {
         business->DeliverTypedAction(*event);
     }
@@ -197,18 +273,28 @@ bool AppHostLumenController::HandleTextEdit(std::string_view action, std::string
 bool AppHostLumenController::HandleControlValue(const runtime::ControlEdit &edit,
                                                 ModuleSession *business)
 {
-    std::uint32_t id = 0;
-    if (!ParsePrefixedId(edit.action, PRISM_LUMEN_ACTION_CALL_PREFIX, id)) {
+    ParsedActionCall parsed{};
+    if (!ParseActionCallTarget(edit.action, parsed)) {
         return false;
     }
 
+    const lumen::StructRow *row =
+        parsed.has_row ? session_.FindListRow(parsed.list_slot, parsed.row_key) : nullptr;
     const auto value = ToLumenValue(edit.event.value);
-    const auto event = session_.ResolveControlActionCall(id, value, nullptr);
+    const auto event = session_.ResolveControlActionCall(parsed.call_id, value, row);
     if (event && business) {
         business->DeliverTypedAction(*event);
     }
 
     return true;
+}
+
+std::string AppHostLumenController::ResolvePopupTarget(std::string_view popup_for) const
+{
+    if (const auto resolved = session_.ResolvePopupActionId(popup_for)) {
+        return *resolved;
+    }
+    return std::string(popup_for);
 }
 
 bool AppHostLumenController::HotReloadSource(std::string_view source, std::string_view uri,

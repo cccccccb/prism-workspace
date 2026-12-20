@@ -302,6 +302,15 @@ void WlrServer::CloseXdgPopups(WlrXdgView *owner)
     }
 }
 
+void WlrServer::DismissOtherPopups(WlrXdgView *clicked_owner)
+{
+    for (auto &popup : xdg_popups_) {
+        if (popup && popup->owner != clicked_owner && !popup->dismiss_idle) {
+            DismissXdgPopup(popup.get());
+        }
+    }
+}
+
 void WlrServer::RestorePopupFocus()
 {
     if (!seat_) {
@@ -316,9 +325,12 @@ void WlrServer::RestorePopupFocus()
         int x{}, y{};
         if (popup->native && popup->native->base->surface->mapped && !popup->dismiss_idle &&
             popup->tree && wlr_scene_node_coords(&popup->tree->node, &x, &y) &&
-            ParentReady(*popup) && popup->native->seat == seat_) {
-            // The XDG keyboard grab intentionally ignores notify_enter. This
-            // explicit enter selects its mapped topmost popup without ending it.
+            ParentReady(*popup) &&
+            (popup->native->seat == seat_ ||
+             (popup->owner &&
+              popup->owner->shell_role == static_cast<int>(contracts::WindowRole::TopBar)))) {
+            // TopBar shell popups (Layout Blueprint / AI Lens) and grabbed popups receive
+            // keyboard focus while open and cleanly return focus to focused_xdg_view_ on close.
             wlr_seat_keyboard_enter(seat_, popup->native->base->surface, keyboard->keycodes,
                                     keyboard->num_keycodes, &keyboard->modifiers);
             return;

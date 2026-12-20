@@ -104,6 +104,11 @@ typedef struct PrismLayoutStateV1 {
     size_t nodes_size;
     const PrismLayoutBoundaryV1 *boundaries;
     size_t boundaries_size;
+    uint64_t ai_lens_toggle_seq;
+    uint64_t ai_target_node_id;
+    uint32_t ai_active;
+    const char *ai_activity_label;
+    size_t ai_activity_label_size;
 } PrismLayoutStateV1;
 
 enum PrismLayoutOperationV1 { PRISM_LAYOUT_GROUP_GESTURE_V1 = 0 };

@@ -196,6 +196,9 @@ public:
     void OnControlValue(std::function<void(const runtime::ControlEdit &)> callback);
     void OnTextEdit(std::function<void(std::string_view, std::string_view)> callback);
     void OnAction(std::function<void(std::string_view)> callback);
+    void OnHoverAction(std::function<void(std::string_view)> callback);
+    bool TogglePopup(std::string_view popup_for);
+    bool ClosePopup();
     // Owner-thread continuous gestures; cancellation values survive UI replacement.
     void OnGesture(std::function<void(const contracts::GestureEvent &)> callback);
     bool IsCloseRequested() const;

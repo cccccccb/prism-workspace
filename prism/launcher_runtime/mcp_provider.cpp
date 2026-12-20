@@ -1,4 +1,5 @@
 #include "prism/contracts/app_service.h"
+#include "prism/mcp/ai_presence.hpp"
 #include "prism/mcp/provider_abi.h"
 #include "prism/mcp/provider_dto.hpp"
 #include "prism/sdk/launch_client.hpp"
@@ -586,6 +587,7 @@ private:
                                                  {{"app_id", *app_id}});
         }
 
+        prism::mcp::PulseAiHighlight("app:" + *app_id, "Launched_" + *app_id);
         const auto tree = QueryWm(WmCommand::GetTree);
         const LaunchAppResultDto dto{
             *app_id,
@@ -691,6 +693,13 @@ private:
         const auto wm_res = QueryWm(spec->wm_command, wm_arg);
         if (!wm_res.ok) {
             return prism::mcp::MakeProviderError(std::string(kErrWmCommandFailed), wm_res.error);
+        }
+
+        if (spec->op != WindowControlOp::Highlight) {
+            const std::string_view pulse_target = !target_selector.empty()
+                                                      ? std::string_view(target_selector)
+                                                      : std::string_view("focused");
+            prism::mcp::PulseAiHighlight(pulse_target, "WM_" + std::string(spec->name));
         }
 
         const std::string_view cmd_name = WmCommandName(spec->wm_command);

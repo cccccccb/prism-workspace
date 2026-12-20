@@ -1,5 +1,6 @@
 #include "input_server_p.hpp"
 
+#include "prism/mcp/ai_presence.hpp"
 #include "prism/mcp/provider_dto.hpp"
 
 #include <chrono>
@@ -270,6 +271,10 @@ void InputServer::HandleMcpInvoke(ClientSlot &slot, const nlohmann::json &parsed
             return;
         }
 
+        if (*op != PointerOp::Move) {
+            mcp::PulseAiHighlight("focused", "Pointer_" + op_str, 1800);
+        }
+
         const PointerResultDto dto{op_str, x, y, btn_str, scroll_dx, scroll_dy};
         BeginWriteJson(slot, nlohmann::json(mcp::MakeProviderOk(nlohmann::json(dto), true,
                                                                 {{"op", op_str},
@@ -305,6 +310,8 @@ void InputServer::HandleMcpInvoke(ClientSlot &slot, const nlohmann::json &parsed
                                                                        std::move(diag))));
             return;
         }
+
+        mcp::PulseAiHighlight("focused", key.empty() ? "Typing" : ("Key_" + key), 1800);
 
         const KeyboardResultDto dto{op_str, events_sent, key, modifiers};
         BeginWriteJson(

@@ -151,6 +151,7 @@ struct InteractionResult {
     std::optional<TextEdit> text_edit;
     bool changed{};
     std::optional<Activation> activation;
+    std::optional<std::string> hover_action;
 };
 
 class SceneConstruction;
@@ -327,6 +328,11 @@ public:
     bool ScrollTo(contracts::NodeId id, double offset);
     bool OpenPopup(contracts::NodeId anchor, std::uint64_t seat = 0);
     bool ClosePopup(PopupCloseReason reason = PopupCloseReason::Escape);
+    std::string ActivePopupFor() const;
+    bool OpenPopupByFor(std::string_view popup_for, std::uint64_t seat = 0);
+    bool TogglePopupByFor(std::string_view popup_for, std::uint64_t seat = 0);
+    std::optional<std::string> FocusedTextAction() const;
+    bool RestoreFocusByAction(std::string_view action, std::uint64_t seat = 0);
     std::uint64_t PopupToken() const noexcept;
     std::uint64_t NativeSurfaceToken() const noexcept;
     contracts::NodeId NativeSurfaceRoot() const noexcept;

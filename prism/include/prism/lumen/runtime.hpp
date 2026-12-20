@@ -206,6 +206,8 @@ public:
     std::optional<TypedActionEvent> ResolveNamedAction(std::string_view action_name,
                                                        std::vector<RuntimeValue> args,
                                                        std::string *diagnostic = nullptr) const;
+    const StructRow *FindListRow(std::uint32_t slot_id, std::int64_t key) const noexcept;
+    std::optional<std::string> ResolvePopupActionId(std::string_view action_name) const;
 
     std::vector<NodePropPatch> EvaluateDirtyPatches(const BatchDelta &delta) const;
 

@@ -172,7 +172,9 @@ RenderNode BuildRenderNode(const SceneSnapshot &snapshot, const SnapshotNode &so
             "wifi-off",       "error",       "fullscreen",   "restore",   "split-horizontal",
             "split-vertical", "document",    "document-add", "save",      "close",
             "arrow-left",     "arrow-right", "trash",        "info",      "monitor",
-            "brush",          "activity",    "clock",        "repeat",    "heart-outline"};
+            "brush",          "activity",    "clock",        "repeat",    "heart-outline",
+            "sparkle",        "camera",      "sliders",      "swap",      "layout-bsp",
+            "layout-columns"};
         const auto it = std::find(std::begin(names), std::end(names), source.icon);
         if (it != std::end(names)) {
             visuals.emplace_back(

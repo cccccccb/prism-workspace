@@ -134,6 +134,11 @@ void WlrServer::HandleKeyboardKey(WlrKeyboardBinding *binding, void *data)
                     compositor_->MoveFocus(direction);
                 }
                 handled = true;
+            } else if (symbols[i] == XKB_KEY_space) {
+                ++ai_lens_toggle_seq_;
+                InvalidateLayoutSnapshot();
+                PublishLayoutSnapshot();
+                handled = true;
             } else if (symbols[i] == XKB_KEY_v) {
                 compositor_->SetTreeLayout(tree::LayoutMode::SplitVertical);
                 handled = true;
@@ -310,8 +315,12 @@ void WlrServer::HandleCursorButton(uint32_t time_msec, uint32_t button, uint32_t
         }
     }
 
-    if (state == WLR_BUTTON_PRESSED && seat_->pointer_state.focused_surface) {
-        if (auto *owner = XdgOwner(seat_->pointer_state.focused_surface)) {
+    if (state == WLR_BUTTON_PRESSED) {
+        auto *owner = seat_->pointer_state.focused_surface
+                          ? XdgOwner(seat_->pointer_state.focused_surface)
+                          : nullptr;
+        DismissOtherPopups(owner);
+        if (owner) {
             FocusXdgView(owner);
         }
     }

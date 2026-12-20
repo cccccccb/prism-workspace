@@ -36,14 +36,31 @@ constexpr std::array<HighlightSourceEntry, 5> kSourceTokens = {{
 
 constexpr std::array<std::string_view, 2> kClearTokens = {"clear", "off"};
 constexpr std::string_view kClearAllToken = "all";
+constexpr std::string_view kPulseToken = "pulse";
 
 struct ParsedHighlightCommand {
     HighlightAction action{HighlightAction::ClearAll};
     WlrServer::HighlightSource source{WlrServer::HighlightSource::AiTarget};
     std::string_view selector;
     std::uint64_t ttl_ms{0};
+    std::string activity_label;
+    bool pulse_only{false};
     std::string error;
 };
+
+std::string FormatActivityLabel(std::string_view raw)
+{
+    if (raw.empty()) {
+        return {};
+    }
+    std::string normalized(raw.substr(0, 64));
+    for (char &ch : normalized) {
+        if (ch == '_') {
+            ch = ' ';
+        }
+    }
+    return contracts::LayoutDisplayName(normalized);
+}
 
 bool ParseU64(std::string_view text, std::uint64_t &out) noexcept
 {
@@ -115,8 +132,21 @@ ParsedHighlightCommand ParseHighlightCommand(const std::vector<std::string> &arg
 
     parsed.action = HighlightAction::SetTarget;
     parsed.selector = args[idx];
-    if (idx + 1 < args.size() && !ParseU64(args[idx + 1], parsed.ttl_ms)) {
-        parsed.error = "Invalid highlight ttl_ms";
+    parsed.pulse_only =
+        (parsed.source == WlrServer::HighlightSource::AiTarget && parsed.selector == kPulseToken);
+    if (idx + 1 < args.size()) {
+        if (!ParseU64(args[idx + 1], parsed.ttl_ms)) {
+            parsed.error = "Invalid highlight ttl_ms";
+            return parsed;
+        }
+    }
+    if (idx + 2 < args.size()) {
+        std::string combined = args[idx + 2];
+        for (std::size_t k = idx + 3; k < args.size(); ++k) {
+            combined.push_back(' ');
+            combined += args[k];
+        }
+        parsed.activity_label = FormatActivityLabel(combined);
     }
     return parsed;
 }
@@ -199,13 +229,8 @@ bool WlrServer::StepViewHighlight(WlrXdgView &view, const std::array<const Windo
 }
 
 void WlrServer::SetWindowHighlight(HighlightSource source, std::uint64_t node_id,
-                                   std::uint64_t ttl_ms)
+                                   std::uint64_t ttl_ms, std::string_view activity_label)
 {
-    if (!node_id) {
-        ClearWindowHighlight(source);
-        return;
-    }
-
     const std::uint64_t now_ns = core::CurrentTimeNs();
     std::uint64_t effective_ttl_ms = ttl_ms;
     if (source == HighlightSource::AiTarget && effective_ttl_ms == 0) {
@@ -213,9 +238,29 @@ void WlrServer::SetWindowHighlight(HighlightSource source, std::uint64_t node_id
     }
     effective_ttl_ms = std::min(effective_ttl_ms, kMaxHighlightTtlMs);
 
+    if (source == HighlightSource::AiTarget && node_id == 0 && !activity_label.empty()) {
+        ai_activity_label_ = FormatActivityLabel(activity_label);
+        ai_activity_expires_ns_ =
+            effective_ttl_ms > 0 ? (now_ns + effective_ttl_ms * 1000000ULL) : 0;
+        InvalidateLayoutSnapshot();
+        ScheduleFrames(FrameReason::Effects);
+        return;
+    }
+
+    if (!node_id) {
+        ClearWindowHighlight(source);
+        return;
+    }
+
     HighlightSlot &slot = HighlightSlotFor(source);
     slot.node_id = node_id;
     slot.expires_ns = effective_ttl_ms > 0 ? (now_ns + effective_ttl_ms * 1000000ULL) : 0;
+    if (source == HighlightSource::AiTarget) {
+        ai_activity_label_ = activity_label.empty() ? std::string("Operating Window")
+                                                    : FormatActivityLabel(activity_label);
+        ai_activity_expires_ns_ = slot.expires_ns;
+        InvalidateLayoutSnapshot();
+    }
     highlight_last_tick_ns_ = now_ns;
     InvalidateRimEffects();
     ScheduleFrames(FrameReason::Effects);
@@ -224,18 +269,25 @@ void WlrServer::SetWindowHighlight(HighlightSource source, std::uint64_t node_id
 void WlrServer::ClearWindowHighlight(HighlightSource source)
 {
     HighlightSlot &slot = HighlightSlotFor(source);
-    if (slot.node_id == 0 && slot.expires_ns == 0) {
+    const bool had_ai_activity = source == HighlightSource::AiTarget &&
+                                 (ai_activity_expires_ns_ != 0 || !ai_activity_label_.empty());
+    if (slot.node_id == 0 && slot.expires_ns == 0 && !had_ai_activity) {
         return;
     }
 
     slot = {};
+    if (source == HighlightSource::AiTarget) {
+        ai_activity_expires_ns_ = 0;
+        ai_activity_label_.clear();
+        InvalidateLayoutSnapshot();
+    }
     InvalidateRimEffects();
     ScheduleFrames(FrameReason::Effects);
 }
 
 void WlrServer::ClearAllWindowHighlights()
 {
-    bool had_any = false;
+    bool had_any = ai_activity_expires_ns_ != 0 || !ai_activity_label_.empty();
     for (auto &slot : highlight_slots_) {
         if (slot.node_id != 0 || slot.expires_ns != 0) {
             had_any = true;
@@ -243,6 +295,9 @@ void WlrServer::ClearAllWindowHighlights()
         }
     }
     if (had_any) {
+        ai_activity_expires_ns_ = 0;
+        ai_activity_label_.clear();
+        InvalidateLayoutSnapshot();
         InvalidateRimEffects();
         ScheduleFrames(FrameReason::Effects);
     }
@@ -251,11 +306,25 @@ void WlrServer::ClearAllWindowHighlights()
 bool WlrServer::AdvanceWindowHighlights(std::uint64_t now_ns)
 {
     bool has_target = false;
-    for (auto &slot : highlight_slots_) {
+    bool ai_expired = false;
+    for (std::size_t i = 0; i < highlight_slots_.size(); ++i) {
+        auto &slot = highlight_slots_[i];
         if (slot.expires_ns && now_ns >= slot.expires_ns) {
             slot = {};
+            if (i == static_cast<std::size_t>(HighlightSource::AiTarget)) {
+                ai_expired = true;
+            }
         }
         has_target |= (slot.node_id != 0);
+    }
+
+    if (ai_activity_expires_ns_ && now_ns >= ai_activity_expires_ns_) {
+        ai_activity_expires_ns_ = 0;
+        ai_activity_label_.clear();
+        ai_expired = true;
+    }
+    if (ai_expired) {
+        InvalidateLayoutSnapshot();
     }
 
     bool any_visible_rim = false;
@@ -325,6 +394,15 @@ std::string WlrServer::IpcHighlight(const std::string &, const std::vector<std::
         return HighlightReplyJson(std::move(reply));
     }
 
+    if (cmd.pulse_only) {
+        const std::string_view label =
+            cmd.activity_label.empty() ? std::string_view("AI Active") : cmd.activity_label;
+        SetWindowHighlight(HighlightSource::AiTarget, 0, cmd.ttl_ms, label);
+        ipc::CommandReply reply;
+        reply.status = "ok";
+        return HighlightReplyJson(std::move(reply));
+    }
+
     std::string err;
     WlrXdgView *target = ResolveTargetXdgView(cmd.selector, err);
     if (!target || !target->managed) {
@@ -336,7 +414,7 @@ std::string WlrServer::IpcHighlight(const std::string &, const std::vector<std::
         return HighlightErrorJson("Target window has no tree node");
     }
 
-    SetWindowHighlight(cmd.source, node->GetNodeId(), cmd.ttl_ms);
+    SetWindowHighlight(cmd.source, node->GetNodeId(), cmd.ttl_ms, cmd.activity_label);
     ipc::CommandReply reply;
     reply.status = "ok";
     reply.node_id = node->GetNodeId();

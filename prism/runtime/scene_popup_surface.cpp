@@ -143,9 +143,20 @@ bool PopupSurfaceController::PopulatePopupGeometry(const SceneSnapshot &snapshot
     const double neck =
         prepared.contour_spec ? contracts::PanelNeckHeight(*prepared.contour_spec) : 0;
     request.desired_geometry = {request.desired_body.width, request.desired_body.height + neck};
-    request.horizontal_alignment = prepared.contour_spec
-                                       ? contracts::PopupHorizontalAlignment::Center
-                                       : contracts::PopupHorizontalAlignment::Start;
+    if (prepared.contour_spec) {
+        request.gap = 6.0;
+        const double anchor_center = request.anchor.x + request.anchor.width / 2.0;
+        const double half_desired = request.desired_geometry.width / 2.0;
+        if (anchor_center < half_desired + 14.0) {
+            request.horizontal_alignment = contracts::PopupHorizontalAlignment::Start;
+        } else if (parent_window_geometry.width - anchor_center < half_desired + 14.0) {
+            request.horizontal_alignment = contracts::PopupHorizontalAlignment::End;
+        } else {
+            request.horizontal_alignment = contracts::PopupHorizontalAlignment::Center;
+        }
+    } else {
+        request.horizontal_alignment = contracts::PopupHorizontalAlignment::Start;
+    }
     request.vertical_preference = prepared.popup_placement->side == PopupSide::Above
                                       ? contracts::PopupVerticalPreference::Above
                                       : contracts::PopupVerticalPreference::Below;

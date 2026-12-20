@@ -7,6 +7,26 @@
 #include <stdexcept>
 
 namespace prism::sdk {
+namespace {
+bool PopupEffectsSupported(const platform::WaylandSurfaceEffectCapabilities &capability,
+                           runtime::ChildSurfaceKind kind,
+                           std::span<const contracts::SurfaceEffectRegion> regions) noexcept
+{
+    if (regions.empty()) {
+        return true;
+    }
+    if (!capability.backdrop ||
+        (kind == runtime::ChildSurfaceKind::Popup && !capability.popup_backdrop)) {
+        return false;
+    }
+    for (const auto &effect : regions) {
+        if (effect.contour && !capability.contour) {
+            return false;
+        }
+    }
+    return true;
+}
+} // namespace
 
 bool ClientRenderOwner::PopupImagesUploaded(const runtime::PopupFramePacket &frame)
 {
@@ -108,17 +128,12 @@ bool ClientRenderOwner::AdvancePopup()
         }
 
         const auto capability = popup_.SurfaceEffectCapabilities();
-        for (const auto &effect : plan.effect_regions) {
-            if (!capability.backdrop ||
-                (plan.request.kind == runtime::ChildSurfaceKind::Popup &&
-                 !capability.popup_backdrop) ||
-                (effect.contour && !capability.contour)) {
-                throw std::runtime_error("Popup backdrop capability unavailable");
-            }
-        }
+        const bool effects_supported =
+            PopupEffectsSupported(capability, plan.request.kind, plan.effect_regions);
         const std::span<const contracts::SurfaceEffectRegion> effects =
-            effects_ready ? std::span<const contracts::SurfaceEffectRegion>(plan.effect_regions)
-                          : std::span<const contracts::SurfaceEffectRegion>{};
+            (effects_ready && effects_supported)
+                ? std::span<const contracts::SurfaceEffectRegion>(plan.effect_regions)
+                : std::span<const contracts::SurfaceEffectRegion>{};
         if (!popup_.SetSurfaceEffects(popup_.Target(), effects)) {
             throw std::runtime_error("Popup surface effects rejected");
         }

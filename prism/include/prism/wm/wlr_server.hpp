@@ -362,6 +362,7 @@ private:
     void DismissXdgPopup(WlrXdgPopup *popup);
     void RemoveXdgPopup(WlrXdgPopup *popup);
     void CloseXdgPopups(WlrXdgView *owner = nullptr);
+    void DismissOtherPopups(WlrXdgView *clicked_owner);
     void RestorePopupFocus();
     WlrXdgView *UpdateXdgPointerFocus(uint32_t time_msec);
     void AttachTouchDevice(wlr_touch *);
@@ -490,8 +491,8 @@ private:
         contracts::LayoutControlError error = contracts::LayoutControlError::InvalidInput);
     contracts::LayoutControlError ApplyLayoutIntent(const contracts::LayoutControlRequest &,
                                                     contracts::LayoutControlResult &) override;
-    void SetWindowHighlight(HighlightSource source, std::uint64_t node_id,
-                            std::uint64_t ttl_ms = 0);
+    void SetWindowHighlight(HighlightSource source, std::uint64_t node_id, std::uint64_t ttl_ms = 0,
+                            std::string_view activity_label = {});
     void ClearWindowHighlight(HighlightSource source);
     void ClearAllWindowHighlights();
     bool AdvanceWindowHighlights(std::uint64_t now_ns);
@@ -536,6 +537,9 @@ private:
     std::array<HighlightSlot, 3> highlight_slots_{};
     std::uint64_t highlight_last_tick_ns_{0};
     float highlight_phase_{0.0f};
+    std::uint64_t ai_lens_toggle_seq_{0};
+    std::uint64_t ai_activity_expires_ns_{0};
+    std::string ai_activity_label_;
     std::unique_ptr<SurfaceGeometry> surface_geometry_;
     std::unique_ptr<GroupSurfaceGeometry> group_geometry_;
     bool arranging_group_transition_{};

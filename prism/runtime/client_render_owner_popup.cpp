@@ -30,9 +30,6 @@ void ClientRenderOwner::ReconcilePopup()
     }
     const auto request = frame ? frame->popup_surface_request : nullptr;
     if (!frame || !request || frame->ui != installed_ui_ || frame->scale != 1 ||
-        (request->requires_backdrop && (!window_.SurfaceEffectCapabilities().backdrop ||
-                                        (request->kind == runtime::ChildSurfaceKind::Popup &&
-                                         !window_.SurfaceEffectCapabilities().popup_backdrop))) ||
         !ChildParentConfigureMatches(*request, std::uint64_t(window_.ConfigureCount()),
                                      window_.Metrics().logical_size)) {
         if (!popup_.IsClosed()) {

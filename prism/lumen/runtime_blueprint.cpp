@@ -45,7 +45,7 @@ constexpr std::array<std::pair<ir::ControlKind, runtime::Kind>, 28> kControlKind
     {ir::ControlKind::VideoSurface, runtime::Kind::Box},
 }};
 
-constexpr std::array<std::pair<ir::PropId, runtime::DslProperty>, 58> kPropMap = {{
+constexpr std::array<std::pair<ir::PropId, runtime::DslProperty>, 59> kPropMap = {{
     {ir::PropId::Width, runtime::DslProperty::Width},
     {ir::PropId::Height, runtime::DslProperty::Height},
     {ir::PropId::Flex, runtime::DslProperty::Flex},
@@ -102,6 +102,7 @@ constexpr std::array<std::pair<ir::PropId, runtime::DslProperty>, 58> kPropMap =
     {ir::PropId::OnEdit, runtime::DslProperty::Action},
     {ir::PropId::OnChange, runtime::DslProperty::Action},
     {ir::PropId::OnCommit, runtime::DslProperty::Action},
+    {ir::PropId::OnHover, runtime::DslProperty::HoverAction},
     {ir::PropId::PopupFor, runtime::DslProperty::PopupFor},
     {ir::PropId::TooltipDelayMs, runtime::DslProperty::TooltipDelayMs},
 }};
@@ -287,6 +288,29 @@ private:
     runtime::DslProperty prop_;
 };
 
+static runtime::AttachedPanelRecipe CanonicalOptionCPanelRecipe()
+{
+    return {runtime::ContourThemeNumber{"panel_radius"},
+            runtime::ContourThemeNumber{"panel_neck_width"},
+            runtime::ContourThemeNumber{"panel_neck_height"},
+            runtime::ContourFallback::Detached,
+            contracts::PanelNeckShape::RoundedTriangle,
+            {0.0, 256.0, true},
+            {0.0, 256.0, true},
+            {0.0, 48.0, true}};
+}
+
+static bool HasMaterialProperty(const runtime::Blueprint &bp, std::string_view expected) noexcept
+{
+    for (const auto &prop : bp.properties) {
+        if (prop.id == runtime::DslProperty::Material) {
+            const auto *val = std::get_if<std::string>(&prop.value);
+            return val && *val == expected;
+        }
+    }
+    return false;
+}
+
 class BlueprintMaterializer {
 public:
     BlueprintMaterializer(const ir::CompiledPackageIR &ir, const StateStore &state)
@@ -332,6 +356,10 @@ public:
             if (const auto mapped = MapPropId(tr.prop)) {
                 AddTransition(bp, *mapped, std::string(ir_.String(tr.motion_name)));
             }
+        }
+
+        if (node.kind == ir::ControlKind::Popup && HasMaterialProperty(bp, "panel")) {
+            bp.contour_recipe = CanonicalOptionCPanelRecipe();
         }
 
         if (node.kind == ir::ControlKind::Slot) {
@@ -449,7 +477,11 @@ private:
         } else if (val.kind == ir::ValueKind::Bool) {
             SetBlueprintProp(bp, *mapped, val.u32_a != 0U);
         } else if (val.kind == ir::ValueKind::String) {
-            SetBlueprintProp(bp, *mapped, std::string(ir_.String({val.u32_a, val.u32_b})));
+            std::string str(ir_.String({val.u32_a, val.u32_b}));
+            if (assign.prop == ir::PropId::PopupFor) {
+                str = ResolvePopupForString(std::move(str));
+            }
+            SetBlueprintProp(bp, *mapped, std::move(str));
         } else if (val.kind == ir::ValueKind::Color) {
             SetBlueprintProp(bp, *mapped, UnpackColor(val.u32_a));
         } else if (val.kind == ir::ValueKind::IconId) {
@@ -470,9 +502,15 @@ private:
                                  : ir_.String(asset.resolved_relative_path);
             SetBlueprintProp(bp, *mapped, std::string(uri));
         } else if (val.kind == ir::ValueKind::ActionCall) {
-            SetBlueprintProp(bp, *mapped,
-                             std::string(PRISM_LUMEN_ACTION_CALL_PREFIX) +
-                                 std::to_string(val.u32_a));
+            std::string encoded =
+                std::string(PRISM_LUMEN_ACTION_CALL_PREFIX) + std::to_string(val.u32_a);
+            if (has_item_context_) {
+                encoded.push_back('@');
+                encoded += std::to_string(item_list_slot_);
+                encoded.push_back(':');
+                encoded += std::to_string(item_row_key_);
+            }
+            SetBlueprintProp(bp, *mapped, std::move(encoded));
         } else if (val.kind == ir::ValueKind::LocalMutation) {
             SetBlueprintProp(bp, *mapped,
                              std::string(PRISM_LUMEN_LOCAL_MUTATION_PREFIX) +
@@ -534,7 +572,16 @@ private:
                 }
 
                 if (list_desc.template_root != ir::kInvalidIndex) {
+                    const bool prev_has = has_item_context_;
+                    const std::uint32_t prev_slot = item_list_slot_;
+                    const std::int64_t prev_key = item_row_key_;
+                    has_item_context_ = true;
+                    item_list_slot_ = list_desc.source_slot;
+                    item_row_key_ = row.key;
                     parent_bp.children.push_back(Materialize(list_desc.template_root, &row));
+                    has_item_context_ = prev_has;
+                    item_list_slot_ = prev_slot;
+                    item_row_key_ = prev_key;
                 }
             }
             return;
@@ -543,8 +590,23 @@ private:
         parent_bp.children.push_back(Materialize(child_id, item_row));
     }
 
+    std::string ResolvePopupForString(std::string value) const
+    {
+        for (std::uint32_t call_idx = 0; call_idx < ir_.action_calls.size(); ++call_idx) {
+            const auto &call = ir_.action_calls[call_idx];
+            if (call.action_id < ir_.actions.size() &&
+                ir_.String(ir_.actions[call.action_id].name) == value) {
+                return std::string(PRISM_LUMEN_ACTION_CALL_PREFIX) + std::to_string(call_idx);
+            }
+        }
+        return value;
+    }
+
     const ir::CompiledPackageIR &ir_;
     const StateStore &state_;
+    bool has_item_context_{false};
+    std::uint32_t item_list_slot_{0};
+    std::int64_t item_row_key_{0};
 };
 
 } // namespace

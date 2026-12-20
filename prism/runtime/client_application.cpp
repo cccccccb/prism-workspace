@@ -514,6 +514,41 @@ std::string ClientApplication::GlRenderer() const
     return impl_->gl_renderer;
 }
 
+void ClientApplication::OnHoverAction(std::function<void(std::string_view)> callback)
+{
+    impl_->on_hover_action = std::move(callback);
+}
+
+bool ClientApplication::TogglePopup(std::string_view popup_for)
+{
+    if (!impl_->scene || impl_->closed || impl_->failed) {
+        return false;
+    }
+
+    const bool changed = impl_->scene->TogglePopupByFor(popup_for);
+    if (changed) {
+        impl_->InvalidateQueuedFrame();
+        impl_->force_frame_capture = true;
+        impl_->QueueRenderUpdate(true);
+    }
+    return changed;
+}
+
+bool ClientApplication::ClosePopup()
+{
+    if (!impl_->scene || impl_->closed || impl_->failed) {
+        return false;
+    }
+
+    const bool changed = impl_->scene->ClosePopup(runtime::PopupCloseReason::Command);
+    if (changed) {
+        impl_->InvalidateQueuedFrame();
+        impl_->force_frame_capture = true;
+        impl_->QueueRenderUpdate(true);
+    }
+    return changed;
+}
+
 void ClientApplication::Close()
 {
     if (!impl_ || impl_->closed) {

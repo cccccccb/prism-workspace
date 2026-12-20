@@ -11,7 +11,9 @@
   "module": "topbar.so",
   "assets": "assets",
   "capabilities": [
-    "system.info"
+    "system.info",
+    "apps.read",
+    "apps.launch"
   ],
   "window": {
     "width": 1280,

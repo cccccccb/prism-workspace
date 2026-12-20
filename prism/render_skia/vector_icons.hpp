@@ -316,6 +316,50 @@ public:
             line(8, 8, 16, 16);
             line(16, 8, 8, 16);
             break;
+        case I::Sparkle: {
+            SkPath p;
+            p.moveTo(11, 3);
+            p.quadTo(11, 11, 19, 11);
+            p.quadTo(11, 11, 11, 19);
+            p.quadTo(11, 11, 3, 11);
+            p.quadTo(11, 11, 11, 3);
+            p.close();
+            drawPath(p, stroke);
+            line(18.5, 4, 18.5, 7);
+            line(17, 5.5, 20, 5.5);
+        } break;
+        case I::Camera:
+            rect(3, 7, 18, 13, 2.5);
+            path({{8, 7}, {9.5, 4.5}, {14.5, 4.5}, {16, 7}});
+            drawCircle(12, 13.5, 3.2, stroke);
+            break;
+        case I::Sliders:
+            line(4, 6, 8, 6);
+            line(12, 6, 20, 6);
+            drawCircle(10, 6, 1.8, stroke);
+            line(4, 12, 14, 12);
+            line(18, 12, 20, 12);
+            drawCircle(16, 12, 1.8, stroke);
+            line(4, 18, 7, 18);
+            line(11, 18, 20, 18);
+            drawCircle(9, 18, 1.8, stroke);
+            break;
+        case I::Swap:
+            path({{6, 8}, {18, 8}, {15, 5}});
+            line(18, 8, 15, 11);
+            path({{18, 16}, {6, 16}, {9, 13}});
+            line(6, 16, 9, 19);
+            break;
+        case I::LayoutBsp:
+            rect(3, 4, 18, 16, 2);
+            line(12, 4, 12, 20);
+            line(12, 12, 21, 12);
+            break;
+        case I::LayoutColumns:
+            rect(3, 4, 18, 16, 2);
+            line(9, 4, 9, 20);
+            line(15, 4, 15, 20);
+            break;
         }
 
         if (canvas) {

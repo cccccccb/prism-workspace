@@ -198,6 +198,8 @@ typedef struct PrismHostApiV1 {
     uint64_t (*subscribe_service)(void *, uint32_t service_id, uint32_t topic_id,
                                   PrismServiceBytesV1 filter);
     int32_t (*unsubscribe_service)(void *, uint64_t subscription_id);
+    /* Optional tail: toggle or close a named Popup (empty closes active popup). */
+    int32_t (*toggle_popup)(void *, PrismStringViewV1 popup_for);
 } PrismHostApiV1;
 
 typedef struct PrismAppInitV1 {

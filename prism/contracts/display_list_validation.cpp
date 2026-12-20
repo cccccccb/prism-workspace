@@ -120,7 +120,7 @@ struct PaintValidationWork::Impl {
                   index, "invalid contour shadow blur/offset");
         } else if (const auto *icon = std::get_if<DrawIcon>(&command)) {
             Check(ValidRect(icon->bounds) && icon->icon >= VectorIcon::Grid &&
-                      icon->icon <= VectorIcon::HeartOutline,
+                      icon->icon <= VectorIcon::LayoutColumns,
                   index, "invalid icon bounds/type");
         } else if (const auto *image = std::get_if<DrawImage>(&command)) {
             Check(ValidRect(image->destination) && image->fit >= ImageFit::Fill &&

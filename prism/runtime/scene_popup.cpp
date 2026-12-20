@@ -95,7 +95,7 @@ bool Scene::OpenPopup(contracts::NodeId anchor_id, std::uint64_t seat)
                                   std::min(160.0, popup->Content().style.width),
                                   std::min(80.0, popup->Content().style.height)};
     if (popup->Content().contour_spec) {
-        request.gap += contracts::PanelNeckHeight(*popup->Content().contour_spec);
+        request.gap = 6.0 + contracts::PanelNeckHeight(*popup->Content().contour_spec);
         request.horizontal_alignment = PopupHorizontalAlignment::Center;
     }
     if (!PlacePopup(request)) {
@@ -202,12 +202,76 @@ bool Scene::HandlePopupActivation(const Activation &activation, std::uint64_t se
     }
     for (const auto &child : Children(*root_)) {
         if (IsPopupKind(child->Content().kind) && child->Content().popup_for == activation.action) {
-            OpenPopup(node->id, seat);
+            if (active_popup_ == child->id) {
+                ClosePopup(PopupCloseReason::Command);
+            } else {
+                OpenPopup(node->id, seat);
+            }
             return true;
         }
     }
     if (active_popup_ && InPopupScope(*node) && !IsControlTarget(node->Content().kind)) {
         ClosePopup(PopupCloseReason::Command);
+    }
+    return false;
+}
+
+std::string Scene::ActivePopupFor() const
+{
+    const auto *popup = Find(active_popup_);
+    return popup ? popup->Content().popup_for : std::string{};
+}
+
+bool Scene::OpenPopupByFor(std::string_view popup_for, std::uint64_t seat)
+{
+    if (!root_ || popup_for.empty()) {
+        return false;
+    }
+    for (const auto *node : nodes_) {
+        if (node && node->Content().action == popup_for && IsInteractive(node->id)) {
+            return OpenPopup(node->id, seat);
+        }
+    }
+    return false;
+}
+
+bool Scene::TogglePopupByFor(std::string_view popup_for, std::uint64_t seat)
+{
+    if (!root_ || popup_for.empty()) {
+        return false;
+    }
+    if (ActivePopupFor() == popup_for) {
+        return ClosePopup(PopupCloseReason::Command);
+    }
+    return OpenPopupByFor(popup_for, seat);
+}
+
+std::optional<std::string> Scene::FocusedTextAction() const
+{
+    if (!input_state_) {
+        return std::nullopt;
+    }
+    for (const auto &focus : input_state_->focus) {
+        const auto *node = Find(focus.node);
+        if (node &&
+            (node->Content().kind == Kind::TextField || node->Content().kind == Kind::TextArea) &&
+            !node->Content().action.empty()) {
+            return node->Content().action;
+        }
+    }
+    return std::nullopt;
+}
+
+bool Scene::RestoreFocusByAction(std::string_view action, std::uint64_t seat)
+{
+    if (!root_ || action.empty()) {
+        return false;
+    }
+    for (const auto *node : nodes_) {
+        if (node && node->Content().action == action && IsInteractive(node->id)) {
+            SetInputFocus(node->id, seat, false);
+            return true;
+        }
     }
     return false;
 }

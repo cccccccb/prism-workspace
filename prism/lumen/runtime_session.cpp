@@ -247,6 +247,39 @@ LumenSession::ResolveControlActionCall(std::uint32_t action_call_id,
     return event;
 }
 
+const StructRow *LumenSession::FindListRow(std::uint32_t slot_id, std::int64_t key) const noexcept
+{
+    if (!ir_ || slot_id >= ir_->slots.size()) {
+        return nullptr;
+    }
+
+    const auto &rows = state_.List(slot_id).rows;
+    for (const auto &row : rows) {
+        if (row.key == key) {
+            return &row;
+        }
+    }
+
+    return nullptr;
+}
+
+std::optional<std::string> LumenSession::ResolvePopupActionId(std::string_view action_name) const
+{
+    if (!ir_ || action_name.empty()) {
+        return std::nullopt;
+    }
+
+    for (std::uint32_t call_idx = 0; call_idx < ir_->action_calls.size(); ++call_idx) {
+        const auto &call = ir_->action_calls[call_idx];
+        if (call.action_id < ir_->actions.size() &&
+            ir_->String(ir_->actions[call.action_id].name) == action_name) {
+            return std::string(PRISM_LUMEN_ACTION_CALL_PREFIX) + std::to_string(call_idx);
+        }
+    }
+
+    return std::nullopt;
+}
+
 std::optional<TypedActionEvent> LumenSession::ResolveNamedAction(std::string_view action_name,
                                                                  std::vector<RuntimeValue> args,
                                                                  std::string *diagnostic) const

@@ -1,0 +1,142 @@
+pub preset AuroraFilamentShell {
+    width: @topbar_handle_width
+    height: @topbar_handle_height
+    anchor: .center
+    cornerRadius: @topbar_handle_radius
+    clip: true
+    shadowBlur: @topbar_aurora_glow_blur
+    shadowColor: @auroraBlue
+
+    on hovered      { scaleX: 1.08 }
+    on pressed      { scaleX: 0.96 }
+    on dragging     { scaleX: 1.14 }
+
+    motion (scaleX): "control.feedback"
+}
+
+pub preset AuroraActiveSweep {
+    width: @topbar_handle_width
+    height: @topbar_handle_height
+    anchor: .center
+    cornerRadius: @topbar_handle_radius
+    background: #FFFFFF48
+
+    on dragging { opacity: 0.45 }
+
+    motion (opacity): "control.feedback"
+}
+
+pub preset TopbarBrandPill {
+    height: 22
+    paddingX: 8
+    cornerRadius: 6
+    background: @none
+    align: .center
+    justify: .center
+
+    on hovered { background: @hover }
+    on pressed { scale: 0.97 }
+
+    motion (background, scaleX, scaleY): "control.feedback"
+}
+
+pub preset BlueprintTileSurface {
+    cornerRadius: 10
+    background: #1E2C3EFF
+    borderWidth: 1
+    borderColor: #FFFFFF26
+
+    on hovered { background: #2B3F59FF }
+    on pressed { scale: 0.98 }
+
+    motion (background, scaleX, scaleY): "control.feedback"
+}
+
+pub preset BlueprintSeamBadge {
+    width: 22
+    height: 22
+    cornerRadius: 11
+    background: #162232FF
+    borderWidth: 1
+    borderColor: #FFFFFF44
+    align: .center
+    justify: .center
+
+    on hovered  { background: #263E5CFF }
+    on dragging { background: #2B4B72FF }
+    on pressed  { scale: 0.92 }
+
+    motion (background, scaleX, scaleY): "control.feedback"
+}
+
+pub preset PresetTileSurface {
+    height: 58
+    cornerRadius: 10
+    background: #1C2A3BFF
+    borderWidth: 1
+    borderColor: #FFFFFF22
+    align: .center
+    justify: .center
+
+    on hovered { background: #25364CFF }
+    on pressed { scale: 0.97 }
+
+    motion (background, scaleX, scaleY): "control.feedback"
+}
+
+pub preset WorkspaceSegmentSurface {
+    width: 34
+    height: 30
+    background: @none
+    align: .center
+    justify: .center
+
+    on hovered { background: #FFFFFF14 }
+    on pressed { background: #FFFFFF22 }
+
+    motion (background): "control.feedback"
+}
+
+pub preset EqualizePillSurface {
+    height: 30
+    paddingX: 10
+    cornerRadius: 8
+    background: #1C2A3BFF
+    borderWidth: 1
+    borderColor: #FFFFFF28
+    align: .center
+    justify: .center
+
+    on hovered { background: #25364CFF }
+    on pressed { scale: 0.97 }
+
+    motion (background, scaleX, scaleY): "control.feedback"
+}
+
+pub preset LensQuickTileSurface {
+    height: 68
+    cornerRadius: 10
+    background: #1C2A3BFF
+    borderWidth: 1
+    borderColor: #FFFFFF24
+    align: .center
+    justify: .center
+
+    on hovered { background: #25364CFF }
+    on pressed { scale: 0.97 }
+
+    motion (background, scaleX, scaleY): "control.feedback"
+}
+
+pub preset LensResultSurface {
+    height: 32
+    paddingX: 10
+    cornerRadius: 8
+    background: @none
+    justify: .center
+
+    on hovered { background: #FFFFFF14 }
+    on pressed { scale: 0.99 }
+
+    motion (background, scaleX, scaleY): "control.feedback"
+}

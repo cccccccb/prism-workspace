@@ -88,8 +88,8 @@ void ValidateSubtree(const SceneSnapshot &snapshot, contracts::NodeId id, bool d
     if (!node.style.visible) {
         return;
     }
-    if (!dialog && (node.kind == Kind::TextField || node.kind == Kind::TextArea)) {
-        throw std::invalid_argument("Popup surface export does not yet prepare text editors");
+    if (!dialog && node.kind == Kind::TextArea) {
+        throw std::invalid_argument("Popup surface export does not yet prepare multiline editors");
     }
     const auto &p = node.presentation;
     if ((dialog || node.kind != Kind::Visual) &&
@@ -173,6 +173,35 @@ void TranslateSubtree(SceneSnapshot &snapshot, contracts::NodeId id, contracts::
         TranslateSubtree(snapshot, child, origin);
     }
 }
+
+void RefreshPopupTextFields(SceneSnapshot &snapshot, contracts::NodeId id, const ShapeText &shaper)
+{
+    auto &node = snapshot.Get(id);
+    if (!node.style.visible) {
+        return;
+    }
+    if (node.kind == Kind::TextField &&
+        (node.shaped.glyphs.empty() || node.text_caret.height <= 0.0)) {
+        const double padding = node.style.padding;
+        const auto metrics = shaper(node.text, node.style.font_size);
+        const double line_h = std::max(
+            1.0, node.style.line_height > 0 ? node.style.line_height : node.style.font_size * 1.5);
+        if (node.shaped.glyphs.empty() && !node.text.empty()) {
+            node.shaped = metrics;
+            const double dy = padding + std::max(0.0, (line_h - metrics.height) / 2.0);
+            for (auto &glyph : node.shaped.glyphs) {
+                glyph.origin.x += padding;
+                glyph.origin.y += dy;
+            }
+        }
+        if (node.text_caret.height <= 0.0) {
+            node.text_caret = contracts::LogicalRect{padding + metrics.width, padding, 1.5, line_h};
+        }
+    }
+    for (auto child : node.children) {
+        RefreshPopupTextFields(snapshot, child, shaper);
+    }
+}
 } // namespace
 
 PopupSurfacePlan PreparePopupSurfaceValues(const PopupSurfaceRequest &request,
@@ -206,6 +235,7 @@ PopupSurfacePlan PreparePopupSurfaceValues(const PopupSurfaceRequest &request,
     if (!dialog) {
         popup.popup_placement = placement;
         ApplyPopupControlVisuals(snapshot, *request.source);
+        RefreshPopupTextFields(snapshot, request.active_node, shaper);
         PrepareSceneContours(snapshot);
     }
     const auto functional =

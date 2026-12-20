@@ -56,6 +56,7 @@ struct Scene::NodeValues {
     NodeProperties authored;
     std::string text;
     std::string action;
+    std::string hover_action;
     std::string icon;
     double value{0};
     NumberDomain number_domain;
@@ -354,6 +355,7 @@ struct Scene::InputState {
     std::vector<Touch> touches;
     // Only active targets are revisited for pointer motion; idle nodes need no scan.
     std::vector<contracts::NodeId> active;
+    std::string active_hover_action;
 };
 
 struct Scene::PopupSurfaceAdoption {

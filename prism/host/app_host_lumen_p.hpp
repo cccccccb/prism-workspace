@@ -25,8 +25,10 @@ public:
     bool FlushPendingBlueprint(ClientApplication &frontend, std::string *diagnostic = nullptr);
 
     bool HandleAction(std::string_view action, ModuleSession *business);
+    bool HandleHoverAction(std::string_view action, ModuleSession *business);
     bool HandleTextEdit(std::string_view action, std::string_view text, ModuleSession *business);
     bool HandleControlValue(const runtime::ControlEdit &edit, ModuleSession *business);
+    std::string ResolvePopupTarget(std::string_view popup_for) const;
     bool HotReloadSource(std::string_view source, std::string_view uri,
                          std::string *diagnostic = nullptr);
     bool HotReloadFile(const std::filesystem::path &path, std::string *diagnostic = nullptr);

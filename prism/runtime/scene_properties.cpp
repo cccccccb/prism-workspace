@@ -85,6 +85,9 @@ void Scene::ApplyCachedProperty(Node &node, DslProperty id, const PropertyValue 
     case DslProperty::TooltipDelayMs:
         content.tooltip_delay_ms = std::get<double>(value);
         break;
+    case DslProperty::HoverAction:
+        content.hover_action = std::get<std::string>(value);
+        break;
     case DslProperty::PopupFor:
         content.popup_for = std::get<std::string>(value);
         break;
@@ -289,6 +292,8 @@ PropertyValue Scene::CurrentProperty(const Node &node, DslProperty id) const
         return content.tooltip_for;
     case DslProperty::TooltipDelayMs:
         return content.tooltip_delay_ms;
+    case DslProperty::HoverAction:
+        return content.hover_action;
     case DslProperty::PopupFor:
         return content.popup_for;
     case DslProperty::ScrollSpeed:

@@ -359,6 +359,7 @@ struct ClientApplication::Impl {
     const std::thread::id owner_thread{std::this_thread::get_id()};
     bool close_accept_queued{};
     std::function<void(std::string_view)> on_action;
+    std::function<void(std::string_view)> on_hover_action;
     runtime::ControlValueDelivery control_delivery;
     std::function<void(std::string_view, std::string_view)> on_text_edit;
     std::function<void(const contracts::GestureEvent &)> on_gesture;

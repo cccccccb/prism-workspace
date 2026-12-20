@@ -80,7 +80,12 @@ public:
                  nodes.data(),
                  nodes.size(),
                  boundaries.data(),
-                 boundaries.size()};
+                 boundaries.size(),
+                 snapshot.ai_lens_toggle_seq,
+                 snapshot.ai_target_node_id,
+                 snapshot.ai_active ? 1U : 0U,
+                 snapshot.ai_activity_label.data(),
+                 snapshot.ai_activity_label.size()};
     }
 
     PrismLayoutStateV1 state{};

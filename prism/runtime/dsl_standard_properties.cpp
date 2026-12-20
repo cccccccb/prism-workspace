@@ -101,7 +101,9 @@ void SetStringRules(PropertyDescriptor &property)
             "wifi-off",       "error",       "fullscreen",   "restore",   "split-horizontal",
             "split-vertical", "document",    "document-add", "save",      "close",
             "arrow-left",     "arrow-right", "trash",        "info",      "monitor",
-            "brush",          "activity",    "clock",        "repeat",    "heart-outline"};
+            "brush",          "activity",    "clock",        "repeat",    "heart-outline",
+            "sparkle",        "camera",      "sliders",      "swap",      "layout-bsp",
+            "layout-columns"};
         break;
     default:
         break;
@@ -123,6 +125,8 @@ std::vector<PropertyDescriptor> BuildNativeProperties()
                  StoredValueType::String),
         Property("tooltipDelayMs", DslProperty::TooltipDelayMs, DslValueType::Number, Dirty::None,
                  StoredValueType::Number, 0, 10000),
+        Property("hoverAction", DslProperty::HoverAction, DslValueType::String, Dirty::None,
+                 StoredValueType::String),
         Property("popupFor", DslProperty::PopupFor, DslValueType::String, Dirty::None,
                  StoredValueType::String),
         Property("scrollSpeed", DslProperty::ScrollSpeed, DslValueType::Number, Dirty::None,

@@ -154,6 +154,8 @@ struct AppHost::Impl {
     void HandleControlValue(const runtime::ControlEdit &edit);
     void HandleTextEdit(std::string_view action, std::string_view text);
     void HandleAction(std::string_view action);
+    void HandleHoverAction(std::string_view action);
+    bool TogglePopup(std::string_view popup_for);
     void HandleGesture(const contracts::GestureEvent &event);
     void PrepareBusiness();
     bool StartSharedPanel(SharedPanel);

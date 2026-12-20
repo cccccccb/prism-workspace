@@ -248,7 +248,18 @@ bool ClientApplication::Impl::InstallBlueprint(runtime::UiLoadId load, runtime::
             throw std::runtime_error(failure);
         }
 
+        const std::string preserved_popup = app.scene ? app.scene->ActivePopupFor() : std::string{};
+        const auto preserved_focus =
+            app.scene ? app.scene->FocusedTextAction() : std::optional<std::string>{};
+
         app.CommitScene(load, std::move(next), std::move(images));
+
+        if (!preserved_popup.empty() && app.scene) {
+            app.scene->OpenPopupByFor(preserved_popup);
+        }
+        if (preserved_focus && !preserved_focus->empty() && app.scene) {
+            app.scene->RestoreFocusByAction(*preserved_focus);
+        }
     } catch (const std::exception &error) {
         for (auto value : images) {
             if (!app.scene_images.contains(value) && !app.preloaded_images.contains(value)) {

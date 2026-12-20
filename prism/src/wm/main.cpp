@@ -47,6 +47,7 @@ int main(int argc, char *argv[])
             return 1;
         }
     }
+    signal(SIGPIPE, SIG_IGN);
     signal(SIGINT, SigIntHandler);
     signal(SIGTERM, SigIntHandler);
 

@@ -46,7 +46,7 @@ constexpr std::array<ControlDescriptor, 29> kControls = {{
     {"Slot", ControlKind::Slot, PropId::SlotTarget, A11yRole::None, false, false, 0},
 }};
 
-constexpr std::array<PropDescriptor, 70> kProps = {{
+constexpr std::array<PropDescriptor, 71> kProps = {{
     {"width", PropId::Width, ValueType::Number, EnumDomain::None, ImpactFlags::FullLayout, false},
     {"height", PropId::Height, ValueType::Number, EnumDomain::None, ImpactFlags::FullLayout, false},
     {"flex", PropId::Flex, ValueType::Number, EnumDomain::None, ImpactFlags::FullLayout, false},
@@ -150,6 +150,8 @@ constexpr std::array<PropDescriptor, 70> kProps = {{
      ImpactFlags::InputGeometry, false},
     {"onCommit", PropId::OnCommit, ValueType::ActionRef, EnumDomain::None,
      ImpactFlags::InputGeometry, false},
+    {"onHover", PropId::OnHover, ValueType::ActionRef, EnumDomain::None, ImpactFlags::InputGeometry,
+     false},
     {"tooltip", PropId::Tooltip, ValueType::String, EnumDomain::None, ImpactFlags::SemanticOnly,
      false},
     {"tooltipDelayMs", PropId::TooltipDelayMs, ValueType::Number, EnumDomain::None,
@@ -253,7 +255,7 @@ constexpr std::array<PropShorthandEntry, 1> kPropShorthands = {{
     {"scale", {PropId::ScaleX, PropId::ScaleY}},
 }};
 
-constexpr std::array<std::string_view, 42> kBuiltinIcons = {{
+constexpr std::array<std::string_view, 48> kBuiltinIcons = {{
     "document",
     "document_add",
     "folder",
@@ -296,6 +298,12 @@ constexpr std::array<std::string_view, 42> kBuiltinIcons = {{
     "restore",
     "split_horizontal",
     "split_vertical",
+    "sparkle",
+    "camera",
+    "sliders",
+    "swap",
+    "layout_bsp",
+    "layout_columns",
 }};
 
 constexpr std::array<std::pair<std::string_view, ValueType>, 7> kBuiltinTypes = {{

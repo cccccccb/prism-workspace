@@ -168,6 +168,7 @@ enum class PropId : std::uint16_t {
     StreamId,
     OnChange,
     OnCommit,
+    OnHover,
     Count,
 };
 

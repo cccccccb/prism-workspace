@@ -233,7 +233,7 @@ void IpcServer::HandleClientData(int client_fd)
         }
 
         response += "\n";
-        (void)write(client_fd, response.data(), response.size());
+        (void)::send(client_fd, response.data(), response.size(), MSG_NOSIGNAL);
 
         // Finished request-response: disconnect client
         RemoveClient(client_fd);

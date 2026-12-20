@@ -96,7 +96,13 @@ enum class VectorIcon {
     Activity,
     Clock,
     Repeat,
-    HeartOutline
+    HeartOutline,
+    Sparkle,
+    Camera,
+    Sliders,
+    Swap,
+    LayoutBsp,
+    LayoutColumns
 };
 
 struct DrawIcon {

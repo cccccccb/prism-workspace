@@ -77,7 +77,8 @@ enum class DslProperty {
     PopupFor,
     TooltipFor,
     TooltipDelayMs,
-    Last = TooltipDelayMs
+    HoverAction,
+    Last = HoverAction
 };
 using PropertyValue =
     std::variant<double, bool, std::string, contracts::Color, contracts::ResourceId>;

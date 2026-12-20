@@ -96,6 +96,10 @@ struct LayoutSnapshot {
     std::vector<LayoutWorkspace> workspaces;
     std::vector<LayoutNode> nodes;
     std::vector<LayoutBoundary> boundaries;
+    std::uint64_t ai_lens_toggle_seq{};
+    std::uint64_t ai_target_node_id{};
+    bool ai_active{};
+    std::string ai_activity_label;
     bool operator==(const LayoutSnapshot &) const = default;
 };
 
