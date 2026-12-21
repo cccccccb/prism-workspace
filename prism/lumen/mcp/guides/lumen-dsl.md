@@ -28,9 +28,11 @@ app MyApp {
 ```
 
 ## Key Rules & Pitfalls
-- **Presets**: `pub preset Name { ... on hovered { background: @hover } motion (background): "control.feedback" }`; import with `use ./ui/presets { Name }` and apply via `preset: Name`.
-- **Transitions**: `background` / `opacity` / `scale` transitions apply to `Visual`; `foreground` applies to `Text`/`Icon`/`Progress`/`Toggle`.
-- **Conditionals & Lists**: `if (cond) { ... }` and keyed loop `for item in state.items key item.id { ... }` (space before `key`, no colon).
+- **Presets**: `pub preset Name { ... on hovered { background: @hover, cornerRadius: 12 } motion (background, cornerRadius): "control.feedback" }`; import with `use ./ui/presets { Name }` and apply via `preset: Name`.
+- **Transitions & States**: `opacity` / `scale` / `translateX/Y` belong on `Visual`; `background` / `cornerRadius` / `borderWidth` / `borderColor` / `shadow*` state overrides and `motion(...)` work on any control that permits those properties; `foreground` applies to `Text`/`Icon`/`Progress`/`Toggle`.
+- **Events**: `action` (click), `onEdit` (live text edit), `onChange` (slider preview), `onCommit` (slider release / `TextField` Enter), `onHover` (`onHoverEnter`), and `onHoverLeave` are independent event channels and can be combined on the same control.
+- **Expressions & Pure Builtins**: Supports `+ - * / %`, comparisons, `&& || !`, ternary `cond ? a : b`, string interpolation `"${expr}"`, and 11 pure builtins: `min`, `max`, `clamp`, `abs`, `round`, `floor`, `ceil`, `len`, `empty`, `format(val[, digits])`, `alpha(color, opacity)`.
+- **Conditionals & Lists**: `if (cond) { ... }` and keyed loop `for item in state.items key <expr> { ... }` (space before `key`, no colon; `key <expr>` evaluates any `number` or `string` expression).
 - **Sliders**: Require 3 child `Visual` parts: `sliderPart: .track`, `sliderPart: .fill`, `sliderPart: .thumb`.
 - **VideoSurface**: Zero-copy DMA-BUF surface (`VideoSurface(stream: state.stream_id, fit: .contain)`), never cached by Skia.
 - **Validation**: Always run `prism_lumen_validate(source=...)` or `prism_lumen_validate(file_path=...)` to verify zero errors and inspect chunk/cache/slots/actions metrics.

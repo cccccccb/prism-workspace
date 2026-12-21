@@ -38,7 +38,7 @@ Lumen **不是** CSS、不是 SwiftUI、不是 Flutter、不是 QML、也不是 
 | 写空壳 `Slider(...) {}` | `Slider` **必须**写齐 3 个 `Visual` 子节点：`sliderPart: .track`、`sliderPart: .fill`、`sliderPart: .thumb` |
 | 编造不存在的图标：`.home`、`.trash`、`.edit`、`.star`、`.bell`、`.menu` | 只能使用 [whitelists.md](references/whitelists.md) 中的 **42 个内置图标**，无匹配图标用文字按钮 |
 | 编造不存在的 Token：`@spacing_md`、`@bg`、`@primary`、`@gray` | 只能使用 [whitelists.md](references/whitelists.md) 中的真实颜色/数值 `@token` |
-| 把 `background`/`scale` 过渡写到 `Text` 上，或把 2 条设置项用 `flex: 1` 拉成巨型空卡片 | `background`/`opacity`/`scale` 只挂 `Visual`；`foreground` 挂 `Text`/`Icon`/`Progress`/`Toggle`；设置页按自然高度排布，超出才用 `ScrollView(flex: 1)` |
+| 把 `scale`/`translate`/`opacity` 变换或 `background` 过渡写到不支持该属性的 `Text` 上，或把 2 条设置项用 `flex: 1` 拉成巨型空卡片 | 变换类（`opacity`/`scale`/`translateX/Y`）挂在 `Visual` 上；`background`/`cornerRadius`/`borderWidth`/`borderColor` 状态与过渡可挂在任何允许该属性的容器或 `Visual` 上；`foreground` 挂 `Text`/`Icon`/`Progress`/`Toggle`；设置页按自然高度排布，超出才用 `ScrollView(flex: 1)` |
 
 ---
 
@@ -64,7 +64,7 @@ Lumen **不是** CSS、不是 SwiftUI、不是 Flutter、不是 QML、也不是 
 
 ## 必须按需查阅的详细手册
 
-- **完整白名单字典（29 控件 + 70 属性 + 42 图标 + 全套 Token/Motion/枚举）**：[references/whitelists.md](references/whitelists.md)（写 UI 前**必读**）
+- **完整白名单字典（29 控件 + 全部合法属性 + 11 个纯内置函数 + 42 图标 + 全套 Token/Motion/枚举）**：[references/whitelists.md](references/whitelists.md)（写 UI 前**必读**）
 - **从零语法示例与正反对比避坑表**：[references/lumen-grammar-and-pitfalls.md](references/lumen-grammar-and-pitfalls.md)
 - **视觉字号、间距尺度、命中区与 BSP 窄窗设计规范**：[references/design-system.md](references/design-system.md)
 

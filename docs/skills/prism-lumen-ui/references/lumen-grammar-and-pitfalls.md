@@ -95,7 +95,8 @@ Text(state.enabled ? "Running" : "Paused",
      font: @font_body,
      foreground: state.enabled ? @text : @mutedText)
 ```
-- 支持运算符：`!`、`-`、`&&`、`||`、`==`、`!=`、`<`、`<=`、`>`、`>=`、`+`、`-`、`*`、`/`、`cond ? a : b`、字符串插值 `"${expr}"`。
+- 支持运算符：`!`、`-`、`&&`、`||`、`==`、`!=`、`<`、`<=`、`>`、`>=`、`+`、`-`、`*`、`/`、`%`、`cond ? a : b`、字符串插值 `"${expr}"`。
+- 支持 11 个零副作用纯内置函数：`min(a, b)`、`max(a, b)`、`clamp(x, lo, hi)`、`abs(x)`、`round(x)`、`floor(x)`、`ceil(x)`、`len(str)`、`empty(str)`、`format(val[, digits])`、`alpha(color, opacity)`。
 - 不支持 `while`、递归、自定义函数或任意脚本语句；**也不支持** `@viewport.width` / `@viewport.height`（窗口宽高由 Wayland 合成器 BSP 布局统一控制，客户端不可读取）。
 
 ### 2.4 列表循环（必须带 `key`）
@@ -108,7 +109,8 @@ for item in state.items key item.id {
     }
 }
 ```
-- 带过滤条件写法：`for item in state.items where item.visible key item.id { ... }`。
+- 带过滤条件写法：`for item in state.items where item.visible key item.id { ... }`；`key <expr>` 支持任意返回 `number` 或 `string` 的纯表达式（如 `key item.slug`、`key "${item.group}:${item.id}"`）。
+- 独立事件槽位：`action`（点击）、`onEdit`（文本实时编辑）、`onChange`（拖动/连续预览）、`onCommit`（松手确认 / `TextField` 回车提交）、`onHover`（别名 `onHoverEnter`）、`onHoverLeave` 互不覆盖，可在同一控件上同时声明。
 
 ### 2.5 `Slider`（必须包含 3 个 `sliderPart` `Visual`）
 ```prism
@@ -160,5 +162,5 @@ app MyAppPreview {
 | `Expected 'key' in for loop` | `for` 里写了逗号或 `key:` | 改为 `for x in state.items key x.id { ... }` |
 | 运行时图片空白 / 找不到资产 | 写了 `asset("assets/a.png")` | 改为 `asset("a.png")` |
 | `Slider` 编译或渲染异常 | 缺少 3 个 `sliderPart` 子节点 | 补齐 `.track`、`.fill`、`.thumb` 三个 `Visual` |
-| 过渡动画不生效 | 把 `background`/`scale` 过渡挂在 `Text` 上 | 挪到包裹文字的 `Visual` 上 |
+| 过渡动画不生效 | 把 `scale`/`translate`/`opacity` 挂在非 `Visual` 节点，或把 `background` 过渡挂在不支持该属性的叶节点上 | 变换类挂 `Visual`；`background`/`cornerRadius`/`borderWidth`/`borderColor` 可挂任意允许该属性的容器或 `Visual` |
 | `Unknown icon '...'` | 编造了内置表外的图标名 | 查 [whitelists.md](whitelists.md) 第 3 节 42 个合法图标 |
