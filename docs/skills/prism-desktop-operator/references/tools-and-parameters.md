@@ -54,7 +54,7 @@
 
 ### 2.3 `prism_list_services`
 - **入参**：`{ "include_methods": true }`（可选，默认 `true`，返回每个服务的全部 `method_id` 与字段说明）
-- **返回 `result`**：`{ "services": [ { "service_id": 1, "name": "prism.broker", "methods": [...] }, ... ] }`
+- **返回 `result`**：`{ "services": [ { "service_id": 2495241237, "name": "prism.broker", "methods": [...] }, ... ] }`（`service_id` 为服务名稳定哈希值，直接取本接口返回值或传 `service_name`）
 
 ### 2.4 `prism_get_window_tree`
 - **入参**：`{}`
@@ -202,6 +202,6 @@
 - **失败**：`ok == false`，`error.code == "compile_error"`，`error.fix_hint` 给出精确 `line` 和 `column`
 
 ### 5.2 `prism_call_service`
-- **入参**：`{ "service_id": <整数>, "method_id": <整数>, "payload": { ... } }`
-- **常见内建 ServiceId**：`1 = prism.broker`、`2 = prism.settings`、`3 = prism.fs`、`4 = prism.system`、`5 = prism.apps`。
-- **调用前必做**：先调 `prism_list_services(include_methods=true)` 确认精确 `method_id` 与请求字段，**禁止靠记忆盲猜数字 ID**。
+- **入参**：`{ "service_name": "prism.system", "method_id": <整数>, "payload": { ... } }`（推荐直接传服务名 `service_name`，也接受传入 `prism_list_services()` 返回的哈希整数 `service_id`）
+- **常见内建服务名**：`"prism.broker"`、`"prism.settings"`、`"prism.fs"`、`"prism.file_chooser"`、`"prism.system"`、`"prism.apps"`。
+- **调用前必做**：先调 `prism_list_services(include_methods=true)` 确认精确 `name` / `service_id`、`method_id` 与请求字段，**禁止靠记忆盲猜数字 ID**。

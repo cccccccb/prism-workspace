@@ -40,8 +40,8 @@
 
 ### 配方 6：动态发现并直调任意 `prismd` 服务
 1. 调 `prism_list_services(include_methods=true)`。
-2. 从返回列表里复制精确的数字 `service_id`、数字 `method_id` 和请求 DTO 字段名。
-3. 调 `prism_call_service(service_id=..., method_id=..., payload={...})` 并核对返回。
+2. 从返回列表里复制精确的服务名 `name`（或哈希 `service_id`）、数字 `method_id` 和请求 DTO 字段名。
+3. 调 `prism_call_service(service_name="prism.xxx", method_id=..., payload={...})`（或传 `service_id=...`）并核对返回。
 
 ### 配方 7：应用内语义自省与触发动作闭环（Launch → Inspect → Invoke → Close）
 1. 启动目标应用：`prism_launch_app(app_id="prism_notepad")`，记录 `result.instance_id` 并确认 `verified == true`。

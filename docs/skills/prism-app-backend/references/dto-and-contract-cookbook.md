@@ -1,6 +1,6 @@
-# `prismc emit-cpp` 契约映射与 `prism_backend_sdk` 精确 DTO 速查手册
+# `prismc emit-cpp` 契约映射与 `MessageBus` 精确协议字典
 
-> 配套技能：`prism-app-backend`。写 C++ 业务代码前直接查本表，**禁止靠记忆猜生成方法名或 DTO 字段名**。
+> 配套技能：`prism-app-backend`。写 C++ 业务代码前直接查本表，**禁止靠记忆猜生成方法名或协议结构体字段名**。
 
 ---
 
@@ -43,44 +43,57 @@ void MyApp::HandleEditDoc(std::span<const PrismValueV1> args)
 
 ---
 
-## 2. `prism_backend_sdk` 全部服务精确方法与 DTO 字段字典
+## 2. `MessageBus` 统一收发方式与全服务精确协议字典
 
-头文件：`#include "prism/app/backend_sdk.hpp"`。
-所有异步回调都接收 `prism::app::ServiceResult<ReplyDto>`，它固定包含 4 个成员：
-- `res.Ok()`（`res.status == prism::svc::Status::Ok`）
-- `res.status`（`prism::svc::Status`）
-- `res.value`（`ReplyDto` 结构体）
-- `res.diagnostic`（错误说明 `std::string`）
+- 总线头文件：`#include "prism/app/message_bus.hpp"`（由 `prism_app_ipc` 自动链接，零 `prismd` 服务端依赖）。
+- 服务协议头文件：用到哪个服务就按需 `#include "prism/protocols/<service>.hpp"`。
+- 统一 3 个入口：
+  - `prism::app::CallGuard guard = bus_.Send(RequestStruct{...}, callback);`（发请求，**返回值必须存类成员**）
+  - `prism::app::ScopedSubscription sub = bus_.Subscribe(TopicStruct{...}, callback);`（订阅事件，**返回值必须存类成员**）
+  - `std::string handle = bus_.ExportParentWindow();`（导出当前应用父窗口句柄，供跨进程弹窗如文件选择器绑定）
+- 所有 `Send` 回调统一接收 `prism::app::ServiceResult<typename Req::Reply>`，固定包含 5 个成员：
+  - `res.Ok()`（`res.status == prism::svc::Status::Ok`）
+  - `res.status`（`prism::svc::Status`）
+  - `res.value`（对应 `Reply` 结构体）
+  - `res.diagnostic`（错误说明 `std::string`）
+  - `res.attached_fd`（文件描述符，未附带时为 `-1`，非负时用完必须 `::close`）
 
-### 2.1 `SettingsClient`（需权限 `settings.read` / `settings.write`）
+### 2.1 `prism.settings`（`#include "prism/protocols/settings.hpp"`，需权限 `settings.read` / `settings.write`）
 
-| 方法 | 参数 | 返回 `res.value` 精确字段 |
+命名空间：`prism::proto::settings`
+
+| 请求 / 订阅结构体 | 请求字段 | 回执 / 事件类型及精确字段 |
 | :--- | :--- | :--- |
-| `Get(key, cb)` | `std::string key`（普通应用用 `app.<app_id>.*`） | `SettingsGetReplyDto`：`bool found`、`entry.key`、`entry.value_json`、`entry.updated_ms` |
-| `Set(key, value_json, cb)` | `key` + **合法 JSON 字符串** `value_json` | `SettingsGetReplyDto`：`found`、`entry.{key, value_json, updated_ms}` |
-| `Remove(key, cb)` | `std::string key` | `SettingsGetReplyDto` |
-| `ListPrefix(prefix, limit, cb)` | `std::string prefix`, `std::uint32_t limit` | `SettingsListReplyDto`：`std::vector<SettingsEntryDto> entries` |
-| `SubscribeChanged(prefix, cb)` | 返回 **`ScopedSubscription`**（必须存成员变量！） | 事件 `SettingsChangedEventDto`：`key`、`value_json`、`removed`、`updated_ms` |
+| `Get` | `key`（普通应用用 `app.<app_id>.*`） | `GetReply`：`bool found`、`entry.key`、`entry.value_json`、`entry.updated_ms` |
+| `Set` | `key`、`value_json`（**合法 JSON 字符串**） | `GetReply`：`found`、`entry.{key, value_json, updated_ms}` |
+| `Remove` | `key` | `GetReply` |
+| `ListPrefix` | `prefix`、`limit`（默认 `128`） | `ListReply`：`std::vector<Entry> entries` |
+| `WatchChanged`（用 `bus_.Subscribe`） | `prefix` | 事件 `ChangedEvent`：`key`、`value_json`、`removed`、`updated_ms` |
 
 **可直接复制的读写片段**：
 ```cpp
-// 1. 头文件里声明具名接收器与 CallGuard 成员（绝不丢弃 CallGuard！）
+#include "prism/app/message_bus.hpp"
+#include "prism/protocols/settings.hpp"
+
+// 1. 头文件里声明 MessageBus、具名接收器与 CallGuard 成员（绝不丢弃 CallGuard！）
 struct LoadReceiver {
     MyApp *self;
-    void operator()(prism::app::ServiceResult<prism::svc::SettingsGetReplyDto> res) const
+    void operator()(prism::app::ServiceResult<prism::proto::settings::GetReply> res) const
     {
         self->OnLoaded(std::move(res));
     }
 };
+prism::app::MessageBus bus_;
 prism::app::CallGuard load_call_;
 
-// 2. 发起读取
-if (services_.Available()) {
-    load_call_ = settings_svc_.Get("app.my_app.theme_note", LoadReceiver{this});
+// 2. 发起读取（注意：类内必须实现 OnServiceReply/OnServiceEvent 转发给 bus_！）
+if (bus_.Available()) {
+    load_call_ = bus_.Send(prism::proto::settings::Get{.key = "app.my_app.theme_note"},
+                           LoadReceiver{this});
 }
 
 // 3. 处理回执（注意真实路径是 res.value.entry.value_json！）
-void MyApp::OnLoaded(prism::app::ServiceResult<prism::svc::SettingsGetReplyDto> res)
+void MyApp::OnLoaded(prism::app::ServiceResult<prism::proto::settings::GetReply> res)
 {
     if (res.Ok() && res.value.found) {
         saved_json_ = res.value.entry.value_json;
@@ -88,61 +101,65 @@ void MyApp::OnLoaded(prism::app::ServiceResult<prism::svc::SettingsGetReplyDto> 
 }
 ```
 
-### 2.2 `FsClient`（需权限 `fs.read` / `fs.write`）
+### 2.2 `prism.fs`（`#include "prism/protocols/fs.hpp"`，需权限 `fs.read` / `fs.write`）
 
-应用沙箱目录内的相对路径操作：
+命名空间：`prism::proto::fs`。应用沙箱目录内的相对路径操作：
 
-| 方法 | 参数 | 返回 `res.value` 精确字段 |
+| 请求结构体 | 请求字段 | 回执类型及精确字段 |
 | :--- | :--- | :--- |
-| `ReadText(path, cb)` | `std::string path`（禁止绝对路径与 `..`） | `FsReadTextReplyDto`：`std::string content`、`std::uint64_t size_bytes`、`mtime_ms` |
-| `WriteAtomic(path, content, cb, create_parents=true)` | `path`, `content` | `FsWriteAtomicReplyDto`：`std::uint64_t bytes_written`、`mtime_ms` |
-| `Stat(path, cb)` | `std::string path` | `FsStatReplyDto`：`bool exists`、`is_directory`、`is_regular_file`、`size_bytes`、`mtime_ms` |
-| `ListDir(path, cb)` | `std::string path`（根目录传 `"."`） | `FsListDirReplyDto`：`std::vector<FsDirEntryDto> entries`（每项含 `name`、`is_directory`、`size_bytes`） |
-| `OpenFd(path, writable, cb)` | `path`, `bool writable` | `FsOpenFdReplyDto`：`size_bytes`、`writable`（fd 在 `res.attached_fd`，用完必须 `::close`） |
+| `ReadText` | `path`（相对路径，禁止 `/` 开头与 `..`） | `ReadTextReply`：`std::string content`、`std::uint64_t size_bytes`、`mtime_ms` |
+| `WriteAtomic` | `path`、`content`、`create_parents`（默认 `true`） | `WriteAtomicReply`：`std::uint64_t bytes_written`、`mtime_ms` |
+| `Stat` | `path` | `StatReply`：`bool exists`、`is_directory`、`is_regular_file`、`size_bytes`、`mtime_ms` |
+| `ListDir` | `path`（根目录传 `"."`） | `ListDirReply`：`std::vector<DirEntry> entries`（含 `name`、`is_directory`、`size_bytes`） |
+| `OpenFd` | `path`、`bool writable` | `OpenFdReply`：`size_bytes`、`writable`（fd 在 `res.attached_fd`，用完必须 `::close`） |
 
-通过 `FileChooserClient` 拿到 `grant_id` 后读写用户选择的文件/目录（不要拼宿主机绝对路径）：
+通过 `prism.file_chooser` 拿到 `grant_id` 后读写用户选择的文件/目录（不要拼宿主机绝对路径）：
 
-| 方法 | 参数 | 返回 `res.value` 精确字段 |
+| 请求结构体 | 请求字段 | 回执类型及精确字段 |
 | :--- | :--- | :--- |
-| `ReadGrantedText(grant_id, cb, sub_path="")` | `grant_id`（选目录时可附相对 `sub_path`） | `FsReadTextReplyDto`：`content`、`size_bytes`、`mtime_ms` |
-| `WriteGrantedAtomic(grant_id, content, cb, sub_path="", create_parents=false)` | `grant_id`（需 `writable=true`）、`content` | `FsWriteAtomicReplyDto`：`bytes_written`、`mtime_ms` |
-| `OpenGrantedFd(grant_id, writable, cb, sub_path="")` | `grant_id`、`writable`（音视频/大文件推荐） | `FsOpenFdReplyDto`：`size_bytes`、`writable`（fd 在 `res.attached_fd`，用完必须 `::close`） |
-| `ListGrantedDir(grant_id, cb, sub_path="")` | 目录 `grant_id` | `FsListDirReplyDto`：`entries`（每项含 `name`、`is_directory`、`size_bytes`） |
+| `ReadGrantedText` | `grant_id`、`sub_path`（可选，选目录时用） | `ReadTextReply`：`content`、`size_bytes`、`mtime_ms` |
+| `WriteGrantedAtomic` | `grant_id`（需 `writable=true`）、`content`、`sub_path`（可选）、`create_parents`（默认 `false`） | `WriteAtomicReply`：`bytes_written`、`mtime_ms` |
+| `OpenGrantedFd` | `grant_id`、`writable`、`sub_path`（可选；音视频/大文件推荐） | `OpenFdReply`：`size_bytes`、`writable`（fd 在 `res.attached_fd`，用完必须 `::close`） |
+| `ListGrantedDir` | `grant_id`、`sub_path`（可选） | `ListDirReply`：`entries`（含 `name`、`is_directory`、`size_bytes`） |
 
-### 2.3 `FileChooserClient`（需权限 `file_chooser.use`；保存还需 `fs.write`）
+### 2.3 `prism.file_chooser`（`#include "prism/protocols/file_chooser.hpp"`，需权限 `file_chooser.use`；保存还需 `fs.write`）
 
-| 方法 / 结构体 | 精确字段与取值 |
+命名空间：`prism::proto::file_chooser`
+
+| 类型 | 精确字段与取值 |
 | :--- | :--- |
-| `Open(host_, req, cb)` | **优先用带 `host_` 的重载**，自动绑定当前父窗口句柄，返回 `CallGuard`（必须存成员变量！） |
-| `Cancel(request_id, cb)` | 取消在途文件选择请求 |
-| `FileChooserMode` | `OpenFile`（单选）、`OpenFiles`（多选）、`SaveFile`（保存，支持同名确认）、`SelectFolder`（选目录） |
-| `FileChooserOpenRequestDto` | `mode`（`static_cast<uint8_t>(FileChooserMode::...)`）、`title`、`accept_label`、`initial_dir_token`（`"home"`/`"documents"`/`"downloads"`/`"pictures"`/`"music"`/`"videos"`/`"last"`）、`suggested_name`（SaveFile 默认文件名）、`filters`（`{label, globs, mime_types}`）、`max_items`（多选上限）、`request_write`（打开后是否希望允许直接保存） |
-| `FileChooserOpenReplyDto` | `bool accepted`、`std::vector<GrantedFileItemDto> items` |
-| `GrantedFileItemDto` | `grant_id`（直接传给 `FsClient::*Granted*`）、`display_name`（给界面显示的文件名）、`mime_type`、`size_bytes`、`mtime_ms`、`is_directory`、`writable` |
+| `Mode` | `OpenFile`（单选）、`OpenFiles`（多选）、`SaveFile`（保存，支持同名确认）、`SelectFolder`（选目录） |
+| `Open`（请求） | `mode`（`static_cast<std::uint8_t>(Mode::...)`）、`title`、`accept_label`、`parent_window`（**必填 `bus_.ExportParentWindow()`**）、`initial_dir_token`（`"home"`/`"documents"`/`"downloads"`/`"pictures"`/`"music"`/`"videos"`/`"last"`）、`suggested_name`（SaveFile 默认文件名）、`filters`（`std::vector<FileFilter>`，每项 `{label, globs, mime_types}`）、`max_items`（多选上限）、`request_write`（打开后是否希望允许直接保存） |
+| `Cancel`（请求） | `request_id`（取消在途文件选择请求）→ 回执 `CancelReply { bool cancelled; }` |
+| `OpenReply`（回执） | `bool accepted`、`std::vector<GrantedFileItem> items` |
+| `GrantedFileItem` | `grant_id`（直接传给 `proto::fs::*Granted*`）、`display_name`（给界面显示的文件名）、`mime_type`、`size_bytes`、`mtime_ms`、`is_directory`、`writable` |
 
 **可直接复制的“打开文件并读入文本”片段**：
 ```cpp
-// 1. 头文件里声明成员（CallGuard 必须保存为成员，绝不可丢弃！）
-prism::app::FileChooserClient chooser_{services_};
-prism::app::FsClient fs_{services_};
+#include "prism/app/message_bus.hpp"
+#include "prism/protocols/file_chooser.hpp"
+#include "prism/protocols/fs.hpp"
+
+// 1. 头文件里声明 MessageBus 与 CallGuard 成员（CallGuard 必须存为成员，绝不可丢弃！）
+prism::app::MessageBus bus_;
 prism::app::CallGuard chooser_call_;
 prism::app::CallGuard fs_call_;
 
 // 2. 按钮动作里弹出系统文件选择器
 void MyApp::OnClickOpen()
 {
-    prism::svc::FileChooserOpenRequestDto req;
-    req.mode = static_cast<std::uint8_t>(prism::svc::FileChooserMode::OpenFile);
+    prism::proto::file_chooser::Open req;
+    req.mode = static_cast<std::uint8_t>(prism::proto::file_chooser::Mode::OpenFile);
     req.title = "Open File";
+    req.parent_window = bus_.ExportParentWindow();
     req.initial_dir_token = "last";
     req.request_write = true;
     req.filters = {{"Text (*.txt, *.md)", {"*.txt", "*.md"}, {"text/plain", "text/markdown"}}};
-    chooser_call_ = chooser_.Open(host_, std::move(req),
-                                  std::bind_front(&MyApp::OnChooserReply, this));
+    chooser_call_ = bus_.Send(req, std::bind_front(&MyApp::OnChooserReply, this));
 }
 
-// 3. 拿到 grant_id 后通过 FsClient::ReadGrantedText 读取内容
-void MyApp::OnChooserReply(prism::app::ServiceResult<prism::svc::FileChooserOpenReplyDto> res)
+// 3. 拿到 grant_id 后通过 proto::fs::ReadGrantedText 读取内容
+void MyApp::OnChooserReply(prism::app::ServiceResult<prism::proto::file_chooser::OpenReply> res)
 {
     chooser_call_.Release();
     if (!res.Ok() || !res.value.accepted || res.value.items.empty()) {
@@ -151,30 +168,37 @@ void MyApp::OnChooserReply(prism::app::ServiceResult<prism::svc::FileChooserOpen
     const auto &item = res.value.items.front();
     current_grant_id_ = item.grant_id;
     current_title_ = item.display_name;
-    fs_call_ = fs_.ReadGrantedText(item.grant_id, std::bind_front(&MyApp::OnReadReply, this));
+    fs_call_ = bus_.Send(prism::proto::fs::ReadGrantedText{.grant_id = item.grant_id},
+                         std::bind_front(&MyApp::OnReadReply, this));
 }
 ```
-> 保存文件同理：`mode = FileChooserMode::SaveFile` + 填 `suggested_name`，拿到 `item.grant_id` 后调用 `fs_.WriteGrantedAtomic(item.grant_id, text, std::bind_front(...))`；后续再次点击“保存”时只要 `current_grant_id_` 有效且 `writable == true`，直接调用 `WriteGrantedAtomic` 即可，无需再弹框。
+> 保存文件同理：`mode = Mode::SaveFile` + 填 `suggested_name` + `parent_window = bus_.ExportParentWindow()`，拿到 `item.grant_id` 后调用 `bus_.Send(prism::proto::fs::WriteGrantedAtomic{.grant_id = item.grant_id, .content = text}, std::bind_front(...))`；后续再次点击“保存”时只要 `current_grant_id_` 有效且 `writable == true`，直接发 `WriteGrantedAtomic` 即可，无需再弹框。
 
-### 2.4 `SystemClient`（需权限 `system.info`）
+### 2.4 `prism.system`（`#include "prism/protocols/system.hpp"`，需权限 `system.info`）
 
-| 方法 | 返回 `res.value` 精确字段 |
+命名空间：`prism::proto::system`
+
+| 请求结构体（均无入参字段） | 回执类型及精确字段 |
 | :--- | :--- |
-| `GetInfo(cb)` | `SystemInfoReplyDto`：`hostname`、`kernel_release`、`architecture`、`cpu_cores`、`memory_total_kb`、`memory_available_kb`、`uptime_sec` |
-| `GetTelemetry(cb)` | `SystemTelemetryReplyDto`：`cpu_temp_c`、`temp_available`、`throttled_flags`、`under_voltage_now`、`under_voltage_occurred`、`load_avg_1m`、`load_avg_5m` |
-| `GetClock(cb)` | `SystemClockReplyDto`：`wall_epoch_ms`、`monotonic_ms` |
+| `GetInfo{}` | `InfoReply`：`hostname`、`kernel_release`、`architecture`、`cpu_cores`、`memory_total_kb`、`memory_available_kb`、`uptime_sec` |
+| `GetTelemetry{}` | `TelemetryReply`：`cpu_temp_c`、`temp_available`、`throttled_flags`、`under_voltage_now`、`under_voltage_occurred`、`load_avg_1m`、`load_avg_5m` |
+| `GetClock{}` | `ClockReply`：`wall_epoch_ms`、`monotonic_ms` |
 
-### 2.5 `AppsClient`（需权限 `apps.read` / `apps.launch`）
+### 2.5 `prism.apps`（`#include "prism/protocols/apps.hpp"`，需权限 `apps.read` / `apps.launch`）
 
-| 方法 | 返回 `res.value` 精确字段 |
-| :--- | :--- |
-| `ListInstalled(cb)` | `AppsListInstalledReplyDto`：`std::vector<InstalledAppDto> apps`（每项含 `app_id`、`name`、`version`、`has_lumen_ui`、`capabilities`） |
-| `Launch(app_id, cb)` | `AppsLaunchReplyDto`：`bool queued`、`std::uint64_t launch_request_id` |
+命名空间：`prism::proto::apps`
 
-### 2.6 `BrokerClient`（需权限 `broker.inspect`）
+| 请求结构体 | 请求字段 | 回执类型及精确字段 |
+| :--- | :--- | :--- |
+| `ListInstalled{}` | 无 | `ListInstalledReply`：`std::vector<InstalledApp> apps`（含 `app_id`、`name`、`version`、`has_lumen_ui`、`capabilities`） |
+| `Launch` | `app_id` | `LaunchReply`：`bool queued`、`std::uint64_t launch_request_id` |
 
-| 方法 | 返回 `res.value` 精确字段 |
-| :--- | :--- |
-| `ListServices(cb)` | `BrokerListServicesReplyDto`：`std::vector<BrokerServiceSummaryDto> services` |
-| `Describe(service_id, cb)` | `BrokerDescribeReplyDto`：`service_id`、`name`、`methods` |
-| `GetAuditLog(cb)` | `BrokerAuditLogReplyDto`：`std::vector<BrokerAuditEntryDto> entries` |
+### 2.6 `prism.broker`（`#include "prism/protocols/broker.hpp"`，需权限 `broker.inspect`）
+
+命名空间：`prism::proto::broker`
+
+| 请求结构体 | 请求字段 | 回执类型及精确字段 |
+| :--- | :--- | :--- |
+| `ListServices{}` | 无 | `ListServicesReply`：`std::vector<ServiceSummary> services`（含 `service_id` 哈希、`name`、`summary`、`implemented`、`method_count`） |
+| `Describe` | `service_id`（`static_cast<std::uint32_t>(svc::ServiceIdFromName("prism.xxx"))`） | `DescribeReply`：`service_id`、`name`、`summary`、`implemented`、`methods` |
+| `GetAuditLog{}` | 无 | `AuditLogReply`：`std::vector<AuditEntry> entries` |

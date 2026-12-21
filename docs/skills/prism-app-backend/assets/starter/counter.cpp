@@ -8,26 +8,26 @@
 
 namespace prism::counter_starter {
 
-Counter::Counter(const PrismHostApiV1 *host)
-    : writer_(host), services_(host), settings_svc_(services_)
+Counter::Counter(const PrismHostApiV1 *host) : writer_(host), bus_(host)
 {
     Publish();
 
-    if (services_.Available()) {
+    if (bus_.Available()) {
         status_ = "Loading…";
         Publish();
-        load_call_ = settings_svc_.Get(PRISM_COUNTER_SETTING_KEY, LoadReceiver{this});
+        load_call_ = bus_.Send(prism::proto::settings::Get{.key = PRISM_COUNTER_SETTING_KEY},
+                               LoadReceiver{this});
     }
 }
 
 void Counter::LoadReceiver::operator()(
-    prism::app::ServiceResult<prism::svc::SettingsGetReplyDto> res) const
+    prism::app::ServiceResult<prism::proto::settings::GetReply> res) const
 {
     self->OnLoaded(std::move(res));
 }
 
 void Counter::SaveReceiver::operator()(
-    prism::app::ServiceResult<prism::svc::SettingsGetReplyDto> res) const
+    prism::app::ServiceResult<prism::proto::settings::GetReply> res) const
 {
     self->OnSaved(std::move(res));
 }
@@ -51,12 +51,12 @@ void Counter::OnTypedAction(std::uint32_t action_id, std::span<const PrismValueV
 
 void Counter::OnServiceReply(const PrismServiceReplyV1 &reply)
 {
-    services_.OnServiceReply(reply);
+    bus_.OnServiceReply(reply);
 }
 
 void Counter::OnServiceEvent(const PrismServiceEventV1 &event)
 {
-    services_.OnServiceEvent(event);
+    bus_.OnServiceEvent(event);
 }
 
 void Counter::HandleDecrement(std::span<const PrismValueV1>)
@@ -77,7 +77,7 @@ void Counter::HandleReset(std::span<const PrismValueV1>)
     SaveAndPublish();
 }
 
-void Counter::OnLoaded(prism::app::ServiceResult<prism::svc::SettingsGetReplyDto> res)
+void Counter::OnLoaded(prism::app::ServiceResult<prism::proto::settings::GetReply> res)
 {
     if (res.Ok() && res.value.found) {
         std::int64_t parsed = 0;
@@ -92,7 +92,7 @@ void Counter::OnLoaded(prism::app::ServiceResult<prism::svc::SettingsGetReplyDto
     Publish();
 }
 
-void Counter::OnSaved(prism::app::ServiceResult<prism::svc::SettingsGetReplyDto> res)
+void Counter::OnSaved(prism::app::ServiceResult<prism::proto::settings::GetReply> res)
 {
     status_ = res.Ok() ? "Saved" : "Save failed";
     Publish();
@@ -100,10 +100,11 @@ void Counter::OnSaved(prism::app::ServiceResult<prism::svc::SettingsGetReplyDto>
 
 void Counter::SaveAndPublish()
 {
-    if (services_.Available()) {
+    if (bus_.Available()) {
         status_ = "Saving…";
-        save_call_ = settings_svc_.Set(PRISM_COUNTER_SETTING_KEY, std::to_string(count_),
-                                       SaveReceiver{this});
+        save_call_ = bus_.Send(prism::proto::settings::Set{.key = PRISM_COUNTER_SETTING_KEY,
+                                                           .value_json = std::to_string(count_)},
+                               SaveReceiver{this});
     } else {
         status_ = "Local only";
     }

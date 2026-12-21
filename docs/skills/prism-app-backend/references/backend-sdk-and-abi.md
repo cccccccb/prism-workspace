@@ -13,11 +13,11 @@
 | `explicit MyClass(const PrismHostApiV1 *host)` | 普通应用（不需要读静态文件目录） |
 | `MyClass(const PrismHostApiV1 *host, std::string_view assets_root)` | 需要读取包内 `assets/` 下数据文件（如 JSON 目录） |
 | `void OnTypedAction(std::uint32_t action_id, std::span<const PrismValueV1> args)` | **几乎所有应用必填**：接收 `app.prism` 中的 `actions` |
-| `void OnServiceReply(const PrismServiceReplyV1 &reply)` | **使用 `ServiceClient` 时必填**：内部直接写 `services_.OnServiceReply(reply);` |
-| `void OnServiceEvent(const PrismServiceEventV1 &event)` | **使用 `ServiceClient` 时必填**：内部直接写 `services_.OnServiceEvent(event);` |
+| `void OnServiceReply(const PrismServiceReplyV1 &reply)` | **使用 `MessageBus` 时必填**：内部直接写 `bus_.OnServiceReply(reply);` |
+| `void OnServiceEvent(const PrismServiceEventV1 &event)` | **使用 `MessageBus` 时必填**：内部直接写 `bus_.OnServiceEvent(event);` |
 | `void Tick(std::uint64_t now_ns)` | 需要一次性定时器回调时（每次按需重新调度，禁止高频空转） |
 | `void Complete(const PrismWorkCompletionV1 &c)` | 提交了 Host 后台工作线程任务时 |
-| `void TaskComplete(const PrismTaskResultV1 &r)` | 调用了共享 Owner 确认框（`PRISM_TASK_CONFIRMATION_V1`）时（文件选择请用 `FileChooserClient`） |
+| `void TaskComplete(const PrismTaskResultV1 &r)` | 调用了共享 Owner 确认框（`PRISM_TASK_CONFIRMATION_V1`）时（文件选择请发 `proto::file_chooser::Open`） |
 | `std::int32_t RequestClose(const PrismCloseRequestV1 &r)` | 关闭窗口前需要拦截未保存草稿时 |
 | `void ThemeEvent(const PrismThemeEventV1 &e)` | 需要响应全局主题/明暗变化时 |
 | `void Recover()` | 异常兜底恢复状态时 |
@@ -58,8 +58,8 @@
 
 ### `capabilities` 精确白名单（按最小权限原则勾选）
 - `"settings.read"` / `"settings.write"`：读写 `app.<app_id>.*` 沙箱配置
-- `"fs.read"` / `"fs.write"`：读写应用沙箱目录内文件，以及读写 `FileChooserClient` 授权的 `grant_id` 文件
-- `"file_chooser.use"`：调用系统文件选择对话框（`FileChooserClient`，打开文件/多选/保存/选目录）
+- `"fs.read"` / `"fs.write"`：读写应用沙箱目录内文件，以及读写 `prism.file_chooser` 授权的 `grant_id` 文件
+- `"file_chooser.use"`：调用系统文件选择对话框（`prism/protocols/file_chooser.hpp`，打开文件/多选/保存/选目录）
 - `"system.info"`：查询主机信息、时钟与温控遥测
 - `"apps.read"` / `"apps.launch"`：列出已安装应用 / 请求启动应用
 - `"broker.inspect"`：自省 `prismd` 已注册服务与方法
@@ -84,7 +84,7 @@ prism_add_lumen_app(
         module.cpp
         my_app.cpp
     LIBS
-        # 可选：额外依赖库（prism_contracts 与 prism_backend_sdk 已自动链接）
+        # 可选：额外依赖库（prism_contracts 与 prism_app_ipc 已自动链接，零 prismd 服务端依赖）
     UI_FILES
         ui/presets.prism                # 所有被 app.prism use 引入的子文件必须全部列出
     ASSETS

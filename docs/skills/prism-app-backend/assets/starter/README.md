@@ -1,10 +1,10 @@
-# Prism Counter Starter（Stage 2.4 Lumen + `prism_backend_sdk`）
+# Prism Counter Starter（Lumen + `prism_app_ipc` / `MessageBus`）
 
 最小可编译的 Prism 应用模板，演示：
 - `app.prism` + `preview.prism` + `ui/presets.prism` 模块化 Lumen 前端；
 - `prism_add_lumen_app(...)` 自动生成 `app.pir` 与强类型 `counter_contract.hpp`；
 - `Contract::Writer` + `StateBatchGuard` 批量更新 UI；
-- `ServiceClient` + `SettingsClient` + `CallGuard` 异步读写沙箱持久化配置（具名回调，无长 lambda）；
+- `MessageBus` + `prism/protocols/settings.hpp` + `CallGuard` 异步读写沙箱持久化配置（具名回调，无长 lambda）；
 - `PRISM_REGISTER_MODULE(...)` 零样板 C ABI 导出。
 
 ## 使用方法

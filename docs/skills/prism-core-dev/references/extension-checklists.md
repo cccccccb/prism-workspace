@@ -22,14 +22,15 @@
 
 ---
 
-## 清单 B：在 `prismd`（`prism/svc`）新增一个服务方法
+## 清单 B：在 `prismd`（`prism/svc`）新增一个服务或方法
 
-1. **契约与 DTO**：
-   - [prism/include/prism/svc/contracts.hpp](../../../../prism/include/prism/svc/contracts.hpp)：在对应 `*Method` 枚举加方法 ID，定义请求/响应 DTO 结构体及 `NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT`；如需新能力权限，在同文件定义 `PRISM_SVC_CAP_*` 宏。
+1. **独立协议头与强类型消息契约**（`ServiceId` 由 `ServiceIdFromName(kServiceName)` 编译期稳定哈希自动生成）：
+   - 在 [prism/include/prism/protocols/](../../../../prism/include/prism/protocols/) 下修改对应 `<service>.hpp`（新增服务则新建独立 `<service>.hpp`，严禁堆积到单个总文件）：定义 `kServiceName`、`kServiceId = svc::ServiceIdFromName(kServiceName)`、`Method`/`Topic` 枚举、请求/回执/事件结构体（每个请求结构体含 `kServiceName`/`kServiceId`/`kMethodName`/`kMethodId`/`using Reply`，每个订阅结构体含 `kServiceName`/`kServiceId`/`kTopicName`/`kTopicId`/`using Event`）及 `NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT`。
+   - 如需新能力权限，在 [prism/include/prism/protocols/common.hpp](../../../../prism/include/prism/protocols/common.hpp) 定义 `PRISM_SVC_CAP_*` 宏。
 2. **服务端实现与 Broker 描述**：
-   - `prism/svc/<service>_service.cpp`：校验请求 DTO、核对调用方 Capability、执行处理并返回强类型响应 DTO；同时更新 `Describe()` 返回的方法 Schema 描述（供 `prism_list_services` 自省）。
-3. **应用端 `prism_backend_sdk` 门面**：
-   - [prism/include/prism/app/backend_sdk.hpp](../../../../prism/include/prism/app/backend_sdk.hpp) 与对应 `.cpp`：在 `SettingsClient`/`FsClient`/`SystemClient`/`AppsClient` 等门面类添加返回 `CallGuard` 的强类型方法。
+   - `prism/svc/<service>_service.cpp`：校验请求 DTO、核对调用方 Capability、执行处理并返回强类型回执；同时更新 `Describe()` 返回的方法 Schema 描述（供 `prism_list_services` 自省）。`BrokerPolicyEngine::RegisterService()` 会自动校验不同服务名是否存在哈希碰撞。
+3. **应用侧零新增封装（无需改 `prism_app_ipc`）**：
+   - 任何满足 `ServiceRequestMessage` / `ServiceSubscriptionMessage` 约束的协议结构体均可直接通过应用侧 `prism::app::MessageBus::Send` / `Subscribe` 收发，无需为单个服务额外编写门面类。
 4. **文档与 Skill 同步**：
    - [docs/BACKEND_SDK_AND_SERVICE_SPEC.md](../../../BACKEND_SDK_AND_SERVICE_SPEC.md)
    - [docs/skills/prism-app-backend/references/dto-and-contract-cookbook.md](../../prism-app-backend/references/dto-and-contract-cookbook.md)

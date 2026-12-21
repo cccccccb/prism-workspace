@@ -46,7 +46,7 @@ description: Operate, inspect, diagnose, and automate the live Prism desktop env
   2. `result.daemon.connected == true`（后端服务在线）
   3. `result.daemon.agent_app_id`（记住它，后面写配置要用 `app.<这个值>.<key>`）
   4. `result.installed_apps`（已安装应用 ID）与 `result.running_apps`（当前在线可自省实例的 `instance_id`/`app_id`/`pid`/`ir_generation`）及 `result.wm.status`（实时 FPS 等状态）
-- 如果要调 `prism_call_service`，必须先调用 `prism_list_services(include_methods=true)` 查清数字 `service_id`、`method_id` 和精确字段名。
+- 如果要调 `prism_call_service`，必须先调用 `prism_list_services(include_methods=true)` 查清 `name`（或哈希 `service_id`）、`method_id` 和精确请求字段名。
 
 ### 第 2 步：Act（一次做一个明确动作）
 - 查指南：`prism_read_guide(topic="quickstart" | "lumen-dsl" | "recipes")`
