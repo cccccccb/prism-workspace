@@ -76,13 +76,14 @@ export PRISM_PREFIX="$PREFIX"
 export PRISM_APP_DIR="$PREFIX/share/prism/apps"
 ```
 
-### 3.2 按固定顺序启动 3 个组件（顺序不可颠倒）
-1. **启动 `prismd`**：
+### 3.2 按固定顺序启动 3 个组件（顺序不可颠倒，且必须使用同一 `$PREFIX/bin/` 下的二进制）
+1. **先启动 `prismd`（必须先就绪，再启会话，否则应用启动后调配置/文件/系统服务会被拒）**：
    ```bash
    "$PREFIX/bin/prismd" >"$XDG_RUNTIME_DIR/prismd.log" 2>&1 &
-   # 等待 $XDG_RUNTIME_DIR/prismd.sock 出现
+   # 等待 $XDG_RUNTIME_DIR/prismd.sock 出现后再执行第 2 步
    ```
-2. **启动 `prism-session-runtime`**（自动拉起并配对 `prism-wm`、`prism-launcher` 与 Shell 应用）：
+   > 仅当你把 `prism-mcp` 放在别的路径运行、或临时用自定义脚本直连 `prismd.sock` 调试时，再按需传 `--dev-client-bin <路径>` 或 `--allow-unregistered-dev`；日常启动直接不加参数即可。
+2. **再启动 `prism-session-runtime`**（自动拉起并配对 `prism-wm`、`prism-launcher` 与 Shell 应用）：
    ```bash
    export PRISM_SVC_SOCKET="$XDG_RUNTIME_DIR/prismd.sock"
    "$PREFIX/bin/prism-session-runtime" >"$XDG_RUNTIME_DIR/session.log" 2>&1 &
@@ -99,5 +100,7 @@ export PRISM_APP_DIR="$PREFIX/share/prism/apps"
 | :--- | :--- | :--- |
 | `wayvnc` 报找不到 Wayland display | 未传 `WAYLAND_DISPLAY=wayland-prism-0` 或 `session-runtime` 尚未就绪 | `ls "$XDG_RUNTIME_DIR"` 确认存在 `wayland-prism-0` 后再启 `wayvnc` |
 | 桌面黑屏或 Shell 应用没起来 | 未先 `cmake --install` 同步资源，或 `PRISM_APP_DIR` 未指向安装前缀 | 检查 `$PREFIX/share/prism/apps/` 下是否有 `prism_desktop`、`prism_topbar`、`prism_dock` 并看 `session.log` |
-| `prism-mcp` 连不上 `prismd` / `prism-wm` | 环境变量未对齐当前会话目录 | 启动 `prism-mcp` 时显式传 `--svc-socket`、`--wm-socket`、`--launch-socket` |
+| `prism-mcp` 连不上 `prismd` / `prism-wm` 或全报 `permission_denied` | 环境变量未对齐，或 `prism-mcp` 与 `prismd` 不在同一 `bin/` 目录 | 使用同一 `$PREFIX/bin/prism-mcp`，并确认 `$XDG_RUNTIME_DIR` / `--svc-socket` / `--wm-socket` / `--launch-socket` 指向当前会话目录 |
+| 某应用启动后调 `Settings`/`Fs`/`System` 服务失败 | `prismd` 晚于 `prism-session-runtime` 启动，或应用 `manifest.json` 漏写对应 `capabilities` | 按“先 `prismd` 后 `prism-session-runtime`”顺序重启；补齐应用 `manifest.json` 中的 `capabilities` 与 `"sandbox": "app"` |
+| 老旧内核环境下应用一启动就报沙箱失败 | 当前宿主机内核过旧未开启沙箱支持 | 仅限临时调试时导出 `PRISM_ALLOW_NO_LANDLOCK=1`（或单测启动 `prism-app-host --allow-no-landlock`）排查，正常环境不要设置 |
 | 端口 5900 被占用 | 上一次残留 `wayvnc` 进程未关闭 | `pkill -f wayvnc` 清理旧进程或改用其他端口（如 `5901`） |

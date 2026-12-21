@@ -33,6 +33,7 @@ description: Operate, inspect, diagnose, and automate the live Prism desktop env
 | 写配置时漏掉 JSON 引号：`value_json="hello"` | `value_json` **必须是合法 JSON 文本**：字符串必须带双引号 `"\"hello\""`，数字 `"42"`，布尔 `"true"` |
 | 直接写 `system.xxx` 键，报错后忽略或假装成功 | 默认只能写 `app.<agent_app_id>.*`（默认 `app.prism.mcp.agent.*`）；写 `system.*` 会返回 `permission_denied`，必须明确告知用户需加 `--allow-system-write` 启动 `prism-mcp` |
 | 启动应用后只看 `ok: true` 不管 `verified` | 必须同时确认 `ok == true` **且** `verified == true`，并随后调用 `prism_get_window_tree()` 核对窗口几何 |
+| 自己写 Python/Shell 脚本直连 `prismd.sock` 调服务或伪造身份 | 外部未授权脚本直连会被直接拒掉（`permission_denied`）；操作 `prismd` 必须直接调用 `prism-mcp` 提供的工具，且确保 `prism-mcp` 与 `prismd` 来自同一安装目录的 `bin/` |
 | 用 `prism_fs_*` 写绝对路径 `/etc/foo` 或 `../escape` | `prism_fs_*` 只接受相对沙箱根目录的路径（如 `"notes/a.txt"`），含 `..` 或绝对路径会被拒绝 |
 
 ---

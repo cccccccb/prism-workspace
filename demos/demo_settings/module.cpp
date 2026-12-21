@@ -1,9 +1,9 @@
-#include "metrics.hpp"
 #include "settings_contract.hpp"
 
 #include "prism/app/backend_sdk.hpp"
 #include "prism/app/module_adapter.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <iomanip>
@@ -39,16 +39,13 @@ public:
           system_svc_(services_)
     {
         PublishStatic();
-        SampleAndPublish();
+        PublishMetrics();
+        RequestMetrics();
         Schedule();
 
         theme_request_ = prism::app::SelectTheme(host_, {});
         if (!theme_request_) {
             SetError("Theme unavailable");
-        }
-
-        if (services_.Available()) {
-            info_call_ = system_svc_.GetInfo(HostInfoReceiver{this});
         }
     }
 
@@ -77,7 +74,7 @@ public:
     void Tick(std::uint64_t)
     {
         if (monitoring_) {
-            SampleAndPublish();
+            RequestMetrics();
             Schedule();
         }
     }
@@ -119,10 +116,9 @@ public:
         if (result.outcome == PRISM_TASK_SUCCEEDED_V1) {
             monitoring_ = true;
             interval_ms_ = 1000;
-            sampler_.ResetCpu();
             theme_status_.clear();
             PublishStatic();
-            SampleAndPublish();
+            RequestMetrics();
             Schedule();
         } else if (result.outcome == PRISM_TASK_FAILED_V1) {
             SetError("Monitoring reset could not open. Please try again");
@@ -147,15 +143,69 @@ private:
 
         void operator()(prism::app::ServiceResult<prism::svc::SystemInfoReplyDto> res) const
         {
-            if (!self || !res.Ok()) {
-                return;
+            if (self) {
+                self->OnHostInfo(std::move(res));
             }
-            self->host_summary_ = res.value.hostname + " · " + res.value.architecture + " · " +
-                                  std::to_string(res.value.cpu_cores) + " cores · " +
-                                  res.value.kernel_release;
-            self->PublishStatic();
         }
     };
+
+    struct TelemetryReceiver {
+        SettingsModule *self{nullptr};
+
+        void operator()(prism::app::ServiceResult<prism::svc::SystemTelemetryReplyDto> res) const
+        {
+            if (self) {
+                self->OnTelemetry(std::move(res));
+            }
+        }
+    };
+
+    void OnHostInfo(prism::app::ServiceResult<prism::svc::SystemInfoReplyDto> res)
+    {
+        if (!res.Ok()) {
+            return;
+        }
+
+        cpu_cores_ = std::max<std::uint32_t>(1U, res.value.cpu_cores);
+        host_summary_ = res.value.hostname + " · " + res.value.architecture + " · " +
+                        std::to_string(res.value.cpu_cores) + " cores · " +
+                        res.value.kernel_release;
+
+        if (res.value.memory_total_kb > 0ULL) {
+            const std::uint64_t avail =
+                std::min(res.value.memory_available_kb, res.value.memory_total_kb);
+            const std::uint64_t used = res.value.memory_total_kb - avail;
+            memory_usage_ =
+                static_cast<double>(used) / static_cast<double>(res.value.memory_total_kb);
+            mem_usage_text_ = Fixed(static_cast<double>(used) / 1048576.0, 1) + " / " +
+                              Fixed(static_cast<double>(res.value.memory_total_kb) / 1048576.0, 1) +
+                              " GiB";
+        }
+
+        PublishStatic();
+        PublishMetrics();
+    }
+
+    void OnTelemetry(prism::app::ServiceResult<prism::svc::SystemTelemetryReplyDto> res)
+    {
+        if (!res.Ok()) {
+            return;
+        }
+
+        const double ratio =
+            std::clamp(res.value.load_avg_1m / static_cast<double>(cpu_cores_), 0.0, 1.0);
+        cpu_usage_ = ratio;
+        cpu_usage_text_ = Fixed(ratio * 100.0) + "% · load " + Fixed(res.value.load_avg_1m, 2);
+
+        if (res.value.temp_available) {
+            gpu_usage_text_ = Fixed(res.value.cpu_temp_c, 1) + "°C" +
+                              (res.value.under_voltage_now ? " · Low Power" : "");
+        } else {
+            gpu_usage_text_ = "5m load " + Fixed(res.value.load_avg_5m, 2);
+        }
+
+        PublishMetrics();
+    }
 
     void HandleSelectPage(std::span<const PrismValueV1> args)
     {
@@ -168,16 +218,15 @@ private:
 
     void HandleRefresh(std::span<const PrismValueV1>)
     {
-        SampleAndPublish();
+        RequestMetrics();
     }
 
     void HandleToggleMonitoring(std::span<const PrismValueV1>)
     {
         monitoring_ = !monitoring_;
-        sampler_.ResetCpu();
         PublishStatic();
         if (monitoring_) {
-            SampleAndPublish();
+            RequestMetrics();
             Schedule();
         }
     }
@@ -279,6 +328,15 @@ private:
         }
     }
 
+    void RequestMetrics()
+    {
+        if (!services_.Available()) {
+            return;
+        }
+        info_call_ = system_svc_.GetInfo(HostInfoReceiver{this});
+        telemetry_call_ = system_svc_.GetTelemetry(TelemetryReceiver{this});
+    }
+
     void PublishStatic()
     {
         const auto batch = writer_.Batch();
@@ -291,40 +349,14 @@ private:
         writer_.SetHostSummary(host_summary_);
     }
 
-    void SampleAndPublish()
+    void PublishMetrics()
     {
-        const auto sample = sampler_.Sample();
-        const std::string cpu = sample.cpu_usage ? Fixed(*sample.cpu_usage * 100.0) + "%" : "—";
-
-        std::string memory = "—";
-        std::string gpu = "—";
-        double memory_usage = 0.0;
-        if (sample.memory) {
-            memory_usage = static_cast<double>(sample.memory->used_kib) / sample.memory->total_kib;
-            memory = Fixed(sample.memory->used_kib / 1048576.0, 1) + " / " +
-                     Fixed(sample.memory->total_kib / 1048576.0, 1) + " GiB";
-        }
-
-        if (sample.gpu_busy) {
-            gpu = Fixed(*sample.gpu_busy * 100.0) + "%";
-        }
-
-        if (sample.gpu_frequency_hz) {
-            gpu = (gpu == "—" ? std::string{} : gpu + " · ") +
-                  Fixed(*sample.gpu_frequency_hz / 1000000.0) + " MHz";
-        }
-
-        if (sample.gpu_temperature_c) {
-            gpu = (gpu == "—" ? std::string{} : gpu + " · ") + Fixed(*sample.gpu_temperature_c) +
-                  "°C";
-        }
-
         const auto batch = writer_.Batch();
-        writer_.SetCpuUsage(sample.cpu_usage.value_or(0.0));
-        writer_.SetMemoryUsage(memory_usage);
-        writer_.SetCpuUsageText(cpu);
-        writer_.SetMemUsageText(memory);
-        writer_.SetGpuUsageText(gpu);
+        writer_.SetCpuUsage(cpu_usage_);
+        writer_.SetMemoryUsage(memory_usage_);
+        writer_.SetCpuUsageText(cpu_usage_text_);
+        writer_.SetMemUsageText(mem_usage_text_);
+        writer_.SetGpuUsageText(gpu_usage_text_);
     }
 
     const PrismHostApiV1 *host_{nullptr};
@@ -333,8 +365,14 @@ private:
     prism::app::SettingsClient settings_svc_;
     prism::app::SystemClient system_svc_;
     prism::app::CallGuard info_call_;
+    prism::app::CallGuard telemetry_call_;
     prism::app::CallGuard persist_call_;
-    LinuxMetrics sampler_;
+    std::uint32_t cpu_cores_{1};
+    double cpu_usage_{0.0};
+    double memory_usage_{0.0};
+    std::string cpu_usage_text_{"—"};
+    std::string mem_usage_text_{"—"};
+    std::string gpu_usage_text_{"—"};
     double page_{0.0};
     std::uint64_t theme_request_{0};
     std::uint64_t theme_generation_{0};

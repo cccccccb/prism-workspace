@@ -10,7 +10,6 @@ prism_add_lumen_app(
     CONTRACT_HEADER settings_contract.hpp
     SOURCES
         module.cpp
-        metrics.cpp
     UI_FILES
         ui/presets.prism
     ASSETS

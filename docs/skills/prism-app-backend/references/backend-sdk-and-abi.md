@@ -44,12 +44,17 @@
     "settings.read",
     "settings.write"
   ],
+  "sandbox": "app",
   "window": {
     "width": 420,
     "height": 280
   }
 }
 ```
+
+### `sandbox` 字段怎么填（固定二选一）
+- **`"app"`（所有普通应用必填）**：只能读自己包内的 `assets/`，所有配置/文件/系统信息必须走下方对应的 `capabilities` 服务接口；不要写 `"system"`，普通应用写 `"system"` 也会被自动降为 `"app"`。
+- **`"system"`（仅限系统桌面外壳组件）**：仅 `prism_topbar`、`prism_dock`、`prism_desktop` 等内置系统外壳使用，普通应用与 Demo 严禁使用。
 
 ### `capabilities` 精确白名单（按最小权限原则勾选）
 - `"settings.read"` / `"settings.write"`：读写 `app.<app_id>.*` 沙箱配置

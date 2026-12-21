@@ -69,7 +69,7 @@
 | :--- | :--- | :--- |
 | `invalid_argument` | 漏填必填参数、`op` 不在 11 个白名单内、`value` 为空或 `value_json` 不是合法 JSON | 查 [tools-and-parameters.md](tools-and-parameters.md) 修正参数后重试（最多 2 次） |
 | `not_found` | 沙箱文件不存在、指南主题名错误或配置键未找到 | 先用 `prism_fs_list(path=".")` 核实目录内容；指南仅支持 `quickstart`/`lumen-dsl`/`recipes` |
-| `permission_denied` | 尝试写 `system.*` 或越权访问非当前沙箱资源 | 改写 `app.<agent_app_id>.*`；若业务确需写 `system.*`，**停止重试**并请用户以 `--allow-system-write` 重启 `prism-mcp` |
+| `permission_denied` | 1）尝试写 `system.*` 但未给 `prism-mcp` 加 `--allow-system-write`；2）越权读写非当前沙箱路径；3）`prism-mcp` 与 `prismd` 不在同一安装目录的 `bin/` 下 | 普通配置改写 `app.<agent_app_id>.*`；文件只写相对路径；若确需写 `system.*` 请用户用 `--allow-system-write` 启动 `prism-mcp`；若连普通查询都报 `permission_denied`，检查 `prism-mcp` 与 `prismd` 是否在同一 `bin/` 目录（或给 `prismd` 传 `--dev-client-bin <prism-mcp路径>`） |
 | `unavailable` | 连不上 `prismd` 套接字 | 停止写操作，调 `prism_get_overview()` 记录 `daemon.error`，汇报用户检查 `prismd` 与 `PRISM_SVC_SOCKET` |
 | `timeout` | 服务在超时内未回复 | 调 `prism_get_overview()` 检查是否假死，不要高频连发相同写请求 |
 | `wm_unavailable` | 连不上 `prism-wm` IPC 套接字 | 汇报用户检查 `prism-session-runtime` 与 `$XDG_RUNTIME_DIR/prism-ipc.sock` |

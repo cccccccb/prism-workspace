@@ -30,7 +30,8 @@ description: Implement C++20 business modules (.so), integrate prism_backend_sdk
 | 连续调多个 `writer_.SetXxx(...)` 不加 `Batch()` | 每次 `Publish()` 顶部**必须**加 `const auto batch = writer_.Batch();` 合并单帧原子提交 |
 | 读配置错写成 `res.value.value_json` | `SettingsGetReplyDto` 的真实路径是 **`res.value.entry.value_json`**（且先判 `res.Ok() && res.value.found`） |
 | 手写 `extern "C"` C ABI 结构体和虚表 | `module.cpp` 固定 5 行：引入头 + `#include "prism/app/module_adapter.hpp"` + **`PRISM_REGISTER_MODULE(ns::Class, ns::Contract)`** |
-| 在业务 `.so` 里 `#include` Wayland / Skia / Qt，或直接 `std::ofstream` 读写配置 | 业务 `.so` 严禁碰图形库与主循环；配置/文件统一异步走 `SettingsClient` / `FsClient` |
+| 在业务 `.so` 里直接用 `std::ifstream` / `open()` 读写 `/home`、`/tmp`、`/proc`、`/sys` 或读 `HOME`/`PRISMSOCK` 环境变量 | **运行期全部会被直接拦截失败！** 应用只能读自己包内的 `assets/`；存配置用 `SettingsClient`，存文件用 `FsClient`，查 CPU/内存/温度用 `SystemClient`，不要碰宿主机路径 |
+| 在普通应用的 `manifest.json` 里漏写 `"sandbox": "app"` 或偷偷写 `"sandbox": "system"` | 普通应用固定写 **`"sandbox": "app"`**（偷写 `"system"` 也会被启动器忽略并按 `"app"` 运行） |
 | 用了服务但漏写 `manifest.json` 的 `capabilities` | 必须逐项补齐用到的最小权限（`settings.read`/`settings.write`/`fs.read`/`fs.write`/`system.info`/`apps.read`/`apps.launch`），否则运行全报 `PermissionDenied` |
 | 用字符串 `if (action == "...")` 分发动作，或把 `state` 起名叫 `count` | 统一用 `static constexpr std::array<std::pair<LocalAction, ActionHandler>, N>` 按枚举分发；`app.prism` 中禁止将字段命名为 `count`（与 `LocalSlot::Count` 冲突） |
 
@@ -53,7 +54,13 @@ description: Implement C++20 business modules (.so), integrate prism_backend_sdk
    - 批量发布：`Publish()` 开头写 `const auto batch = writer_.Batch();` 后集中调用 `writer_.Set*(...)`。
 4. **写 5 行 `module.cpp`**：只放 `PRISM_REGISTER_MODULE(prism::my_app::MyClass, prism::my_app::Contract)`。
 5. **核对 `manifest.json` 与 `CMakeLists.txt`**：
-   - `manifest.json`：`format_version: 1`、`runtime_abi: 1`、`ui.entry`、`ui.ir_cache: "app.pir"`、`module: "<MODULE_NAME>.so"`、最小 `capabilities`、`window`。
+   - `manifest.json`：`format_version: 1`、`runtime_abi: 1`、`ui.entry`、`ui.ir_cache: "app.pir"`、`module: "<MODULE_NAME>.so"`、最小 `capabilities`、**`"sandbox": "app"`**、`window`。
+   - **沙箱期需求速查（直接对号入座，不要直接读宿主机文件）**：
+     - 读自己包内的图片/JSON 数据 → 从构造函数 `assets_root` 读取即可（唯一允许直接读的目录）。
+     - 存/读用户设置 → `SettingsClient`（键名必须以 `app.<你的app_id>.` 开头）+ 权限 `settings.read`/`settings.write`。
+     - 存/读应用文件 → `FsClient`（传相对路径，如 `"notes/a.txt"`，不要写 `/` 开头或 `..`）+ 权限 `fs.read`/`fs.write`。
+     - 读 CPU、内存、温度、主机名 → `SystemClient`（`GetInfo` / `GetTelemetry` / `GetClock`）+ 权限 `system.info`。
+     - 查已装应用 / 拉起其他应用 → `AppsClient` / `prism::app::LaunchApp` + 权限 `apps.read`/`apps.launch`。
    - `CMakeLists.txt`：调用 `prism_add_lumen_app(...)`，把全部 `ui/*.prism` 列进 `UI_FILES`，全部静态图片列进 `ASSETS`。
 6. **跑规范与编译双门禁**：先格式化并检查代码风格，再在 WSL 本机（及 ARM64 交叉编译）编过 0 错 0 告警。
 
@@ -72,5 +79,6 @@ description: Implement C++20 business modules (.so), integrate prism_backend_sdk
 - [ ] `prismc compile app.prism` 与 `prismc emit-cpp app.prism` 均 0 错误。
 - [ ] C++ 业务模块编译通过且 **0 告警**；所有单文件 ≤ 800 行，无 `goto`，无长生命周期异步 lambda。
 - [ ] 所有异步 `ServiceClient` 调用返回值都保存在类成员 `CallGuard` / `ScopedSubscription` 中，且已实现 `OnServiceReply` / `OnServiceEvent` 转发。
-- [ ] `manifest.json` 为合法 JSON 且 `capabilities` 只包含实际使用的最小权限集。
+- [ ] `manifest.json` 为合法 JSON，已显式填写 `"sandbox": "app"`，且 `capabilities` 只包含实际使用的最小权限集。
+- [ ] 业务代码里没有直接打开 `/home`、`/tmp`、`/proc`、`/sys` 或读取 `HOME`/`PRISMSOCK`，所有外部读写均通过 `prism_backend_sdk` 异步服务完成。
 - [ ] 已执行 `python3 tools/check-code-style.py --format && python3 tools/check-code-style.py` 并看到 `Code style checks passed.`。
