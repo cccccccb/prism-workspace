@@ -41,24 +41,35 @@ void EmitClip(const RenderNode &node, contracts::DisplayList &list)
     }
 }
 
+contracts::LogicalRect ResolvePrimitiveRect(const RenderNode &node,
+                                            const std::optional<contracts::LogicalRect> &local)
+{
+    if (!local) {
+        return node.bounds;
+    }
+    return {node.bounds.x + local->x, node.bounds.y + local->y, local->width, local->height};
+}
+
 void EmitFill(const RenderNode &node, const RectVisual &visual, contracts::DisplayList &list)
 {
-    if (node.contour) {
+    if (node.contour && !visual.local_rect) {
         list.commands.emplace_back(
             contracts::FillContour{*node.contour, visual.color, visual.gradient});
     } else {
-        list.commands.emplace_back(contracts::FillRect{node.bounds, visual.color, visual.gradient});
+        list.commands.emplace_back(contracts::FillRect{
+            ResolvePrimitiveRect(node, visual.local_rect), visual.color, visual.gradient});
     }
 }
 
 void EmitFill(const RenderNode &node, const RoundedRectVisual &visual, contracts::DisplayList &list)
 {
-    if (node.contour) {
+    if (node.contour && !visual.local_rect) {
         list.commands.emplace_back(
             contracts::FillContour{*node.contour, visual.color, visual.gradient});
     } else {
         list.commands.emplace_back(
-            contracts::FillRoundedRect{node.bounds, visual.radius, visual.color, visual.gradient});
+            contracts::FillRoundedRect{ResolvePrimitiveRect(node, visual.local_rect), visual.radius,
+                                       visual.color, visual.gradient});
     }
 }
 
@@ -150,31 +161,10 @@ public:
                                 icon.palette});
     }
 
-    void operator()(const ProgressVisual &progress)
+    void operator()(const ExternalSurfaceVisual &) noexcept
     {
-        auto bounds = node_.bounds;
-        bounds.width *= progress.value;
-        visuals_.commands.emplace_back(
-            contracts::FillRoundedRect{bounds, progress.radius, progress.color});
-    }
-
-    void operator()(const ToggleVisual &toggle)
-    {
-        const auto radius = std::min(toggle.controls.toggle_track_radius, node_.bounds.height / 2);
-        if (toggle.checked) {
-            visuals_.commands.emplace_back(
-                contracts::FillRoundedRect{node_.bounds, radius, toggle.color});
-        }
-
-        const auto inset = std::min(toggle.controls.toggle_inset,
-                                    std::min(node_.bounds.width, node_.bounds.height) / 2);
-        const auto diameter =
-            std::max(0.0, std::min(node_.bounds.width, node_.bounds.height) - 2 * inset);
-        visuals_.commands.emplace_back(contracts::FillRoundedRect{
-            {node_.bounds.x + (toggle.checked ? node_.bounds.width - diameter - inset : inset),
-             node_.bounds.y + inset, diameter, diameter},
-            std::min(toggle.controls.toggle_knob_radius, diameter / 2),
-            toggle.controls.toggle_knob});
+        // External zero-copy DMA-BUF surfaces bypass Skia rasterization and bind directly
+        // to the compositor subsurface at presentation time.
     }
 
     void operator()(const TextVisual &text)

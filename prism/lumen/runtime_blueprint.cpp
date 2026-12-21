@@ -85,28 +85,12 @@ constexpr std::array<std::pair<ir::StateTrigger, runtime::StateCondition>, 7> kT
 
 static bool SupportsBlueprintTransition(runtime::Kind kind, runtime::DslProperty prop) noexcept
 {
-    switch (prop) {
-    case runtime::DslProperty::Background:
-    case runtime::DslProperty::TranslateX:
-    case runtime::DslProperty::TranslateY:
-    case runtime::DslProperty::ScaleX:
-    case runtime::DslProperty::ScaleY:
-    case runtime::DslProperty::Opacity:
-        return kind == runtime::Kind::Visual;
-    case runtime::DslProperty::Foreground:
-        return kind == runtime::Kind::Text || kind == runtime::Kind::Icon ||
-               kind == runtime::Kind::IconButton || kind == runtime::Kind::Progress ||
-               kind == runtime::Kind::Toggle;
-    case runtime::DslProperty::Value:
-        return kind == runtime::Kind::Progress;
-    default:
-        return false;
-    }
+    return ui::KindAllowsTransition(kind, prop);
 }
 
 static bool SupportsBlueprintState(runtime::Kind kind, runtime::DslProperty prop) noexcept
 {
-    return prop != runtime::DslProperty::Value && SupportsBlueprintTransition(kind, prop);
+    return ui::KindAllowsStateOverride(kind, prop);
 }
 
 static void ErasePropEntries(runtime::Blueprint &bp, runtime::DslProperty prop)

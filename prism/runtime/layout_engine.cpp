@@ -1,5 +1,6 @@
 #include "prism/runtime/layout_engine.hpp"
 #include "prism/contracts/rounded_region.hpp"
+#include "prism/runtime/control_registry.hpp"
 #include "prism/runtime/popup.hpp"
 #include <algorithm>
 #include <cmath>
@@ -23,44 +24,6 @@ double PadY(const Style &s)
     return s.padding_y < 0 ? s.padding : s.padding_y;
 }
 
-bool Container(Kind kind)
-{
-    return ui::MetaOf(kind).layout_role != ui::LayoutRole::Leaf;
-}
-
-ShapedText ShapeLines(std::string_view text, const Style &style, const ShapeText &shaper)
-{
-    ShapedText result;
-    std::size_t start = 0;
-    for (;;) {
-        const auto end = text.find_first_of("\r\n", start);
-        const auto line = text.substr(start, end == std::string_view::npos ? end : end - start);
-        auto shaped = shaper(line, style.font_size);
-        if (!std::isfinite(shaped.width) || !std::isfinite(shaped.height) || shaped.width < 0 ||
-            shaped.height < 0) {
-            throw std::invalid_argument("Invalid line shaping metrics");
-        }
-
-        const double height = std::max(style.line_height, shaped.height);
-        const double offset = result.height + (height - shaped.height) / 2;
-        for (auto glyph : shaped.glyphs) {
-            glyph.origin.y += offset;
-            result.glyphs.push_back(glyph);
-        }
-        result.width = std::max(result.width, shaped.width);
-        result.height += height;
-
-        if (end == std::string_view::npos) {
-            break;
-        }
-        start = end + 1;
-        if (text[end] == '\r' && start < text.size() && text[start] == '\n') {
-            ++start;
-        }
-    }
-    return result;
-}
-
 Size MeasureNode(SceneSnapshot &snapshot, contracts::NodeId id, const ShapeText &shaper,
                  Size natural, std::size_t visible_count)
 {
@@ -68,31 +31,13 @@ Size MeasureNode(SceneSnapshot &snapshot, contracts::NodeId id, const ShapeText 
     if (!node.style.visible) {
         return {};
     }
-    if (node.kind == Kind::Text) {
-        node.shaped = ShapeLines(node.text, node.style, shaper);
-        natural = {node.shaped.width, node.shaped.height};
-    } else if (node.kind == Kind::Image && node.image_ready) {
-        natural = node.intrinsic_size;
-    } else if (node.kind == Kind::Icon || node.kind == Kind::IconButton) {
-        natural = {24, 24};
-    } else if (node.kind == Kind::Toggle) {
-        natural = {38, 22};
-    } else if (node.kind == Kind::Progress) {
-        natural = {80, 5};
-    } else if (node.kind == Kind::Separator) {
-        natural = {1, 24};
-    } else {
-        if (visible_count) {
-            const auto gaps = node.style.spacing * (visible_count - 1);
-            const auto role = ui::MetaOf(node.kind).layout_role;
-            if (role == ui::LayoutRole::Row) {
-                natural.width += gaps;
-            }
-            if (role == ui::LayoutRole::Column || role == ui::LayoutRole::Grid) {
-                natural.height += gaps;
-            }
-        }
+
+    const auto &behavior = ControlRegistry::Global().BehaviorFor(node.kind);
+    if (behavior.measure) {
+        MeasureContext ctx{snapshot, shaper, natural, visible_count};
+        natural = behavior.measure(ctx, node);
     }
+
     natural.width += 2 * PadX(node.style);
     natural.height += 2 * PadY(node.style);
     if (node.style.width > 0) {
@@ -107,9 +52,10 @@ Size MeasureNode(SceneSnapshot &snapshot, contracts::NodeId id, const ShapeText 
 
 bool MeasureLeaf(const SnapshotNode &node)
 {
-    return node.kind == Kind::Text || (node.kind == Kind::Image && node.image_ready) ||
-           node.kind == Kind::Icon || node.kind == Kind::IconButton || node.kind == Kind::Toggle ||
-           node.kind == Kind::Progress || node.kind == Kind::Separator;
+    if (node.kind == Kind::Image) {
+        return node.image_ready;
+    }
+    return ControlRegistry::Global().BehaviorFor(node.kind).is_leaf_measure;
 }
 
 struct MeasureFrame {
@@ -159,17 +105,6 @@ struct PlaceJob {
     Rect bounds;
 };
 
-double Offset(std::string_view align, double available, double length)
-{
-    if (align == "center") {
-        return std::max(0.0, (available - length) / 2);
-    }
-    if (align == "end" || align == "right") {
-        return std::max(0.0, available - length);
-    }
-    return 0;
-}
-
 void PlaceNode(SceneSnapshot &snapshot, contracts::NodeId id, Rect bounds,
                std::deque<PlaceJob> &pending)
 {
@@ -178,142 +113,30 @@ void PlaceNode(SceneSnapshot &snapshot, contracts::NodeId id, Rect bounds,
         return;
     }
     node.bounds = bounds;
-    if (!Container(node.kind)) {
+    const auto &behavior = ControlRegistry::Global().BehaviorFor(node.kind);
+    if (!behavior.layout_children) {
         return;
     }
+
     std::vector<contracts::NodeId> children;
+    children.reserve(node.children.size());
     for (auto child : node.children) {
         if (snapshot.Get(child).style.visible && !IsFloatingKind(snapshot.Get(child).kind)) {
             children.push_back(child);
         }
     }
-    const double px = PadX(node.style), py = PadY(node.style);
-    Rect inner{bounds.x + px, bounds.y + py, std::max(0.0, bounds.width - 2 * px),
-               std::max(0.0, bounds.height - 2 * py)};
-    if (node.kind == Kind::ScrollView) {
-        node.scroll_content_height = 0;
-        for (const auto child_id : children) {
-            const auto &child = snapshot.Get(child_id);
-            if (child.kind != Kind::Visual) {
-                node.scroll_content_height = child.intrinsic_size.height + 2 * child.style.inset;
-            }
-        }
-        node.scroll_offset = std::clamp(node.scroll_offset, 0.0,
-                                        std::max(0.0, node.scroll_content_height - bounds.height));
-        for (const auto child_id : children) {
-            const auto &child = snapshot.Get(child_id);
-            if (child.kind == Kind::Visual) {
-                pending.push_back({child_id, bounds});
-                continue;
-            }
-            const double margin = child.style.inset;
-            const double width = std::max(0.0, bounds.width - 2 * margin);
-            pending.push_back({child_id,
-                               {bounds.x + margin, bounds.y + margin - node.scroll_offset,
-                                child.style.width > 0 ? std::min(width, child.style.width) : width,
-                                child.intrinsic_size.height}});
-        }
-        return;
-    }
-    if (ui::MetaOf(node.kind).layout_role == ui::LayoutRole::Box) {
-        double centered_width = 0;
-        for (auto child_id : children) {
-            const auto &child = snapshot.Get(child_id);
-            if (child.style.anchor == "center") {
-                centered_width =
-                    std::max(centered_width, child.style.width > 0 ? child.style.width
-                                                                   : child.intrinsic_size.width);
-            }
-        }
-        for (auto child_id : children) {
-            const auto &child = snapshot.Get(child_id);
-            const auto &style = child.style;
-            const double margin = style.inset;
-            const double available_w = std::max(0.0, inner.width - 2 * margin),
-                         available_h = std::max(0.0, inner.height - 2 * margin);
-            const bool positioned = style.x.has_value() || style.y.has_value();
-            const double side_limit =
-                !positioned && centered_width > 0 &&
-                        (style.anchor == "left" || style.anchor == "right")
-                    ? std::max(0.0, (available_w - centered_width) / 2 - node.style.spacing)
-                    : available_w;
-            const bool anchored = style.anchor != "fill";
-            const double w = style.x && style.width > 0
-                                 ? style.width
-                                 : std::min(side_limit, style.width > 0 ? style.width
-                                                        : anchored      ? child.intrinsic_size.width
-                                                                        : available_w);
-            const double h =
-                style.y && style.height > 0
-                    ? style.height
-                    : std::min(available_h, style.height > 0           ? style.height
-                                            : child.kind == Kind::Text ? child.intrinsic_size.height
-                                                                       : available_h);
-            const auto horizontal = style.anchor == "left"     ? "start"
-                                    : style.anchor == "center" ? "center"
-                                    : style.anchor == "right"  ? "end"
-                                                               : node.style.align.c_str();
-            const double place_x = style.x
-                                       ? (inner.x + *style.x)
-                                       : (inner.x + margin + Offset(horizontal, available_w, w));
-            const double place_y =
-                style.y ? (inner.y + *style.y)
-                        : (inner.y + margin + Offset(node.style.justify, available_h, h));
-            pending.push_back({child_id, {place_x, place_y, w, h}});
-        }
-        return;
-    }
-    const bool row = ui::MetaOf(node.kind).layout_role == ui::LayoutRole::Row;
-    const double main = row ? inner.width : inner.height, cross = row ? inner.height : inner.width;
-    double gap = node.style.spacing;
-    double fixed = gap * (children.empty() ? 0 : children.size() - 1), total_weight = 0;
-    std::vector<double> lengths, weights;
-    for (auto child_id : children) {
-        const auto &child = snapshot.Get(child_id);
-        const double explicit_size = row ? child.style.width : child.style.height;
-        const double weight = child.style.flex > 0 ? child.style.flex
-                              : explicit_size == 0 && Container(child.kind) &&
-                                      !IsChoiceGroup(child.kind) && child.kind != Kind::Slider
-                                  ? 1
-                                  : 0;
-        const double length = weight > 0 ? 0
-                              : row      ? child.intrinsic_size.width
-                                         : child.intrinsic_size.height;
-        fixed += length + 2 * child.style.inset;
-        total_weight += weight;
-        lengths.push_back(length);
-        weights.push_back(weight);
-    }
-    const double remaining = std::max(0.0, main - fixed);
-    if (total_weight > 0) {
-        for (std::size_t i = 0; i < lengths.size(); ++i) {
-            lengths[i] += remaining * weights[i] / total_weight;
-        }
-    }
-    double cursor = (row ? inner.x : inner.y) +
-                    Offset(node.style.justify, main, fixed + (total_weight > 0 ? remaining : 0));
-    if (total_weight == 0 && node.style.justify == "spaceBetween" && lengths.size() > 1) {
-        gap += remaining / (lengths.size() - 1);
-    }
-    for (std::size_t i = 0; i < children.size(); ++i) {
-        const auto child_id = children[i];
-        const auto &child = snapshot.Get(child_id);
-        const double margin = child.style.inset;
-        const double explicit_cross = row ? child.style.height : child.style.width;
-        const double available_cross = std::max(0.0, cross - 2 * margin);
-        const double natural_cross = row ? child.intrinsic_size.height : child.intrinsic_size.width;
-        // An automatic image retains its decoded size in flow containers;
-        // explicit dimensions (or a Card fill slot) select a scaling target.
-        const double other =
-            std::min(available_cross, explicit_cross > 0 ? explicit_cross
-                                      : node.style.align == "stretch" && child.kind != Kind::Image
-                                          ? available_cross
-                                          : natural_cross);
-        const double start =
-            (row ? inner.y : inner.x) + margin + Offset(node.style.align, available_cross, other);
-        pending.push_back({child_id, row ? Rect{cursor + margin, start, lengths[i], other}
-                                         : Rect{start, cursor + margin, other, lengths[i]}});
-        cursor += lengths[i] + 2 * margin + gap;
+
+    const double px = PadX(node.style);
+    const double py = PadY(node.style);
+    const Rect inner{bounds.x + px, bounds.y + py, std::max(0.0, bounds.width - 2 * px),
+                     std::max(0.0, bounds.height - 2 * py)};
+
+    std::vector<LayoutPlacement> placements;
+    placements.reserve(children.size());
+    LayoutContext ctx{snapshot, bounds, inner, children, placements};
+    behavior.layout_children(ctx, node);
+    for (const auto &placement : placements) {
+        pending.push_back({placement.id, placement.bounds});
     }
 }
 

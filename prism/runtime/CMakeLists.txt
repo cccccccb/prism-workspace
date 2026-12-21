@@ -119,6 +119,7 @@ add_library(prism_client_scene STATIC
     scene_regions.cpp
     scene_snapshot.cpp
     layout_engine.cpp
+    control_registry.cpp
     render_tree.cpp
     display_list_builder.cpp
     paint_builder_state.cpp

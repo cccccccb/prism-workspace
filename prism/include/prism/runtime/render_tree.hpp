@@ -12,6 +12,7 @@ struct RectVisual {
     bool operator==(const RectVisual &) const = default;
     contracts::Color color;
     std::optional<contracts::Gradient> gradient;
+    std::optional<contracts::LogicalRect> local_rect{};
 };
 
 struct RoundedRectVisual {
@@ -19,6 +20,7 @@ struct RoundedRectVisual {
     double radius;
     contracts::Color color;
     std::optional<contracts::Gradient> gradient;
+    std::optional<contracts::LogicalRect> local_rect{};
 };
 
 struct ImageVisual {
@@ -69,23 +71,15 @@ struct IconVisual {
     double padding;
 };
 
-struct ProgressVisual {
-    bool operator==(const ProgressVisual &) const = default;
-    double value;
-    double radius;
-    contracts::Color color;
+struct ExternalSurfaceVisual {
+    bool operator==(const ExternalSurfaceVisual &) const = default;
+    std::string stream_id;
+    contracts::ImageFit fit{contracts::ImageFit::Contain};
+    double radius{0.0};
 };
 
-struct ToggleVisual {
-    bool operator==(const ToggleVisual &) const = default;
-    bool checked;
-    contracts::Color color;
-    contracts::ThemeControls controls;
-};
-
-using Visual =
-    std::variant<RectVisual, RoundedRectVisual, ImageVisual, TextVisual, BorderVisual, ShadowVisual,
-                 IconVisual, ProgressVisual, ToggleVisual, TextSelectionVisual>;
+using Visual = std::variant<RectVisual, RoundedRectVisual, ImageVisual, TextVisual, BorderVisual,
+                            ShadowVisual, IconVisual, TextSelectionVisual, ExternalSurfaceVisual>;
 
 // Immutable visual values shared by render generations and primitive caches.
 // Consumers can replace a payload, but cannot mutate a published one.

@@ -44,26 +44,6 @@ StoredValueType ToStoredValueType(const ui::PropMeta &meta) noexcept
     }
 }
 
-std::uint64_t LegacyTransitionKindBits(DslProperty id) noexcept
-{
-    switch (id) {
-    case DslProperty::Background:
-    case DslProperty::TranslateX:
-    case DslProperty::TranslateY:
-    case DslProperty::ScaleX:
-    case DslProperty::ScaleY:
-    case DslProperty::Opacity:
-        return KindBit(Kind::Visual);
-    case DslProperty::Foreground:
-        return KindBit(Kind::Text) | KindBit(Kind::Icon) | KindBit(Kind::IconButton) |
-               KindBit(Kind::Progress) | KindBit(Kind::Toggle);
-    case DslProperty::Value:
-        return KindBit(Kind::Progress);
-    default:
-        return 0ULL;
-    }
-}
-
 PropertyDescriptor BuildDescriptorFromMeta(const ui::PropMeta &meta)
 {
     PropertyDescriptor property;
@@ -92,21 +72,17 @@ PropertyDescriptor BuildDescriptorFromMeta(const ui::PropMeta &meta)
         property.string_limit = meta.string_limit;
     }
 
-    const std::uint64_t transitions = LegacyTransitionKindBits(meta.id);
     for (std::size_t i = 0; i < ui::kControlCount; ++i) {
         const auto kind = static_cast<Kind>(i);
         if (!ui::IsScenePrimitive(kind)) {
             continue;
         }
-        if ((transitions & KindBit(kind)) != 0ULL) {
+        if (ui::KindAllowsTransition(kind, meta.id)) {
             property.transition_kinds.push_back(kind);
-            if (meta.id != DslProperty::Value) {
-                property.state_kinds.push_back(kind);
-            }
         }
-    }
-    if (meta.id == DslProperty::OriginX || meta.id == DslProperty::OriginY) {
-        property.state_kinds = {Kind::Visual};
+        if (ui::KindAllowsStateOverride(kind, meta.id)) {
+            property.state_kinds.push_back(kind);
+        }
     }
 
     if (meta.value_type == ui::ValueType::Enum && meta.enum_domain != ui::EnumDomain::None) {

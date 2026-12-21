@@ -20,6 +20,7 @@ struct SnapshotNode {
     std::string text;
     std::string placeholder;
     std::string icon;
+    std::string stream_id;
     double value{0};
     double scroll_offset{}, scroll_content_height{};
     bool checked{false};

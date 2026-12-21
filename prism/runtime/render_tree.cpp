@@ -1,5 +1,6 @@
 #include "prism/runtime/render_tree.hpp"
 #include "prism/contracts/rounded_region.hpp"
+#include "prism/runtime/control_registry.hpp"
 
 #include <algorithm>
 #include <stdexcept>
@@ -112,6 +113,7 @@ RenderNode InitRenderNodeHeader(const SnapshotNode &source, const RenderNode *ol
         source.presentation_scope_override.value_or(source.kind == Kind::Visual);
     node.backdrop_blur = source.style.backdrop_blur;
     if (source.cache_boundary && source.style.backdrop_blur <= 0.0 && visible &&
+        ui::MetaOf(source.kind).cache_policy != ui::CachePolicy::NoCache &&
         source.bounds.width > 0.0 && source.bounds.height > 0.0) {
         node.cache_local_ink = source.bounds;
     }
@@ -175,65 +177,13 @@ void AppendBorderAndOverlayVisuals(const SceneSnapshot &snapshot, const Snapshot
     }
 }
 
-void AppendEditorVisuals(const SnapshotNode &source, std::vector<Visual> &visuals)
-{
-    if (!source.text_selection.empty()) {
-        auto selection = source.style.foreground;
-        selection.a = 55;
-        visuals.emplace_back(TextSelectionVisual{source.text_selection, selection});
-    }
-    if (source.interaction.focused) {
-        visuals.emplace_back(TextSelectionVisual{{source.text_caret}, source.style.foreground});
-    }
-    if (!source.shaped.glyphs.empty()) {
-        visuals.emplace_back(
-            TextVisual{source.shaped, source.style.font_size, source.style.foreground});
-    } else if (source.text.empty() && !source.placeholder_shaped.glyphs.empty()) {
-        const contracts::Color fallback_color{
-            source.style.foreground.r, source.style.foreground.g, source.style.foreground.b,
-            static_cast<std::uint8_t>(source.style.foreground.a / 2)};
-        const contracts::Color color = source.style.placeholder_color.value_or(fallback_color);
-        visuals.emplace_back(TextVisual{source.placeholder_shaped, source.style.font_size, color});
-    }
-}
-
 void AppendContentVisuals(const SceneSnapshot &snapshot, const SnapshotNode &source, double radius,
                           std::vector<Visual> &visuals)
 {
-    switch (source.kind) {
-    case Kind::TextField:
-    case Kind::TextArea:
-        AppendEditorVisuals(source, visuals);
-        break;
-    case Kind::Text:
-        if (!source.shaped.glyphs.empty()) {
-            visuals.emplace_back(
-                TextVisual{source.shaped, source.style.font_size, source.style.foreground});
-        }
-        break;
-    case Kind::Image:
-        if (source.image_ready) {
-            visuals.emplace_back(ImageVisual{source.image, source.style.image_fit});
-        }
-        break;
-    case Kind::Icon:
-    case Kind::IconButton:
-        if (!source.icon.empty()) {
-            contracts::IconPalette palette = snapshot.icon_palette;
-            palette.foreground = source.style.foreground;
-            visuals.emplace_back(
-                IconVisual{source.icon, snapshot.icon_theme, palette, source.style.padding});
-        }
-        break;
-    case Kind::Progress:
-        visuals.emplace_back(ProgressVisual{source.value, radius, source.style.foreground});
-        break;
-    case Kind::Toggle:
-        visuals.emplace_back(
-            ToggleVisual{source.checked, source.style.foreground, snapshot.controls});
-        break;
-    default:
-        break;
+    const auto &behavior = ControlRegistry::Global().BehaviorFor(source.kind);
+    if (behavior.emit_visuals) {
+        VisualEmitContext ctx{snapshot, source, radius, visuals};
+        behavior.emit_visuals(ctx);
     }
 }
 

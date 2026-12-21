@@ -55,10 +55,11 @@ struct Scene::PropertyBinder::Impl {
     using MemberPointer = std::variant<
         UnboundMember, double Style::*, std::optional<double> Style::*, bool Style::*,
         std::string Style::*, contracts::Color Style::*, std::optional<contracts::Color> Style::*,
-        OverflowMode Style::*, InputShapeMode Style::*, contracts::ImageFit Style::*,
-        contracts::ShadowStyle Style::*, double VisualPresentation::*, std::string NodeValues::*,
-        double NodeValues::*, bool NodeValues::*, contracts::ResourceId NodeValues::*,
-        ScrollPart NodeValues::*, SliderPart NodeValues::*, double NumberDomain::*>;
+        ui::Align Style::*, ui::Justify Style::*, ui::Anchor Style::*, OverflowMode Style::*,
+        InputShapeMode Style::*, contracts::ImageFit Style::*, contracts::ShadowStyle Style::*,
+        double VisualPresentation::*, std::string NodeValues::*, double NodeValues::*,
+        bool NodeValues::*, contracts::ResourceId NodeValues::*, ScrollPart NodeValues::*,
+        SliderPart NodeValues::*, double NumberDomain::*>;
 
     enum class WriteHook : std::uint8_t {
         None = 0,
@@ -192,7 +193,9 @@ struct Scene::PropertyBinder::Impl {
             return std::holds_alternative<std::string Style::*>(member) ||
                    std::holds_alternative<std::string NodeValues::*>(member);
         case ValueType::Enum:
-            return std::holds_alternative<std::string Style::*>(member) ||
+            return std::holds_alternative<ui::Align Style::*>(member) ||
+                   std::holds_alternative<ui::Justify Style::*>(member) ||
+                   std::holds_alternative<ui::Anchor Style::*>(member) ||
                    std::holds_alternative<OverflowMode Style::*>(member) ||
                    std::holds_alternative<InputShapeMode Style::*>(member) ||
                    std::holds_alternative<contracts::ImageFit Style::*>(member) ||
@@ -311,6 +314,24 @@ struct Scene::PropertyBinder::Impl {
             content.style.*ptr = std::get<contracts::Color>(value);
         }
 
+        void operator()(ui::Align Style::*ptr) const
+        {
+            content.style.*ptr = ParseDomainEnum(EnumDomain::Align, std::get<std::string>(value),
+                                                 ui::Align::Stretch);
+        }
+
+        void operator()(ui::Justify Style::*ptr) const
+        {
+            content.style.*ptr = ParseDomainEnum(EnumDomain::Justify, std::get<std::string>(value),
+                                                 ui::Justify::Start);
+        }
+
+        void operator()(ui::Anchor Style::*ptr) const
+        {
+            content.style.*ptr =
+                ParseDomainEnum(EnumDomain::Anchor, std::get<std::string>(value), ui::Anchor::Fill);
+        }
+
         void operator()(OverflowMode Style::*ptr) const
         {
             content.style.*ptr = ParseDomainEnum(EnumDomain::Overflow, std::get<std::string>(value),
@@ -417,6 +438,21 @@ struct Scene::PropertyBinder::Impl {
             return (content.style.*ptr).value_or(contracts::Color{0, 0, 0, 0});
         }
 
+        std::optional<PropertyValue> operator()(ui::Align Style::*ptr) const
+        {
+            return FormatDomainEnum(EnumDomain::Align, content.style.*ptr);
+        }
+
+        std::optional<PropertyValue> operator()(ui::Justify Style::*ptr) const
+        {
+            return FormatDomainEnum(EnumDomain::Justify, content.style.*ptr);
+        }
+
+        std::optional<PropertyValue> operator()(ui::Anchor Style::*ptr) const
+        {
+            return FormatDomainEnum(EnumDomain::Anchor, content.style.*ptr);
+        }
+
         std::optional<PropertyValue> operator()(OverflowMode Style::*ptr) const
         {
             return FormatDomainEnum(EnumDomain::Overflow, content.style.*ptr);
@@ -480,6 +516,7 @@ struct Scene::PropertyBinder::Impl {
 
     struct SnapshotWriter {
         SnapshotNode &snapshot;
+        const PropBinding &binding;
         const PropertyValue &value;
 
         void operator()(double Style::*ptr) const
@@ -500,6 +537,9 @@ struct Scene::PropertyBinder::Impl {
         void operator()(contracts::Color Style::*ptr) const
         {
             snapshot.style.*ptr = std::get<contracts::Color>(value);
+            if (binding.gradient) {
+                (snapshot.style.*(binding.gradient)).reset();
+            }
         }
 
         void operator()(std::optional<contracts::Color> Style::*ptr) const
@@ -554,7 +594,8 @@ void Scene::PropertyBinder::ApplyToSnapshot(SnapshotNode &snapshot, DslProperty 
     if (static_cast<std::size_t>(id) >= kPropCount) {
         return;
     }
-    std::visit(Impl::SnapshotWriter{snapshot, value}, Impl::BindingOf(id).member);
+    const auto &binding = Impl::BindingOf(id);
+    std::visit(Impl::SnapshotWriter{snapshot, binding, value}, binding.member);
 }
 
 void Scene::PropertyBinder::AssignGradient(Style &style, DslProperty id,

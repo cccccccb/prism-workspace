@@ -319,6 +319,29 @@ constexpr bool HasDirty(DirtyFlags value, DirtyFlags bit) noexcept
     return (static_cast<std::uint8_t>(value) & static_cast<std::uint8_t>(bit)) != 0U;
 }
 
+enum class Align : std::uint8_t {
+    Start = 0,
+    Center = 1,
+    End = 2,
+    Stretch = 3,
+};
+
+enum class Justify : std::uint8_t {
+    Start = 0,
+    Center = 1,
+    End = 2,
+    SpaceBetween = 3,
+};
+
+enum class Anchor : std::uint8_t {
+    Fill = 0,
+    Center = 1,
+    Left = 2,
+    Right = 3,
+    Top = 4,
+    Bottom = 5,
+};
+
 enum class EnumDomain : std::uint8_t {
     None = 0,
     Align,
@@ -341,20 +364,20 @@ struct EnumEntry {
 };
 
 inline constexpr std::array<EnumEntry, 44> kEnumEntries = {{
-    {EnumDomain::Align, "start", 0},
-    {EnumDomain::Align, "center", 1},
-    {EnumDomain::Align, "end", 2},
-    {EnumDomain::Align, "stretch", 3},
-    {EnumDomain::Justify, "start", 0},
-    {EnumDomain::Justify, "center", 1},
-    {EnumDomain::Justify, "end", 2},
-    {EnumDomain::Justify, "spaceBetween", 3},
-    {EnumDomain::Anchor, "fill", 0},
-    {EnumDomain::Anchor, "center", 1},
-    {EnumDomain::Anchor, "left", 2},
-    {EnumDomain::Anchor, "right", 3},
-    {EnumDomain::Anchor, "top", 4},
-    {EnumDomain::Anchor, "bottom", 5},
+    {EnumDomain::Align, "start", static_cast<std::uint32_t>(Align::Start)},
+    {EnumDomain::Align, "center", static_cast<std::uint32_t>(Align::Center)},
+    {EnumDomain::Align, "end", static_cast<std::uint32_t>(Align::End)},
+    {EnumDomain::Align, "stretch", static_cast<std::uint32_t>(Align::Stretch)},
+    {EnumDomain::Justify, "start", static_cast<std::uint32_t>(Justify::Start)},
+    {EnumDomain::Justify, "center", static_cast<std::uint32_t>(Justify::Center)},
+    {EnumDomain::Justify, "end", static_cast<std::uint32_t>(Justify::End)},
+    {EnumDomain::Justify, "spaceBetween", static_cast<std::uint32_t>(Justify::SpaceBetween)},
+    {EnumDomain::Anchor, "fill", static_cast<std::uint32_t>(Anchor::Fill)},
+    {EnumDomain::Anchor, "center", static_cast<std::uint32_t>(Anchor::Center)},
+    {EnumDomain::Anchor, "left", static_cast<std::uint32_t>(Anchor::Left)},
+    {EnumDomain::Anchor, "right", static_cast<std::uint32_t>(Anchor::Right)},
+    {EnumDomain::Anchor, "top", static_cast<std::uint32_t>(Anchor::Top)},
+    {EnumDomain::Anchor, "bottom", static_cast<std::uint32_t>(Anchor::Bottom)},
     {EnumDomain::Overflow, "visible", 0},
     {EnumDomain::Overflow, "clip", 1},
     {EnumDomain::ImageFit, "fill", 0},

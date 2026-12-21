@@ -471,6 +471,7 @@ SnapshotNode Scene::CaptureSnapshotNode(std::size_t index, SnapshotMode mode) co
     item.text = node->Content().text;
     item.placeholder = node->Content().placeholder;
     item.icon = node->Content().icon;
+    item.stream_id = node->Content().stream_id;
     item.value = node->Content().value;
     item.scroll_offset = node->layout.scroll_offset;
     item.scroll_content_height = node->layout.scroll_content_height;

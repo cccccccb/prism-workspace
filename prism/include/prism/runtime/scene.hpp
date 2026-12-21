@@ -76,9 +76,9 @@ struct Style {
     double font_size{16};
     double line_height{0}; // 0 keeps the component default; positive values set a minimum.
     bool clip{false};
-    std::string align{"stretch"};
-    std::string justify{"start"};
-    std::string anchor{"fill"};
+    ui::Align align{ui::Align::Stretch};
+    ui::Justify justify{ui::Justify::Start};
+    ui::Anchor anchor{ui::Anchor::Fill};
     OverflowMode overflow{OverflowMode::Visible};
     double flex{0};
     double inset{0};
