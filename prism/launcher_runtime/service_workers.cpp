@@ -1,16 +1,20 @@
 #include "prism/host/event_wait.hpp"
 #include "service_p.hpp"
+#include <array>
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
 #include <iostream>
 #include <spawn.h>
 #include <stdexcept>
+#include <string>
+#include <string_view>
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #include <utility>
 #include <variant>
+#include <vector>
 
 extern char **environ;
 
@@ -74,6 +78,77 @@ public:
 private:
     int parent_{-1}, control_{-1}, budget_{-1};
 };
+
+constexpr std::array<std::string_view, 17> kAllowedEnvExact = {{
+    "XDG_RUNTIME_DIR",
+    "PRISM_SVC_SOCKET",
+    "PRISM_ASSET_ROOT",
+    "PRISM_THEME_ROOT",
+    "PRISM_MOTION_ROOT",
+    "PRISM_ICON_ROOT",
+    "PRISM_APP_ROOT",
+    "PRISM_ALLOW_NO_LANDLOCK",
+    "PRISMSOCK",
+    "PRISM_CAPTURE_SOCKET",
+    "WLR_RENDER_DRM_DEVICE",
+    "DRI_PRIME",
+    "XDG_DATA_DIRS",
+    "LANG",
+    "TZ",
+    "LD_LIBRARY_PATH",
+    "PATH",
+}};
+
+constexpr std::array<std::string_view, 7> kAllowedEnvPrefix = {{
+    "MESA_",
+    "EGL_",
+    "GALLIUM_",
+    "LIBGL_",
+    "VK_",
+    "FONTCONFIG_",
+    "LC_",
+}};
+
+bool IsAllowedWorkerEnvKey(std::string_view key) noexcept
+{
+    for (const auto allowed : kAllowedEnvExact) {
+        if (key == allowed) {
+            return true;
+        }
+    }
+    for (const auto prefix : kAllowedEnvPrefix) {
+        if (key.starts_with(prefix)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+std::vector<std::string> BuildWorkerEnvironment(const ServiceConfig &config)
+{
+    std::vector<std::string> env_storage;
+    if (environ) {
+        for (char **entry = environ; *entry != nullptr; ++entry) {
+            const std::string_view raw(*entry);
+            const std::size_t eq = raw.find('=');
+            if (eq == std::string_view::npos || eq == 0U) {
+                continue;
+            }
+            const std::string_view key = raw.substr(0, eq);
+            if (key == "WAYLAND_DISPLAY" && !config.wayland.empty()) {
+                continue;
+            }
+            if (IsAllowedWorkerEnvKey(key)) {
+                env_storage.emplace_back(raw);
+            }
+        }
+    }
+    if (!config.wayland.empty()) {
+        env_storage.push_back("WAYLAND_DISPLAY=" + config.wayland);
+    }
+    return env_storage;
+}
+
 } // namespace
 
 void Service::Impl::ShellUnavailable(Job &job)
@@ -217,10 +292,18 @@ bool Service::Impl::Spawn()
                         "--apps-root",      root.c_str(),  "--parent-pid",
                         parent.c_str(),     "--wayland",   config.wayland.c_str(),
                         "--load-budget-fd", "4",           nullptr};
+    auto env_storage = BuildWorkerEnvironment(config);
+    std::vector<char *> envp;
+    envp.reserve(env_storage.size() + 1U);
+    for (auto &entry : env_storage) {
+        envp.push_back(entry.data());
+    }
+    envp.push_back(nullptr);
+
     pid_t pid = 0;
     if (!result) {
         result = posix_spawn(&pid, path.c_str(), &actions, nullptr,
-                             const_cast<char *const *>(words), environ);
+                             const_cast<char *const *>(words), envp.data());
     }
     posix_spawn_file_actions_destroy(&actions);
     if (result) {
@@ -259,6 +342,7 @@ void Service::Impl::Reap()
         }
 
         load_budget->DropProcess(worker.pid);
+        authority.RevokeWorker(worker.pid);
         RevokeWorkerLayout(worker);
 
         if (worker.job) {

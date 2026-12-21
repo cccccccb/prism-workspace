@@ -15,6 +15,7 @@
     "apps.read",
     "apps.launch"
   ],
+  "sandbox": "system",
   "window": {
     "width": 1280,
     "height": 52

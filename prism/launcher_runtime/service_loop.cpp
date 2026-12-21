@@ -11,6 +11,39 @@ namespace prism::launcher {
 using detail::Now;
 using detail::Require;
 
+namespace {
+
+launch::SandboxProfile ResolveGrantedSandbox(const Job &job,
+                                             const launch::AppManifest &manifest) noexcept
+{
+    // Only authenticated non-toplevel system shell components may receive the System profile.
+    if (job.role != WindowRole::Toplevel && manifest.sandbox == launch::SandboxProfile::System) {
+        return launch::SandboxProfile::System;
+    }
+    return launch::SandboxProfile::App;
+}
+
+} // namespace
+
+void Service::Impl::SendWorkerBind(Worker &worker, Job &job)
+{
+    launch::SandboxProfile granted = launch::SandboxProfile::App;
+    try {
+        const auto package = launch::LoadRegisteredPackage(config.apps_root, job.request.app_id);
+        granted = ResolveGrantedSandbox(job, package.manifest);
+        (void)authority.RegisterWorker(worker.pid, package.manifest, granted);
+    } catch (const std::exception &error) {
+        Fail(job, LaunchError::InvalidPackage, error.what());
+        return;
+    }
+
+    job.bound_sent = true;
+    if (!worker.stream->Queue(
+            launch::EncodeWorker(launch::WorkerBind{job.request, job.instance, false, granted}))) {
+        Fail(job, LaunchError::RuntimeFailed, "Worker bind failed");
+    }
+}
+
 void Service::Impl::Maintain()
 {
     const auto now = Now();
@@ -63,11 +96,7 @@ void Service::Impl::Maintain()
                 worker.phase != Worker::Phase::Assigned) {
                 continue;
             }
-            job->bound_sent = true;
-            if (!worker.stream->Queue(
-                    launch::EncodeWorker(launch::WorkerBind{job->request, job->instance, false}))) {
-                Fail(*job, LaunchError::RuntimeFailed, "Worker bind failed");
-            }
+            SendWorkerBind(worker, *job);
         }
     }
 
@@ -125,11 +154,7 @@ void Service::Impl::Maintain()
             if (control) {
                 SendControl(launch::ControlType::Grant, *job);
             } else {
-                job->bound_sent = true;
-                if (!worker.stream->Queue(launch::EncodeWorker(
-                        launch::WorkerBind{job->request, job->instance, false}))) {
-                    Fail(*job, LaunchError::RuntimeFailed, "Worker assignment send failed");
-                }
+                SendWorkerBind(worker, *job);
             }
         }
     }

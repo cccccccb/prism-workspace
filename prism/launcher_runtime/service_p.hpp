@@ -1,4 +1,5 @@
 #pragma once
+#include "authority_client_p.hpp"
 #include "prism/contracts/theme.hpp"
 #include "prism/launch/control_protocol.hpp"
 #include "prism/launch/error.hpp"
@@ -91,6 +92,7 @@ struct Service::Impl {
     ThemeSnapshot theme, committed_theme;
     bool theme_ready{};
     std::shared_ptr<runtime::SessionTaskBudget> load_budget;
+    detail::PrismdAuthorityClient authority;
 
     struct ThemeTransaction {
         Owner owner;
@@ -143,6 +145,7 @@ struct Service::Impl {
     void Accept();
     void ReadClient(std::uint64_t id, Endpoint &endpoint);
     void ReadWorker(Worker &worker);
+    void SendWorkerBind(Worker &worker, Job &job);
     bool Spawn();
     void Reap();
     void Maintain();

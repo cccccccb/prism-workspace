@@ -6,6 +6,7 @@
 #include <sys/epoll.h>
 #include <sys/eventfd.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/un.h>
 #include <unistd.h>
 #include <utility>
@@ -50,7 +51,8 @@ PrismDaemon::PrismDaemon(DaemonConfig config)
         config_.data_dir = config_.socket_path.parent_path() / "prismd-data";
     }
 
-    auto broker = std::make_unique<BrokerService>(policy_, ContextBinder{this});
+    auto broker = std::make_unique<BrokerService>(
+        policy_, ContextBinder{this}, WorkerRegisterAdapter{this}, WorkerRevokeAdapter{this});
     RegisterModule(std::move(broker));
 }
 
@@ -117,6 +119,8 @@ bool PrismDaemon::Start()
     if (::bind(sock.Get(), reinterpret_cast<const sockaddr *>(&addr), sizeof(addr)) != 0) {
         return false;
     }
+
+    (void)::chmod(path_str.c_str(), 0600);
 
     if (::listen(sock.Get(), 32) != 0) {
         return false;
@@ -266,6 +270,12 @@ void PrismDaemon::AcceptClients()
         session->id = next_client_id_++;
         QueryPeerCredentials(client_fd.Get(), session->peer.pid, session->peer.uid,
                              session->peer.gid);
+        const auto peer_exe = ReadProcessExePath(session->peer.pid);
+        session->proc_start_ticks = ReadProcessStartTicks(session->peer.pid).value_or(0);
+        session->trust_tier =
+            ClassifyPeerTrust(session->peer.uid, ::getuid(), peer_exe,
+                              config_.trusted_authority_binaries, config_.trusted_dev_binaries);
+        BindAuthoritativeWorker(*session);
 
         const int raw_fd = client_fd.Get();
         session->conn = std::make_unique<UdsConnection>(std::move(client_fd));
@@ -444,6 +454,24 @@ void PrismDaemon::HandleUnsubscribeFrame(ClientSession &session, const Frame &fr
     session.subscriptions.erase(sub_it);
 }
 
+void PrismDaemon::BindAuthoritativeWorker(ClientSession &session)
+{
+    if (session.peer.uid != ::getuid() || session.proc_start_ticks == 0U) {
+        return;
+    }
+
+    const auto *record = worker_registry_.LookupLive(session.peer.pid, session.proc_start_ticks);
+    if (!record) {
+        return;
+    }
+
+    session.peer.app_id = record->app_id;
+    session.peer.capabilities = record->capabilities;
+    session.peer.privileged = record->privileged;
+    session.authoritative = true;
+    session.context_locked = true;
+}
+
 bool PrismDaemon::ApplyClientContext(ClientId id, const BrokerRegisterContextRequestDto &req,
                                      PeerIdentity &out_peer)
 {
@@ -453,7 +481,34 @@ bool PrismDaemon::ApplyClientContext(ClientId id, const BrokerRegisterContextReq
     }
 
     auto &session = *it->second;
+    if (!session.authoritative) {
+        BindAuthoritativeWorker(session);
+    }
+
+    if (session.authoritative) {
+        // Authoritative PID binding from prism-launcher is immutable: reject app_id spoofing
+        // and ignore any self-asserted capabilities or privilege escalation flags.
+        if (req.app_id != session.peer.app_id) {
+            policy_.RecordAudit(session.peer, ServiceId::Broker,
+                                static_cast<std::uint32_t>(BrokerMethod::RegisterClientContext),
+                                Status::PermissionDenied,
+                                "Blocked app_id spoofing attempt: claimed '" + req.app_id + "'");
+            return false;
+        }
+        out_peer = session.peer;
+        return true;
+    }
+
     if (session.context_locked) {
+        return false;
+    }
+
+    if (config_.strict_authority_mode && session.trust_tier != PeerTrustTier::TrustedAuthority &&
+        session.trust_tier != PeerTrustTier::TrustedDevClient) {
+        policy_.RecordAudit(session.peer, ServiceId::Broker,
+                            static_cast<std::uint32_t>(BrokerMethod::RegisterClientContext),
+                            Status::PermissionDenied,
+                            "Rejected unregistered self-asserted context for '" + req.app_id + "'");
         return false;
     }
 
@@ -463,6 +518,67 @@ bool PrismDaemon::ApplyClientContext(ClientId id, const BrokerRegisterContextReq
     session.context_locked = true;
     out_peer = session.peer;
     return true;
+}
+
+Status PrismDaemon::RegisterWorkerIdentity(ClientId id, const BrokerRegisterWorkerRequestDto &req)
+{
+    const auto it = clients_.find(id);
+    if (it == clients_.end()) {
+        return Status::PermissionDenied;
+    }
+
+    const auto &session = *it->second;
+    if (config_.strict_authority_mode && session.trust_tier != PeerTrustTier::TrustedAuthority) {
+        policy_.RecordAudit(session.peer, ServiceId::Broker,
+                            static_cast<std::uint32_t>(BrokerMethod::RegisterWorkerIdentity),
+                            Status::PermissionDenied,
+                            "Only trusted launcher authority may register worker identities");
+        return Status::PermissionDenied;
+    }
+
+    if (!worker_registry_.Register(req)) {
+        return Status::InvalidArgument;
+    }
+
+    for (auto &[client_id, client] : clients_) {
+        (void)client_id;
+        if (client && client->peer.pid == req.worker_pid && !client->authoritative) {
+            BindAuthoritativeWorker(*client);
+        }
+    }
+    return Status::Ok;
+}
+
+Status PrismDaemon::RevokeWorkerIdentity(ClientId id, const BrokerRevokeWorkerRequestDto &req,
+                                         bool &out_revoked)
+{
+    out_revoked = false;
+    const auto it = clients_.find(id);
+    if (it == clients_.end()) {
+        return Status::PermissionDenied;
+    }
+
+    const auto &session = *it->second;
+    if (config_.strict_authority_mode && session.trust_tier != PeerTrustTier::TrustedAuthority) {
+        policy_.RecordAudit(session.peer, ServiceId::Broker,
+                            static_cast<std::uint32_t>(BrokerMethod::RevokeWorkerIdentity),
+                            Status::PermissionDenied,
+                            "Only trusted launcher authority may revoke worker identities");
+        return Status::PermissionDenied;
+    }
+
+    out_revoked = worker_registry_.Revoke(req.worker_pid);
+
+    std::vector<ClientId> to_disconnect;
+    for (const auto &[client_id, client] : clients_) {
+        if (client && client->peer.pid == req.worker_pid && client_id != id) {
+            to_disconnect.push_back(client_id);
+        }
+    }
+    for (const ClientId stale_id : to_disconnect) {
+        RemoveClient(stale_id);
+    }
+    return Status::Ok;
 }
 
 } // namespace prism::svc

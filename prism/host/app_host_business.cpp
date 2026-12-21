@@ -166,11 +166,15 @@ void AppHost::Impl::HandleGesture(const contracts::GestureEvent &event)
 
 void AppHost::Impl::PrepareBusiness()
 {
+    // Spawn business work threads AFTER ApplySandbox so every submit_work thread
+    // inherits the irreversible Landlock domain from the main thread.
+    business_scheduler =
+        std::make_shared<runtime::TaskScheduler>(config.task_budget, config.task_workers);
     prepared_business = std::make_unique<ModuleSession>(
         package->module, package->manifest.app_id, config.instance.value,
         std::bind_front(&Impl::SetBinding, this), std::bind_front(&Impl::LaunchApplication, this),
         std::bind_front(&Impl::SubscribeInstances, this), std::bind_front(&Impl::SelectTheme, this),
-        std::bind_front(&Impl::SelectColorScheme, this), scheduler, config.module_limits,
+        std::bind_front(&Impl::SelectColorScheme, this), business_scheduler, config.module_limits,
         package->assets, config.subscribe_layout, config.submit_layout_control,
         std::bind_front(&Impl::RequestOwnerTask, this),
         std::bind_front(&Impl::CancelOwnerTaskRequest, this),

@@ -2,6 +2,7 @@
 
 #include <array>
 #include <csignal>
+#include <filesystem>
 #include <iostream>
 #include <string_view>
 
@@ -11,14 +12,32 @@ enum class CliFlag : std::uint8_t {
     Socket,
     DataDir,
     AppsDir,
+    AuthorityBin,
+    DevClientBin,
+    AllowUnregisteredDev,
     Help,
 };
 
-constexpr std::array<std::pair<std::string_view, CliFlag>, 4> kCliFlags = {{
-    {"--socket", CliFlag::Socket},
-    {"--data-dir", CliFlag::DataDir},
-    {"--apps-dir", CliFlag::AppsDir},
-    {"--help", CliFlag::Help},
+enum class ParseArgsResult : std::uint8_t {
+    Ok,
+    ExitHelp,
+    Error,
+};
+
+struct CliFlagEntry {
+    std::string_view text;
+    CliFlag flag;
+    bool takes_value;
+};
+
+constexpr std::array<CliFlagEntry, 7> kCliFlags = {{
+    {"--socket", CliFlag::Socket, true},
+    {"--data-dir", CliFlag::DataDir, true},
+    {"--apps-dir", CliFlag::AppsDir, true},
+    {"--authority-bin", CliFlag::AuthorityBin, true},
+    {"--dev-client-bin", CliFlag::DevClientBin, true},
+    {"--allow-unregistered-dev", CliFlag::AllowUnregisteredDev, false},
+    {"--help", CliFlag::Help, false},
 }};
 
 static prism::svc::PrismDaemon *g_daemon = nullptr;
@@ -30,20 +49,84 @@ static void OnShutdownSignal(int) noexcept
     }
 }
 
-static bool ParseFlag(std::string_view arg, CliFlag &out) noexcept
+static const CliFlagEntry *FindFlag(std::string_view arg) noexcept
 {
-    for (const auto &[text, flag] : kCliFlags) {
-        if (text == arg) {
-            out = flag;
-            return true;
+    for (const auto &entry : kCliFlags) {
+        if (entry.text == arg) {
+            return &entry;
         }
     }
-    return false;
+    return nullptr;
+}
+
+static void RegisterSiblingTrustedBinaries(prism::svc::DaemonConfig &config)
+{
+    std::error_code ec;
+    const auto self = std::filesystem::canonical("/proc/self/exe", ec);
+    if (ec || !self.has_parent_path()) {
+        return;
+    }
+
+    const auto bin_dir = self.parent_path();
+    config.trusted_authority_binaries.push_back(bin_dir / "prism-launcher");
+    config.trusted_dev_binaries.push_back(bin_dir / "prism-mcp");
 }
 
 static void PrintUsage()
 {
-    std::cout << "Usage: prismd [--socket <path>] [--data-dir <dir>] [--apps-dir <dir>]\n";
+    std::cout << "Usage: prismd [--socket <path>] [--data-dir <dir>] [--apps-dir <dir>]\n"
+              << "              [--authority-bin <path>] [--dev-client-bin <path>]\n"
+              << "              [--allow-unregistered-dev]\n";
+}
+
+static void ApplyFlagValue(CliFlag flag, std::string_view value, prism::svc::DaemonConfig &config)
+{
+    switch (flag) {
+    case CliFlag::Socket:
+        config.socket_path = value;
+        break;
+    case CliFlag::DataDir:
+        config.data_dir = value;
+        break;
+    case CliFlag::AppsDir:
+        config.app_roots.emplace_back(value);
+        break;
+    case CliFlag::AuthorityBin:
+        config.trusted_authority_binaries.emplace_back(value);
+        break;
+    case CliFlag::DevClientBin:
+        config.trusted_dev_binaries.emplace_back(value);
+        break;
+    case CliFlag::AllowUnregisteredDev:
+    case CliFlag::Help:
+        break;
+    }
+}
+
+static ParseArgsResult ParseCliArgs(int argc, char **argv, prism::svc::DaemonConfig &config)
+{
+    for (int i = 1; i < argc; ++i) {
+        const CliFlagEntry *entry = FindFlag(argv[i]);
+        if (!entry) {
+            std::cerr << "prismd: unknown option '" << argv[i] << "'\n";
+            PrintUsage();
+            return ParseArgsResult::Error;
+        }
+        if (entry->flag == CliFlag::Help) {
+            PrintUsage();
+            return ParseArgsResult::ExitHelp;
+        }
+        if (entry->flag == CliFlag::AllowUnregisteredDev) {
+            config.strict_authority_mode = false;
+            continue;
+        }
+        if (i + 1 >= argc) {
+            std::cerr << "prismd: option '" << argv[i] << "' requires a value\n";
+            return ParseArgsResult::Error;
+        }
+        ApplyFlagValue(entry->flag, argv[++i], config);
+    }
+    return ParseArgsResult::Ok;
 }
 
 } // namespace
@@ -51,34 +134,16 @@ static void PrintUsage()
 int main(int argc, char **argv)
 {
     prism::svc::DaemonConfig config;
+    config.strict_authority_mode = true;
     config.app_roots.emplace_back("/usr/share/prism/apps");
+    RegisterSiblingTrustedBinaries(config);
 
-    for (int i = 1; i < argc; ++i) {
-        CliFlag flag{};
-        if (!ParseFlag(argv[i], flag)) {
-            std::cerr << "prismd: unknown option '" << argv[i] << "'\n";
-            PrintUsage();
-            return 2;
-        }
-
-        if (flag == CliFlag::Help) {
-            PrintUsage();
-            return 0;
-        }
-
-        if (i + 1 >= argc) {
-            std::cerr << "prismd: option '" << argv[i] << "' requires a value\n";
-            return 2;
-        }
-
-        const std::string_view value = argv[++i];
-        if (flag == CliFlag::Socket) {
-            config.socket_path = value;
-        } else if (flag == CliFlag::DataDir) {
-            config.data_dir = value;
-        } else if (flag == CliFlag::AppsDir) {
-            config.app_roots.emplace_back(value);
-        }
+    const ParseArgsResult parsed = ParseCliArgs(argc, argv, config);
+    if (parsed == ParseArgsResult::ExitHelp) {
+        return 0;
+    }
+    if (parsed == ParseArgsResult::Error) {
+        return 2;
     }
 
     prism::svc::PrismDaemon daemon(std::move(config));

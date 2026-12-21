@@ -47,8 +47,12 @@ class BrokerService final : public IServiceModule {
 public:
     using ContextUpdater =
         std::function<bool(ClientId, const BrokerRegisterContextRequestDto &, PeerIdentity &)>;
+    using WorkerRegistrar = std::function<Status(ClientId, const BrokerRegisterWorkerRequestDto &)>;
+    using WorkerRevoker =
+        std::function<Status(ClientId, const BrokerRevokeWorkerRequestDto &, bool &)>;
 
-    BrokerService(BrokerPolicyEngine &policy, ContextUpdater context_updater);
+    BrokerService(BrokerPolicyEngine &policy, ContextUpdater context_updater,
+                  WorkerRegistrar worker_registrar = {}, WorkerRevoker worker_revoker = {});
 
     ServiceDescriptor Descriptor() const noexcept override;
     void HandleCall(const ServiceCallContext &ctx) override;
@@ -60,9 +64,13 @@ private:
     void HandleDescribeService(const ServiceCallContext &ctx);
     void HandleGetAuditLog(const ServiceCallContext &ctx);
     void HandleRegisterContext(const ServiceCallContext &ctx);
+    void HandleRegisterWorker(const ServiceCallContext &ctx);
+    void HandleRevokeWorker(const ServiceCallContext &ctx);
 
     BrokerPolicyEngine &policy_;
     ContextUpdater context_updater_;
+    WorkerRegistrar worker_registrar_;
+    WorkerRevoker worker_revoker_;
 };
 
 } // namespace prism::svc

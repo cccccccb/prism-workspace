@@ -37,6 +37,8 @@ struct HostConfig {
     std::size_t task_workers{2};          // Same pipeline; 1 provides serial preparation.
     runtime::UiInstallLimits install_limits{};
     ModuleSessionLimits module_limits{};
+    bool enforce_sandbox{true};
+    bool allow_no_landlock{false};
 };
 
 // Local observations only; these are not worker/public launch milestones.
@@ -108,7 +110,8 @@ public:
     std::uint64_t ThemeGeneration() const;
     // Deferred presentation still requires Master submission and backend readiness.
     // It never emits FirstPresented until actual presentation feedback arrives.
-    bool Bind(const launch::AppPackage &package, bool deferred_presentation = false);
+    bool Bind(const launch::AppPackage &package, bool deferred_presentation = false,
+              launch::SandboxProfile granted_sandbox = launch::SandboxProfile::App);
     // Negative timeout waits for events/deadlines. Descriptors are borrowed;
     // readiness is returned to the caller after Wayland's read lock is released.
     bool Pump(int timeout_ms, std::span<pollfd> wake_fds = {});

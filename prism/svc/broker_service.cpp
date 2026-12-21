@@ -16,7 +16,7 @@ static std::uint64_t NowEpochMs() noexcept
         std::chrono::duration_cast<std::chrono::milliseconds>(now).count());
 }
 
-constexpr std::array<MethodDescriptor, 4> kBrokerMethods = {{
+constexpr std::array<MethodDescriptor, 6> kBrokerMethods = {{
     {static_cast<std::uint32_t>(BrokerMethod::ListServices), "broker.list_services", "",
      RiskLevel::Low, CallMode::Unary, "{}", "{\"services\":[]}",
      "List registered Prism backend services and implementation status"},
@@ -29,7 +29,16 @@ constexpr std::array<MethodDescriptor, 4> kBrokerMethods = {{
     {static_cast<std::uint32_t>(BrokerMethod::RegisterClientContext), "broker.register_context", "",
      RiskLevel::Low, CallMode::Unary, "{\"app_id\":\"string\",\"capabilities\":[]}",
      "{\"accepted\":\"bool\"}",
-     "Bind process connection to manifest app identity and capabilities"},
+     "Bind process connection to authoritative or dev-authorized app identity"},
+    {static_cast<std::uint32_t>(BrokerMethod::RegisterWorkerIdentity), "broker.register_worker", "",
+     RiskLevel::Low, CallMode::Unary,
+     "{\"worker_pid\":\"uint32\",\"app_id\":\"string\",\"capabilities\":[],\"privileged\":"
+     "\"bool\"}",
+     "{\"accepted\":\"bool\",\"worker_pid\":\"uint32\"}",
+     "Authoritatively bind a launched worker PID to manifest identity (trusted launcher only)"},
+    {static_cast<std::uint32_t>(BrokerMethod::RevokeWorkerIdentity), "broker.revoke_worker", "",
+     RiskLevel::Low, CallMode::Unary, "{\"worker_pid\":\"uint32\"}", "{\"revoked\":\"bool\"}",
+     "Revoke an exited worker PID from authoritative identity registry (trusted launcher only)"},
 }};
 
 } // namespace
@@ -182,8 +191,10 @@ std::vector<BrokerAuditEntryDto> BrokerPolicyEngine::AuditSnapshot() const
     return std::vector<BrokerAuditEntryDto>(audit_log_.begin(), audit_log_.end());
 }
 
-BrokerService::BrokerService(BrokerPolicyEngine &policy, ContextUpdater context_updater)
-    : policy_(policy), context_updater_(std::move(context_updater))
+BrokerService::BrokerService(BrokerPolicyEngine &policy, ContextUpdater context_updater,
+                             WorkerRegistrar worker_registrar, WorkerRevoker worker_revoker)
+    : policy_(policy), context_updater_(std::move(context_updater)),
+      worker_registrar_(std::move(worker_registrar)), worker_revoker_(std::move(worker_revoker))
 {
 }
 
@@ -195,11 +206,13 @@ ServiceDescriptor BrokerService::Descriptor() const noexcept
 
 void BrokerService::HandleCall(const ServiceCallContext &ctx)
 {
-    static constexpr std::array<std::pair<BrokerMethod, MethodHandler>, 4> kHandlers = {{
+    static constexpr std::array<std::pair<BrokerMethod, MethodHandler>, 6> kHandlers = {{
         {BrokerMethod::ListServices, &BrokerService::HandleListServices},
         {BrokerMethod::DescribeService, &BrokerService::HandleDescribeService},
         {BrokerMethod::GetAuditLog, &BrokerService::HandleGetAuditLog},
         {BrokerMethod::RegisterClientContext, &BrokerService::HandleRegisterContext},
+        {BrokerMethod::RegisterWorkerIdentity, &BrokerService::HandleRegisterWorker},
+        {BrokerMethod::RevokeWorkerIdentity, &BrokerService::HandleRevokeWorker},
     }};
 
     const auto method = static_cast<BrokerMethod>(ctx.method_id);
@@ -279,6 +292,43 @@ void BrokerService::HandleRegisterContext(const ServiceCallContext &ctx)
 
     BrokerRegisterContextReplyDto reply{true, updated.pid, updated.uid};
     ctx.ReplyDto(reply);
+}
+
+void BrokerService::HandleRegisterWorker(const ServiceCallContext &ctx)
+{
+    BrokerRegisterWorkerRequestDto req;
+    if (!DecodeDto(ctx.payload, req) || req.worker_pid <= 1U || req.app_id.empty()) {
+        ctx.ReplyError(Status::InvalidArgument, "worker_pid and app_id are required");
+        return;
+    }
+
+    const Status status =
+        worker_registrar_ ? worker_registrar_(ctx.client_id, req) : Status::PermissionDenied;
+    if (status != Status::Ok) {
+        ctx.ReplyError(status, "Unauthorized or invalid worker identity registration");
+        return;
+    }
+
+    ctx.ReplyDto(BrokerRegisterWorkerReplyDto{true, req.worker_pid});
+}
+
+void BrokerService::HandleRevokeWorker(const ServiceCallContext &ctx)
+{
+    BrokerRevokeWorkerRequestDto req;
+    if (!DecodeDto(ctx.payload, req) || req.worker_pid <= 1U) {
+        ctx.ReplyError(Status::InvalidArgument, "worker_pid is required");
+        return;
+    }
+
+    bool revoked = false;
+    const Status status =
+        worker_revoker_ ? worker_revoker_(ctx.client_id, req, revoked) : Status::PermissionDenied;
+    if (status != Status::Ok) {
+        ctx.ReplyError(status, "Unauthorized worker identity revocation");
+        return;
+    }
+
+    ctx.ReplyDto(BrokerRevokeWorkerReplyDto{revoked});
 }
 
 } // namespace prism::svc

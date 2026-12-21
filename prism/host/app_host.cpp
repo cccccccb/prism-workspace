@@ -1,4 +1,10 @@
 #include "app_host_p.hpp"
+#include "process_sandbox_p.hpp"
+
+#include "prism/lumen/host_inspect.hpp"
+#include "prism/svc/transport.hpp"
+
+#include <cstdlib>
 
 namespace prism::sdk {
 using namespace host_detail;
@@ -135,7 +141,50 @@ std::uint64_t AppHost::ThemeGeneration() const
     return impl_->config.initial_theme ? impl_->config.initial_theme->generation : 0;
 }
 
-bool AppHost::Bind(const launch::AppPackage &package, bool deferred_presentation)
+bool AppHost::Impl::ApplySandbox(const launch::AppPackage &pkg,
+                                 launch::SandboxProfile granted_profile)
+{
+    if (sandbox_applied || !config.enforce_sandbox) {
+        return true;
+    }
+
+    host::ProcessSandboxConfig sandbox_cfg;
+    sandbox_cfg.profile = granted_profile;
+    sandbox_cfg.package_root = pkg.root;
+    sandbox_cfg.font_path = config.font_path;
+    sandbox_cfg.prismd_socket = svc::ResolveDefaultSocketPath();
+    sandbox_cfg.inspect_dir = lumen::ResolveHostInspectDir();
+    sandbox_cfg.allow_no_landlock = config.allow_no_landlock;
+    if (!sandbox_cfg.allow_no_landlock) {
+        if (const char *env = std::getenv("PRISM_ALLOW_NO_LANDLOCK");
+            env && std::string_view(env) == "1") {
+            sandbox_cfg.allow_no_landlock = true;
+        }
+    }
+
+    const char *runtime_dir = std::getenv("XDG_RUNTIME_DIR");
+    const std::string display =
+        !config.socket.empty()
+            ? config.socket
+            : (std::getenv("WAYLAND_DISPLAY") ? std::string(std::getenv("WAYLAND_DISPLAY"))
+                                              : std::string{});
+    if (runtime_dir && *runtime_dir && !display.empty()) {
+        const std::filesystem::path disp_path(display);
+        sandbox_cfg.wayland_socket =
+            disp_path.is_absolute() ? disp_path : (std::filesystem::path(runtime_dir) / disp_path);
+    }
+
+    std::string diag;
+    if (!host::ApplyProcessSandbox(sandbox_cfg, &diag)) {
+        return Fail(contracts::LaunchError::RuntimeFailed, "Sandbox enforcement failed: " + diag);
+    }
+
+    sandbox_applied = true;
+    return true;
+}
+
+bool AppHost::Bind(const launch::AppPackage &package, bool deferred_presentation,
+                   launch::SandboxProfile granted_sandbox)
 {
     auto &self = *impl_;
     if (self.bound_once || self.failed || self.closed || !self.config.request.value ||
@@ -182,6 +231,15 @@ bool AppHost::Bind(const launch::AppPackage &package, bool deferred_presentation
 
             self.Event(contracts::LaunchMilestone::RuntimeReady);
 
+            self.inspect_server = std::make_unique<AppHostInspectServer>();
+            self.inspect_server->Start(self.config.instance.value, manifest.app_id);
+
+            // Lock process sandbox BEFORE spawning business work threads or dlopen'ing the .so
+            // so even module static constructors and submit_work threads inherit Landlock.
+            if (!self.ApplySandbox(package, granted_sandbox)) {
+                return false;
+            }
+
             if (!package.module.empty()) {
                 self.PrepareBusiness();
                 self.lumen->AttachSession(*self.prepared_business, package);
@@ -200,8 +258,6 @@ bool AppHost::Bind(const launch::AppPackage &package, bool deferred_presentation
             self.ui.master_prepared = true;
             self.ui.master_installed = true;
             self.master_install_started = true;
-            self.inspect_server = std::make_unique<AppHostInspectServer>();
-            self.inspect_server->Start(self.config.instance.value, manifest.app_id);
             self.Observe();
             return true;
         }

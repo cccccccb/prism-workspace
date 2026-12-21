@@ -3,6 +3,10 @@
 
 namespace prism::launch {
 namespace {
+constexpr std::uint8_t kBindFlagDeferred = 0x01U;
+constexpr std::uint8_t kBindFlagSystemSandbox = 0x02U;
+constexpr std::uint8_t kBindFlagMask = kBindFlagDeferred | kBindFlagSystemSandbox;
+
 void Put(std::vector<std::uint8_t> &out, std::uint64_t value, unsigned width)
 {
     for (unsigned i = width; i; --i) {
@@ -36,8 +40,11 @@ std::vector<std::uint8_t> EncodeWorker(const WorkerMessage &message)
         Put(body, bind->instance.value, 8);
         auto frame = EncodeMessage(bind->request);
         body.insert(body.end(), frame.begin(), frame.end());
-        if (bind->deferred_presentation) {
-            body.push_back(1);
+        const std::uint8_t flags =
+            (bind->deferred_presentation ? kBindFlagDeferred : 0U) |
+            (bind->sandbox == SandboxProfile::System ? kBindFlagSystemSandbox : 0U);
+        if (flags != 0U) {
+            body.push_back(flags);
         }
     } else if (const auto *event = std::get_if<contracts::LaunchEvent>(&message)) {
         body = EncodeMessage(*event);
@@ -120,12 +127,15 @@ WorkerMessage DecodeWorker(std::span<const std::uint8_t> bytes)
         }
         const auto frame = body.subspan(8);
         const auto length = FrameSize(frame);
-        if (!length ||
-            (frame.size() != length && (frame.size() != length + 1 || frame.back() != 1))) {
+        if (!length || (frame.size() != length &&
+                        (frame.size() != length + 1 || (frame.back() & ~kBindFlagMask) != 0U))) {
             throw std::invalid_argument("Invalid worker presentation policy");
         }
+        const std::uint8_t flags = frame.size() != length ? frame.back() : 0U;
+        const SandboxProfile sandbox =
+            (flags & kBindFlagSystemSandbox) != 0U ? SandboxProfile::System : SandboxProfile::App;
         return WorkerBind{std::get<contracts::LaunchRequest>(DecodeMessage(frame.first(length))),
-                          instance, frame.size() != length};
+                          instance, (flags & kBindFlagDeferred) != 0U, sandbox};
     }
     if (type == 9) {
         auto theme = contracts::DecodeTheme(body);

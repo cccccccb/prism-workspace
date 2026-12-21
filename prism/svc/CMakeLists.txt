@@ -4,6 +4,7 @@ add_library(prism_svc STATIC
     worker_pool.cpp
     client_connection.cpp
     sqlite_store.cpp
+    peer_authority.cpp
     broker_service.cpp
     settings_service.cpp
     fs_service.cpp

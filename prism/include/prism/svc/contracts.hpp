@@ -57,6 +57,8 @@ enum class BrokerMethod : std::uint32_t {
     DescribeService = 2,
     GetAuditLog = 3,
     RegisterClientContext = 4,
+    RegisterWorkerIdentity = 5,
+    RevokeWorkerIdentity = 6,
 };
 
 struct BrokerServiceSummaryDto {
@@ -120,6 +122,26 @@ struct BrokerRegisterContextReplyDto {
     std::uint32_t uid{0};
 };
 
+struct BrokerRegisterWorkerRequestDto {
+    std::uint32_t worker_pid{0};
+    std::string app_id;
+    std::vector<std::string> capabilities;
+    bool privileged{false};
+};
+
+struct BrokerRegisterWorkerReplyDto {
+    bool accepted{false};
+    std::uint32_t worker_pid{0};
+};
+
+struct BrokerRevokeWorkerRequestDto {
+    std::uint32_t worker_pid{0};
+};
+
+struct BrokerRevokeWorkerReplyDto {
+    bool revoked{false};
+};
+
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(BrokerServiceSummaryDto, service_id, name, summary,
                                                 implemented, method_count)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(BrokerListServicesReplyDto, services)
@@ -134,6 +156,11 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(BrokerAuditLogReplyDto, entries)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(BrokerRegisterContextRequestDto, app_id,
                                                 capabilities, privileged)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(BrokerRegisterContextReplyDto, accepted, pid, uid)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(BrokerRegisterWorkerRequestDto, worker_pid, app_id,
+                                                capabilities, privileged)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(BrokerRegisterWorkerReplyDto, accepted, worker_pid)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(BrokerRevokeWorkerRequestDto, worker_pid)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(BrokerRevokeWorkerReplyDto, revoked)
 
 // ---------------------------------------------------------------------------
 // 2. prism.settings (SQLite WAL backed)

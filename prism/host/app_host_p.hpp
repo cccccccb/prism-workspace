@@ -79,6 +79,8 @@ struct AppHost::Impl {
     std::unique_ptr<LaunchClient> launches;
     std::optional<launch::AppPackage> package;
     std::shared_ptr<runtime::TaskScheduler> scheduler;
+    std::shared_ptr<runtime::TaskScheduler> business_scheduler;
+    bool sandbox_applied{};
     std::unique_ptr<runtime::MasterLoadSession> master_loader, preview_loader;
     std::optional<runtime::MasterLoadCompletion> preview_completion;
     bool preview_install_started{}, preview_installed{};
@@ -157,6 +159,7 @@ struct AppHost::Impl {
     void HandleHoverAction(std::string_view action);
     bool TogglePopup(std::string_view popup_for);
     void HandleGesture(const contracts::GestureEvent &event);
+    bool ApplySandbox(const launch::AppPackage &pkg, launch::SandboxProfile granted_profile);
     void PrepareBusiness();
     bool StartSharedPanel(SharedPanel);
     void TakeSharedPanels();

@@ -9,6 +9,10 @@
 namespace prism::launch {
 enum class PackageSourceKind { Directory, Pack };
 enum class PackageFrontendKind { View, Loading };
+enum class SandboxProfile : std::uint8_t { App = 0, System = 1 };
+
+std::string_view SandboxProfileName(SandboxProfile profile) noexcept;
+std::optional<SandboxProfile> ParseSandboxProfile(std::string_view name) noexcept;
 
 struct PackageSource {
     std::string id;
@@ -49,6 +53,7 @@ struct AppManifest {
     std::string module;
     std::string assets;
     std::vector<std::string> capabilities;
+    SandboxProfile sandbox{SandboxProfile::App};
     int width{640};
     int height{400};
 };

@@ -1,5 +1,6 @@
 #pragma once
 #include "prism/contracts/layout_control.hpp"
+#include "prism/launch/package.hpp"
 #include "prism/launch/protocol.hpp"
 
 namespace prism::launch {
@@ -11,6 +12,7 @@ struct WorkerBind {
     contracts::LaunchRequest request;
     contracts::InstanceId instance;
     bool deferred_presentation{};
+    SandboxProfile sandbox{SandboxProfile::App};
 };
 
 struct WorkerReply {

@@ -2,6 +2,7 @@
 #include "package_frontend_p.hpp"
 #include "prism/launch/error.hpp"
 #include <algorithm>
+#include <array>
 #include <fstream>
 #include <functional>
 #include <nlohmann/json.hpp>
@@ -75,7 +76,38 @@ std::filesystem::path Resolve(const std::filesystem::path &root, const std::stri
             "Package resource has wrong file type");
     return resolved;
 }
+
+struct SandboxProfileEntry {
+    std::string_view name;
+    SandboxProfile profile;
+};
+
+constexpr std::array<SandboxProfileEntry, 2> kSandboxProfiles = {{
+    {"app", SandboxProfile::App},
+    {"system", SandboxProfile::System},
+}};
+
 } // namespace
+
+std::string_view SandboxProfileName(SandboxProfile profile) noexcept
+{
+    for (const auto &entry : kSandboxProfiles) {
+        if (entry.profile == profile) {
+            return entry.name;
+        }
+    }
+    return "app";
+}
+
+std::optional<SandboxProfile> ParseSandboxProfile(std::string_view name) noexcept
+{
+    for (const auto &entry : kSandboxProfiles) {
+        if (entry.name == name) {
+            return entry.profile;
+        }
+    }
+    return std::nullopt;
+}
 
 bool ValidAppId(std::string_view id)
 {
@@ -141,6 +173,7 @@ struct ManifestDocument {
     std::string module;
     std::string assets{"assets"};
     std::vector<std::string> capabilities;
+    SandboxProfile sandbox{SandboxProfile::App};
     std::optional<ManifestWindow> window;
 };
 
@@ -172,7 +205,7 @@ void from_json(const Json &json, ManifestWindow &window)
 void from_json(const Json &json, ManifestDocument &document)
 {
     Keys(json, {"format_version", "runtime_abi", "app_id", "name", "version", "frontend", "ui",
-                "module", "assets", "capabilities", "window"});
+                "module", "assets", "capabilities", "sandbox", "window"});
     Require(json.at("format_version").is_number_unsigned() &&
                 json.at("format_version") == contracts::kAppPackageVersion,
             "Unsupported package format");
@@ -221,6 +254,12 @@ void from_json(const Json &json, ManifestDocument &document)
         }
     }
 
+    if (json.contains("sandbox")) {
+        const auto parsed = ParseSandboxProfile(Text(json, "sandbox"));
+        Require(parsed.has_value(), "Unsupported sandbox profile (expected 'app' or 'system')");
+        document.sandbox = *parsed;
+    }
+
     if (json.contains("window")) {
         document.window = json.at("window").get<ManifestWindow>();
     }
@@ -238,6 +277,7 @@ AppManifest ToManifest(const ManifestDocument &document)
     manifest.module = document.module;
     manifest.assets = document.assets;
     manifest.capabilities = document.capabilities;
+    manifest.sandbox = document.sandbox;
     if (document.window) {
         manifest.width = document.window->width;
         manifest.height = document.window->height;
