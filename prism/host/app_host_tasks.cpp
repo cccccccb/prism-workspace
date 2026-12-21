@@ -52,11 +52,6 @@ std::uint32_t AppHost::Impl::OwnerTaskCapabilities() const
     if (frontend->SupportsOwnerConfirmation()) {
         capabilities |= contracts::kOwnerTaskConfirmationCapability;
     }
-    if (frontend->SupportsOwnerFileTasks()) {
-        capabilities |= contracts::kOwnerTaskOpenFileCapability |
-                        contracts::kOwnerTaskSaveFileCapability |
-                        contracts::kOwnerTaskSelectDirectoryCapability;
-    }
     return capabilities;
 }
 
@@ -109,9 +104,6 @@ bool AppHost::Impl::HandleOwnerTaskAction(std::string_view action)
         frontend->CancelOwnerTask(*owner_task->identity);
         return true;
     }
-    if (owner_task->request.kind != contracts::OwnerTaskKind::Confirmation) {
-        return HandleFileTaskAction(action);
-    }
     if (active->phase != runtime::TaskPhase::Ready) {
         return true;
     }
@@ -135,21 +127,12 @@ bool AppHost::Impl::OwnerTaskNeedsWork() const
 
 void AppHost::Impl::RetireOwnerTaskController()
 {
-    if (file_model) {
-        file_model->Stop();
-    }
     owner_task.reset();
     owner_task_delivered = true;
 }
 
 void AppHost::Impl::AdvanceOwnerTask()
 {
-    // Cancelled workers can still signal completion/capacity after the task
-    // retires. Drain those signals before the Host waits again.
-    if (file_model) {
-        file_model->Advance();
-    }
-
     if (failed || closed || !business || owner_task_delivered || !owner_task) {
         return;
     }
@@ -166,9 +149,7 @@ void AppHost::Impl::AdvanceOwnerTask()
             const auto request = owner_task->request;
             std::optional<runtime::TaskIdentity> identity;
             try {
-                identity = request.kind == contracts::OwnerTaskKind::Confirmation
-                               ? frontend->BeginOwnerConfirmation(request)
-                               : BeginFileTask(request);
+                identity = frontend->BeginOwnerConfirmation(request);
             } catch (const std::exception &) {
                 // Provider diagnostics remain bounded and do not expose app paths.
             }
@@ -183,13 +164,6 @@ void AppHost::Impl::AdvanceOwnerTask()
                 result.diagnostic = "The task could not be prepared for this window";
                 complete = true;
             }
-        }
-    }
-
-    if (!complete && owner_task->file && !owner_task->cancel_requested) {
-        AdvanceFileTask();
-        if (failed || closed || !owner_task) {
-            return;
         }
     }
 
@@ -214,8 +188,6 @@ void AppHost::Impl::AdvanceOwnerTask()
             case runtime::TaskOutcome::Success:
                 result.outcome = contracts::OwnerTaskOutcome::Success;
                 result.choice_id = owner_task->choice;
-                result.file_path = owner_task->file_path;
-                result.overwrite_approved = owner_task->overwrite_approved;
                 break;
             case runtime::TaskOutcome::Cancelled:
                 result.outcome = contracts::OwnerTaskOutcome::Cancelled;
@@ -234,9 +206,6 @@ void AppHost::Impl::AdvanceOwnerTask()
         }
     }
 
-    if (owner_task->file && file_model) {
-        file_model->Cancel();
-    }
     owner_task.reset();
     owner_task_delivered = true;
     if (!business->DeliverTaskResult(result)) {

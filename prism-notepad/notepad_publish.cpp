@@ -33,7 +33,7 @@ void Notepad::Boolean(std::string_view key, bool state)
 void Notepad::Publish()
 {
     const bool normal = !list_;
-    const bool available = !busy_ && !request_id_ && !close_id_ && closing_ == NoDocument;
+    const bool available = !HasPendingOperation();
     const auto total = std::count_if(documents_.begin(), documents_.end(),
                                      [](const Document &doc) { return doc.used; });
     const std::size_t max_page = total > 0 ? static_cast<std::size_t>((total - 1) / 2) : 0;
@@ -66,7 +66,7 @@ void Notepad::Publish()
 
     const auto batch = writer_.Batch();
     writer_.SetTitle(title);
-    writer_.SetPath(active_doc.path);
+    writer_.SetPath(active_doc.grant_id.empty() ? std::string{} : active_doc.title);
     writer_.SetStatus(message_);
     writer_.SetSummary(summary);
     writer_.SetDocs(doc_items);

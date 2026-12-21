@@ -21,7 +21,6 @@ void ClientApplication::Impl::RevokeOwnerTaskScope()
             binding->presentation, runtime::TaskPresentationInterruptReason::ScopeUnavailable);
     }
     ClearOwnerConfirmation();
-    ClearOwnerFilePanel();
 }
 
 void ClientApplication::Impl::CancelCurrentOwnerTask(runtime::TaskCancelReason reason)
@@ -95,7 +94,6 @@ void ClientApplication::Impl::RetireOwnerTasks(runtime::TaskCancelReason reason)
     owner_tasks_retired = true;
     CancelCurrentOwnerTask(reason);
     ClearOwnerConfirmation();
-    ClearOwnerFilePanel();
     if (owner_tasks) {
         owner_tasks->RetireOwner();
         owner_tasks->TakeTerminal();

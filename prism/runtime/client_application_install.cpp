@@ -321,8 +321,7 @@ runtime::UiInstallState ClientApplication::AdvanceUiInstall(const runtime::Bindi
                 stage.region_preparation = app.scene->PrepareRegions(stage.updates, initial_models);
             } else {
                 auto blueprint = std::move(stage.updates.front().content);
-                if (app.owner_task_panel_template || app.owner_file_panel_template ||
-                    app.owner_feedback_panel_template) {
+                if (app.owner_task_panel_template || app.owner_feedback_panel_template) {
                     blueprint = app.ComposeOwnerPanels(std::move(blueprint));
                 }
                 CollectImageIds(blueprint, stage.result_images);
@@ -371,8 +370,7 @@ runtime::UiInstallState ClientApplication::AdvanceUiInstall(const runtime::Bindi
             stage.scene = stage.construction->TakeScene();
             stage.construction.reset();
             if (!stage.regions &&
-                (app.owner_task_panel_template || app.owner_file_panel_template ||
-                 app.owner_feedback_panel_template) &&
+                (app.owner_task_panel_template || app.owner_feedback_panel_template) &&
                 (runtime::HasOwnerTaskPanel(*stage.scene) ||
                  runtime::HasOwnerFeedbackPanel(*stage.scene))) {
                 for (const auto &[key, value] : app.OwnerPanelDefaults()) {

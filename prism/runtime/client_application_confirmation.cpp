@@ -146,4 +146,29 @@ ClientApplication::BeginOwnerConfirmation(const contracts::OwnerTaskRequest &req
     }
     return identity;
 }
+
+runtime::Blueprint ClientApplication::Impl::ComposeOwnerPanels(runtime::Blueprint blueprint) const
+{
+    runtime::ValidateOwnerFeedbackApplication(blueprint);
+    if (owner_feedback_panel_template) {
+        blueprint = runtime::ComposeOwnerFeedbackPanel(
+            std::move(blueprint), runtime::LinkComponent(*owner_feedback_panel_template));
+    }
+    if (owner_task_panel_template) {
+        blueprint = runtime::ComposeOwnerTaskPanel(
+            std::move(blueprint), runtime::LinkComponent(*owner_task_panel_template));
+    }
+    return blueprint;
+}
+
+runtime::BindingValues ClientApplication::Impl::OwnerPanelDefaults() const
+{
+    auto values = runtime::OwnerTaskPanelDefaults();
+    if (owner_feedback_panel_template) {
+        for (const auto &[key, value] : runtime::OwnerFeedbackPanelDefaults()) {
+            values.insert_or_assign(key, value);
+        }
+    }
+    return values;
+}
 } // namespace prism::sdk

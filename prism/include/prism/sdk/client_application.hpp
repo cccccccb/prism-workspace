@@ -27,7 +27,6 @@
 
 namespace prism::runtime {
 class TaskScheduler;
-struct OwnerFilePanelView;
 enum class ImageState;
 } // namespace prism::runtime
 
@@ -180,13 +179,6 @@ public:
     bool SupportsOwnerConfirmation() const noexcept;
     std::optional<runtime::TaskIdentity>
     BeginOwnerConfirmation(const contracts::OwnerTaskRequest &request);
-    bool ConfigureOwnerFilePanel(const runtime::PreparedComponent &prepared);
-    bool SupportsOwnerFileTasks() const noexcept;
-    std::optional<runtime::TaskIdentity>
-    BeginOwnerFileTask(const contracts::OwnerTaskRequest &request,
-                       const runtime::OwnerFilePanelView &view);
-    bool UpdateOwnerFileTask(runtime::TaskIdentity identity,
-                             const runtime::OwnerFilePanelView &view);
     bool ConfigureOwnerFeedbackPanel(const runtime::PreparedComponent &prepared);
     bool SupportsOwnerFeedback() const noexcept;
     contracts::FeedbackAdmission

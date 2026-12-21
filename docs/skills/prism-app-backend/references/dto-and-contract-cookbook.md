@@ -88,7 +88,9 @@ void MyApp::OnLoaded(prism::app::ServiceResult<prism::svc::SettingsGetReplyDto> 
 }
 ```
 
-### 2.2 `FsClient`（需权限 `fs.read` / `fs.write`，路径相对应用沙箱根）
+### 2.2 `FsClient`（需权限 `fs.read` / `fs.write`）
+
+应用沙箱目录内的相对路径操作：
 
 | 方法 | 参数 | 返回 `res.value` 精确字段 |
 | :--- | :--- | :--- |
@@ -98,7 +100,63 @@ void MyApp::OnLoaded(prism::app::ServiceResult<prism::svc::SettingsGetReplyDto> 
 | `ListDir(path, cb)` | `std::string path`（根目录传 `"."`） | `FsListDirReplyDto`：`std::vector<FsDirEntryDto> entries`（每项含 `name`、`is_directory`、`size_bytes`） |
 | `OpenFd(path, writable, cb)` | `path`, `bool writable` | `FsOpenFdReplyDto`：`size_bytes`、`writable`（fd 在 `res.attached_fd`，用完必须 `::close`） |
 
-### 2.3 `SystemClient`（需权限 `system.info`）
+通过 `FileChooserClient` 拿到 `grant_id` 后读写用户选择的文件/目录（不要拼宿主机绝对路径）：
+
+| 方法 | 参数 | 返回 `res.value` 精确字段 |
+| :--- | :--- | :--- |
+| `ReadGrantedText(grant_id, cb, sub_path="")` | `grant_id`（选目录时可附相对 `sub_path`） | `FsReadTextReplyDto`：`content`、`size_bytes`、`mtime_ms` |
+| `WriteGrantedAtomic(grant_id, content, cb, sub_path="", create_parents=false)` | `grant_id`（需 `writable=true`）、`content` | `FsWriteAtomicReplyDto`：`bytes_written`、`mtime_ms` |
+| `OpenGrantedFd(grant_id, writable, cb, sub_path="")` | `grant_id`、`writable`（音视频/大文件推荐） | `FsOpenFdReplyDto`：`size_bytes`、`writable`（fd 在 `res.attached_fd`，用完必须 `::close`） |
+| `ListGrantedDir(grant_id, cb, sub_path="")` | 目录 `grant_id` | `FsListDirReplyDto`：`entries`（每项含 `name`、`is_directory`、`size_bytes`） |
+
+### 2.3 `FileChooserClient`（需权限 `file_chooser.use`；保存还需 `fs.write`）
+
+| 方法 / 结构体 | 精确字段与取值 |
+| :--- | :--- |
+| `Open(host_, req, cb)` | **优先用带 `host_` 的重载**，自动绑定当前父窗口句柄，返回 `CallGuard`（必须存成员变量！） |
+| `Cancel(request_id, cb)` | 取消在途文件选择请求 |
+| `FileChooserMode` | `OpenFile`（单选）、`OpenFiles`（多选）、`SaveFile`（保存，支持同名确认）、`SelectFolder`（选目录） |
+| `FileChooserOpenRequestDto` | `mode`（`static_cast<uint8_t>(FileChooserMode::...)`）、`title`、`accept_label`、`initial_dir_token`（`"home"`/`"documents"`/`"downloads"`/`"pictures"`/`"music"`/`"videos"`/`"last"`）、`suggested_name`（SaveFile 默认文件名）、`filters`（`{label, globs, mime_types}`）、`max_items`（多选上限）、`request_write`（打开后是否希望允许直接保存） |
+| `FileChooserOpenReplyDto` | `bool accepted`、`std::vector<GrantedFileItemDto> items` |
+| `GrantedFileItemDto` | `grant_id`（直接传给 `FsClient::*Granted*`）、`display_name`（给界面显示的文件名）、`mime_type`、`size_bytes`、`mtime_ms`、`is_directory`、`writable` |
+
+**可直接复制的“打开文件并读入文本”片段**：
+```cpp
+// 1. 头文件里声明成员（CallGuard 必须保存为成员，绝不可丢弃！）
+prism::app::FileChooserClient chooser_{services_};
+prism::app::FsClient fs_{services_};
+prism::app::CallGuard chooser_call_;
+prism::app::CallGuard fs_call_;
+
+// 2. 按钮动作里弹出系统文件选择器
+void MyApp::OnClickOpen()
+{
+    prism::svc::FileChooserOpenRequestDto req;
+    req.mode = static_cast<std::uint8_t>(prism::svc::FileChooserMode::OpenFile);
+    req.title = "Open File";
+    req.initial_dir_token = "last";
+    req.request_write = true;
+    req.filters = {{"Text (*.txt, *.md)", {"*.txt", "*.md"}, {"text/plain", "text/markdown"}}};
+    chooser_call_ = chooser_.Open(host_, std::move(req),
+                                  std::bind_front(&MyApp::OnChooserReply, this));
+}
+
+// 3. 拿到 grant_id 后通过 FsClient::ReadGrantedText 读取内容
+void MyApp::OnChooserReply(prism::app::ServiceResult<prism::svc::FileChooserOpenReplyDto> res)
+{
+    chooser_call_.Release();
+    if (!res.Ok() || !res.value.accepted || res.value.items.empty()) {
+        return; // 用户取消或出错
+    }
+    const auto &item = res.value.items.front();
+    current_grant_id_ = item.grant_id;
+    current_title_ = item.display_name;
+    fs_call_ = fs_.ReadGrantedText(item.grant_id, std::bind_front(&MyApp::OnReadReply, this));
+}
+```
+> 保存文件同理：`mode = FileChooserMode::SaveFile` + 填 `suggested_name`，拿到 `item.grant_id` 后调用 `fs_.WriteGrantedAtomic(item.grant_id, text, std::bind_front(...))`；后续再次点击“保存”时只要 `current_grant_id_` 有效且 `writable == true`，直接调用 `WriteGrantedAtomic` 即可，无需再弹框。
+
+### 2.4 `SystemClient`（需权限 `system.info`）
 
 | 方法 | 返回 `res.value` 精确字段 |
 | :--- | :--- |
@@ -106,14 +164,14 @@ void MyApp::OnLoaded(prism::app::ServiceResult<prism::svc::SettingsGetReplyDto> 
 | `GetTelemetry(cb)` | `SystemTelemetryReplyDto`：`cpu_temp_c`、`temp_available`、`throttled_flags`、`under_voltage_now`、`under_voltage_occurred`、`load_avg_1m`、`load_avg_5m` |
 | `GetClock(cb)` | `SystemClockReplyDto`：`wall_epoch_ms`、`monotonic_ms` |
 
-### 2.4 `AppsClient`（需权限 `apps.read` / `apps.launch`）
+### 2.5 `AppsClient`（需权限 `apps.read` / `apps.launch`）
 
 | 方法 | 返回 `res.value` 精确字段 |
 | :--- | :--- |
 | `ListInstalled(cb)` | `AppsListInstalledReplyDto`：`std::vector<InstalledAppDto> apps`（每项含 `app_id`、`name`、`version`、`has_lumen_ui`、`capabilities`） |
 | `Launch(app_id, cb)` | `AppsLaunchReplyDto`：`bool queued`、`std::uint64_t launch_request_id` |
 
-### 2.5 `BrokerClient`（需权限 `broker.inspect`）
+### 2.6 `BrokerClient`（需权限 `broker.inspect`）
 
 | 方法 | 返回 `res.value` 精确字段 |
 | :--- | :--- |

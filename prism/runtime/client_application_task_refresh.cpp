@@ -24,7 +24,7 @@ bool ClientApplication::RefreshOwnerTask(runtime::TaskIdentity identity)
     if (app.closed || app.failed || !active || active->identity != identity || !app.scene) {
         return false;
     }
-    if (app.owner_confirmation || app.owner_file_view) {
+    if (app.owner_confirmation) {
         app.pending_owner_task.reset();
         app.UpdateOwnerTaskProjection();
         return app.pending_owner_task.has_value();

@@ -13,11 +13,9 @@ prism_add_lumen_app(
         notepad_files.cpp
         notepad_publish.cpp
         notepad_feedback.cpp
-        files.cpp
     LIBS
         prism_owner_task_contract
         prism_text_buffer
-        nlohmann_json::nlohmann_json
     UI_FILES
         ui/presets.prism
         ui/toolbar.prism

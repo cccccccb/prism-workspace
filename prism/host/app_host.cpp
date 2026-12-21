@@ -391,9 +391,6 @@ bool AppHost::Pump(int timeout, std::span<pollfd> wake_fds)
         if (self.preview_loader) {
             descriptors.push_back({self.preview_loader->Fd(), POLLIN, 0});
         }
-        if (self.file_model && self.file_model->Fd() >= 0) {
-            descriptors.push_back({self.file_model->Fd(), POLLIN, 0});
-        }
         if (self.business && self.business->WorkCompletionFd() >= 0) {
             descriptors.push_back({self.business->WorkCompletionFd(), POLLIN, 0});
         }

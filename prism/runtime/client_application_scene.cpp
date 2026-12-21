@@ -98,8 +98,7 @@ bool ClientApplication::Impl::InstallScene(runtime::UiLoadId load,
             prepared, std::bind_front(&Impl::RequestImage, this, std::ref(images)));
         runtime::ValidateOwnerTaskApplication(blueprint);
         runtime::ValidateOwnerFeedbackApplication(blueprint);
-        if (app.owner_task_panel_template || app.owner_file_panel_template ||
-            app.owner_feedback_panel_template) {
+        if (app.owner_task_panel_template || app.owner_feedback_panel_template) {
             blueprint = app.ComposeOwnerPanels(std::move(blueprint));
         }
         auto next = std::make_unique<runtime::Scene>(
@@ -126,8 +125,7 @@ bool ClientApplication::Impl::InstallScene(runtime::UiLoadId load,
         }
 
         auto bindings = app.binding_values;
-        if ((app.owner_task_panel_template || app.owner_file_panel_template ||
-             app.owner_feedback_panel_template) &&
+        if ((app.owner_task_panel_template || app.owner_feedback_panel_template) &&
             (runtime::HasOwnerTaskPanel(*next) || runtime::HasOwnerFeedbackPanel(*next))) {
             for (const auto &[key, value] : app.OwnerPanelDefaults()) {
                 bindings.insert_or_assign(key, value);
@@ -206,8 +204,7 @@ bool ClientApplication::Impl::InstallBlueprint(runtime::UiLoadId load, runtime::
 
         runtime::ValidateOwnerTaskApplication(blueprint);
         runtime::ValidateOwnerFeedbackApplication(blueprint);
-        if (app.owner_task_panel_template || app.owner_file_panel_template ||
-            app.owner_feedback_panel_template) {
+        if (app.owner_task_panel_template || app.owner_feedback_panel_template) {
             blueprint = app.ComposeOwnerPanels(std::move(blueprint));
         }
 
@@ -235,8 +232,7 @@ bool ClientApplication::Impl::InstallBlueprint(runtime::UiLoadId load, runtime::
         }
 
         auto bindings = app.binding_values;
-        if ((app.owner_task_panel_template || app.owner_file_panel_template ||
-             app.owner_feedback_panel_template) &&
+        if ((app.owner_task_panel_template || app.owner_feedback_panel_template) &&
             (runtime::HasOwnerTaskPanel(*next) || runtime::HasOwnerFeedbackPanel(*next))) {
             for (const auto &[key, value] : app.OwnerPanelDefaults()) {
                 bindings.insert_or_assign(key, value);

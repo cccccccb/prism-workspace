@@ -80,9 +80,6 @@ bool AppHost::Impl::InstallSharedPanels()
         case SharedPanel::Task:
             installed = frontend->ConfigureOwnerTaskPanel(*state.prepared);
             break;
-        case SharedPanel::File:
-            installed = frontend->ConfigureOwnerFilePanel(*state.prepared);
-            break;
         }
         if (!installed) {
             ui.master_diagnostic =

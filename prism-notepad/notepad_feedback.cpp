@@ -78,8 +78,9 @@ void Notepad::ClearFeedback() noexcept
     feedback_.generation = 0;
     feedback_.document = NoDocument;
     feedback_.purpose = FeedbackPurpose::None;
-    feedback_.document_path.clear();
-    feedback_.operation_path.clear();
+    feedback_.document_grant.clear();
+    feedback_.operation_grant.clear();
+    feedback_.operation_name.clear();
 
     if (!id || !host_ ||
         host_->struct_size <
@@ -94,7 +95,8 @@ void Notepad::ClearFeedback() noexcept
 }
 
 void Notepad::ShowFeedback(std::uint32_t kind, std::string_view title, std::string_view message,
-                           FeedbackPurpose purpose, std::string_view operation_path) noexcept
+                           FeedbackPurpose purpose, std::string_view operation_grant,
+                           std::string_view operation_name) noexcept
 {
     if (pending_feedback_.id || !SupportsFeedback()) {
         return;
@@ -104,8 +106,9 @@ void Notepad::ShowFeedback(std::uint32_t kind, std::string_view title, std::stri
         FeedbackState prepared;
         prepared.document = active_;
         prepared.generation = documents_[active_].generation;
-        prepared.document_path = documents_[active_].path;
-        prepared.operation_path = operation_path;
+        prepared.document_grant = documents_[active_].grant_id;
+        prepared.operation_grant = operation_grant;
+        prepared.operation_name = operation_name;
         prepared.purpose = purpose;
         const auto text = FeedbackText(message, 2048);
         const PrismFeedbackActionV1 actions[] = {
@@ -135,13 +138,15 @@ void Notepad::ShowFeedback(std::uint32_t kind, std::string_view title, std::stri
     }
 }
 
-void Notepad::ShowFileFailure(bool save, std::string_view reason, std::string_view path) noexcept
+void Notepad::ShowFileFailure(bool save, std::string_view reason, std::string_view grant_id,
+                              std::string_view name) noexcept
 {
     try {
         const auto detail = std::string(reason) + "\nYour document is retained.";
         ShowFeedback(PRISM_FEEDBACK_ERROR_V1,
                      save ? "Could not save document" : "Could not open file", detail,
-                     save ? FeedbackPurpose::SaveFailure : FeedbackPurpose::OpenFailure, path);
+                     save ? FeedbackPurpose::SaveFailure : FeedbackPurpose::OpenFailure, grant_id,
+                     name);
     } catch (...) {
     }
 }
@@ -174,8 +179,7 @@ void Notepad::FeedbackAction(const PrismFeedbackActionEventV1 &event)
     if (event.struct_size < sizeof(event) || !feedback_.id || event.request_id != feedback_.id ||
         feedback_.document != active_ || !documents_[active_].used ||
         feedback_.generation != documents_[active_].generation ||
-        feedback_.document_path != documents_[active_].path || busy_ || request_id_ || close_id_ ||
-        closing_ != NoDocument) {
+        feedback_.document_grant != documents_[active_].grant_id || HasPendingOperation()) {
         return;
     }
 
@@ -185,15 +189,20 @@ void Notepad::FeedbackAction(const PrismFeedbackActionEventV1 &event)
         purpose == FeedbackPurpose::None) {
         return;
     }
-    const auto path = feedback_.operation_path;
+    const auto grant_id = feedback_.operation_grant;
+    const auto name = feedback_.operation_name;
     ClearFeedback();
 
     if (purpose == FeedbackPurpose::SaveFailure) {
-        RequestFile(true, path);
-    } else if (event.action_id == 1) {
-        StartWork(false, path);
+        RequestFile(true, name);
+    } else if (event.action_id == 1 && !grant_id.empty()) {
+        svc::GrantedFileItemDto retry_item;
+        retry_item.grant_id = grant_id;
+        retry_item.display_name = name;
+        retry_item.writable = submitted_writable_;
+        StartGrantedOpen(retry_item);
     } else {
-        RequestFile(false, path);
+        RequestFile(false);
     }
     Publish();
 }

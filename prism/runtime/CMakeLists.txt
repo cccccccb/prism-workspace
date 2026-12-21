@@ -52,7 +52,6 @@ add_library(prism_session_confirmation_core STATIC session_confirmation.cpp)
 target_link_libraries(prism_session_confirmation_core PUBLIC prism_session_confirmation_contract)
 
 add_library(prism_client_scene STATIC
-    owner_file_panel.cpp
     owner_task_panel.cpp
     owner_feedback_panel.cpp
     owner_task_text.cpp
@@ -147,11 +146,6 @@ add_library(prism_task_scheduler STATIC task_scheduler.cpp)
 target_link_libraries(prism_task_scheduler PUBLIC prism_task_budget)
 target_include_directories(prism_task_scheduler PUBLIC "${CMAKE_CURRENT_LIST_DIR}/../include")
 
-add_library(prism_file_task_model STATIC file_task_model.cpp file_task_model_worker.cpp)
-target_link_libraries(prism_file_task_model PUBLIC prism_task_scheduler prism_owner_task_contract)
-target_include_directories(prism_file_task_model PUBLIC "${CMAKE_CURRENT_LIST_DIR}/../include")
-target_compile_features(prism_file_task_model PUBLIC cxx_std_20)
-
 add_library(prism_ui_loader STATIC load_session.cpp master_load_session.cpp master_load_tasks.cpp)
 target_link_libraries(prism_ui_loader PUBLIC prism_frontend_task prism_client_dsl prism_load_plan prism_task_scheduler)
 target_include_directories(prism_ui_loader PUBLIC "${CMAKE_CURRENT_LIST_DIR}/../include")
@@ -186,7 +180,6 @@ if(PRISM_ENABLE_GLES AND PRISM_SKIA_ROOT)
         client_application_task_refresh.cpp
         client_application_task_presentation.cpp
         client_application_confirmation.cpp
-        client_application_file_panel.cpp
         client_application_feedback.cpp
         client_application_feedback_input.cpp
         client_application_tooltip.cpp

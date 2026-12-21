@@ -52,8 +52,7 @@ void ClientApplication::Impl::PublishFramePacket()
         return;
     }
     ReconcileOwnerFeedback();
-    if ((owner_confirmation || owner_file_view) &&
-        runtime::Has(scene->PendingDirty(), runtime::Dirty::Layout)) {
+    if (owner_confirmation && runtime::Has(scene->PendingDirty(), runtime::Dirty::Layout)) {
         UpdateOwnerTaskProjection(false);
     }
     if (pending_owner_task) {

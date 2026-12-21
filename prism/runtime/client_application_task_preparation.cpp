@@ -27,7 +27,7 @@ ClientApplication::Impl::QueueOwnerTask(runtime::BindingValues values)
 
 void ClientApplication::Impl::UpdateOwnerTaskProjection(bool refresh_scope)
 {
-    if (pending_owner_task || !scene || !owner_tasks || (!owner_confirmation && !owner_file_view)) {
+    if (pending_owner_task || !scene || !owner_tasks || !owner_confirmation) {
         return;
     }
     const auto active = owner_tasks->Active();
@@ -87,8 +87,6 @@ bool ClientApplication::Impl::AdvanceTaskProjection(PendingOwnerTask &pending)
         case Phase::Text:
             if (owner_confirmation) {
                 ProjectOwnerConfirmation(pending);
-            } else {
-                ProjectOwnerFilePanel(pending);
             }
             pending.phase = Phase::FinalStart;
             break;

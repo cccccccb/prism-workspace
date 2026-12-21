@@ -4,7 +4,7 @@
 #include <filesystem>
 
 namespace prism::sdk {
-enum class SharedPanel { Feedback, Task, File };
+enum class SharedPanel { Feedback, Task };
 
 // Trusted system resources, separate from authored application source catalogs.
 // No source I/O; provider creation and path validation happen after admission.

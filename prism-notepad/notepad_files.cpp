@@ -1,162 +1,214 @@
 #include "notepad.hpp"
+
 #include "prism/runtime/text_buffer.hpp"
-#include <filesystem>
+
+#include <functional>
 #include <limits>
+#include <utility>
 
 namespace prism::notepad {
-bool Notepad::StartWork(bool save, std::string path, bool overwrite)
+
+void Notepad::OnFileChooserReply(prism::app::ServiceResult<svc::FileChooserOpenReplyDto> result)
+{
+    const auto purpose = chooser_purpose_;
+    chooser_purpose_ = ChooserPurpose::None;
+    chooser_call_.Release();
+
+    if (purpose == ChooserPurpose::None) {
+        return;
+    }
+
+    if (!result.Ok()) {
+        message_ = result.diagnostic.empty() ? "File chooser failed; document retained"
+                                             : result.diagnostic;
+        AbortClosing();
+        ShowFeedback(PRISM_FEEDBACK_ERROR_V1, "File chooser failed", message_);
+        Publish();
+        return;
+    }
+
+    if (!result.value.accepted || result.value.items.empty()) {
+        message_ = "Cancelled; document retained";
+        AbortClosing();
+        ShowFeedback(PRISM_FEEDBACK_INFO_V1, "Cancelled", message_);
+        Publish();
+        return;
+    }
+
+    const auto &item = result.value.items.front();
+    if (item.grant_id.empty() || item.is_directory) {
+        message_ = "Invalid file selection; document retained";
+        AbortClosing();
+        ShowFeedback(PRISM_FEEDBACK_ERROR_V1, "Invalid selection", message_);
+        Publish();
+        return;
+    }
+
+    if (purpose == ChooserPurpose::SaveAs) {
+        StartGrantedSave(pending_document_, item.grant_id, item.display_name);
+    } else {
+        StartGrantedOpen(item);
+    }
+    Publish();
+}
+
+bool Notepad::StartGrantedOpen(const svc::GrantedFileItemDto &item)
 {
     ClearFeedback();
-    if (busy_ || path.empty() || path.size() > 4096 || path.find('\0') != std::string::npos ||
-        !runtime::TextBuffer::Valid(path) || !std::filesystem::path(path).is_absolute() ||
-        std::filesystem::path(path).lexically_normal().string() != path || (!save && overwrite)) {
-        message_ = "Invalid file path; document retained";
-        AbortClosing();
-        ShowFeedback(PRISM_FEEDBACK_ERROR_V1, "Invalid file path", message_);
+    if (busy_ || item.grant_id.empty()) {
         return false;
     }
 
-    auto target = active_;
     for (std::size_t i = 0; i < documents_.size(); ++i) {
-        if (!documents_[i].used || documents_[i].path != path) {
-            continue;
-        }
-        if (!save) {
+        if (documents_[i].used && documents_[i].grant_id == item.grant_id) {
             Select(i);
             message_ = "Switched to the already open document";
             return true;
         }
-        if (i != active_) {
-            message_ = "That path is open in another document";
-            AbortClosing();
-            ShowFileFailure(true, message_, path);
-            return false;
-        }
-    }
-    if (!save) {
-        target = NoDocument;
-        for (std::size_t i = 0; i < documents_.size(); ++i) {
-            if (!documents_[i].used) {
-                target = i;
-                break;
-            }
-        }
-        if (target == NoDocument) {
-            message_ = "Close a document before opening another (maximum eight)";
-            ShowFeedback(PRISM_FEEDBACK_ERROR_V1, "Document limit reached", message_);
-            return false;
-        }
     }
 
-    const auto &document = documents_[active_];
-    const auto expected = save && path == document.path ? document.stamp : FileStamp{};
-    FileJob job{save ? "save" : "open", std::move(path), save ? document.text : "", expected,
-                overwrite};
-    const auto bytes = nlohmann::json::to_cbor(nlohmann::json(job));
-    std::string submitted = job.text;
-    std::string selected_path = job.path;
-    std::string progress = save ? "Saving… You can continue editing" : "Opening…";
-    if (work_id_ == std::numeric_limits<std::uint64_t>::max()) {
-        message_ = "File work identity exhausted; document retained";
-        AbortClosing();
-        ShowFeedback(PRISM_FEEDBACK_ERROR_V1, "File operation unavailable", message_);
+    std::size_t target = NoDocument;
+    for (std::size_t i = 0; i < documents_.size(); ++i) {
+        if (!documents_[i].used) {
+            target = i;
+            break;
+        }
+    }
+    if (target == NoDocument) {
+        message_ = "Close a document before opening another (maximum eight)";
+        ShowFeedback(PRISM_FEEDBACK_ERROR_V1, "Document limit reached", message_);
         return false;
     }
-    const auto id = ++work_id_;
-    const PrismWorkRequestV1 request{sizeof(request), id,         PRISM_WORK_CRITICAL_V1,
-                                     1024 * 1024,     128 * 1024, {bytes.data(), bytes.size()},
-                                     FileWork};
-    if (host_->submit_work(host_->context, &request) != PRISM_WORK_ACCEPTED_V1) {
-        message_ = "File worker is busy; please try again";
-        AbortClosing();
-        ShowFileFailure(save, message_, job.path);
+
+    fs_call_ =
+        fs_.ReadGrantedText(item.grant_id, std::bind_front(&Notepad::OnGrantedReadReply, this));
+    if (!fs_call_) {
+        message_ = "File read request could not start; document retained";
+        ShowFileFailure(false, message_, item.grant_id, item.display_name);
         return false;
     }
 
     busy_ = true;
-    saving_ = save;
+    saving_ = false;
     pending_document_ = target;
-    submitted_text_.swap(submitted);
-    submitted_path_.swap(selected_path);
-    message_.swap(progress);
+    submitted_grant_ = item.grant_id;
+    submitted_name_ = item.display_name.empty() ? std::string("Untitled") : item.display_name;
+    submitted_writable_ = item.writable;
+    submitted_mtime_ms_ = item.mtime_ms;
+    message_ = "Opening…";
     return true;
 }
 
-void Notepad::Complete(const PrismWorkCompletionV1 &completion)
+bool Notepad::StartGrantedSave(std::size_t index, std::string grant_id, std::string display_name)
 {
-    if (!busy_ || completion.task_id != work_id_) {
+    ClearFeedback();
+    if (busy_ || index >= documents_.size() || !documents_[index].used || grant_id.empty()) {
+        return false;
+    }
+
+    for (std::size_t i = 0; i < documents_.size(); ++i) {
+        if (i != index && documents_[i].used && documents_[i].grant_id == grant_id) {
+            message_ = "That file is open in another document";
+            AbortClosing();
+            ShowFileFailure(true, message_, grant_id, display_name);
+            return false;
+        }
+    }
+
+    const std::string snapshot = documents_[index].text;
+    fs_call_ = fs_.WriteGrantedAtomic(grant_id, snapshot,
+                                      std::bind_front(&Notepad::OnGrantedWriteReply, this));
+    if (!fs_call_) {
+        message_ = "File write request could not start; document retained";
+        AbortClosing();
+        ShowFileFailure(true, message_, grant_id, display_name);
+        return false;
+    }
+
+    busy_ = true;
+    saving_ = true;
+    pending_document_ = index;
+    submitted_text_ = snapshot;
+    submitted_grant_ = std::move(grant_id);
+    submitted_name_ = display_name.empty() ? documents_[index].title : std::move(display_name);
+    submitted_writable_ = true;
+    message_ = "Saving… You can continue editing";
+    return true;
+}
+
+void Notepad::OnGrantedReadReply(prism::app::ServiceResult<svc::FsReadTextReplyDto> result)
+{
+    fs_call_.Release();
+    if (!busy_ || saving_) {
         return;
     }
 
     busy_ = false;
-    if (completion.struct_size < sizeof(completion) ||
-        completion.status != PRISM_WORK_SUCCEEDED_V1 || !completion.result.data ||
-        !completion.result.size || completion.result.size > 128 * 1024) {
-        message_ = "File operation failed or was cancelled; document retained";
-        AbortClosing();
-        if (completion.status == PRISM_WORK_CANCELLED_V1) {
-            ShowFeedback(PRISM_FEEDBACK_INFO_V1, "Cancelled", message_);
-        } else {
-            ShowFileFailure(saving_, message_, submitted_path_);
-        }
+    if (!result.Ok()) {
+        message_ = result.diagnostic.empty() ? "Could not read file; document retained"
+                                             : result.diagnostic;
+        ShowFileFailure(false, message_, submitted_grant_, submitted_name_);
         Publish();
         return;
     }
 
-    FileResult result;
-    try {
-        result = nlohmann::json::from_cbor(completion.result.data,
-                                           completion.result.data + completion.result.size)
-                     .get<FileResult>();
-        if (result.error.empty() &&
-            (result.path.empty() || result.path.size() > 4096 ||
-             result.path.find('\0') != std::string::npos ||
-             !std::filesystem::path(result.path).is_absolute() ||
-             !runtime::TextBuffer::Valid(result.path) || !result.stamp.exists ||
-             (!saving_ && !runtime::TextBuffer::Valid(result.text)))) {
-            result.error = "Invalid file operation result; document retained";
-        }
-    } catch (...) {
-        result.error = "Invalid file operation result; document retained";
-    }
-    if (!result.error.empty()) {
-        message_ = result.error;
-        AbortClosing();
-        ShowFileFailure(saving_, message_, submitted_path_);
+    if (!runtime::TextBuffer::Valid(result.value.content)) {
+        message_ = "File is not valid UTF-8 text; document retained";
+        ShowFileFailure(false, message_, submitted_grant_, submitted_name_);
         Publish();
         return;
     }
 
-    if (!saving_ && document_id_ == std::numeric_limits<std::uint64_t>::max()) {
+    if (document_id_ == std::numeric_limits<std::uint64_t>::max()) {
         message_ = "Document identity exhausted; existing documents retained";
-        AbortClosing();
-        ShowFileFailure(false, message_, submitted_path_);
+        ShowFileFailure(false, message_, submitted_grant_, submitted_name_);
         Publish();
         return;
     }
-    auto &document = documents_[pending_document_];
-    std::string title = std::filesystem::path(result.path).filename().string();
-    std::string saved = saving_ ? submitted_text_ : result.text;
-    std::string feedback =
-        saving_ ? (document.text != saved ? "Saved snapshot; newer edits are still unsaved"
-                                          : "Saved successfully")
-                : "Opened UTF-8 text";
 
+    auto &document = documents_[pending_document_];
     document.used = true;
-    document.path.swap(result.path);
-    document.stamp = result.stamp;
-    document.title.swap(title);
-    document.saved.swap(saved);
-    if (!saving_) {
-        document.generation = ++document_id_;
-        document.text.swap(result.text);
-        Select(pending_document_);
+    document.generation = ++document_id_;
+    document.title = submitted_name_;
+    document.grant_id = submitted_grant_;
+    document.writable = submitted_writable_;
+    document.mtime_ms = submitted_mtime_ms_;
+    document.saved = result.value.content;
+    document.text = std::move(result.value.content);
+    Select(pending_document_);
+    message_ = "Opened UTF-8 text";
+    Publish();
+}
+
+void Notepad::OnGrantedWriteReply(prism::app::ServiceResult<svc::FsWriteAtomicReplyDto> result)
+{
+    fs_call_.Release();
+    if (!busy_ || !saving_) {
+        return;
     }
-    message_.swap(feedback);
+
+    busy_ = false;
+    if (!result.Ok()) {
+        message_ = result.diagnostic.empty() ? "Could not save file; document retained"
+                                             : result.diagnostic;
+        AbortClosing();
+        ShowFileFailure(true, message_, submitted_grant_, submitted_name_);
+        Publish();
+        return;
+    }
+
+    auto &document = documents_[pending_document_];
+    document.used = true;
+    document.grant_id = submitted_grant_;
+    document.writable = true;
+    document.title = submitted_name_;
+    document.saved = submitted_text_;
+    message_ = document.text != document.saved ? "Saved snapshot; newer edits are still unsaved"
+                                               : "Saved successfully";
 
     const bool closing = close_id_ || closing_ != NoDocument;
     FinishSavedDocument(pending_document_);
-    if (!closing && saving_) {
+    if (!closing) {
         ShowSavedFeedback();
     }
     Publish();
@@ -176,4 +228,5 @@ void Notepad::FinishSavedDocument(std::size_t index)
         }
     }
 }
+
 } // namespace prism::notepad

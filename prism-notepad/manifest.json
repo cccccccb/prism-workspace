@@ -15,7 +15,8 @@
     "settings.read",
     "settings.write",
     "fs.read",
-    "fs.write"
+    "fs.write",
+    "file_chooser.use"
   ],
   "sandbox": "app",
   "window": {

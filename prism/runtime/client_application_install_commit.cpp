@@ -79,8 +79,7 @@ bool ClientApplication::Impl::CommitInstall(const runtime::BindingValues &bindin
     for (const auto &[key, value] : bindings) {
         current.insert_or_assign(key, value);
     }
-    if (!stage.regions &&
-        (owner_task_panel_template || owner_file_panel_template || owner_feedback_panel_template) &&
+    if (!stage.regions && (owner_task_panel_template || owner_feedback_panel_template) &&
         (runtime::HasOwnerTaskPanel(*stage.scene) ||
          runtime::HasOwnerFeedbackPanel(*stage.scene))) {
         for (const auto &[key, value] : OwnerPanelDefaults()) {
@@ -88,8 +87,7 @@ bool ClientApplication::Impl::CommitInstall(const runtime::BindingValues &bindin
         }
     }
 
-    if (stage.regions &&
-        (owner_task_panel_template || owner_file_panel_template || owner_feedback_panel_template) &&
+    if (stage.regions && (owner_task_panel_template || owner_feedback_panel_template) &&
         (stage.region_preparation->RegionMounted(runtime::kOwnerTaskPanelRegion) ||
          stage.region_preparation->RegionMounted(runtime::kOwnerFeedbackPanelRegion))) {
         for (const auto &[key, value] : OwnerPanelDefaults()) {

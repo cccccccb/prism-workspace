@@ -1,13 +1,16 @@
 #include "notepad.hpp"
+
 #include <cstddef>
-#include <filesystem>
+#include <functional>
 
 namespace prism::notepad {
 namespace {
+
 PrismTaskStringViewV1 View(std::string_view text)
 {
     return {text.data(), text.size()};
 }
+
 } // namespace
 
 bool Notepad::SupportsTasks(std::uint32_t capability) const
@@ -27,44 +30,52 @@ bool Notepad::SupportsCloseContinuation() const
            host_->complete_close;
 }
 
-bool Notepad::RequestFile(bool save, std::string_view hint)
+bool Notepad::RequestFile(bool save, std::string_view suggested_name)
 {
     ClearFeedback();
-    const auto capability = save ? PRISM_TASK_CAP_SAVE_FILE_V1 : PRISM_TASK_CAP_OPEN_FILE_V1;
-    if (!SupportsTasks(capability)) {
-        message_ = "File selection is unavailable; document retained";
+    if (!services_.Available()) {
+        message_ = "File chooser service is unavailable; document retained";
         AbortClosing();
-        ShowFeedback(PRISM_FEEDBACK_ERROR_V1, "File selection unavailable", message_);
+        ShowFeedback(PRISM_FEEDBACK_ERROR_V1, "File chooser unavailable", message_);
         return false;
     }
 
     const auto &document = documents_[active_];
-    const auto path = hint.empty() ? document.path : std::string(hint);
-    const auto directory =
-        path.empty() ? std::string{} : std::filesystem::path(path).parent_path().string();
-    const auto name = !save          ? std::string{}
-                      : path.empty() ? std::string{"Untitled.txt"}
-                                     : std::filesystem::path(path).filename().string();
-    PrismFileTaskOptionsV1 options{};
-    options.struct_size = sizeof(options);
-    options.initial_directory = View(directory);
-    options.suggested_name = View(name);
-    PrismTaskRequestV1 request{};
-    request.struct_size = sizeof(request);
-    request.kind = save ? PRISM_TASK_SAVE_FILE_V1 : PRISM_TASK_OPEN_FILE_V1;
-    request.title = View(save ? "Save document" : "Open text file");
-    request.file = &options;
+    svc::FileChooserOpenRequestDto req;
+    req.mode = static_cast<std::uint8_t>(save ? svc::FileChooserMode::SaveFile
+                                              : svc::FileChooserMode::OpenFile);
+    req.title = save ? "Save File" : "Open File";
+    req.initial_dir_token = "last";
+    req.request_write = true;
+    if (save) {
+        if (!suggested_name.empty()) {
+            req.suggested_name = std::string(suggested_name);
+        } else if (!document.grant_id.empty()) {
+            req.suggested_name = document.title;
+        } else {
+            req.suggested_name = "Untitled.txt";
+        }
+        req.filters = {
+            {"Text & Markdown (*.txt, *.md)", {"*.txt", "*.md"}, {"text/plain", "text/markdown"}},
+        };
+    } else {
+        req.filters = {
+            {"Text & Markdown (*.txt, *.md)",
+             {"*.txt", "*.md", "*.markdown", "*.json", "*.prism"},
+             {"text/plain", "text/markdown"}},
+        };
+    }
 
-    const auto id = host_->request_task(host_->context, &request);
-    if (!id) {
+    chooser_call_ = chooser_.Open(host_, std::move(req),
+                                  std::bind_front(&Notepad::OnFileChooserReply, this));
+    if (!chooser_call_) {
         message_ = "File selection could not start; document retained";
         AbortClosing();
         ShowFeedback(PRISM_FEEDBACK_ERROR_V1, "File selection failed", message_);
         return false;
     }
 
-    request_id_ = id;
-    task_purpose_ = save ? TaskPurpose::SaveAs : TaskPurpose::Open;
+    chooser_purpose_ = save ? ChooserPurpose::SaveAs : ChooserPurpose::Open;
     pending_document_ = active_;
     list_ = false;
     message_ = save ? "Choose where to save this document" : "Choose a UTF-8 text file";
@@ -125,11 +136,11 @@ void Notepad::TaskComplete(const PrismTaskResultV1 &result)
         result.outcome != PRISM_TASK_SUCCEEDED_V1) {
         message_ = result.outcome == PRISM_TASK_CANCELLED_V1
                        ? "Cancelled; document retained"
-                       : "File task failed; document retained";
+                       : "Confirmation failed; document retained";
         AbortClosing();
         ShowFeedback(result.outcome == PRISM_TASK_CANCELLED_V1 ? PRISM_FEEDBACK_INFO_V1
                                                                : PRISM_FEEDBACK_ERROR_V1,
-                     result.outcome == PRISM_TASK_CANCELLED_V1 ? "Cancelled" : "File task failed",
+                     result.outcome == PRISM_TASK_CANCELLED_V1 ? "Cancelled" : "Confirmation failed",
                      message_);
         Publish();
         return;
@@ -138,10 +149,11 @@ void Notepad::TaskComplete(const PrismTaskResultV1 &result)
     if (purpose == TaskPurpose::Confirm) {
         if (result.choice_id == 1 && closing_ < documents_.size()) {
             Select(closing_);
-            if (documents_[closing_].path.empty()) {
+            const auto &doc = documents_[closing_];
+            if (doc.grant_id.empty() || !doc.writable) {
                 RequestFile(true);
             } else {
-                StartWork(true, documents_[closing_].path);
+                StartGrantedSave(closing_, doc.grant_id, doc.title);
             }
         } else if (result.choice_id == 2 && closing_ < documents_.size()) {
             const auto index = closing_;
@@ -158,15 +170,6 @@ void Notepad::TaskComplete(const PrismTaskResultV1 &result)
             message_ = "Invalid confirmation result; document retained";
             AbortClosing();
         }
-    } else if (result.struct_size < offsetof(PrismTaskResultV1, overwrite_approved) +
-                                        sizeof(result.overwrite_approved) ||
-               !result.file_path.data || !result.file_path.size || result.file_path.size > 4096 ||
-               result.overwrite_approved > 1) {
-        message_ = "Invalid file selection result; document retained";
-        AbortClosing();
-    } else {
-        const std::string path(result.file_path.data, result.file_path.size);
-        StartWork(purpose == TaskPurpose::SaveAs, path, result.overwrite_approved != 0);
     }
     Publish();
 }
@@ -174,7 +177,7 @@ void Notepad::TaskComplete(const PrismTaskResultV1 &result)
 bool Notepad::RequestLegacyClose()
 {
     ClearFeedback();
-    if (busy_ || request_id_ || close_id_ || closing_ != NoDocument) {
+    if (HasPendingOperation()) {
         return false;
     }
     for (const auto &document : documents_) {
@@ -190,8 +193,8 @@ bool Notepad::RequestLegacyClose()
 int32_t Notepad::RequestClose(const PrismCloseRequestV1 &request)
 {
     ClearFeedback();
-    if (request.struct_size < sizeof(request) || !request.request_id || request_id_ || close_id_ ||
-        closing_ != NoDocument) {
+    if (request.struct_size < sizeof(request) || !request.request_id || request_id_ ||
+        static_cast<bool>(chooser_call_) || close_id_ || closing_ != NoDocument) {
         return PRISM_CLOSE_REJECT_V1;
     }
 
@@ -226,7 +229,7 @@ int32_t Notepad::RequestClose(const PrismCloseRequestV1 &request)
 
 void Notepad::ContinueOwnerClose()
 {
-    if (!close_id_ || busy_ || request_id_) {
+    if (!close_id_ || busy_ || request_id_ || static_cast<bool>(chooser_call_)) {
         return;
     }
 
@@ -272,8 +275,11 @@ void Notepad::Recover() noexcept
         snapshot.clear();
     }
 
-    // An accepted provider request must drain its terminal callback before
-    // another request starts. Its result is no longer a business instruction.
+    chooser_call_.Cancel();
+    chooser_purpose_ = ChooserPurpose::None;
+    fs_call_.Cancel();
+    busy_ = false;
+
     if (request_id_) {
         task_purpose_ = TaskPurpose::Abandoned;
         try {
@@ -292,8 +298,6 @@ void Notepad::Recover() noexcept
         }
     }
 
-    // Accepted work keeps its ID and exact submitted snapshot until completion.
-    // Best-effort publication restores controls after a transient Host failure.
     try {
         message_ = "Task failed";
         Publish();
@@ -308,4 +312,5 @@ void Notepad::AbortClosing()
         FinishOwnerClose(false);
     }
 }
+
 } // namespace prism::notepad

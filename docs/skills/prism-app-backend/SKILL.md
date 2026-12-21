@@ -1,6 +1,6 @@
 ---
 name: prism-app-backend
-description: Implement C++20 business modules (.so), integrate prism_backend_sdk and prismd sandboxed services (Settings, Fs, System, Apps, Broker), declare capabilities in manifest.json, and package Lumen apps with PrismAppPackage.cmake. Use for Prism app backend logic, ABI integration, and packaging.
+description: Implement C++20 business modules (.so), integrate prism_backend_sdk and prismd sandboxed services (Settings, Fs, FileChooser, System, Apps, Broker), declare capabilities in manifest.json, and package Lumen apps with PrismAppPackage.cmake. Use for Prism app backend logic, ABI integration, and packaging.
 ---
 
 # Prism 应用业务模块与后端开发手册（`prism-app-backend`）
@@ -14,7 +14,7 @@ description: Implement C++20 business modules (.so), integrate prism_backend_sdk
 1. **先看生成的契约头文件，禁止盲猜 Setter/枚举名**：
    必须先确保 `app.prism` 通过 `prismc compile`，并运行一次 `prismc emit-cpp app.prism -o /tmp/check_contract.hpp --namespace <你的命名空间>`，核对清楚生成的 `LocalAction::*`、`writer_.Set*` 与 `Contract::Decoder::ReadArg` 签名，再写 C++ 业务代码。
 2. **用任何后端服务前，先查精确 DTO 字段表**：
-   调用 `SettingsClient` / `FsClient` / `SystemClient` / `AppsClient` / `BrokerClient` 之前，必须打开 [契约映射与精确 DTO 速查手册](references/dto-and-contract-cookbook.md)，**禁止凭直觉猜结构体成员名**。
+   调用 `SettingsClient` / `FsClient` / `FileChooserClient` / `SystemClient` / `AppsClient` / `BrokerClient` 之前，必须打开 [契约映射与精确 DTO 速查手册](references/dto-and-contract-cookbook.md)，**禁止凭直觉猜结构体成员名**。
 3. **直接从可编译 Starter 起步**：优先复制 [assets/starter/](assets/starter/README.md) 改写，绝不要手写 `extern "C" PrismAppModuleV1` 样板代码。
 
 ---
@@ -32,7 +32,8 @@ description: Implement C++20 business modules (.so), integrate prism_backend_sdk
 | 手写 `extern "C"` C ABI 结构体和虚表 | `module.cpp` 固定 5 行：引入头 + `#include "prism/app/module_adapter.hpp"` + **`PRISM_REGISTER_MODULE(ns::Class, ns::Contract)`** |
 | 在业务 `.so` 里直接用 `std::ifstream` / `open()` 读写 `/home`、`/tmp`、`/proc`、`/sys` 或读 `HOME`/`PRISMSOCK` 环境变量 | **运行期全部会被直接拦截失败！** 应用只能读自己包内的 `assets/`；存配置用 `SettingsClient`，存文件用 `FsClient`，查 CPU/内存/温度用 `SystemClient`，不要碰宿主机路径 |
 | 在普通应用的 `manifest.json` 里漏写 `"sandbox": "app"` 或偷偷写 `"sandbox": "system"` | 普通应用固定写 **`"sandbox": "app"`**（偷写 `"system"` 也会被启动器忽略并按 `"app"` 运行） |
-| 用了服务但漏写 `manifest.json` 的 `capabilities` | 必须逐项补齐用到的最小权限（`settings.read`/`settings.write`/`fs.read`/`fs.write`/`system.info`/`apps.read`/`apps.launch`），否则运行全报 `PermissionDenied` |
+| 用了服务但漏写 `manifest.json` 的 `capabilities` | 必须逐项补齐用到的最小权限（`settings.read`/`settings.write`/`fs.read`/`fs.write`/`file_chooser.use`/`system.info`/`apps.read`/`apps.launch`），否则运行全报 `PermissionDenied` |
+| 让用户打开/保存文件时自己画弹窗或直接读 `/home` 路径 | 必须用 `FileChooserClient::Open(host_, req, ...)` 弹系统文件选择框拿到 `grant_id`，再用 `FsClient::ReadGrantedText` / `WriteGrantedAtomic` / `OpenGrantedFd` / `ListGrantedDir` 读写，并在清单加 `"file_chooser.use"` 权限 |
 | 用字符串 `if (action == "...")` 分发动作，或把 `state` 起名叫 `count` | 统一用 `static constexpr std::array<std::pair<LocalAction, ActionHandler>, N>` 按枚举分发；`app.prism` 中禁止将字段命名为 `count`（与 `LocalSlot::Count` 冲突） |
 
 ---
@@ -58,7 +59,8 @@ description: Implement C++20 business modules (.so), integrate prism_backend_sdk
    - **沙箱期需求速查（直接对号入座，不要直接读宿主机文件）**：
      - 读自己包内的图片/JSON 数据 → 从构造函数 `assets_root` 读取即可（唯一允许直接读的目录）。
      - 存/读用户设置 → `SettingsClient`（键名必须以 `app.<你的app_id>.` 开头）+ 权限 `settings.read`/`settings.write`。
-     - 存/读应用文件 → `FsClient`（传相对路径，如 `"notes/a.txt"`，不要写 `/` 开头或 `..`）+ 权限 `fs.read`/`fs.write`。
+     - 存/读应用沙箱文件 → `FsClient`（传相对路径，如 `"notes/a.txt"`，不要写 `/` 开头或 `..`）+ 权限 `fs.read`/`fs.write`。
+     - 让用户选择宿主机文件/目录打开或保存 → `FileChooserClient::Open(host_, req, cb)` 拿到 `grant_id`，再用 `FsClient::ReadGrantedText` / `WriteGrantedAtomic` / `OpenGrantedFd` / `ListGrantedDir` 读写 + 权限 `file_chooser.use`、`fs.read`（保存加 `fs.write`）。
      - 读 CPU、内存、温度、主机名 → `SystemClient`（`GetInfo` / `GetTelemetry` / `GetClock`）+ 权限 `system.info`。
      - 查已装应用 / 拉起其他应用 → `AppsClient` / `prism::app::LaunchApp` + 权限 `apps.read`/`apps.launch`。
    - `CMakeLists.txt`：调用 `prism_add_lumen_app(...)`，把全部 `ui/*.prism` 列进 `UI_FILES`，全部静态图片列进 `ASSETS`。

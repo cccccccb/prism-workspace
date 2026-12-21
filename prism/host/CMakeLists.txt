@@ -14,16 +14,13 @@ if(TARGET prism_client_app)
         app_host_panels.cpp
         app_host_tasks.cpp
         app_host_feedback.cpp
-        app_host_file_actions.cpp
-        app_host_file_view.cpp
-        app_host_file_work.cpp
         app_host_preview.cpp
         app_host_loading.cpp
         app_host_lumen.cpp
         app_host_inspect.cpp
         app_host_regions.cpp
         process_sandbox.cpp)
-    target_link_libraries(prism_app_host_runtime PUBLIC prism_client_app prism_ui_loader prism_module_session prism_launch_client prism_theme_compiler prism_file_task_model prism_package_frontend)
+    target_link_libraries(prism_app_host_runtime PUBLIC prism_client_app prism_ui_loader prism_module_session prism_launch_client prism_theme_compiler prism_package_frontend)
     add_executable(prism-app-host main.cpp worker.cpp)
     target_link_libraries(prism-app-host PRIVATE prism_app_host_runtime)
     install(TARGETS prism-app-host DESTINATION bin)

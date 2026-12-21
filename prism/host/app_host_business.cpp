@@ -106,8 +106,7 @@ void AppHost::Impl::HandleControlValue(const runtime::ControlEdit &edit)
 
 void AppHost::Impl::HandleTextEdit(std::string_view action, std::string_view text)
 {
-    if (HandleFileTaskText(action, text) || runtime::IsOwnerTaskReservedName(action) ||
-        runtime::IsOwnerFeedbackReservedName(action)) {
+    if (runtime::IsOwnerTaskReservedName(action) || runtime::IsOwnerFeedbackReservedName(action)) {
         return;
     }
 

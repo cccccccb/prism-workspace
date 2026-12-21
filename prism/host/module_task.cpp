@@ -32,55 +32,19 @@ std::string Copy(PrismTaskStringViewV1 view)
     return view.size ? std::string(view.data, view.size) : std::string{};
 }
 
-std::optional<contracts::OwnerFileTaskOptions> CopyFile(const PrismFileTaskOptionsV1 *file)
-{
-    constexpr auto minimum = offsetof(PrismFileTaskOptionsV1, flags) + sizeof(file->flags);
-    if (!file || file->struct_size < minimum ||
-        !ValidView(file->initial_directory, contracts::kMaxOwnerFileTaskPathBytes) ||
-        !ValidView(file->suggested_name, contracts::kMaxOwnerFileTaskNameBytes) ||
-        file->extensions_size > contracts::kMaxOwnerFileTaskExtensions ||
-        (!file->extensions && file->extensions_size) ||
-        (file->flags & ~PRISM_FILE_TASK_SHOW_HIDDEN_V1)) {
-        return std::nullopt;
-    }
-    for (std::size_t at = 0; at < file->extensions_size; ++at) {
-        if (!ValidView(file->extensions[at], contracts::kMaxOwnerFileTaskExtensionBytes)) {
-            return std::nullopt;
-        }
-    }
-
-    contracts::OwnerFileTaskOptions result;
-    result.initial_directory = Copy(file->initial_directory);
-    result.suggested_name = Copy(file->suggested_name);
-    result.extensions.reserve(file->extensions_size);
-    for (std::size_t at = 0; at < file->extensions_size; ++at) {
-        result.extensions.push_back(Copy(file->extensions[at]));
-    }
-    result.show_hidden = file->flags & PRISM_FILE_TASK_SHOW_HIDDEN_V1;
-    return result;
-}
-
 std::optional<contracts::OwnerTaskRequest> CopyRequest(const PrismTaskRequestV1 *request)
 {
     constexpr auto minimum =
         offsetof(PrismTaskRequestV1, choices_size) + sizeof(request->choices_size);
-    constexpr auto file_tail = offsetof(PrismTaskRequestV1, file) + sizeof(request->file);
-    if (!request || request->struct_size < minimum ||
+    if (!request || request->struct_size < minimum || request->kind != PRISM_TASK_CONFIRMATION_V1 ||
         !contracts::OwnerTaskCapability(static_cast<contracts::OwnerTaskKind>(request->kind)) ||
-        (!request->choices && request->choices_size) ||
+        !request->choices || !request->choices_size ||
         request->choices_size > contracts::kMaxOwnerTaskChoices ||
         !ValidView(request->title, contracts::kMaxOwnerTaskTitleBytes) ||
         !ValidView(request->message, contracts::kMaxOwnerTaskMessageBytes)) {
         return std::nullopt;
     }
 
-    const bool confirmation = request->kind == PRISM_TASK_CONFIRMATION_V1;
-    if ((confirmation &&
-         (!request->choices_size || (request->struct_size >= file_tail && request->file))) ||
-        (!confirmation &&
-         (request->choices_size || request->struct_size < file_tail || !request->file))) {
-        return std::nullopt;
-    }
     for (std::size_t at = 0; at < request->choices_size; ++at) {
         const auto &choice = request->choices[at];
         if (choice.struct_size < sizeof(PrismTaskChoiceV1) ||
@@ -99,12 +63,6 @@ std::optional<contracts::OwnerTaskRequest> CopyRequest(const PrismTaskRequestV1 
         const auto &choice = request->choices[at];
         result.choices.push_back({choice.id, Copy(choice.label),
                                   static_cast<contracts::OwnerTaskChoiceRole>(choice.role)});
-    }
-    if (request->struct_size >= file_tail && request->file) {
-        result.file = CopyFile(request->file);
-        if (!result.file) {
-            return std::nullopt;
-        }
     }
     if (!contracts::ValidateOwnerTaskRequest(result)) {
         return std::nullopt;
@@ -237,9 +195,7 @@ bool ModuleSession::DeliverTaskResult(const contracts::OwnerTaskResult &result)
                                       owned.choice_id,
                                       static_cast<std::uint32_t>(owned.cancel_reason),
                                       static_cast<std::uint32_t>(owned.failure_code),
-                                      {owned.diagnostic.data(), owned.diagnostic.size()},
-                                      {owned.file_path.data(), owned.file_path.size()},
-                                      owned.overwrite_approved ? 1u : 0u};
+                                      {owned.diagnostic.data(), owned.diagnostic.size()}};
     module_.Api().on_task_completed(instance_, &projected);
     return true;
 }

@@ -9,11 +9,18 @@
 
 namespace prism::notepad {
 
-Notepad::Notepad(const PrismHostApiV1 *host) : host_(host), writer_(host), services_(host)
+Notepad::Notepad(const PrismHostApiV1 *host)
+    : host_(host), writer_(host), services_(host), chooser_(services_), fs_(services_)
 {
     New();
     message_ = "Ready";
     Publish();
+}
+
+bool Notepad::HasPendingOperation() const noexcept
+{
+    return busy_ || request_id_ != 0U || static_cast<bool>(chooser_call_) || close_id_ != 0U ||
+           closing_ != NoDocument;
 }
 
 void Notepad::OnServiceReply(const PrismServiceReplyV1 &reply)
@@ -40,7 +47,8 @@ void Notepad::HandleTypedEditDoc(std::span<const PrismValueV1> args)
     }
 
     const bool saving_editor = busy_ && saving_ && index == pending_document_;
-    if (request_id_ || (!saving_editor && (busy_ || close_id_ || closing_ != NoDocument))) {
+    if (request_id_ || static_cast<bool>(chooser_call_) ||
+        (!saving_editor && (busy_ || close_id_ || closing_ != NoDocument))) {
         return;
     }
 
@@ -62,10 +70,11 @@ void Notepad::HandleTypedOpenPanel(std::span<const PrismValueV1>)
 
 void Notepad::HandleTypedSave(std::span<const PrismValueV1>)
 {
-    if (documents_[active_].path.empty()) {
+    const auto &doc = documents_[active_];
+    if (doc.grant_id.empty() || !doc.writable) {
         RequestFile(true);
     } else {
-        StartWork(true, documents_[active_].path);
+        StartGrantedSave(active_, doc.grant_id, doc.title);
     }
     Publish();
 }
@@ -146,7 +155,7 @@ void Notepad::OnTypedAction(std::uint32_t action_id, std::span<const PrismValueV
         return;
     }
 
-    if (busy_ || request_id_ || close_id_ || closing_ != NoDocument) {
+    if (HasPendingOperation()) {
         return;
     }
 
@@ -234,7 +243,7 @@ void Notepad::Remove(std::size_t index)
 
 void Notepad::Action(std::string_view action)
 {
-    if (busy_ || request_id_ || close_id_ || closing_ != NoDocument) {
+    if (HasPendingOperation()) {
         return;
     }
 
@@ -245,10 +254,11 @@ void Notepad::Action(std::string_view action)
     } else if (action == "save-as") {
         RequestFile(true);
     } else if (action == "save") {
-        if (documents_[active_].path.empty()) {
+        const auto &doc = documents_[active_];
+        if (doc.grant_id.empty() || !doc.writable) {
             RequestFile(true);
         } else {
-            StartWork(true, documents_[active_].path);
+            StartGrantedSave(active_, doc.grant_id, doc.title);
         }
     } else if (action == "close") {
         CloseDocument(active_);
@@ -289,7 +299,8 @@ void Notepad::Edit(std::string_view action, std::string_view text)
 
     const auto index = static_cast<std::size_t>(action.back() - '0');
     const bool saving_editor = busy_ && saving_ && index == pending_document_;
-    if (request_id_ || (!saving_editor && (busy_ || close_id_ || closing_ != NoDocument)) ||
+    if (request_id_ || static_cast<bool>(chooser_call_) ||
+        (!saving_editor && (busy_ || close_id_ || closing_ != NoDocument)) ||
         !documents_[index].used) {
         return;
     }

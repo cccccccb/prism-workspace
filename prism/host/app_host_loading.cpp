@@ -132,8 +132,7 @@ bool AppHost::Impl::InstallMaster()
                 return false;
             }
             PrepareBusiness();
-            if (prepared_business->SupportsOwnerTasks() &&
-                (!StartSharedPanel(SharedPanel::Task) || !StartSharedPanel(SharedPanel::File))) {
+            if (prepared_business->SupportsOwnerTasks() && !StartSharedPanel(SharedPanel::Task)) {
                 return false;
             }
         }

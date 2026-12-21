@@ -17,7 +17,7 @@
 | `void OnServiceEvent(const PrismServiceEventV1 &event)` | **使用 `ServiceClient` 时必填**：内部直接写 `services_.OnServiceEvent(event);` |
 | `void Tick(std::uint64_t now_ns)` | 需要一次性定时器回调时（每次按需重新调度，禁止高频空转） |
 | `void Complete(const PrismWorkCompletionV1 &c)` | 提交了 Host 后台工作线程任务时 |
-| `void TaskComplete(const PrismTaskResultV1 &r)` | 调用了共享 Owner 确认框 / 文件选择框时 |
+| `void TaskComplete(const PrismTaskResultV1 &r)` | 调用了共享 Owner 确认框（`PRISM_TASK_CONFIRMATION_V1`）时（文件选择请用 `FileChooserClient`） |
 | `std::int32_t RequestClose(const PrismCloseRequestV1 &r)` | 关闭窗口前需要拦截未保存草稿时 |
 | `void ThemeEvent(const PrismThemeEventV1 &e)` | 需要响应全局主题/明暗变化时 |
 | `void Recover()` | 异常兜底恢复状态时 |
@@ -58,7 +58,8 @@
 
 ### `capabilities` 精确白名单（按最小权限原则勾选）
 - `"settings.read"` / `"settings.write"`：读写 `app.<app_id>.*` 沙箱配置
-- `"fs.read"` / `"fs.write"`：读写应用沙箱目录内文件
+- `"fs.read"` / `"fs.write"`：读写应用沙箱目录内文件，以及读写 `FileChooserClient` 授权的 `grant_id` 文件
+- `"file_chooser.use"`：调用系统文件选择对话框（`FileChooserClient`，打开文件/多选/保存/选目录）
 - `"system.info"`：查询主机信息、时钟与温控遥测
 - `"apps.read"` / `"apps.launch"`：列出已安装应用 / 请求启动应用
 - `"broker.inspect"`：自省 `prismd` 已注册服务与方法

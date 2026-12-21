@@ -27,3 +27,9 @@
 2. Call `prism_lumen_validate(source="<your .prism source>")` (or `file_path=...`) until `ok == true`.
 3. Call `prism_lumen_hot_reload(instance_id=<id>, source="...")` (or `file_path=...`) -> confirm `reloaded: true`, `after_ir_generation > before_ir_generation`, and preserved live `state_revision`.
 4. Call `prism_capture_screenshot(max_width=1280)` to visually verify layout, contrast, and text rendering on the live desktop.
+
+## Recipe 6: Open or Save a File Through the System File Chooser
+1. Trigger the app's open/save action via `prism_invoke_app_action(instance_id=<id>, action="open_panel", args=[])` (or `"save_as"`).
+2. Confirm the system modal `prism.file_picker` is mapped via `prism_get_overview()` or `prism_capture_screenshot()`.
+3. Drive the file chooser with `prism_input_keyboard(op="key", key="Down")` / `key="Return"` (or `key="Escape"` to cancel).
+4. Verify the app updated its document state via `prism_inspect_app_ui(instance_id=<id>)`.

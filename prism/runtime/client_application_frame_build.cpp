@@ -182,8 +182,7 @@ void ClientFrameCoordinator::RestartPending(ClientApplication::Impl &app)
 bool ClientFrameCoordinator::StartSceneBuild(ClientApplication::Impl &app)
 {
     app.ReconcileOwnerFeedback();
-    if ((app.owner_confirmation || app.owner_file_view) &&
-        runtime::Has(app.scene->PendingDirty(), runtime::Dirty::Layout)) {
+    if (app.owner_confirmation && runtime::Has(app.scene->PendingDirty(), runtime::Dirty::Layout)) {
         app.UpdateOwnerTaskProjection(false);
     }
     if (app.pending_owner_task) {
@@ -288,7 +287,7 @@ void ClientFrameCoordinator::Advance(ClientApplication::Impl &app)
 
     if (!pending_->started) {
         app.ReconcileOwnerFeedback();
-        if ((app.owner_confirmation || app.owner_file_view) &&
+        if (app.owner_confirmation &&
             runtime::Has(app.scene->PendingDirty(), runtime::Dirty::Layout)) {
             app.UpdateOwnerTaskProjection(false);
         }

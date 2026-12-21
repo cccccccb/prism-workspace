@@ -13,9 +13,6 @@ runtime::FrontendTaskRequest SharedPanelFrontendRequest(const std::filesystem::p
     case SharedPanel::Task:
         entry = "owner-task-panel.prism";
         break;
-    case SharedPanel::File:
-        entry = "owner-file-panel.prism";
-        break;
     default:
         throw std::invalid_argument("Invalid shared panel identity");
     }

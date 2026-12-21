@@ -1,7 +1,6 @@
 #pragma once
 #include "app_host_inspect_p.hpp"
 #include "app_host_lumen_p.hpp"
-#include "file_task_state_p.hpp"
 #include "prism/host/event_wait.hpp"
 #include "prism/launch/error.hpp"
 #include "prism/runtime/dsl_schema.hpp"
@@ -103,22 +102,18 @@ struct AppHost::Impl {
         bool required{}, installed{};
     };
 
-    std::array<SharedPanelState, 3> shared_panels;
+    std::array<SharedPanelState, 2> shared_panels;
 
     struct OwnerTaskBinding {
         contracts::OwnerTaskRequest request;
         std::optional<runtime::TaskIdentity> identity;
         std::uint32_t choice{};
         bool cancel_requested{};
-        std::optional<OwnerFileState> file;
-        std::string file_path;
-        bool overwrite_approved{};
     };
 
     std::optional<OwnerTaskBinding> owner_task;
     bool owner_task_delivered{};
     bool owner_feedback_delivered{};
-    std::unique_ptr<runtime::FileTaskModel> file_model;
     std::shared_ptr<const runtime::LoadPlan> installed_plan;
     runtime::BindingValues bindings;
     std::set<std::string, std::less<>> mounted_bindings;
@@ -175,15 +170,6 @@ struct AppHost::Impl {
     void AdvanceOwnerTask();
     bool OwnerTaskNeedsWork() const;
     void RetireOwnerTaskController();
-    std::optional<runtime::TaskIdentity> BeginFileTask(const contracts::OwnerTaskRequest &);
-    void AdvanceFileTask();
-    bool HandleFileTaskAction(std::string_view);
-    bool HandleFileTaskText(std::string_view, std::string_view);
-    runtime::OwnerFilePanelView FilePanelView() const;
-    bool PublishFilePanel();
-    void NavigateFileTask(std::string directory);
-    void ValidateFileSelection(bool overwrite);
-    std::string FileHomeDirectory() const;
     bool StartMasterPreparation();
     bool MasterPreparationFailed(contracts::LaunchError, std::string);
     void UiSubmitted(runtime::UiLoadId load);

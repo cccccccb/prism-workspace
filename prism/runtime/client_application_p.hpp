@@ -6,7 +6,6 @@
 #include "prism/runtime/frame_packet.hpp"
 #include "prism/runtime/owner_feedback_panel.hpp"
 #include "prism/runtime/owner_feedback_session.hpp"
-#include "prism/runtime/owner_file_panel.hpp"
 #include "prism/runtime/png_codec.hpp"
 #include "prism/runtime/pollable_queue.hpp"
 #include "prism/runtime/render_command.hpp"
@@ -185,8 +184,6 @@ struct ClientApplication::Impl {
     bool RefreshOwnerTaskScope(runtime::TaskIdentity);
     void ProjectOwnerConfirmation(PendingOwnerTask &);
     void ClearOwnerConfirmation();
-    void ClearOwnerFilePanel();
-    void ProjectOwnerFilePanel(PendingOwnerTask &);
     struct PendingFeedback;
     void PrepareOwnerFeedback(PendingFeedback &);
     bool CommitOwnerFeedback(PendingFeedback &);
@@ -251,10 +248,6 @@ struct ClientApplication::Impl {
     runtime::TaskPresentationSession owner_task_presentation;
     bool owner_tasks_retired{};
     std::optional<runtime::PreparedComponent> owner_task_panel_template;
-    std::optional<runtime::PreparedComponent> owner_file_panel_template;
-    std::optional<runtime::OwnerFilePanelView> owner_file_view;
-    std::optional<contracts::OwnerTaskKind> owner_file_kind;
-    runtime::UiLoadId owner_file_ui{};
     std::optional<contracts::OwnerTaskRequest> owner_confirmation;
     runtime::BindingValues owner_task_bindings;
     runtime::UiLoadId owner_confirmation_ui{};

@@ -90,57 +90,6 @@ bool ValidFailureCode(OwnerTaskFailureCode code) noexcept
     return false;
 }
 
-bool ValidAbsolutePath(std::string_view path, bool normalized) noexcept
-{
-    if (path.empty() || path.front() != '/' ||
-        !ValidText(path, kMaxOwnerFileTaskPathBytes, false) ||
-        (normalized && path.size() > 1 && path.back() == '/')) {
-        return false;
-    }
-
-    for (std::size_t at = 1; at < path.size();) {
-        const auto separator = path.find('/', at);
-        const auto end = separator == std::string_view::npos ? path.size() : separator;
-        const auto component = path.substr(at, end - at);
-        if (component.size() > kMaxOwnerFileTaskNameBytes ||
-            (normalized && (component.empty() || component == "." || component == ".."))) {
-            return false;
-        }
-        at = end + 1;
-    }
-    return true;
-}
-
-bool ExtensionCharacter(char character) noexcept
-{
-    return (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z') ||
-           (character >= '0' && character <= '9') || character == '_' || character == '-';
-}
-
-bool ValidExtension(std::string_view extension) noexcept
-{
-    if (extension.size() < 2 || extension.size() > kMaxOwnerFileTaskExtensionBytes ||
-        extension.front() != '.') {
-        return false;
-    }
-
-    bool segment{};
-    for (std::size_t at = 1; at < extension.size(); ++at) {
-        const auto character = extension[at];
-        if (character == '.') {
-            if (!segment) {
-                return false;
-            }
-            segment = false;
-        } else if (ExtensionCharacter(character)) {
-            segment = true;
-        } else {
-            return false;
-        }
-    }
-    return segment;
-}
-
 bool ValidChoices(const OwnerTaskRequest &request) noexcept
 {
     if (request.choices.empty() || request.choices.size() > kMaxOwnerTaskChoices) {
@@ -186,67 +135,8 @@ std::uint32_t OwnerTaskCapability(OwnerTaskKind kind) noexcept
     switch (kind) {
     case OwnerTaskKind::Confirmation:
         return kOwnerTaskConfirmationCapability;
-    case OwnerTaskKind::OpenFile:
-        return kOwnerTaskOpenFileCapability;
-    case OwnerTaskKind::SaveFile:
-        return kOwnerTaskSaveFileCapability;
-    case OwnerTaskKind::SelectDirectory:
-        return kOwnerTaskSelectDirectoryCapability;
     }
     return 0;
-}
-
-bool ValidOwnerFilePath(std::string_view path) noexcept
-{
-    return ValidAbsolutePath(path, true);
-}
-
-bool ValidOwnerFileDirectoryHint(std::string_view path) noexcept
-{
-    return path.empty() || ValidAbsolutePath(path, false);
-}
-
-bool ValidOwnerFileName(std::string_view name) noexcept
-{
-    return !name.empty() && name != "." && name != ".." &&
-           name.find('/') == std::string_view::npos &&
-           ValidText(name, kMaxOwnerFileTaskNameBytes, false);
-}
-
-bool ValidOwnerFileExtensions(const std::vector<std::string> &extensions) noexcept
-{
-    if (extensions.size() > kMaxOwnerFileTaskExtensions) {
-        return false;
-    }
-
-    for (std::size_t at = 0; at < extensions.size(); ++at) {
-        if (!ValidExtension(extensions[at])) {
-            return false;
-        }
-        for (std::size_t prior = 0; prior < at; ++prior) {
-            if (extensions[prior] == extensions[at]) {
-                return false;
-            }
-        }
-    }
-    return true;
-}
-
-bool OwnerFileExtensionMatches(std::string_view name,
-                               const std::vector<std::string> &extensions) noexcept
-{
-    if (!ValidOwnerFileName(name) || !ValidOwnerFileExtensions(extensions)) {
-        return false;
-    }
-    if (extensions.empty()) {
-        return true;
-    }
-    for (const auto &extension : extensions) {
-        if (name.ends_with(extension)) {
-            return true;
-        }
-    }
-    return false;
 }
 
 bool ValidateOwnerTaskRequest(const OwnerTaskRequest &request) noexcept
@@ -256,21 +146,7 @@ bool ValidateOwnerTaskRequest(const OwnerTaskRequest &request) noexcept
         !ValidText(request.message, kMaxOwnerTaskMessageBytes, true)) {
         return false;
     }
-    if (request.kind == OwnerTaskKind::Confirmation) {
-        return !request.file && ValidChoices(request);
-    }
-    if (!request.choices.empty() || !request.file) {
-        return false;
-    }
-
-    const auto &file = *request.file;
-    if (!ValidOwnerFileDirectoryHint(file.initial_directory) ||
-        !ValidOwnerFileExtensions(file.extensions) ||
-        (!file.suggested_name.empty() &&
-         (request.kind != OwnerTaskKind::SaveFile || !ValidOwnerFileName(file.suggested_name)))) {
-        return false;
-    }
-    return request.kind != OwnerTaskKind::SelectDirectory || file.extensions.empty();
+    return ValidChoices(request);
 }
 
 bool ValidateOwnerTaskResult(const OwnerTaskResult &result,
@@ -286,21 +162,6 @@ bool ValidateOwnerTaskResult(const OwnerTaskResult &result,
             result.failure_code != OwnerTaskFailureCode::None || !result.diagnostic.empty()) {
             return false;
         }
-        if (request.kind != OwnerTaskKind::Confirmation) {
-            if (result.choice_id || !ValidOwnerFilePath(result.file_path) ||
-                (result.overwrite_approved && request.kind != OwnerTaskKind::SaveFile)) {
-                return false;
-            }
-            if (request.kind == OwnerTaskKind::SelectDirectory) {
-                return true;
-            }
-            const auto name =
-                std::string_view(result.file_path).substr(result.file_path.find_last_of('/') + 1);
-            return OwnerFileExtensionMatches(name, request.file->extensions);
-        }
-        if (!result.file_path.empty() || result.overwrite_approved) {
-            return false;
-        }
         for (const auto &choice : request.choices) {
             if (choice.id == result.choice_id) {
                 return true;
@@ -309,13 +170,11 @@ bool ValidateOwnerTaskResult(const OwnerTaskResult &result,
         return false;
     case OwnerTaskOutcome::Cancelled:
         return !result.choice_id && ValidCancelReason(result.cancel_reason) &&
-               result.failure_code == OwnerTaskFailureCode::None && result.diagnostic.empty() &&
-               result.file_path.empty() && !result.overwrite_approved;
+               result.failure_code == OwnerTaskFailureCode::None && result.diagnostic.empty();
     case OwnerTaskOutcome::Failed:
         return !result.choice_id && result.cancel_reason == OwnerTaskCancelReason::None &&
                ValidFailureCode(result.failure_code) &&
-               ValidText(result.diagnostic, kMaxOwnerTaskDiagnosticBytes, true) &&
-               result.file_path.empty() && !result.overwrite_approved;
+               ValidText(result.diagnostic, kMaxOwnerTaskDiagnosticBytes, true);
     }
     return false;
 }
