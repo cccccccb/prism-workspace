@@ -11,9 +11,9 @@ inline constexpr std::size_t kMaxTooltipTextBytes = 256;
 
 inline bool IsTooltipContentKind(Kind kind) noexcept
 {
-    return kind == Kind::Row || kind == Kind::Column || kind == Kind::Box || kind == Kind::Visual ||
-           kind == Kind::Text || kind == Kind::Icon || kind == Kind::Image ||
-           kind == Kind::Separator;
+    return kind == Kind::HStack || kind == Kind::VStack || kind == Kind::Card ||
+           kind == Kind::Grid || kind == Kind::Visual || kind == Kind::Text || kind == Kind::Icon ||
+           kind == Kind::Image || kind == Kind::Separator;
 }
 
 inline bool ValidTooltipText(std::string_view text) noexcept

@@ -1,17 +1,15 @@
 #pragma once
 #include "prism/runtime/dsl_catalog.hpp"
+#include "prism/ui/ui_schema.hpp"
 #include <string_view>
 
 namespace prism::runtime {
-// This limit belongs only to the current native Scene lowering, not the Catalog.
-static_assert(static_cast<unsigned>(DslProperty::Last) < 128);
-
-constexpr PropertyMask PropertyBit(DslProperty id)
+constexpr PropertyMask PropertyBit(DslProperty id) noexcept
 {
     return PropertyMask::Bit(id);
 }
 
-constexpr std::uint64_t KindBit(Kind kind)
+constexpr std::uint64_t KindBit(Kind kind) noexcept
 {
     return 1ULL << static_cast<unsigned>(kind);
 }

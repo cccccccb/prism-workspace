@@ -13,138 +13,16 @@
 
 namespace prism::lumen {
 
-namespace {
-
-constexpr std::array<std::pair<ir::ControlKind, runtime::Kind>, 28> kControlKindMap = {{
-    {ir::ControlKind::Card, runtime::Kind::Box},
-    {ir::ControlKind::VStack, runtime::Kind::Column},
-    {ir::ControlKind::HStack, runtime::Kind::Row},
-    {ir::ControlKind::Grid, runtime::Kind::Column},
-    {ir::ControlKind::Text, runtime::Kind::Text},
-    {ir::ControlKind::Image, runtime::Kind::Image},
-    {ir::ControlKind::Icon, runtime::Kind::Icon},
-    {ir::ControlKind::IconButton, runtime::Kind::IconButton},
-    {ir::ControlKind::Progress, runtime::Kind::Progress},
-    {ir::ControlKind::Toggle, runtime::Kind::Toggle},
-    {ir::ControlKind::Checkbox, runtime::Kind::Checkbox},
-    {ir::ControlKind::RadioGroup, runtime::Kind::RadioGroup},
-    {ir::ControlKind::Radio, runtime::Kind::Radio},
-    {ir::ControlKind::SegmentGroup, runtime::Kind::SegmentGroup},
-    {ir::ControlKind::Segment, runtime::Kind::Segment},
-    {ir::ControlKind::Slider, runtime::Kind::Slider},
-    {ir::ControlKind::Separator, runtime::Kind::Separator},
-    {ir::ControlKind::InteractionTarget, runtime::Kind::InteractionTarget},
-    {ir::ControlKind::Visual, runtime::Kind::Visual},
-    {ir::ControlKind::TextField, runtime::Kind::TextField},
-    {ir::ControlKind::TextArea, runtime::Kind::TextArea},
-    {ir::ControlKind::ScrollView, runtime::Kind::ScrollView},
-    {ir::ControlKind::Popup, runtime::Kind::Popup},
-    {ir::ControlKind::Menu, runtime::Kind::Menu},
-    {ir::ControlKind::MenuItem, runtime::Kind::MenuItem},
-    {ir::ControlKind::MenuBack, runtime::Kind::MenuBack},
-    {ir::ControlKind::Tooltip, runtime::Kind::Tooltip},
-    {ir::ControlKind::VideoSurface, runtime::Kind::Box},
-}};
-
-constexpr std::array<std::pair<ir::PropId, runtime::DslProperty>, 66> kPropMap = {{
-    {ir::PropId::Width, runtime::DslProperty::Width},
-    {ir::PropId::Height, runtime::DslProperty::Height},
-    {ir::PropId::X, runtime::DslProperty::X},
-    {ir::PropId::Y, runtime::DslProperty::Y},
-    {ir::PropId::Flex, runtime::DslProperty::Flex},
-    {ir::PropId::Spacing, runtime::DslProperty::Spacing},
-    {ir::PropId::Padding, runtime::DslProperty::Padding},
-    {ir::PropId::PaddingX, runtime::DslProperty::PaddingX},
-    {ir::PropId::PaddingY, runtime::DslProperty::PaddingY},
-    {ir::PropId::Inset, runtime::DslProperty::Inset},
-    {ir::PropId::CornerRadius, runtime::DslProperty::Radius},
-    {ir::PropId::Clip, runtime::DslProperty::Clip},
-    {ir::PropId::Align, runtime::DslProperty::Align},
-    {ir::PropId::Justify, runtime::DslProperty::Justify},
-    {ir::PropId::Anchor, runtime::DslProperty::Anchor},
-    {ir::PropId::Overflow, runtime::DslProperty::Overflow},
-    {ir::PropId::Background, runtime::DslProperty::Background},
-    {ir::PropId::Foreground, runtime::DslProperty::Foreground},
-    {ir::PropId::BorderWidth, runtime::DslProperty::BorderWidth},
-    {ir::PropId::BorderColor, runtime::DslProperty::BorderColor},
-    {ir::PropId::ShadowBlur, runtime::DslProperty::ShadowBlur},
-    {ir::PropId::ShadowX, runtime::DslProperty::ShadowX},
-    {ir::PropId::ShadowY, runtime::DslProperty::ShadowY},
-    {ir::PropId::ShadowSpread, runtime::DslProperty::ShadowSpread},
-    {ir::PropId::ShadowStyle, runtime::DslProperty::ShadowStyle},
-    {ir::PropId::ShadowColor, runtime::DslProperty::ShadowColor},
-    {ir::PropId::InnerShadowBlur, runtime::DslProperty::InnerShadowBlur},
-    {ir::PropId::InnerShadowY, runtime::DslProperty::InnerShadowY},
-    {ir::PropId::InnerShadowColor, runtime::DslProperty::InnerShadowColor},
-    {ir::PropId::BackdropBlur, runtime::DslProperty::BackdropBlur},
-    {ir::PropId::Material, runtime::DslProperty::Material},
-    {ir::PropId::InputShape, runtime::DslProperty::InputShape},
-    {ir::PropId::Font, runtime::DslProperty::Font},
-    {ir::PropId::LineHeight, runtime::DslProperty::LineHeight},
-    {ir::PropId::Text, runtime::DslProperty::Text},
-    {ir::PropId::Placeholder, runtime::DslProperty::Placeholder},
-    {ir::PropId::PlaceholderColor, runtime::DslProperty::PlaceholderColor},
-    {ir::PropId::Icon, runtime::DslProperty::Icon},
-    {ir::PropId::Source, runtime::DslProperty::Source},
-    {ir::PropId::ImageFit, runtime::DslProperty::ImageFit},
-    {ir::PropId::Value, runtime::DslProperty::Value},
-    {ir::PropId::Checked, runtime::DslProperty::Checked},
-    {ir::PropId::Visible, runtime::DslProperty::Visible},
-    {ir::PropId::Enabled, runtime::DslProperty::Enabled},
-    {ir::PropId::SelectedKey, runtime::DslProperty::SelectedKey},
-    {ir::PropId::OptionKey, runtime::DslProperty::OptionKey},
-    {ir::PropId::Minimum, runtime::DslProperty::Minimum},
-    {ir::PropId::Maximum, runtime::DslProperty::Maximum},
-    {ir::PropId::Step, runtime::DslProperty::Step},
-    {ir::PropId::SliderPart, runtime::DslProperty::SliderPart},
-    {ir::PropId::ScrollSpeed, runtime::DslProperty::ScrollSpeed},
-    {ir::PropId::ScrollPart, runtime::DslProperty::ScrollPart},
-    {ir::PropId::Opacity, runtime::DslProperty::Opacity},
-    {ir::PropId::TranslateX, runtime::DslProperty::TranslateX},
-    {ir::PropId::TranslateY, runtime::DslProperty::TranslateY},
-    {ir::PropId::ScaleX, runtime::DslProperty::ScaleX},
-    {ir::PropId::ScaleY, runtime::DslProperty::ScaleY},
-    {ir::PropId::OriginX, runtime::DslProperty::OriginX},
-    {ir::PropId::OriginY, runtime::DslProperty::OriginY},
-    {ir::PropId::Action, runtime::DslProperty::Action},
-    {ir::PropId::OnEdit, runtime::DslProperty::Action},
-    {ir::PropId::OnChange, runtime::DslProperty::Action},
-    {ir::PropId::OnCommit, runtime::DslProperty::Action},
-    {ir::PropId::OnHover, runtime::DslProperty::HoverAction},
-    {ir::PropId::PopupFor, runtime::DslProperty::PopupFor},
-    {ir::PropId::TooltipDelayMs, runtime::DslProperty::TooltipDelayMs},
-}};
-
-constexpr std::array<std::pair<ir::StateTrigger, runtime::StateCondition>, 7> kTriggerMap = {{
-    {ir::StateTrigger::Hovered, runtime::StateCondition::Hovered},
-    {ir::StateTrigger::Pressed, runtime::StateCondition::Pressed},
-    {ir::StateTrigger::Focused, runtime::StateCondition::Focused},
-    {ir::StateTrigger::FocusVisible, runtime::StateCondition::FocusVisible},
-    {ir::StateTrigger::Dragging, runtime::StateCondition::Dragging},
-    {ir::StateTrigger::Selected, runtime::StateCondition::Selected},
-    {ir::StateTrigger::Disabled, runtime::StateCondition::Disabled},
-}};
-
-static runtime::Kind MapControlKind(ir::ControlKind kind) noexcept
-{
-    for (const auto &[src, dst] : kControlKindMap) {
-        if (src == kind) {
-            return dst;
-        }
-    }
-    return runtime::Kind::Box;
-}
-
-} // namespace
-
 namespace detail {
 
 std::optional<runtime::DslProperty> MapPropId(ir::PropId id) noexcept
 {
-    for (const auto &[src, dst] : kPropMap) {
-        if (src == id) {
-            return dst;
-        }
+    if (id == ir::PropId::OnEdit || id == ir::PropId::OnChange || id == ir::PropId::OnCommit) {
+        return runtime::DslProperty::Action;
+    }
+    if (static_cast<std::size_t>(id) < ui::kPropCount &&
+        ui::MetaOf(id).Has(ui::PropFlags::SceneBound)) {
+        return id;
     }
     return std::nullopt;
 }
@@ -194,6 +72,16 @@ using detail::MakeNodeSourceKey;
 using detail::MapPropId;
 using detail::NormalizePropString;
 using detail::UnpackColor;
+
+constexpr std::array<std::pair<ir::StateTrigger, runtime::StateCondition>, 7> kTriggerMap = {{
+    {ir::StateTrigger::Hovered, runtime::StateCondition::Hovered},
+    {ir::StateTrigger::Pressed, runtime::StateCondition::Pressed},
+    {ir::StateTrigger::Focused, runtime::StateCondition::Focused},
+    {ir::StateTrigger::FocusVisible, runtime::StateCondition::FocusVisible},
+    {ir::StateTrigger::Dragging, runtime::StateCondition::Dragging},
+    {ir::StateTrigger::Selected, runtime::StateCondition::Selected},
+    {ir::StateTrigger::Disabled, runtime::StateCondition::Disabled},
+}};
 
 static bool SupportsBlueprintTransition(runtime::Kind kind, runtime::DslProperty prop) noexcept
 {
@@ -352,7 +240,7 @@ public:
     {
         const auto &node = ir_.nodes.at(node_id);
         runtime::Blueprint bp;
-        bp.kind = MapControlKind(node.kind);
+        bp.kind = ui::IsScenePrimitive(node.kind) ? node.kind : runtime::Kind::Card;
         bp.source_key =
             MakeNodeSourceKey(node_id, has_item_context_, item_list_slot_, item_row_key_);
         bp.presentation_scope_override = node.needs_presentation_scope;

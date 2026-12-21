@@ -1,4 +1,5 @@
 #include "prism/runtime/theme_tokens.hpp"
+#include "property_bindings_p.hpp"
 #include "scene_p.hpp"
 
 #include <optional>
@@ -22,60 +23,17 @@ enum class PatchKind : std::uint8_t {
 
 bool IsPatchableProperty(DslProperty target) noexcept
 {
-    switch (target) {
-    case DslProperty::Source:
-    case DslProperty::Material:
-    case DslProperty::PopupFor:
-    case DslProperty::TooltipFor:
-        return false;
-    default:
-        return true;
-    }
+    return ui::MetaOf(target).Has(ui::PropFlags::Patchable);
 }
 
 bool SupportsGradientProperty(DslProperty target) noexcept
 {
-    switch (target) {
-    case DslProperty::Background:
-    case DslProperty::BorderColor:
-    case DslProperty::ShadowColor:
-        return true;
-    default:
-        return false;
-    }
-}
-
-void AssignStyleGradient(Style &style, DslProperty target, std::optional<contracts::Gradient> grad)
-{
-    switch (target) {
-    case DslProperty::Background:
-        style.background_gradient = std::move(grad);
-        break;
-    case DslProperty::BorderColor:
-        style.border_gradient = std::move(grad);
-        break;
-    case DslProperty::ShadowColor:
-        style.shadow_gradient = std::move(grad);
-        break;
-    default:
-        break;
-    }
+    return ui::MetaOf(target).Has(ui::PropFlags::GradientCapable);
 }
 
 bool AffectsInputGeometry(DslProperty prop, Dirty affects) noexcept
 {
-    if (Has(affects, Dirty::Layout)) {
-        return true;
-    }
-    switch (prop) {
-    case DslProperty::Visible:
-    case DslProperty::Enabled:
-    case DslProperty::Action:
-    case DslProperty::HoverAction:
-        return true;
-    default:
-        return false;
-    }
+    return Has(affects, Dirty::Layout) || ui::MetaOf(prop).Has(ui::PropFlags::AffectsInput);
 }
 
 } // namespace
@@ -225,21 +183,21 @@ struct Scene::NodePatchApplier {
             content.authored.ClearThemeRef(entry.prop);
             content.authored.MarkExplicit(entry.prop);
             content.gradient_specs.push_back(entry.gradient_spec);
-            AssignStyleGradient(content.style, entry.prop, entry.gradient);
+            Scene::PropertyBinder::AssignGradient(content.style, entry.prop, entry.gradient);
             break;
         case PatchKind::ThemeGradient:
             content.authored.SetThemeRef(entry.theme_ref);
-            AssignStyleGradient(content.style, entry.prop, entry.gradient);
+            Scene::PropertyBinder::AssignGradient(content.style, entry.prop, entry.gradient);
             break;
         case PatchKind::ThemeValue:
-            AssignStyleGradient(content.style, entry.prop, std::nullopt);
+            Scene::PropertyBinder::AssignGradient(content.style, entry.prop, std::nullopt);
             content.authored.SetThemeRef(entry.theme_ref);
             content.authored.SetResolved(entry.prop, entry.literal);
             scene.ApplyCachedProperty(*node, entry.prop, entry.literal);
             break;
         case PatchKind::Literal:
             content.authored.ClearThemeRef(entry.prop);
-            AssignStyleGradient(content.style, entry.prop, std::nullopt);
+            Scene::PropertyBinder::AssignGradient(content.style, entry.prop, std::nullopt);
             content.authored.SetAuthored(entry.prop, entry.literal);
             scene.ApplyCachedProperty(*node, entry.prop, entry.literal);
             break;

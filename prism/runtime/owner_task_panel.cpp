@@ -150,16 +150,16 @@ void ValidateOwnerTaskApplication(const Blueprint &app)
 Blueprint ComposeOwnerTaskPanel(Blueprint app, const Blueprint &shared)
 {
     ValidateOwnerTaskApplication(app);
-    if (app.kind != Kind::Box || !app.region.empty()) {
+    if (app.kind != Kind::Card || !app.region.empty()) {
         return app;
     }
-    if (shared.kind != Kind::Box) {
+    if (shared.kind != Kind::Card) {
         throw std::invalid_argument("Shared task panel requires a Card root");
     }
     ValidateSharedPanel(shared);
 
     Blueprint wrapper;
-    wrapper.kind = Kind::Box;
+    wrapper.kind = Kind::Card;
     wrapper.region = kOwnerTaskPanelRegion;
     wrapper.region_mounted = true;
     wrapper.properties.push_back({DslProperty::Visible, false});
@@ -182,11 +182,11 @@ Blueprint ComposeOwnerTaskPanel(Blueprint app, const Blueprint &shared)
 
 bool HasOwnerTaskPanel(const Blueprint &app) noexcept
 {
-    if (app.kind != Kind::Box || !app.region.empty()) {
+    if (app.kind != Kind::Card || !app.region.empty()) {
         return false;
     }
     for (const auto &child : app.children) {
-        if (child.kind == Kind::Box && child.region == kOwnerTaskPanelRegion &&
+        if (child.kind == Kind::Card && child.region == kOwnerTaskPanelRegion &&
             child.region_mounted && child.children.size() == 1) {
             return true;
         }

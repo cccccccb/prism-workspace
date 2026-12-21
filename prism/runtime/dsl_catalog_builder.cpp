@@ -174,8 +174,7 @@ void ValidateProperty(const PropertyDescriptor &property, const std::set<Kind> &
              "Property contract exceeds native slot capabilities: " + property.name);
     }
     if (!ValidValueContract(property) || (static_cast<unsigned>(property.affects) & ~7U) ||
-        (property.target &&
-         (static_cast<unsigned>(*property.target) > static_cast<unsigned>(DslProperty::Last)))) {
+        (property.target && static_cast<std::size_t>(*property.target) >= prism::ui::kPropCount)) {
         Fail(CatalogErrorCode::InvalidDescriptor, "Invalid property: " + property.name);
     }
     if (property.stored_type != StoredValueType::Number &&
@@ -306,7 +305,7 @@ void ResolveType(std::size_t index, std::vector<TypeDescriptor> &types,
     ResolveConstraints(type, catalog);
     const auto *label = type.label_type ? catalog.FindType(*type.label_type) : nullptr;
     if (type.label_type &&
-        (type.kind != Kind::Box || !(type.allowed_properties & PropertyBit(DslProperty::Text)) ||
+        (type.kind != Kind::Card || !(type.allowed_properties & PropertyBit(DslProperty::Text)) ||
          !label || label->kind != Kind::Text ||
          !(label->allowed_properties & PropertyBit(DslProperty::Text)))) {
         Fail(CatalogErrorCode::InvalidDescriptor, "Invalid label lowering: " + type.name);
@@ -350,7 +349,7 @@ CatalogLease CatalogBuilder::Freeze() const
 
     std::set<Kind> primitives;
     for (const auto &primitive : primitives_) {
-        if (static_cast<unsigned>(primitive.kind) > static_cast<unsigned>(Kind::Tooltip)) {
+        if (!prism::ui::IsScenePrimitive(primitive.kind)) {
             Fail(CatalogErrorCode::InvalidDescriptor, "Invalid primitive kind");
         }
         if (!primitives.insert(primitive.kind).second) {
@@ -392,7 +391,7 @@ CatalogLease CatalogBuilder::Freeze() const
                 !type.dependencies.empty() || !type.properties.empty() ||
                 !type.positional.empty() || type.allows_children || type.label_type ||
                 type.default_spacing || !type.required_properties.empty() || !type.bounds.empty() ||
-                type.kind != Kind::Box) {
+                type.kind != Kind::Card) {
                 Fail(CatalogErrorCode::InvalidDescriptor,
                      "Invalid content projection: " + type.name);
             }
@@ -407,7 +406,7 @@ CatalogLease CatalogBuilder::Freeze() const
             if (!property || property->target || property->stored_type != StoredValueType::String ||
                 property->sources != SourceBit(ValueSource::Literal) || property->allow_empty ||
                 property->string_limit > 128 || property->default_value || type.base ||
-                type.label_type || type.kind != Kind::Box || !type.allows_children ||
+                type.label_type || type.kind != Kind::Card || !type.allows_children ||
                 std::find(type.properties.begin(), type.properties.end(), *type.slot_component) ==
                     type.properties.end() ||
                 std::find(type.required_properties.begin(), type.required_properties.end(),

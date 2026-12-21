@@ -18,7 +18,7 @@ public:
 private:
     CatalogLease catalog_;
     TypeId type_;
-    std::array<const PropertyDescriptor *, static_cast<unsigned>(DslProperty::Last) + 1> slots_{};
-    std::array<const PropertyBounds *, static_cast<unsigned>(DslProperty::Last) + 1> bounds_{};
+    std::array<const PropertyDescriptor *, prism::ui::kPropCount> slots_{};
+    std::array<const PropertyBounds *, prism::ui::kPropCount> bounds_{};
 };
 } // namespace prism::runtime

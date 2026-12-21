@@ -1,5 +1,6 @@
 #include "prism/runtime/scene_snapshot.hpp"
 #include "prism/runtime/theme_tokens.hpp"
+#include "property_bindings_p.hpp"
 #include "scene_global_validation_p.hpp"
 #include "scene_p.hpp"
 #include <new>
@@ -28,12 +29,6 @@ bool Matches(StateCondition condition, const InteractionState &state)
         return state.focusVisible;
     }
     return false;
-}
-
-bool ForbiddenDecorationProperty(DslProperty property)
-{
-    return property == DslProperty::Action || property == DslProperty::Material ||
-           property == DslProperty::BackdropBlur || property == DslProperty::InputShape;
 }
 } // namespace
 
@@ -118,16 +113,16 @@ void Scene::ValidateInteractionNode(const Node &node, const Node *&owner, bool &
     }
 
     for (const auto property : node.Content().authored.Explicit()) {
-        if ((decorative && ForbiddenDecorationProperty(property)) ||
-            (property >= DslProperty::TranslateX && property <= DslProperty::Opacity &&
-             node.Content().kind != Kind::Visual)) {
+        const auto &meta = ui::MetaOf(property);
+        if ((decorative && meta.Has(ui::PropFlags::ForbiddenOnDecorative)) ||
+            (meta.Has(ui::PropFlags::VisualOnlyTransform) && node.Content().kind != Kind::Visual)) {
             throw std::invalid_argument("Invalid decoration property scope");
         }
     }
     for (const auto &binding : node.Content().descriptor->bindings) {
-        if ((decorative && ForbiddenDecorationProperty(binding.target)) ||
-            (binding.target >= DslProperty::TranslateX && binding.target <= DslProperty::Opacity &&
-             node.Content().kind != Kind::Visual)) {
+        const auto &meta = ui::MetaOf(binding.target);
+        if ((decorative && meta.Has(ui::PropFlags::ForbiddenOnDecorative)) ||
+            (meta.Has(ui::PropFlags::VisualOnlyTransform) && node.Content().kind != Kind::Visual)) {
             throw std::invalid_argument("Invalid decoration binding scope");
         }
     }
@@ -312,39 +307,6 @@ void Scene::ResolveInteractionStyles()
 void Scene::ApplySnapshotProperty(SnapshotNode &snapshot, DslProperty property,
                                   const PropertyValue &value) const
 {
-    switch (property) {
-    case DslProperty::Background:
-        snapshot.style.background = std::get<contracts::Color>(value);
-        break;
-    case DslProperty::Foreground:
-        snapshot.style.foreground = std::get<contracts::Color>(value);
-        break;
-    case DslProperty::Value:
-        snapshot.value = std::get<double>(value);
-        break;
-    case DslProperty::TranslateX:
-        snapshot.presentation.translate_x = std::get<double>(value);
-        break;
-    case DslProperty::TranslateY:
-        snapshot.presentation.translate_y = std::get<double>(value);
-        break;
-    case DslProperty::ScaleX:
-        snapshot.presentation.scale_x = std::get<double>(value);
-        break;
-    case DslProperty::ScaleY:
-        snapshot.presentation.scale_y = std::get<double>(value);
-        break;
-    case DslProperty::OriginX:
-        snapshot.presentation.origin_x = std::get<double>(value);
-        break;
-    case DslProperty::OriginY:
-        snapshot.presentation.origin_y = std::get<double>(value);
-        break;
-    case DslProperty::Opacity:
-        snapshot.presentation.opacity = std::get<double>(value);
-        break;
-    default:
-        break;
-    }
+    PropertyBinder::ApplyToSnapshot(snapshot, property, value);
 }
 } // namespace prism::runtime

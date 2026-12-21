@@ -1,28 +1,17 @@
 #pragma once
 
 #include "prism/ir/compiled_package_ir.hpp"
+#include "prism/ui/ui_schema.hpp"
 
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <vector>
 
 namespace prism::lumen {
 
-enum class EnumDomain : std::uint8_t {
-    None = 0,
-    Align,
-    Justify,
-    Anchor,
-    Overflow,
-    ImageFit,
-    InputShape,
-    A11yRole,
-    ScrollPart,
-    SliderPart,
-    ShadowStyle,
-    Icon,
-};
+using EnumDomain = prism::ui::EnumDomain;
 
 struct ControlDescriptor {
     std::string_view name;
@@ -59,8 +48,8 @@ const PropDescriptor *DescribeProp(ir::PropId id) noexcept;
 std::optional<ir::StateTrigger> FindStateTrigger(std::string_view name) noexcept;
 std::optional<ir::RegionPhase> FindRegionPhase(std::string_view name) noexcept;
 std::optional<FocusRingProp> FindFocusRingProp(std::string_view name) noexcept;
-std::optional<std::uint32_t> ResolveEnumValue(EnumDomain domain, std::string_view name) noexcept;
-std::optional<std::string_view> ResolveEnumName(EnumDomain domain, std::uint32_t value) noexcept;
+using prism::ui::ResolveEnumName;
+using prism::ui::ResolveEnumValue;
 std::optional<std::string> NormalizeIconName(std::string_view name);
 std::optional<ir::ValueType> FindBuiltinType(std::string_view name) noexcept;
 std::optional<ir::ValueType> InferThemeTokenType(std::string_view name) noexcept;

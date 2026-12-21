@@ -403,7 +403,7 @@ PreparedComponent PrepareVisualSyntax(const SyntaxNode &syntax, ComponentSource 
             }
             node = &node->children[index];
         }
-        if (placeholder.region.empty() || node->kind != Kind::Box || !node->region.empty()) {
+        if (placeholder.region.empty() || node->kind != Kind::Card || !node->region.empty()) {
             throw LoadFailure({LoadStage::Semantic, source_info, node->line,
                                "Pending region requires a unique named Box"});
         }

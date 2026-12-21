@@ -76,7 +76,7 @@ Scene::Node *Scene::MakeShallowNode(Blueprint blueprint, std::size_t depth,
     }
     nodes_[node->id.index] = raw;
     ++node_count_;
-    if (blueprint.kind < Kind::Row || blueprint.kind > Kind::Tooltip) {
+    if (!ui::IsScenePrimitive(blueprint.kind)) {
         throw std::invalid_argument("Invalid Blueprint node kind");
     }
     node->EditContent().kind = blueprint.kind;
@@ -145,7 +145,7 @@ Scene::Node *Scene::MakeShallowNode(Blueprint blueprint, std::size_t depth,
     node->EditContent().presentation_scope_override = blueprint.presentation_scope_override;
     node->EditContent().cache_boundary = blueprint.cache_boundary;
     if (!node->Content().region.empty()) {
-        if (node->Content().kind != Kind::Box ||
+        if (node->Content().kind != Kind::Card ||
             !regions_.emplace(node->Content().region, node->id).second) {
             throw std::invalid_argument("Invalid or duplicate region wrapper");
         }
@@ -170,7 +170,7 @@ Scene::Node *Scene::MakeShallowNode(Blueprint blueprint, std::size_t depth,
             }
             const PropertyAssignment values[] = {
                 {DslProperty::Background, material->tint},
-                {DslProperty::Radius, material->radius},
+                {DslProperty::CornerRadius, material->radius},
                 {DslProperty::BackdropBlur, material->backdrop_blur},
                 {DslProperty::BorderWidth, material->border_width},
                 {DslProperty::BorderColor, material->border},

@@ -11,7 +11,7 @@ namespace prism::runtime {
 // Indexed by NodeId.index; no pointers to live Scene nodes escape this value.
 struct SnapshotNode {
     contracts::NodeId id{};
-    Kind kind{Kind::Box};
+    Kind kind{Kind::Card};
     contracts::NodeId popup_anchor;
     contracts::NodeId tooltip_anchor;
     contracts::NodeId parent;

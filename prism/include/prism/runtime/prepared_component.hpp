@@ -78,7 +78,7 @@ struct PreparedPropertyAssignment {
 };
 
 struct PreparedNode {
-    Kind kind{Kind::Box};
+    Kind kind{Kind::Card};
     std::vector<PreparedPropertyAssignment> properties;
     std::vector<PropertyBinding> bindings;
     std::vector<ThemeRef> theme_refs;

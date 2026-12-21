@@ -1,0 +1,412 @@
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string_view>
+
+namespace prism::ui {
+
+enum class ValueType : std::uint8_t {
+    Void = 0,
+    String = 1,
+    Number = 2,
+    Bool = 3,
+    Color = 4,
+    Icon = 5,
+    Asset = 6,
+    ActionRef = 7,
+    Enum = 8,
+    Struct = 9,
+    List = 10,
+};
+
+enum class ControlKind : std::uint8_t {
+    Card = 0,
+    VStack,
+    HStack,
+    Grid,
+    Text,
+    Image,
+    Icon,
+    IconButton,
+    Progress,
+    Toggle,
+    Checkbox,
+    RadioGroup,
+    Radio,
+    SegmentGroup,
+    Segment,
+    Slider,
+    Separator,
+    InteractionTarget,
+    Visual,
+    TextField,
+    TextArea,
+    ScrollView,
+    Popup,
+    Menu,
+    MenuItem,
+    MenuBack,
+    Tooltip,
+    VideoSurface,
+    Slot,
+    Conditional,
+    KeyedList,
+    Count,
+};
+
+inline constexpr std::size_t kControlCount = static_cast<std::size_t>(ControlKind::Count);
+
+enum class PropId : std::uint16_t {
+    Width = 0,
+    Height,
+    X,
+    Y,
+    Flex,
+    Spacing,
+    Padding,
+    PaddingX,
+    PaddingY,
+    Inset,
+    Columns,
+    RowHeight,
+    CornerRadius,
+    Clip,
+    Align,
+    Justify,
+    Anchor,
+    Overflow,
+    Background,
+    Foreground,
+    BorderWidth,
+    BorderColor,
+    ShadowBlur,
+    ShadowX,
+    ShadowY,
+    ShadowSpread,
+    ShadowStyle,
+    ShadowColor,
+    InnerShadowBlur,
+    InnerShadowY,
+    InnerShadowColor,
+    BackdropBlur,
+    Material,
+    InputShape,
+    Font,
+    LineHeight,
+    Text,
+    Placeholder,
+    PlaceholderColor,
+    Icon,
+    Source,
+    ImageFit,
+    Value,
+    Checked,
+    Visible,
+    Enabled,
+    SelectedKey,
+    OptionKey,
+    Minimum,
+    Maximum,
+    Step,
+    SliderPart,
+    ScrollSpeed,
+    ScrollPart,
+    Opacity,
+    TranslateX,
+    TranslateY,
+    ScaleX,
+    ScaleY,
+    OriginX,
+    OriginY,
+    Action,
+    OnEdit,
+    Tooltip,
+    TooltipDelayMs,
+    PopupFor,
+    GestureAction,
+    GestureThreshold,
+    SlotTarget,
+    A11yRole,
+    A11yLabel,
+    A11yValue,
+    A11ySelected,
+    A11yExpose,
+    StreamId,
+    OnChange,
+    OnCommit,
+    OnHover,
+    MinViewportWidth,
+    MaxViewportWidth,
+    MinViewportHeight,
+    MaxViewportHeight,
+    TooltipFor,
+    Count,
+};
+
+inline constexpr std::size_t kPropCount = static_cast<std::size_t>(PropId::Count);
+inline constexpr std::size_t kPropMaskWords = (kPropCount + 63U) / 64U;
+
+struct PropertyMask {
+    std::array<std::uint64_t, kPropMaskWords> words{};
+
+    static constexpr PropertyMask All() noexcept
+    {
+        PropertyMask mask{};
+        for (std::size_t i = 0; i < kPropCount; ++i) {
+            mask.words[i / 64U] |= (1ULL << (i % 64U));
+        }
+        return mask;
+    }
+
+    static constexpr PropertyMask Bit(PropId id) noexcept
+    {
+        PropertyMask mask{};
+        const auto index = static_cast<std::size_t>(id);
+        if (index < kPropCount) {
+            mask.words[index / 64U] = 1ULL << (index % 64U);
+        }
+        return mask;
+    }
+
+    constexpr bool Test(PropId id) const noexcept
+    {
+        const auto index = static_cast<std::size_t>(id);
+        return index < kPropCount && ((words[index / 64U] & (1ULL << (index % 64U))) != 0ULL);
+    }
+
+    constexpr void Set(PropId id) noexcept
+    {
+        const auto index = static_cast<std::size_t>(id);
+        if (index < kPropCount) {
+            words[index / 64U] |= (1ULL << (index % 64U));
+        }
+    }
+
+    constexpr PropertyMask operator|(const PropertyMask &rhs) const noexcept
+    {
+        PropertyMask out{};
+        for (std::size_t i = 0; i < kPropMaskWords; ++i) {
+            out.words[i] = words[i] | rhs.words[i];
+        }
+        return out;
+    }
+
+    constexpr PropertyMask &operator|=(const PropertyMask &rhs) noexcept
+    {
+        for (std::size_t i = 0; i < kPropMaskWords; ++i) {
+            words[i] |= rhs.words[i];
+        }
+        return *this;
+    }
+
+    constexpr PropertyMask operator&(const PropertyMask &rhs) const noexcept
+    {
+        PropertyMask out{};
+        for (std::size_t i = 0; i < kPropMaskWords; ++i) {
+            out.words[i] = words[i] & rhs.words[i];
+        }
+        return out;
+    }
+
+    constexpr PropertyMask operator~() const noexcept
+    {
+        PropertyMask out = All();
+        for (std::size_t i = 0; i < kPropMaskWords; ++i) {
+            out.words[i] &= ~words[i];
+        }
+        return out;
+    }
+
+    constexpr PropertyMask operator-(const PropertyMask &rhs) const noexcept
+    {
+        PropertyMask out{};
+        for (std::size_t i = 0; i < kPropMaskWords; ++i) {
+            out.words[i] = words[i] & ~rhs.words[i];
+        }
+        return out;
+    }
+
+    constexpr explicit operator bool() const noexcept
+    {
+        std::uint64_t any = 0ULL;
+        for (const auto w : words) {
+            any |= w;
+        }
+        return any != 0ULL;
+    }
+
+    constexpr bool operator==(const PropertyMask &) const noexcept = default;
+};
+
+enum class StateTrigger : std::uint8_t {
+    Hovered = 0,
+    Pressed,
+    Focused,
+    FocusVisible,
+    Dragging,
+    Selected,
+    Disabled,
+    Count,
+};
+
+enum class A11yRole : std::uint8_t {
+    None = 0,
+    Window,
+    Toolbar,
+    Button,
+    Tab,
+    Textbox,
+    List,
+    ListItem,
+    Toggle,
+    Slider,
+    Status,
+    Dialog,
+    Menu,
+    MenuItem,
+    Heading,
+    Count,
+};
+
+enum class RegionPhase : std::uint8_t {
+    Critical = 0,
+    Deferred = 1,
+};
+
+enum class ImpactFlags : std::uint8_t {
+    None = 0,
+    PaintOnly = 1U << 0U,
+    LocalLayout = 1U << 1U,
+    FullLayout = 1U << 2U,
+    InputGeometry = 1U << 3U,
+    SemanticOnly = 1U << 4U,
+};
+
+constexpr ImpactFlags operator|(ImpactFlags lhs, ImpactFlags rhs) noexcept
+{
+    return static_cast<ImpactFlags>(static_cast<std::uint8_t>(lhs) |
+                                    static_cast<std::uint8_t>(rhs));
+}
+
+constexpr ImpactFlags operator&(ImpactFlags lhs, ImpactFlags rhs) noexcept
+{
+    return static_cast<ImpactFlags>(static_cast<std::uint8_t>(lhs) &
+                                    static_cast<std::uint8_t>(rhs));
+}
+
+constexpr bool HasImpact(ImpactFlags value, ImpactFlags flag) noexcept
+{
+    return (static_cast<std::uint8_t>(value) & static_cast<std::uint8_t>(flag)) != 0U;
+}
+
+enum class DirtyFlags : std::uint8_t {
+    None = 0,
+    Layout = 1U << 0U,
+    Paint = 1U << 1U,
+    Composite = 1U << 2U,
+};
+
+constexpr DirtyFlags operator|(DirtyFlags lhs, DirtyFlags rhs) noexcept
+{
+    return static_cast<DirtyFlags>(static_cast<std::uint8_t>(lhs) | static_cast<std::uint8_t>(rhs));
+}
+
+constexpr bool HasDirty(DirtyFlags value, DirtyFlags bit) noexcept
+{
+    return (static_cast<std::uint8_t>(value) & static_cast<std::uint8_t>(bit)) != 0U;
+}
+
+enum class EnumDomain : std::uint8_t {
+    None = 0,
+    Align,
+    Justify,
+    Anchor,
+    Overflow,
+    ImageFit,
+    InputShape,
+    A11yRole,
+    ScrollPart,
+    SliderPart,
+    ShadowStyle,
+    Icon,
+};
+
+struct EnumEntry {
+    EnumDomain domain;
+    std::string_view name;
+    std::uint32_t value;
+};
+
+inline constexpr std::array<EnumEntry, 44> kEnumEntries = {{
+    {EnumDomain::Align, "start", 0},
+    {EnumDomain::Align, "center", 1},
+    {EnumDomain::Align, "end", 2},
+    {EnumDomain::Align, "stretch", 3},
+    {EnumDomain::Justify, "start", 0},
+    {EnumDomain::Justify, "center", 1},
+    {EnumDomain::Justify, "end", 2},
+    {EnumDomain::Justify, "spaceBetween", 3},
+    {EnumDomain::Anchor, "fill", 0},
+    {EnumDomain::Anchor, "center", 1},
+    {EnumDomain::Anchor, "left", 2},
+    {EnumDomain::Anchor, "right", 3},
+    {EnumDomain::Anchor, "top", 4},
+    {EnumDomain::Anchor, "bottom", 5},
+    {EnumDomain::Overflow, "visible", 0},
+    {EnumDomain::Overflow, "clip", 1},
+    {EnumDomain::ImageFit, "fill", 0},
+    {EnumDomain::ImageFit, "contain", 1},
+    {EnumDomain::ImageFit, "cover", 2},
+    {EnumDomain::InputShape, "visible", 0},
+    {EnumDomain::InputShape, "bounds", 1},
+    {EnumDomain::ScrollPart, "none", 0},
+    {EnumDomain::ScrollPart, "track", 1},
+    {EnumDomain::ScrollPart, "thumb", 2},
+    {EnumDomain::SliderPart, "none", 0},
+    {EnumDomain::SliderPart, "track", 1},
+    {EnumDomain::SliderPart, "fill", 2},
+    {EnumDomain::SliderPart, "thumb", 3},
+    {EnumDomain::ShadowStyle, "normal", 0},
+    {EnumDomain::ShadowStyle, "outer", 1},
+    {EnumDomain::A11yRole, "window", static_cast<std::uint32_t>(A11yRole::Window)},
+    {EnumDomain::A11yRole, "toolbar", static_cast<std::uint32_t>(A11yRole::Toolbar)},
+    {EnumDomain::A11yRole, "button", static_cast<std::uint32_t>(A11yRole::Button)},
+    {EnumDomain::A11yRole, "tab", static_cast<std::uint32_t>(A11yRole::Tab)},
+    {EnumDomain::A11yRole, "textbox", static_cast<std::uint32_t>(A11yRole::Textbox)},
+    {EnumDomain::A11yRole, "list", static_cast<std::uint32_t>(A11yRole::List)},
+    {EnumDomain::A11yRole, "listitem", static_cast<std::uint32_t>(A11yRole::ListItem)},
+    {EnumDomain::A11yRole, "toggle", static_cast<std::uint32_t>(A11yRole::Toggle)},
+    {EnumDomain::A11yRole, "slider", static_cast<std::uint32_t>(A11yRole::Slider)},
+    {EnumDomain::A11yRole, "status", static_cast<std::uint32_t>(A11yRole::Status)},
+    {EnumDomain::A11yRole, "dialog", static_cast<std::uint32_t>(A11yRole::Dialog)},
+    {EnumDomain::A11yRole, "menu", static_cast<std::uint32_t>(A11yRole::Menu)},
+    {EnumDomain::A11yRole, "menuitem", static_cast<std::uint32_t>(A11yRole::MenuItem)},
+    {EnumDomain::A11yRole, "heading", static_cast<std::uint32_t>(A11yRole::Heading)},
+}};
+
+constexpr std::optional<std::uint32_t> ResolveEnumValue(EnumDomain domain,
+                                                        std::string_view name) noexcept
+{
+    for (const auto &entry : kEnumEntries) {
+        if (entry.domain == domain && entry.name == name) {
+            return entry.value;
+        }
+    }
+    return std::nullopt;
+}
+
+constexpr std::optional<std::string_view> ResolveEnumName(EnumDomain domain,
+                                                          std::uint32_t value) noexcept
+{
+    for (const auto &entry : kEnumEntries) {
+        if (entry.domain == domain && entry.value == value) {
+            return entry.name;
+        }
+    }
+    return std::nullopt;
+}
+
+} // namespace prism::ui

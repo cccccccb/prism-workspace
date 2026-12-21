@@ -38,7 +38,7 @@ struct NodeDescriptor {
 
 struct Scene::NodeValues {
     std::shared_ptr<const NodeDescriptor> descriptor;
-    Kind kind{Kind::Box};
+    Kind kind{Kind::Card};
     std::string region;
     bool region_mounted{false};
     std::optional<bool> presentation_scope_override;
@@ -61,6 +61,7 @@ struct Scene::NodeValues {
     std::string action;
     std::string hover_action;
     std::string icon;
+    std::string stream_id;
     double value{0};
     NumberDomain number_domain;
     SliderPart slider_part{SliderPart::None};

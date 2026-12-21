@@ -14,15 +14,7 @@ namespace {
 
 bool IsPatchableDslProperty(runtime::DslProperty prop) noexcept
 {
-    switch (prop) {
-    case runtime::DslProperty::Source:
-    case runtime::DslProperty::PopupFor:
-    case runtime::DslProperty::TooltipFor:
-    case runtime::DslProperty::Material:
-        return false;
-    default:
-        return true;
-    }
+    return ui::MetaOf(prop).Has(ui::PropFlags::Patchable);
 }
 
 std::optional<runtime::NodePatch> BuildScenePatch(std::uint64_t source_key, ir::PropId ir_prop,

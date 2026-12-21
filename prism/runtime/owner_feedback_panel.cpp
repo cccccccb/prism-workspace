@@ -54,7 +54,7 @@ void PrepareTree(Blueprint &node, const contracts::OwnerFeedbackRequest *request
         if (binding.name != "__prism_feedback_card_visible") {
             continue;
         }
-        if (binding.target != DslProperty::Visible || node.kind != Kind::Box) {
+        if (binding.target != DslProperty::Visible || node.kind != Kind::Card) {
             throw std::invalid_argument("Feedback card marker requires a Card visibility binding");
         }
         node.region = kOwnerFeedbackCardRegion;
@@ -115,7 +115,7 @@ void ValidateBudget(const Blueprint &node, std::size_t &count, std::size_t depth
 Blueprint PrepareShared(const Blueprint &shared, const contracts::OwnerFeedbackRequest *request,
                         std::uint64_t generation)
 {
-    if (shared.kind != Kind::Box) {
+    if (shared.kind != Kind::Card) {
         throw std::invalid_argument("Feedback panel requires a Card root");
     }
     std::size_t count = 0;
@@ -165,7 +165,7 @@ void ValidateOwnerFeedbackApplication(const Blueprint &app)
 Blueprint ComposeOwnerFeedbackPanel(Blueprint app, const Blueprint &shared)
 {
     ValidateOwnerFeedbackApplication(app);
-    if (app.kind != Kind::Box || !app.region.empty()) {
+    if (app.kind != Kind::Card || !app.region.empty()) {
         return app;
     }
     Blueprint wrapper;

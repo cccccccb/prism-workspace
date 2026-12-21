@@ -37,14 +37,12 @@ bool Scene::CanSetNodeProperty(const Node &node, DslProperty property,
     if (!NodeProperty(node, property) || !ValidNodeProperty(node, property, value)) {
         return false;
     }
+    const auto &meta = ui::MetaOf(property);
     return property != DslProperty::Material && property != DslProperty::TooltipFor &&
            (node.Content().descriptor->allowed_properties & PropertyBit(property)) &&
            ValidChoiceAssignment(node, property, value) &&
-           !(node.decorative &&
-             (property == DslProperty::Action || property == DslProperty::BackdropBlur ||
-              property == DslProperty::InputShape)) &&
-           !((property >= DslProperty::TranslateX && property <= DslProperty::Opacity) &&
-             node.Content().kind != Kind::Visual) &&
+           !(node.decorative && meta.Has(ui::PropFlags::ForbiddenOnDecorative)) &&
+           !(meta.Has(ui::PropFlags::VisualOnlyTransform) && node.Content().kind != Kind::Visual) &&
            (property != DslProperty::Text ||
             scene_detail::ValidEditorText(node.Content().kind, value));
 }

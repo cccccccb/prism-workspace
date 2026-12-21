@@ -42,8 +42,11 @@ bool Scene::ApplyTheme(const contracts::ThemeSnapshot &theme, std::string *diagn
                 ls.ambient_shadow_color != ps.ambient_shadow_color) {
                 affected = affected | Dirty::Paint;
             }
-            for (unsigned id = 0; id <= static_cast<unsigned>(DslProperty::Last); ++id) {
+            for (std::size_t id = 0; id < prism::ui::kPropCount; ++id) {
                 const auto property = static_cast<DslProperty>(id);
+                if (!prism::ui::MetaOf(property).Has(prism::ui::PropFlags::SceneBound)) {
+                    continue;
+                }
                 if (property != DslProperty::Material &&
                     CurrentProperty(*live, property) !=
                         candidate.CurrentProperty(*prepared, property)) {

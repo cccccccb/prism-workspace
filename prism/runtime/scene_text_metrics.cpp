@@ -6,7 +6,7 @@ namespace prism::runtime {
 std::optional<TextLayoutInfo> Scene::TextLayoutInRegion(std::string_view region) const
 {
     const auto *node = Find(RegionId(region));
-    if (!node || node->Content().kind != Kind::Box || !IsVisible(*node) ||
+    if (!node || node->Content().kind != Kind::Card || !IsVisible(*node) ||
         Children(*node).size() != 1 || Children(*node).front()->Content().kind != Kind::Text) {
         return std::nullopt;
     }

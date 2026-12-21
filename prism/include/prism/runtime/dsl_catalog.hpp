@@ -52,7 +52,7 @@ enum class TypeLowering { Native, Content, Slot };
 struct TypeDescriptor {
     TypeKey key;
     std::string name;
-    Kind kind{Kind::Box};
+    Kind kind{Kind::Card};
     std::optional<TypeKey> base;
     std::vector<TypeKey> dependencies;
     std::vector<PropertyKey> properties;

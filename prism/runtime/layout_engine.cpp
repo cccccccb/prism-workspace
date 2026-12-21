@@ -25,9 +25,7 @@ double PadY(const Style &s)
 
 bool Container(Kind kind)
 {
-    return kind == Kind::Row || kind == Kind::Column || kind == Kind::Box || IsFloatingKind(kind) ||
-           IsInteractionOwner(kind) || IsChoiceGroup(kind) || kind == Kind::ScrollView ||
-           kind == Kind::Visual;
+    return ui::MetaOf(kind).layout_role != ui::LayoutRole::Leaf;
 }
 
 ShapedText ShapeLines(std::string_view text, const Style &style, const ShapeText &shaper)
@@ -86,10 +84,11 @@ Size MeasureNode(SceneSnapshot &snapshot, contracts::NodeId id, const ShapeText 
     } else {
         if (visible_count) {
             const auto gaps = node.style.spacing * (visible_count - 1);
-            if ((node.kind == Kind::Row || node.kind == Kind::SegmentGroup)) {
+            const auto role = ui::MetaOf(node.kind).layout_role;
+            if (role == ui::LayoutRole::Row) {
                 natural.width += gaps;
             }
-            if ((node.kind == Kind::Column || node.kind == Kind::RadioGroup)) {
+            if (role == ui::LayoutRole::Column || role == ui::LayoutRole::Grid) {
                 natural.height += gaps;
             }
         }
@@ -140,12 +139,12 @@ bool MeasureStep(SceneSnapshot &snapshot, std::deque<MeasureFrame> &stack, const
     size.width += inset;
     size.height += inset;
     auto &parent = stack.back();
-    const auto kind = snapshot.Get(parent.id).kind;
+    const auto role = ui::MetaOf(snapshot.Get(parent.id).kind).layout_role;
     ++parent.visible_count;
-    if (kind == Kind::Row || kind == Kind::SegmentGroup) {
+    if (role == ui::LayoutRole::Row) {
         parent.natural.width += size.width;
         parent.natural.height = std::max(parent.natural.height, size.height);
-    } else if (kind == Kind::Column || kind == Kind::RadioGroup) {
+    } else if (role == ui::LayoutRole::Column || role == ui::LayoutRole::Grid) {
         parent.natural.height += size.height;
         parent.natural.width = std::max(parent.natural.width, size.width);
     } else {
@@ -216,8 +215,7 @@ void PlaceNode(SceneSnapshot &snapshot, contracts::NodeId id, Rect bounds,
         }
         return;
     }
-    if (node.kind == Kind::Box || IsFloatingKind(node.kind) || IsInteractionOwner(node.kind) ||
-        node.kind == Kind::Visual) {
+    if (ui::MetaOf(node.kind).layout_role == ui::LayoutRole::Box) {
         double centered_width = 0;
         for (auto child_id : children) {
             const auto &child = snapshot.Get(child_id);
@@ -265,7 +263,7 @@ void PlaceNode(SceneSnapshot &snapshot, contracts::NodeId id, Rect bounds,
         }
         return;
     }
-    const bool row = (node.kind == Kind::Row || node.kind == Kind::SegmentGroup);
+    const bool row = ui::MetaOf(node.kind).layout_role == ui::LayoutRole::Row;
     const double main = row ? inner.width : inner.height, cross = row ? inner.height : inner.width;
     double gap = node.style.spacing;
     double fixed = gap * (children.empty() ? 0 : children.size() - 1), total_weight = 0;

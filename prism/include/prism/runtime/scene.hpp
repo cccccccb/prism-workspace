@@ -83,6 +83,8 @@ struct Style {
     double flex{0};
     double inset{0};
     double padding_x{-1}, padding_y{-1};
+    double columns{0};
+    double row_height{0};
     double border_width{0};
     contracts::Color border_color{255, 255, 255, 0};
     std::optional<contracts::Gradient> border_gradient;
@@ -702,6 +704,7 @@ private:
     mutable std::shared_ptr<const PopupSurfacePrepared> popup_surface_prepared_;
     mutable PopupSurfacePreparationStats popup_surface_preparation_stats_;
     struct NodePatchApplier;
+    struct PropertyBinder;
     struct PopupSurfaceAdoption;
     std::unique_ptr<PopupSurfaceAdoption> popup_surface_adoption_;
     std::unique_ptr<AnimationState> animation_state_;

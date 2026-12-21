@@ -46,7 +46,7 @@ private:
     using GeometryPopulator = bool (*)(const SceneSnapshot &, const Scene::Node &,
                                        contracts::LogicalRect, PopupSurfaceRequest &);
 
-    static constexpr std::size_t kKindCount = static_cast<std::size_t>(Kind::Tooltip) + 1;
+    static constexpr std::size_t kKindCount = prism::ui::kControlCount;
     static constexpr std::size_t kSurfaceKindCount = 2;
 
     static constexpr std::array<ControlDescriptor, kKindCount> MakeControlDescriptors() noexcept;

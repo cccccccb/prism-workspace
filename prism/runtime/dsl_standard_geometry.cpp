@@ -1,16 +1,27 @@
 #include "dsl_native_geometry_p.hpp"
 #include "prism/runtime/dsl_catalog.hpp"
+#include "prism/ui/ui_schema.hpp"
 #include <algorithm>
 #include <array>
 #include <stdexcept>
 #include <utility>
+#include <vector>
 
 namespace prism::runtime {
 namespace {
 using Role = GeometryFieldRole;
-constexpr std::array contour_kinds{
-    Kind::Box,   Kind::Row,  Kind::Column,   Kind::Visual,  Kind::InteractionTarget,
-    Kind::Popup, Kind::Menu, Kind::MenuItem, Kind::MenuBack};
+
+std::vector<Kind> ContourKinds()
+{
+    std::vector<Kind> out;
+    for (const auto &meta : ui::kControlMetas) {
+        if (meta.Has(ui::ControlFlags::ScenePrimitive) &&
+            meta.Has(ui::ControlFlags::SupportsContour)) {
+            out.push_back(meta.kind);
+        }
+    }
+    return out;
+}
 
 GeometryFieldDescriptor Text(std::string name, Role role, bool required = false)
 {
@@ -61,7 +72,7 @@ std::array<GeometryDescriptor, 5> Descriptors()
         {{{{"Prism.Controls"}, {201}},
           "Contour",
           GeometryStrategy::Contour,
-          {contour_kinds.begin(), contour_kinds.end()},
+          ContourKinds(),
           {Enum("space", Role::Space, 30, "local"), Text("recipe", Role::Recipe)},
           {{{"Prism.Controls"}, {205}}}},
          {{{"Prism.Controls"}, {202}}, "Move", GeometryStrategy::Move, {}, {x, y}, {}},
@@ -102,7 +113,7 @@ void RegisterEnum(CatalogBuilder &builder, unsigned symbol, std::string name,
 
 bool NativeContourKind(Kind kind)
 {
-    return std::find(contour_kinds.begin(), contour_kinds.end(), kind) != contour_kinds.end();
+    return ui::IsScenePrimitive(kind) && ui::MetaOf(kind).Has(ui::ControlFlags::SupportsContour);
 }
 
 const GeometryDescriptor &NativeGeometryDescriptor(GeometryStrategy strategy)

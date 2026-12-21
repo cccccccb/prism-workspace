@@ -44,7 +44,7 @@ ExtensionFieldDescriptor EnumField(std::string name, ExtensionFieldRole role, un
 std::vector<Kind> AnimatedKinds(bool state)
 {
     std::set<Kind> kinds;
-    for (unsigned i = 0; i <= static_cast<unsigned>(DslProperty::Last); ++i) {
+    for (std::size_t i = 0; i < prism::ui::kPropCount; ++i) {
         if (const auto *property = NativePropertyDescriptor(static_cast<DslProperty>(i))) {
             const auto &supported = state ? property->state_kinds : property->transition_kinds;
             kinds.insert(supported.begin(), supported.end());

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "prism/ui/ui_enums.hpp"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -43,171 +45,12 @@ enum class PackageKind : std::uint8_t {
     Motion = 3,
 };
 
-enum class RegionPhase : std::uint8_t {
-    Critical = 0,
-    Deferred = 1,
-};
-
-enum class ValueType : std::uint8_t {
-    Void = 0,
-    String = 1,
-    Number = 2,
-    Bool = 3,
-    Color = 4,
-    Icon = 5,
-    Asset = 6,
-    ActionRef = 7,
-    Enum = 8,
-    Struct = 9,
-    List = 10,
-};
-
-enum class ControlKind : std::uint8_t {
-    Card = 0,
-    VStack,
-    HStack,
-    Grid,
-    Text,
-    Image,
-    Icon,
-    IconButton,
-    Progress,
-    Toggle,
-    Checkbox,
-    RadioGroup,
-    Radio,
-    SegmentGroup,
-    Segment,
-    Slider,
-    Separator,
-    InteractionTarget,
-    Visual,
-    TextField,
-    TextArea,
-    ScrollView,
-    Popup,
-    Menu,
-    MenuItem,
-    MenuBack,
-    Tooltip,
-    VideoSurface,
-    Slot,
-    Conditional,
-    KeyedList,
-    Count,
-};
-
-enum class PropId : std::uint16_t {
-    Width = 0,
-    Height,
-    X,
-    Y,
-    Flex,
-    Spacing,
-    Padding,
-    PaddingX,
-    PaddingY,
-    Inset,
-    Columns,
-    RowHeight,
-    CornerRadius,
-    Clip,
-    Align,
-    Justify,
-    Anchor,
-    Overflow,
-    Background,
-    Foreground,
-    BorderWidth,
-    BorderColor,
-    ShadowBlur,
-    ShadowX,
-    ShadowY,
-    ShadowSpread,
-    ShadowStyle,
-    ShadowColor,
-    InnerShadowBlur,
-    InnerShadowY,
-    InnerShadowColor,
-    BackdropBlur,
-    Material,
-    InputShape,
-    Font,
-    LineHeight,
-    Text,
-    Placeholder,
-    PlaceholderColor,
-    Icon,
-    Source,
-    ImageFit,
-    Value,
-    Checked,
-    Visible,
-    Enabled,
-    SelectedKey,
-    OptionKey,
-    Minimum,
-    Maximum,
-    Step,
-    SliderPart,
-    ScrollSpeed,
-    ScrollPart,
-    Opacity,
-    TranslateX,
-    TranslateY,
-    ScaleX,
-    ScaleY,
-    OriginX,
-    OriginY,
-    Action,
-    OnEdit,
-    Tooltip,
-    TooltipDelayMs,
-    PopupFor,
-    GestureAction,
-    GestureThreshold,
-    SlotTarget,
-    A11yRole,
-    A11yLabel,
-    A11yValue,
-    A11ySelected,
-    A11yExpose,
-    StreamId,
-    OnChange,
-    OnCommit,
-    OnHover,
-    Count,
-};
-
-enum class StateTrigger : std::uint8_t {
-    Hovered = 0,
-    Pressed,
-    Focused,
-    FocusVisible,
-    Dragging,
-    Selected,
-    Disabled,
-    Count,
-};
-
-enum class A11yRole : std::uint8_t {
-    None = 0,
-    Window,
-    Toolbar,
-    Button,
-    Tab,
-    Textbox,
-    List,
-    ListItem,
-    Toggle,
-    Slider,
-    Status,
-    Dialog,
-    Menu,
-    MenuItem,
-    Heading,
-    Count,
-};
+using RegionPhase = prism::ui::RegionPhase;
+using ValueType = prism::ui::ValueType;
+using ControlKind = prism::ui::ControlKind;
+using PropId = prism::ui::PropId;
+using StateTrigger = prism::ui::StateTrigger;
+using A11yRole = prism::ui::A11yRole;
 
 enum class Purity : std::uint8_t {
     PureStatic = 0,
@@ -216,31 +59,8 @@ enum class Purity : std::uint8_t {
     Dynamic = 3,
 };
 
-enum class ImpactFlags : std::uint8_t {
-    None = 0,
-    PaintOnly = 1U << 0U,
-    LocalLayout = 1U << 1U,
-    FullLayout = 1U << 2U,
-    InputGeometry = 1U << 3U,
-    SemanticOnly = 1U << 4U,
-};
-
-constexpr ImpactFlags operator|(ImpactFlags lhs, ImpactFlags rhs) noexcept
-{
-    return static_cast<ImpactFlags>(static_cast<std::uint8_t>(lhs) |
-                                    static_cast<std::uint8_t>(rhs));
-}
-
-constexpr ImpactFlags operator&(ImpactFlags lhs, ImpactFlags rhs) noexcept
-{
-    return static_cast<ImpactFlags>(static_cast<std::uint8_t>(lhs) &
-                                    static_cast<std::uint8_t>(rhs));
-}
-
-constexpr bool HasImpact(ImpactFlags value, ImpactFlags flag) noexcept
-{
-    return (static_cast<std::uint8_t>(value) & static_cast<std::uint8_t>(flag)) != 0U;
-}
+using ImpactFlags = prism::ui::ImpactFlags;
+using prism::ui::HasImpact;
 
 enum class CacheEligibility : std::uint8_t {
     None = 0,

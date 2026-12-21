@@ -10,6 +10,7 @@
 #include "prism/runtime/property.hpp"
 #include "prism/runtime/state_rule.hpp"
 #include "prism/runtime/transition_spec.hpp"
+#include "prism/ui/ui_control_schema.hpp"
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -17,72 +18,18 @@
 namespace prism::runtime {
 class NodePropertyContract;
 
-enum class Kind {
-    Row,
-    Column,
-    Box,
-    Text,
-    Image,
-    Icon,
-    IconButton,
-    Progress,
-    Toggle,
-    Separator,
-    InteractionTarget,
-    Visual,
-    TextField,
-    TextArea,
-    Checkbox,
-    RadioGroup,
-    SegmentGroup,
-    Radio,
-    Segment,
-    Slider,
-    ScrollView,
-    Popup,
-    Menu,
-    MenuItem,
-    MenuBack,
-    Tooltip
-};
+using Kind = prism::ui::ControlKind;
 
-constexpr bool IsPopupKind(Kind kind)
-{
-    return kind == Kind::Popup || kind == Kind::Menu;
-}
-
-constexpr bool IsFloatingKind(Kind kind)
-{
-    return IsPopupKind(kind) || kind == Kind::Tooltip;
-}
-
-constexpr bool IsMenuRow(Kind kind)
-{
-    return kind == Kind::MenuItem || kind == Kind::MenuBack;
-}
-
-constexpr bool IsChoiceGroup(Kind kind)
-{
-    return kind == Kind::RadioGroup || kind == Kind::SegmentGroup;
-}
-
-constexpr bool IsChoiceOption(Kind kind)
-{
-    return kind == Kind::Radio || kind == Kind::Segment;
-}
-
-constexpr bool IsControlTarget(Kind kind)
-{
-    return kind == Kind::Checkbox || kind == Kind::Slider || IsChoiceOption(kind);
-}
-
-constexpr bool IsInteractionOwner(Kind kind)
-{
-    return kind == Kind::InteractionTarget || IsControlTarget(kind) || IsMenuRow(kind);
-}
+using prism::ui::IsChoiceGroup;
+using prism::ui::IsChoiceOption;
+using prism::ui::IsControlTarget;
+using prism::ui::IsFloatingKind;
+using prism::ui::IsInteractionOwner;
+using prism::ui::IsMenuRow;
+using prism::ui::IsPopupKind;
 
 struct Blueprint {
-    Kind kind{Kind::Box};
+    Kind kind{Kind::Card};
     std::optional<contracts::Contour> contour;
     std::optional<AttachedPanelRecipe> contour_recipe;
     std::string region;

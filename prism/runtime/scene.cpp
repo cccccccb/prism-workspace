@@ -250,7 +250,7 @@ bool Scene::SetPropertyAt(contracts::NodeId id, DslProperty property, PropertyVa
     }
     const Dirty affected = NodeProperty(*node, property)->affects;
     const bool input_shape =
-        Has(affected, Dirty::Layout) || property == DslProperty::Radius ||
+        Has(affected, Dirty::Layout) || property == DslProperty::CornerRadius ||
         property == DslProperty::Clip || property == DslProperty::Overflow ||
         property == DslProperty::InputShape ||
         (property == DslProperty::Background && bool(std::get<contracts::Color>(previous).a) !=
@@ -262,7 +262,7 @@ bool Scene::SetPropertyAt(contracts::NodeId id, DslProperty property, PropertyVa
     if (input_shape) {
         input_dirty_ = true;
     }
-    if (property == DslProperty::Radius || property == DslProperty::Clip ||
+    if (property == DslProperty::CornerRadius || property == DslProperty::Clip ||
         property == DslProperty::Overflow || property == DslProperty::InputShape) {
         hit_geometry_dirty_ = true;
     }

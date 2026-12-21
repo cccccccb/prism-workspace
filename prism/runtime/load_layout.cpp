@@ -149,7 +149,7 @@ PreparedLayout PreparedLayout::FromPrepared(PreparedComponent body, std::vector<
             }
             node = &node->children[index];
         }
-        if (node->kind != Kind::Box) {
+        if (node->kind != Kind::Card) {
             LoadSemanticError(body.Source(), slot.line, "Layout mount requires a box wrapper");
         }
         for (const auto &path : paths) {
