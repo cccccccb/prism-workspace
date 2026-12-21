@@ -31,7 +31,7 @@ struct WlrXdgView {
     int x{}, y{}, width{640}, height{400};
     bool mapped{}, visible{}, fullscreen{}, maximized{};
     WlrXdgView *dialog_parent{};
-    bool dialog_hint{}, modal_hint{}, dialog{}, modal{}, dialog_orphaned{};
+    bool dialog_hint{}, modal_hint{}, dialog{}, modal{}, dialog_orphaned{}, had_dialog_parent{};
     std::optional<NativePresentation> presentation;
     std::uint32_t size_configure{};
     int configured_width{}, configured_height{};

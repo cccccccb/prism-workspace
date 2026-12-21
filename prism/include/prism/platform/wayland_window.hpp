@@ -33,6 +33,11 @@ struct xdg_wm_base;
 struct xdg_surface;
 struct xdg_toplevel;
 struct xdg_wm_dialog_v1;
+struct xdg_dialog_v1;
+struct zxdg_exporter_v2;
+struct zxdg_exported_v2;
+struct zxdg_importer_v2;
+struct zxdg_imported_v2;
 struct prism_surface_effect_manager_v1;
 struct prism_surface_effect_v1;
 struct xkb_context;
@@ -60,6 +65,11 @@ struct WaylandOpenOptions {
     // until Open returns. A readable or broken descriptor cancels startup.
     int cancel_fd{-1};
     std::chrono::steady_clock::time_point deadline{std::chrono::steady_clock::time_point::max()};
+    // Optional cross-client dialog role (used by trusted system dialogs such as
+    // prism-file-picker). foreign_parent_handle accepts "wayland:<token>" or a raw token.
+    bool dialog_mode{false};
+    bool dialog_modal{false};
+    std::string foreign_parent_handle;
 };
 
 // A single xdg-shell toplevel. It owns Wayland objects and temporary SHM
@@ -238,6 +248,11 @@ public:
         return metrics_;
     }
 
+    const std::string &ExportedParentHandle() const noexcept
+    {
+        return exported_handle_;
+    }
+
 private:
     friend class WaylandPopup;
     friend class WaylandDialog;
@@ -262,6 +277,9 @@ private:
     static void ToplevelClose(void *, xdg_toplevel *);
     static void ToplevelConfigureBounds(void *, xdg_toplevel *, std::int32_t, std::int32_t);
     static void ToplevelCapabilities(void *, xdg_toplevel *, wl_array *);
+    static void ExportedToplevelHandle(void *, zxdg_exported_v2 *, const char *);
+    static void ImportedParentDestroyed(void *, zxdg_imported_v2 *);
+    bool SetupForeignAndDialogRole(const WaylandOpenOptions &options);
     static void SeatCapabilities(void *, wl_seat *, std::uint32_t);
     static void SeatName(void *, wl_seat *, const char *);
     static void PointerEnter(void *, wl_pointer *, std::uint32_t, wl_surface *, wl_fixed_t,
@@ -372,6 +390,13 @@ private:
     xkb_state *keyboard_state_{};
     xdg_wm_base *shell_{nullptr};
     xdg_wm_dialog_v1 *dialog_manager_{};
+    xdg_dialog_v1 *self_dialog_{};
+    zxdg_exporter_v2 *foreign_exporter_{};
+    zxdg_exported_v2 *exported_toplevel_{};
+    zxdg_importer_v2 *foreign_importer_{};
+    zxdg_imported_v2 *imported_parent_{};
+    std::string exported_handle_;
+    bool require_foreign_parent_{};
     wl_surface *surface_{nullptr};
     prism_surface_effect_manager_v1 *effect_manager_{};
     prism_surface_effect_v1 *surface_effect_{};

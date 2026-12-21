@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <limits>
 #include <stdexcept>
 
@@ -70,7 +71,8 @@ ModuleSession::ModuleSession(const std::filesystem::path &module, std::string ap
             CancelServiceCall,
             SubscribeService,
             UnsubscribeService,
-            TogglePopup},
+            TogglePopup,
+            ExportParentWindow},
       limits_(limits), work_(std::make_unique<ModuleWorkState>()),
       tasks_(std::make_unique<ModuleTaskState>(std::move(tasks), std::move(cancel_tasks),
                                                std::move(task_capabilities))),
@@ -103,6 +105,35 @@ ModuleSession::~ModuleSession()
 void ModuleSession::SetPopupToggleSink(PopupToggleSink sink)
 {
     popup_toggle_sink_ = std::move(sink);
+}
+
+void ModuleSession::SetParentWindowExportSink(ParentWindowExportSink sink)
+{
+    parent_window_export_sink_ = std::move(sink);
+}
+
+size_t ModuleSession::ExportParentWindow(void *raw, char *out_buf, size_t out_capacity) noexcept
+{
+    if (out_buf && out_capacity > 0) {
+        out_buf[0] = '\0';
+    }
+    auto *self = static_cast<ModuleSession *>(raw);
+    if (!self || !self->OnOwnerThread() || self->closed_ || !self->parent_window_export_sink_ ||
+        !out_buf || out_capacity == 0) {
+        return 0;
+    }
+
+    try {
+        const std::string handle = self->parent_window_export_sink_();
+        if (handle.empty() || handle.size() >= out_capacity) {
+            return 0;
+        }
+        std::memcpy(out_buf, handle.data(), handle.size());
+        out_buf[handle.size()] = '\0';
+        return handle.size();
+    } catch (...) {
+        return 0;
+    }
 }
 
 int32_t ModuleSession::TogglePopup(void *raw, PrismStringViewV1 popup_for) noexcept

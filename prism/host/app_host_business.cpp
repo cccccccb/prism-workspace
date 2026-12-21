@@ -157,6 +157,14 @@ bool AppHost::Impl::TogglePopup(std::string_view popup_for)
     return frontend->TogglePopup(resolved);
 }
 
+std::string AppHost::Impl::ExportParentWindow() const
+{
+    if (!frontend) {
+        return {};
+    }
+    return frontend->ExportParentWindow();
+}
+
 void AppHost::Impl::HandleGesture(const contracts::GestureEvent &event)
 {
     if (business) {
@@ -183,6 +191,7 @@ void AppHost::Impl::PrepareBusiness()
         std::bind_front(&Impl::DismissOwnerFeedback, this),
         std::bind_front(&Impl::OwnerFeedbackCapabilities, this));
     prepared_business->SetPopupToggleSink(std::bind_front(&Impl::TogglePopup, this));
+    prepared_business->SetParentWindowExportSink(std::bind_front(&Impl::ExportParentWindow, this));
 }
 
 bool AppHost::Impl::StartBusiness()

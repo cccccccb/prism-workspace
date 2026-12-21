@@ -178,8 +178,7 @@ void WlrServer::HandleKeyboardKey(WlrKeyboardBinding *binding, void *data)
     }
     auto *focused = XdgOwner(seat_->keyboard_state.focused_surface);
     const bool modal_escape = event->keycode == KEY_ESC && focused && focused->modal &&
-                              focused->mapped && focused->visible && focused->dialog_parent &&
-                              !focused->dialog_orphaned;
+                              focused->mapped && focused->visible && !focused->dialog_orphaned;
     if (!handled && (DialogInputAllowed(focused) || modal_escape)) {
         wlr_seat_keyboard_notify_key(seat_, event->time_msec, event->keycode, event->state);
     } else if (!handled && event->state == WL_KEYBOARD_KEY_STATE_PRESSED &&

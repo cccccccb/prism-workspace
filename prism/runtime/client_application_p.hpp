@@ -375,6 +375,7 @@ struct ClientApplication::Impl {
     bool delivering_gestures{};
     std::function<void(runtime::UiLoadId)> on_ui_submitted;
     std::string gl_renderer;
+    std::string exported_parent_handle;
     int requested_images{0};
     int loaded_images{0};
     int presented{0};

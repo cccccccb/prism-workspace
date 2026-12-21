@@ -27,3 +27,15 @@ add_custom_command(OUTPUT "${PRISM_XDG_SHELL_CODE}"
     COMMAND "${WAYLAND_SCANNER}" private-code "${PRISM_XDG_SHELL_XML}" "${PRISM_XDG_SHELL_CODE}"
     DEPENDS "${PRISM_XDG_SHELL_XML}" VERBATIM)
 target_sources(prism_surface_protocol PRIVATE "${PRISM_XDG_SHELL_CODE}")
+
+set(PRISM_FOREIGN_XML "${WAYLAND_PROTOCOLS_DIR}/unstable/xdg-foreign/xdg-foreign-unstable-v2.xml")
+set(PRISM_FOREIGN_HEADERS
+    "${CMAKE_CURRENT_BINARY_DIR}/xdg-foreign-unstable-v2-client.h"
+    "${CMAKE_CURRENT_BINARY_DIR}/xdg-foreign-unstable-v2-server.h")
+set(PRISM_FOREIGN_CODE "${CMAKE_CURRENT_BINARY_DIR}/xdg-foreign-unstable-v2.c")
+add_custom_command(OUTPUT ${PRISM_FOREIGN_HEADERS} "${PRISM_FOREIGN_CODE}"
+    COMMAND "${WAYLAND_SCANNER}" client-header "${PRISM_FOREIGN_XML}" "${CMAKE_CURRENT_BINARY_DIR}/xdg-foreign-unstable-v2-client.h"
+    COMMAND "${WAYLAND_SCANNER}" server-header "${PRISM_FOREIGN_XML}" "${CMAKE_CURRENT_BINARY_DIR}/xdg-foreign-unstable-v2-server.h"
+    COMMAND "${WAYLAND_SCANNER}" private-code "${PRISM_FOREIGN_XML}" "${PRISM_FOREIGN_CODE}"
+    DEPENDS "${PRISM_FOREIGN_XML}" VERBATIM)
+target_sources(prism_surface_protocol PRIVATE ${PRISM_FOREIGN_HEADERS} "${PRISM_FOREIGN_CODE}")

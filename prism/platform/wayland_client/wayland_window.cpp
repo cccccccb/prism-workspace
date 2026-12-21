@@ -3,6 +3,7 @@
 #include "prism/contracts/rounded_region.hpp"
 #include "wayland_window_p.hpp"
 #include "xdg-dialog-v1-client.h"
+#include "xdg-foreign-unstable-v2-client.h"
 #include "xdg-shell-client-protocol.h"
 
 #include <algorithm>
@@ -640,6 +641,15 @@ void WaylandWindow::Close()
     sent_effects_.clear();
     sent_input_.clear();
     input_sent_ = false;
+    if (exported_toplevel_) {
+        zxdg_exported_v2_destroy(exported_toplevel_);
+    }
+    if (imported_parent_) {
+        zxdg_imported_v2_destroy(imported_parent_);
+    }
+    if (self_dialog_) {
+        xdg_dialog_v1_destroy(self_dialog_);
+    }
     if (toplevel_) {
         xdg_toplevel_destroy(toplevel_);
     }
@@ -657,6 +667,12 @@ void WaylandWindow::Close()
     }
     if (dialog_manager_) {
         xdg_wm_dialog_v1_destroy(dialog_manager_);
+    }
+    if (foreign_exporter_) {
+        zxdg_exporter_v2_destroy(foreign_exporter_);
+    }
+    if (foreign_importer_) {
+        zxdg_importer_v2_destroy(foreign_importer_);
     }
     if (shm_) {
         wl_shm_destroy(shm_);
@@ -680,6 +696,13 @@ void WaylandWindow::Close()
     keyboard_ = nullptr;
     shell_ = nullptr;
     dialog_manager_ = nullptr;
+    self_dialog_ = nullptr;
+    foreign_exporter_ = nullptr;
+    exported_toplevel_ = nullptr;
+    foreign_importer_ = nullptr;
+    imported_parent_ = nullptr;
+    exported_handle_.clear();
+    require_foreign_parent_ = false;
     surface_ = nullptr;
     xdg_surface_ = nullptr;
     toplevel_ = nullptr;

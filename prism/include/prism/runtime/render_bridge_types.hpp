@@ -21,6 +21,7 @@ struct RenderPlatformSnapshot {
     std::uint64_t popup_lifetime{}, popup_configure_generation{};
     std::uint64_t popup_pixel_commits{}, popup_configures{}, popup_closes{};
     contracts::LogicalRect popup_window_bounds{};
+    std::string exported_parent_handle;
 };
 
 // Cumulative backend fields of ClientRenderStats. Scene build counts stay on

@@ -63,6 +63,7 @@ public:
     using FeedbackDismissSink = std::function<bool(std::uint64_t)>;
     using FeedbackCapabilitySink = std::function<std::uint32_t()>;
     using PopupToggleSink = std::function<bool(std::string_view)>;
+    using ParentWindowExportSink = std::function<std::string()>;
     ModuleSession(const std::filesystem::path &module, std::string app_id, std::uint64_t instance,
                   BindingSink bindings, LaunchSink launch = {}, SubscribeSink subscribe = {},
                   ThemeSink themes = {}, ColorSchemeSink schemes = {},
@@ -81,6 +82,7 @@ public:
     void AttachLumenSession(lumen::LumenSession *session,
                             std::function<void(const lumen::BatchDelta &)> on_batch = {});
     void SetPopupToggleSink(PopupToggleSink sink);
+    void SetParentWindowExportSink(ParentWindowExportSink sink);
     void DeliverTypedAction(const lumen::TypedActionEvent &event);
     bool ConnectServiceBus(std::vector<std::string> capabilities, bool privileged = false,
                            const std::filesystem::path &socket_path = {});
@@ -139,6 +141,7 @@ private:
     static uint64_t SubscribeLayout(void *, uint32_t enabled) noexcept;
     static int32_t ControlGesture(void *, const PrismLayoutCommandV1 *) noexcept;
     static int32_t TogglePopup(void *, PrismStringViewV1) noexcept;
+    static size_t ExportParentWindow(void *, char *, size_t) noexcept;
     static uint32_t TaskCapabilities(void *) noexcept;
     static uint64_t RequestTask(void *, const PrismTaskRequestV1 *) noexcept;
     static int32_t CancelTask(void *, uint64_t request_id) noexcept;
@@ -207,6 +210,7 @@ private:
     lumen::LumenSession *lumen_session_{};
     std::function<void(const lumen::BatchDelta &)> lumen_batch_sink_;
     PopupToggleSink popup_toggle_sink_;
+    ParentWindowExportSink parent_window_export_sink_;
 };
 
 std::uint64_t MonotonicNs();

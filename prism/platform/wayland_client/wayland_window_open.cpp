@@ -1,4 +1,6 @@
 #include "prism/platform/wayland_window.hpp"
+#include "xdg-dialog-v1-client.h"
+#include "xdg-foreign-unstable-v2-client.h"
 #include "xdg-shell-client-protocol.h"
 
 #include <algorithm>
@@ -8,6 +10,7 @@
 #include <climits>
 #include <cstdint>
 #include <poll.h>
+#include <string_view>
 
 namespace prism::platform {
 
@@ -45,13 +48,65 @@ int OpenTimeoutMs(const WaylandOpenOptions &options)
     return static_cast<int>(std::min<std::int64_t>(milliseconds, INT_MAX));
 }
 
+std::string StripForeignHandlePrefix(std::string_view raw)
+{
+    constexpr std::string_view kPrefix = "wayland:";
+    if (raw.starts_with(kPrefix)) {
+        raw.remove_prefix(kPrefix.size());
+    }
+    return std::string(raw);
+}
+
 } // namespace
+
+bool WaylandWindow::SetupForeignAndDialogRole(const WaylandOpenOptions &options)
+{
+    if (options.dialog_mode) {
+        if (dialog_manager_) {
+            self_dialog_ = xdg_wm_dialog_v1_get_xdg_dialog(dialog_manager_, toplevel_);
+            if (!self_dialog_) {
+                return false;
+            }
+            if (options.dialog_modal) {
+                xdg_dialog_v1_set_modal(self_dialog_);
+            }
+        }
+        if (!options.foreign_parent_handle.empty()) {
+            const std::string token = StripForeignHandlePrefix(options.foreign_parent_handle);
+            if (token.empty() || !foreign_importer_) {
+                return false;
+            }
+            imported_parent_ = zxdg_importer_v2_import_toplevel(foreign_importer_, token.c_str());
+            if (!imported_parent_) {
+                return false;
+            }
+            static const zxdg_imported_v2_listener imported_listener{.destroyed =
+                                                                         ImportedParentDestroyed};
+            if (zxdg_imported_v2_add_listener(imported_parent_, &imported_listener, this) < 0) {
+                return false;
+            }
+            require_foreign_parent_ = true;
+            zxdg_imported_v2_set_parent_of(imported_parent_, surface_);
+        }
+        return true;
+    }
+
+    if (foreign_exporter_) {
+        exported_toplevel_ = zxdg_exporter_v2_export_toplevel(foreign_exporter_, surface_);
+        if (exported_toplevel_) {
+            static const zxdg_exported_v2_listener exported_listener{.handle =
+                                                                         ExportedToplevelHandle};
+            zxdg_exported_v2_add_listener(exported_toplevel_, &exported_listener, this);
+        }
+    }
+    return true;
+}
 
 bool WaylandWindow::Open(const std::string &socket_name, const std::string &app_id,
                          const std::string &title, int preferred_width, int preferred_height)
 {
-    const WaylandOpenOptions options{-1,
-                                     std::chrono::steady_clock::now() + std::chrono::seconds(10)};
+    WaylandOpenOptions options{};
+    options.deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     return Open(socket_name, app_id, title, preferred_width, preferred_height, options);
 }
 
@@ -192,6 +247,10 @@ bool WaylandWindow::Open(const std::string &socket_name, const std::string &app_
     xdg_toplevel_add_listener(toplevel_, &toplevel_listener, this);
     xdg_toplevel_set_app_id(toplevel_, app_id.c_str());
     xdg_toplevel_set_title(toplevel_, title.c_str());
+    if (!SetupForeignAndDialogRole(options)) {
+        Close();
+        return false;
+    }
     wl_surface_commit(surface_); // Required empty initial commit before any buffer.
     const int flushed = wl_display_flush(display_);
     if ((flushed < 0 && errno != EAGAIN) || OpenStopped(options)) {

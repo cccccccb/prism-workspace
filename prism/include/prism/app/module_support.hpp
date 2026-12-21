@@ -1,7 +1,9 @@
 #pragma once
 #include "prism/contracts/app_module.h"
 #include "prism/contracts/display_list.hpp"
+#include <array>
 #include <cstdint>
+#include <string>
 #include <string_view>
 
 namespace prism::app {
@@ -77,5 +79,21 @@ inline std::uint64_t SelectColorScheme(const PrismHostApiV1 *host, std::string_v
         return 0;
     }
     return host->select_color_scheme(host->context, {scheme.data(), scheme.size()});
+}
+
+inline std::string ExportParentWindow(const PrismHostApiV1 *host)
+{
+    if (!host ||
+        host->struct_size <
+            offsetof(PrismHostApiV1, export_parent_window) + sizeof(host->export_parent_window) ||
+        !host->export_parent_window) {
+        return {};
+    }
+    std::array<char, 256> buffer{};
+    const std::size_t len = host->export_parent_window(host->context, buffer.data(), buffer.size());
+    if (len == 0 || len >= buffer.size()) {
+        return {};
+    }
+    return std::string(buffer.data(), len);
 }
 } // namespace prism::app

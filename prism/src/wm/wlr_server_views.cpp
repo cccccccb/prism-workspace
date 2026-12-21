@@ -471,8 +471,8 @@ void WlrServer::SynchronizeXdgFocus()
     compositor_->SynchronizeFocus();
     const auto win = compositor_->GetTreeEngine().GetFocusedWindow();
     if (focused_xdg_view_ && focused_xdg_view_->dialog && focused_xdg_view_->mapped &&
-        focused_xdg_view_->visible && focused_xdg_view_->dialog_parent &&
-        focused_xdg_view_->dialog_parent->managed == win) {
+        focused_xdg_view_->visible && !focused_xdg_view_->dialog_orphaned &&
+        (!focused_xdg_view_->dialog_parent || focused_xdg_view_->dialog_parent->managed == win)) {
         FocusXdgView(focused_xdg_view_);
         return;
     }
@@ -491,10 +491,39 @@ void WlrServer::SynchronizeXdgFocus()
     InvalidateLayoutSnapshot();
 }
 
+void WlrServer::FocusStandaloneDialog(WlrXdgView *view)
+{
+    if (!view->visible) {
+        return;
+    }
+
+    const bool changed = focused_xdg_view_ != view;
+    if (focused_xdg_view_ && changed && focused_xdg_view_->toplevel) {
+        wlr_xdg_toplevel_set_activated(focused_xdg_view_->toplevel, false);
+    }
+    focused_xdg_view_ = view;
+    InvalidateLayoutSnapshot();
+    wlr_scene_node_raise_to_top(&view->scene_tree->node);
+    if (changed) {
+        InvalidateEffects();
+        wlr_xdg_toplevel_set_activated(view->toplevel, true);
+    }
+    if (auto *keyboard = wlr_seat_get_keyboard(seat_);
+        keyboard && !wlr_seat_keyboard_has_grab(seat_) &&
+        (changed || seat_->keyboard_state.focused_surface != view->toplevel->base->surface)) {
+        wlr_seat_keyboard_notify_enter(seat_, view->toplevel->base->surface, keyboard->keycodes,
+                                       keyboard->num_keycodes, &keyboard->modifiers);
+    }
+}
+
 void WlrServer::FocusXdgView(WlrXdgView *view)
 {
     view = DialogFocusTarget(view);
     if (!view || !view->mapped || view->shell_role || view->dialog_orphaned) {
+        return;
+    }
+    if (view->dialog && !view->dialog_parent) {
+        FocusStandaloneDialog(view);
         return;
     }
     auto *owner = view->dialog ? view->dialog_parent : view;

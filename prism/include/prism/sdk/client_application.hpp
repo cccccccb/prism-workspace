@@ -47,6 +47,10 @@ struct ClientConfig {
     bool partial_rendering{true};
     std::shared_ptr<runtime::TaskScheduler> task_scheduler{};
     runtime::UiInstallLimits install_limits{};
+    // Optional cross-client dialog role for trusted system dialogs (e.g. prism-file-picker).
+    bool dialog_mode{false};
+    bool dialog_modal{false};
+    std::string foreign_parent_handle;
 };
 
 // Cumulative observations for this ClientApplication, including UI replacement.
@@ -200,6 +204,7 @@ public:
     void OnHoverAction(std::function<void(std::string_view)> callback);
     bool TogglePopup(std::string_view popup_for);
     bool ClosePopup();
+    std::string ExportParentWindow() const;
     // Owner-thread continuous gestures; cancellation values survive UI replacement.
     void OnGesture(std::function<void(const contracts::GestureEvent &)> callback);
     bool IsCloseRequested() const;

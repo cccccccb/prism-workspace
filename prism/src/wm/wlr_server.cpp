@@ -134,6 +134,17 @@ bool WlrServer::Initialize(const std::string &socket_name)
         PRISM_LOG_ERROR("WLR-SERVER", "Failed to create XDG dialog manager");
         return false;
     }
+    foreign_registry_ = wlr_xdg_foreign_registry_create(wl_display_);
+    if (!foreign_registry_) {
+        PRISM_LOG_ERROR("WLR-SERVER", "Failed to create XDG foreign registry");
+        return false;
+    }
+    foreign_v2_ = wlr_xdg_foreign_v2_create(wl_display_, foreign_registry_);
+    if (!foreign_v2_) {
+        PRISM_LOG_ERROR("WLR-SERVER", "Failed to create XDG foreign v2 protocol");
+        return false;
+    }
+    PRISM_LOG_INFO("WLR-SERVER", "Wayland xdg-foreign-v2 active for cross-client modal dialogs");
 
     // 8. Seat & Cursor management
     cursor_ = wlr_cursor_create();
@@ -363,6 +374,8 @@ void WlrServer::Stop()
         virtual_keyboard_manager_ = nullptr;
         virtual_pointer_manager_ = nullptr;
         data_control_manager_ = nullptr;
+        foreign_v2_ = nullptr;
+        foreign_registry_ = nullptr;
     }
 
     if (ipc_server_) {
@@ -380,7 +393,8 @@ bool WlrServer::FilterGlobal(const wl_client *client, const wl_global *global, v
         (server->virtual_keyboard_manager_ &&
          global == server->virtual_keyboard_manager_->global) ||
         (server->virtual_pointer_manager_ && global == server->virtual_pointer_manager_->global) ||
-        (server->data_control_manager_ && global == server->data_control_manager_->global);
+        (server->data_control_manager_ && global == server->data_control_manager_->global) ||
+        (server->foreign_v2_ && global == server->foreign_v2_->importer.global);
     if (!privileged) {
         return true;
     }

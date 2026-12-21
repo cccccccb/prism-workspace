@@ -200,6 +200,10 @@ typedef struct PrismHostApiV1 {
     int32_t (*unsubscribe_service)(void *, uint64_t subscription_id);
     /* Optional tail: toggle or close a named Popup (empty closes active popup). */
     int32_t (*toggle_popup)(void *, PrismStringViewV1 popup_for);
+    /* Optional tail: export this window's Wayland xdg-foreign-v2 handle
+     * ("wayland:<token>") as a NUL-terminated UTF-8 string into out_buf.
+     * Returns byte length excluding NUL, or 0 if unavailable or buffer too small. */
+    size_t (*export_parent_window)(void *context, char *out_buf, size_t out_capacity);
 } PrismHostApiV1;
 
 typedef struct PrismAppInitV1 {

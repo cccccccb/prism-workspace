@@ -2,6 +2,7 @@
 #include "prism-surface-effects-client.h"
 #include "wayland_window_p.hpp"
 #include "xdg-dialog-v1-client.h"
+#include "xdg-foreign-unstable-v2-client.h"
 #include "xdg-shell-client-protocol.h"
 
 #include <algorithm>
@@ -84,6 +85,12 @@ void WaylandWindow::RegistryGlobal(void *data, wl_registry *registry, std::uint3
     } else if (std::strcmp(interface, xdg_wm_dialog_v1_interface.name) == 0) {
         self.dialog_manager_ = static_cast<xdg_wm_dialog_v1 *>(
             wl_registry_bind(registry, name, &xdg_wm_dialog_v1_interface, 1));
+    } else if (std::strcmp(interface, zxdg_exporter_v2_interface.name) == 0) {
+        self.foreign_exporter_ = static_cast<zxdg_exporter_v2 *>(
+            wl_registry_bind(registry, name, &zxdg_exporter_v2_interface, 1));
+    } else if (std::strcmp(interface, zxdg_importer_v2_interface.name) == 0) {
+        self.foreign_importer_ = static_cast<zxdg_importer_v2 *>(
+            wl_registry_bind(registry, name, &zxdg_importer_v2_interface, 1));
     } else if (std::strcmp(interface, wl_seat_interface.name) == 0) {
         if (self.seat_) {
             return; // One seat for the first client iteration.
@@ -203,6 +210,24 @@ void WaylandWindow::ToplevelConfigureBounds(void *, xdg_toplevel *, std::int32_t
 
 void WaylandWindow::ToplevelCapabilities(void *, xdg_toplevel *, wl_array *)
 {
+}
+
+void WaylandWindow::ExportedToplevelHandle(void *data, zxdg_exported_v2 *, const char *handle)
+{
+    auto &self = *static_cast<WaylandWindow *>(data);
+    if (handle && *handle != '\0') {
+        self.exported_handle_ = std::string("wayland:") + handle;
+    }
+}
+
+void WaylandWindow::ImportedParentDestroyed(void *data, zxdg_imported_v2 *)
+{
+    auto &self = *static_cast<WaylandWindow *>(data);
+    if (!self.require_foreign_parent_) {
+        return;
+    }
+    self.close_requested_ = !self.defer_close_requests_;
+    self.Emit(contracts::CloseRequestedEvent{contracts::WindowId{1}});
 }
 
 void WaylandWindow::SeatCapabilities(void *data, wl_seat *seat, std::uint32_t caps)

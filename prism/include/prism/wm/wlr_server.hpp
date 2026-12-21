@@ -42,6 +42,9 @@ struct wlr_xdg_shell;
 struct wlr_xdg_surface;
 struct wlr_xdg_toplevel;
 struct wlr_xdg_popup;
+struct wlr_xdg_foreign_registry;
+struct wlr_xdg_foreign_v2;
+struct wlr_box;
 struct wlr_seat;
 struct wlr_data_control_manager_v1;
 struct wlr_cursor;
@@ -347,6 +350,11 @@ private:
     void ArrangeXdgViews();
     void SynchronizeXdgFocus();
     friend class XdgDialogManager;
+    WlrXdgView *FindXdgViewByToplevel(const wlr_xdg_toplevel *toplevel) const;
+    bool ValidateDialogParent(const WlrXdgView *view, const WlrXdgView *parent) const;
+    wlr_box DialogWorkArea(wlr_output *target) const;
+    void ArrangeSingleDialog(WlrXdgView *view);
+    void FocusStandaloneDialog(WlrXdgView *view);
     bool RefreshDialogRelation(WlrXdgView *view);
     void ArrangeXdgDialogs();
     void CloseXdgDialogs(WlrXdgView *parent);
@@ -410,6 +418,8 @@ private:
     struct wlr_virtual_pointer_manager_v1 *virtual_pointer_manager_{nullptr};
     struct wlr_data_control_manager_v1 *data_control_manager_{nullptr};
     struct wlr_xdg_shell *xdg_shell_{nullptr};
+    struct wlr_xdg_foreign_registry *foreign_registry_{nullptr};
+    struct wlr_xdg_foreign_v2 *foreign_v2_{nullptr};
 
     // Hardware GPU wlr_scene graph trees
     struct wlr_scene *scene_{nullptr};

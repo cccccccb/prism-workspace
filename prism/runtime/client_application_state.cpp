@@ -56,6 +56,7 @@ void ClientApplication::Impl::ApplyRenderStatus(const runtime::RenderStatusEvent
     startup_stats.first_render_us = status.startup.first_render_us;
     startup_stats.first_swap_us = status.startup.first_swap_us;
     gl_renderer = status.gl_renderer;
+    exported_parent_handle = platform.exported_parent_handle;
     presented = status.presented;
 }
 

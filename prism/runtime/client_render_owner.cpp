@@ -30,7 +30,8 @@ bool SameSignificantStatus(const runtime::RenderStatusEvent &left,
         a.popup_configure_generation == b.popup_configure_generation &&
         a.popup_pixel_commits == b.popup_pixel_commits &&
         a.popup_configures == b.popup_configures && a.popup_closes == b.popup_closes &&
-        a.popup_window_bounds == b.popup_window_bounds;
+        a.popup_window_bounds == b.popup_window_bounds &&
+        a.exported_parent_handle == b.exported_parent_handle;
 
     const auto &c = left.backend;
     const auto &d = right.backend;
@@ -120,8 +121,9 @@ bool ClientRenderOwner::OpenWindow()
     window_.SetPresentationHandler(
         std::bind_front(&ClientRenderOwner::QueuePresentationEvent, this));
 
-    const platform::WaylandOpenOptions options{terminal_.Fd(), std::chrono::steady_clock::now() +
-                                                                   std::chrono::seconds(10)};
+    const platform::WaylandOpenOptions options{
+        terminal_.Fd(), std::chrono::steady_clock::now() + std::chrono::seconds(10),
+        config_.dialog_mode, config_.dialog_modal, config_.foreign_parent_handle};
     return window_.Open(config_.socket, config_.app_id, config_.title, config_.width,
                         config_.height, options);
 }
@@ -310,6 +312,7 @@ void ClientRenderOwner::PublishStatus(bool enqueue)
         .popup_closes = popup_closes_,
         .popup_window_bounds =
             popup_.Configure() ? popup_.Configure()->bounds : contracts::LogicalRect{},
+        .exported_parent_handle = window_.ExportedParentHandle(),
     };
     status.backend = root_target_.backend_stats;
     status.startup = startup_stats_;

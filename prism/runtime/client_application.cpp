@@ -555,6 +555,20 @@ bool ClientApplication::ClosePopup()
     return changed;
 }
 
+std::string ClientApplication::ExportParentWindow() const
+{
+    if (!impl_ || impl_->closed || impl_->failed) {
+        return {};
+    }
+    if (!impl_->exported_parent_handle.empty()) {
+        return impl_->exported_parent_handle;
+    }
+    if (impl_->render_owner) {
+        return impl_->render_owner->ReadSnapshot().platform.exported_parent_handle;
+    }
+    return {};
+}
+
 void ClientApplication::Close()
 {
     if (!impl_ || impl_->closed) {
