@@ -361,6 +361,7 @@ struct ClientApplication::Impl {
     bool close_accept_queued{};
     std::function<void(std::string_view)> on_action;
     std::function<void(std::string_view)> on_hover_action;
+    std::function<bool(const contracts::KeyEvent &)> on_key;
     runtime::ControlValueDelivery control_delivery;
     std::function<void(std::string_view, std::string_view)> on_text_edit;
     std::function<void(const contracts::GestureEvent &)> on_gesture;

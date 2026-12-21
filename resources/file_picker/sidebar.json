@@ -1,0 +1,116 @@
+{
+  "xdg_places": [
+    {
+      "token": "home",
+      "xdg_key": "HOME",
+      "label": "Home",
+      "icon": "folder"
+    },
+    {
+      "token": "desktop",
+      "xdg_key": "XDG_DESKTOP_DIR",
+      "fallback_subpath": "Desktop",
+      "label": "Desktop",
+      "icon": "monitor"
+    },
+    {
+      "token": "documents",
+      "xdg_key": "XDG_DOCUMENTS_DIR",
+      "fallback_subpath": "Documents",
+      "label": "Documents",
+      "icon": "document"
+    },
+    {
+      "token": "downloads",
+      "xdg_key": "XDG_DOWNLOAD_DIR",
+      "fallback_subpath": "Downloads",
+      "label": "Downloads",
+      "icon": "folder"
+    },
+    {
+      "token": "pictures",
+      "xdg_key": "XDG_PICTURES_DIR",
+      "fallback_subpath": "Pictures",
+      "label": "Pictures",
+      "icon": "layers"
+    },
+    {
+      "token": "music",
+      "xdg_key": "XDG_MUSIC_DIR",
+      "fallback_subpath": "Music",
+      "label": "Music",
+      "icon": "music"
+    },
+    {
+      "token": "videos",
+      "xdg_key": "XDG_VIDEOS_DIR",
+      "fallback_subpath": "Videos",
+      "label": "Videos",
+      "icon": "play"
+    }
+  ],
+  "mount_policy": {
+    "mountinfo_path": "/proc/self/mountinfo",
+    "by_label_dir": "/dev/disk/by-label",
+    "default_icon": "memory",
+    "network_icon": "wifi",
+    "max_devices": 16,
+    "include_root": false,
+    "allowed_fstypes": [
+      "ext2",
+      "ext3",
+      "ext4",
+      "vfat",
+      "fat",
+      "msdos",
+      "exfat",
+      "ntfs",
+      "ntfs3",
+      "fuseblk",
+      "btrfs",
+      "xfs",
+      "f2fs",
+      "udf",
+      "iso9660",
+      "cifs",
+      "smb3",
+      "nfs",
+      "nfs4",
+      "fuse.sshfs",
+      "fuse.rclone",
+      "fuse.gvfsd-fuse",
+      "9p"
+    ],
+    "excluded_mount_prefixes": [
+      "/proc",
+      "/sys",
+      "/dev",
+      "/boot",
+      "/usr",
+      "/var",
+      "/etc",
+      "/lib",
+      "/snap",
+      "/tmp",
+      "/mnt/wsl",
+      "/mnt/wslg",
+      "/run/lock",
+      "/run/shm",
+      "/run/user",
+      "/run/credentials"
+    ],
+    "network_fstypes": [
+      "cifs",
+      "smb3",
+      "nfs",
+      "nfs4",
+      "fuse.sshfs",
+      "fuse.rclone"
+    ]
+  },
+  "bookmarks": {
+    "default_icon": "folder",
+    "import_gtk_bookmarks": true,
+    "max_items": 32
+  }
+}

@@ -1,0 +1,92 @@
+pub preset PickerIconBtn {
+    cornerRadius: 7
+    background: @none
+    borderWidth: 1
+    borderColor: @none
+    align: .center
+    justify: .center
+    on hovered { background: @hoverSubtle, borderColor: @subtleBorder }
+    on pressed { background: @pressedSubtle, scale: 0.96 }
+    motion (background, scale): "control.feedback"
+    focusRing { cornerRadius: 7, borderWidth: 1.5, borderColor: @accent, motion: "control.feedback" }
+}
+
+pub preset CrumbPill {
+    cornerRadius: 6
+    background: @none
+    paddingX: 6
+    align: .center
+    justify: .center
+    on hovered { background: @hoverSubtle }
+    on pressed { background: @pressedSubtle }
+    motion (background): "control.feedback"
+}
+
+pub preset PlaceRow {
+    cornerRadius: 7
+    borderWidth: 1
+    borderColor: @none
+    paddingX: 8
+    justify: .center
+    on hovered { background: @surfaceItemHover }
+    on pressed { background: @surfaceItemActive }
+    motion (background): "control.feedback"
+    focusRing { cornerRadius: 7, borderWidth: 1.5, borderColor: @accent, motion: "control.feedback" }
+}
+
+pub preset EntryRow {
+    cornerRadius: 7
+    borderWidth: 1
+    borderColor: @none
+    justify: .center
+    on hovered { background: @surfaceItemHover }
+    on pressed { background: @surfaceItemActive }
+    motion (background): "control.feedback"
+    focusRing { cornerRadius: 7, borderWidth: 1.5, borderColor: @accent, motion: "control.feedback" }
+}
+
+pub preset FilterTrigger {
+    cornerRadius: 8
+    background: @controlSecondary
+    borderWidth: 1
+    borderColor: @subtleBorder
+    paddingX: 10
+    justify: .center
+    on hovered { background: @surfaceItemHover, borderColor: @controlOutline }
+    on pressed { background: @surfaceItemActive }
+    motion (background): "control.feedback"
+    focusRing { cornerRadius: 8, borderWidth: 1.5, borderColor: @accent, motion: "control.feedback" }
+}
+
+pub preset FilterOptionRow {
+    cornerRadius: 6
+    paddingX: 10
+    justify: .center
+    on hovered { background: @surfaceItemHover }
+    motion (background): "control.feedback"
+}
+
+pub preset SecondaryActionBtn {
+    cornerRadius: 8
+    background: @controlSecondary
+    borderWidth: 1
+    borderColor: @subtleBorder
+    align: .center
+    justify: .center
+    on hovered { background: @surfaceItemHover, borderColor: @controlOutline }
+    on pressed { background: @surfaceItemActive, scale: 0.98 }
+    motion (background, scale): "control.feedback"
+    focusRing { cornerRadius: 8, borderWidth: 1.5, borderColor: @accent, motion: "control.feedback" }
+}
+
+pub preset PrimaryActionBtn {
+    cornerRadius: 8
+    borderWidth: 1
+    borderColor: @none
+    align: .center
+    justify: .center
+    on hovered { opacity: 0.92 }
+    on pressed { scale: 0.98 }
+    motion (opacity, scale): "control.feedback"
+    focusRing { cornerRadius: 8, borderWidth: 1.5, borderColor: @controlFocus, motion: "control.feedback" }
+}

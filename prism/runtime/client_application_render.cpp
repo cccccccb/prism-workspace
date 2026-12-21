@@ -204,6 +204,12 @@ void ClientApplication::Impl::HandleWindowEvent(
         return;
     }
     ObserveOwnerFeedbackEvent(event);
+    if (const auto *key = std::get_if<contracts::KeyEvent>(&event);
+        key && on_key && !closed && !failed) {
+        if (on_key(*key)) {
+            return;
+        }
+    }
     const auto input_ui = installed_ui;
     const bool popup_key =
         std::holds_alternative<contracts::KeyEvent>(event) && scene->HasPopupSurfaceAdoption() &&

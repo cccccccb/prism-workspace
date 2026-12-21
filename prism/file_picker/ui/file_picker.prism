@@ -1,0 +1,514 @@
+use ./presets {
+    PickerIconBtn,
+    CrumbPill,
+    PlaceRow,
+    EntryRow,
+    FilterTrigger,
+    FilterOptionRow,
+    SecondaryActionBtn,
+    PrimaryActionBtn
+}
+
+pub struct PlaceRowItem {
+    place_id: number
+    label: string
+    icon_name: string
+    active: bool
+}
+
+pub struct CrumbRowItem {
+    crumb_id: number
+    label: string
+    is_last: bool
+    pill_width: number
+}
+
+pub struct FileRowItem {
+    entry_id: number
+    name: string
+    size_text: string
+    mtime_text: string
+    icon_name: string
+    is_directory: bool
+    selected: bool
+}
+
+pub struct FilterRowItem {
+    filter_id: number
+    label: string
+    active: bool
+}
+
+app PrismFilePicker {
+    state {
+        title: string = "Open File"
+        is_save_mode: bool = false
+        is_multi_mode: bool = false
+        is_folder_mode: bool = false
+        can_confirm: bool = false
+        primary_action_label: string = "Open"
+        selection_summary: string = "No file selected"
+        active_filter_label: string = "All Files (*)"
+        search_query: string = ""
+        save_filename: string = ""
+        show_new_folder: bool = false
+        new_folder_name: string = ""
+        has_inline_error: bool = false
+        inline_error: string = ""
+        show_overwrite_warning: bool = false
+        overwrite_message: string = ""
+        has_pinned: bool = false
+        has_devices: bool = false
+        has_entries: bool = false
+        empty_message: string = "This folder is empty"
+        filter_popup_height: number = 44
+        places: list<PlaceRowItem> = []
+        pinned: list<PlaceRowItem> = []
+        devices: list<PlaceRowItem> = []
+        breadcrumbs: list<CrumbRowItem> = []
+        entries: list<FileRowItem> = []
+        filters: list<FilterRowItem> = []
+    }
+
+    actions {
+        select_place(place_id: number)
+        pin_current_dir()
+        unpin_place(place_id: number)
+        select_crumb(crumb_id: number)
+        click_entry(entry_id: number)
+        edit_search(text: string)
+        edit_save_name(text: string)
+        toggle_new_folder()
+        cancel_new_folder()
+        edit_new_folder(text: string)
+        create_new_folder()
+        open_filters()
+        select_filter(filter_id: number)
+        confirm()
+        cancel()
+    }
+
+    layout {
+        Card(background: @surfaceRaised, cornerRadius: @panel_radius,
+             borderWidth: 1, borderColor: @subtleBorder, clip: true,
+             a11y.role: .dialog, a11y.label: state.title) {
+            VStack(spacing: 0) {
+                // Header: Title + Search + New Folder + Close, plus Breadcrumb path bar.
+                Card(height: 64, paddingX: 16, paddingY: 8, background: @surfaceRaised) {
+                    VStack(spacing: 4) {
+                        HStack(height: 28, align: .center, justify: .spaceBetween, spacing: 10) {
+                            HStack(flex: 1, align: .center, overflow: .clip) {
+                                Text(state.title, font: 15, foreground: @text, overflow: .clip)
+                            }
+                            HStack(width: 252, align: .center, spacing: 6) {
+                                Card(width: 184, height: 28, paddingX: 8,
+                                     background: @controlField, cornerRadius: 7,
+                                     borderWidth: 1, borderColor: @subtleBorder) {
+                                    HStack(height: 28, align: .center, spacing: 6) {
+                                        Icon(.search, width: 14, height: 14, foreground: @mutedText)
+                                        TextField(state.search_query,
+                                                  onEdit: actions.edit_search(),
+                                                  flex: 1, height: 24, padding: 2, font: 12,
+                                                  foreground: @text,
+                                                  placeholder: "Filter files...",
+                                                  placeholderColor: @mutedText,
+                                                  a11y.label: "Filter files in current folder")
+                                    }
+                                }
+                                InteractionTarget(width: 28, height: 28,
+                                                  action: actions.toggle_new_folder(),
+                                                  a11y.role: .button,
+                                                  a11y.label: "Create New Folder",
+                                                  tooltip: "New Folder (Ctrl+Shift+N)") {
+                                    Visual(preset: PickerIconBtn) {
+                                        Icon(.plus, width: 15, height: 15, foreground: @text)
+                                    }
+                                }
+                                InteractionTarget(width: 28, height: 28,
+                                                  action: actions.cancel(),
+                                                  a11y.role: .button,
+                                                  a11y.label: "Close File Chooser",
+                                                  tooltip: "Cancel (Esc)") {
+                                    Visual(preset: PickerIconBtn) {
+                                        Icon(.close, width: 15, height: 15, foreground: @mutedText)
+                                    }
+                                }
+                            }
+                        }
+
+                        // Clickable Breadcrumb bar.
+                        HStack(height: 20, align: .center, spacing: 2, overflow: .clip) {
+                            for crumb in state.breadcrumbs key crumb.crumb_id {
+                                HStack(width: crumb.is_last ? crumb.pill_width : crumb.pill_width + 12,
+                                       height: 20, align: .center, spacing: 2) {
+                                    InteractionTarget(width: crumb.pill_width, height: 20,
+                                                      action: actions.select_crumb(crumb.crumb_id),
+                                                      a11y.role: .button,
+                                                      a11y.label: crumb.label) {
+                                        Visual(preset: CrumbPill) {
+                                            HStack(height: 20, align: .center, justify: .center) {
+                                                Text(crumb.label, font: 12,
+                                                     foreground: crumb.is_last ? @text : @mutedText)
+                                            }
+                                        }
+                                    }
+                                    if (!crumb.is_last) {
+                                        HStack(width: 10, height: 20, align: .center,
+                                               justify: .center) {
+                                            Text("›", font: 12, foreground: @mutedText)
+                                        }
+                                    }
+                                }
+                            }
+                            Card(flex: 1, height: 20) {}
+                        }
+                    }
+                }
+
+                Separator(height: 1, background: @hairlineDivider)
+
+                // Save As input bar (SaveFile mode only).
+                if (state.is_save_mode) {
+                    Card(height: 46, paddingX: 16, paddingY: 7, background: @surfaceRaised) {
+                        HStack(height: 32, align: .center, spacing: 10) {
+                            Text("Save As:", width: 62, font: 13, foreground: @mutedText)
+                            Card(flex: 1, height: 32, paddingX: 10,
+                                 background: @controlField, cornerRadius: 8,
+                                 borderWidth: 1,
+                                 borderColor: state.show_overwrite_warning ? @warningBorder : @accent) {
+                                HStack(height: 32, align: .center) {
+                                    TextField(state.save_filename,
+                                              onEdit: actions.edit_save_name(),
+                                              onCommit: actions.confirm(),
+                                              flex: 1, height: 28, padding: 2, font: 13,
+                                              foreground: @text,
+                                              placeholder: "Enter file name...",
+                                              placeholderColor: @mutedText,
+                                              a11y.label: "File name to save")
+                                }
+                            }
+                        }
+                    }
+                    Separator(height: 1, background: @hairlineDivider)
+                }
+
+                // Inline Create New Folder strip (no nested second modal).
+                if (state.show_new_folder) {
+                    Card(height: 44, paddingX: 16, paddingY: 6, background: @surfaceWell) {
+                        HStack(height: 32, align: .center, spacing: 8) {
+                            Icon(.folder, width: 16, height: 16, foreground: @accent)
+                            Card(flex: 1, height: 30, paddingX: 8,
+                                 background: @controlField, cornerRadius: 7,
+                                 borderWidth: 1, borderColor: @accent) {
+                                HStack(height: 30, align: .center) {
+                                    TextField(state.new_folder_name,
+                                              onEdit: actions.edit_new_folder(),
+                                              onCommit: actions.create_new_folder(),
+                                              flex: 1, height: 26, padding: 2, font: 12,
+                                              foreground: @text,
+                                              placeholder: "New folder name...",
+                                              placeholderColor: @mutedText,
+                                              a11y.label: "New folder name")
+                                }
+                            }
+                            InteractionTarget(width: 68, height: 30,
+                                              action: actions.create_new_folder(),
+                                              a11y.role: .button,
+                                              a11y.label: "Create folder") {
+                                Visual(preset: PrimaryActionBtn, background: @controlPrimary) {
+                                    HStack(height: 30, align: .center, justify: .center) {
+                                        Text("Create", font: 12, foreground: @controlPrimaryText)
+                                    }
+                                }
+                            }
+                            InteractionTarget(width: 64, height: 30,
+                                              action: actions.cancel_new_folder(),
+                                              a11y.role: .button,
+                                              a11y.label: "Cancel new folder") {
+                                Visual(preset: SecondaryActionBtn) {
+                                    HStack(height: 30, align: .center, justify: .center) {
+                                        Text("Cancel", font: 12, foreground: @text)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Separator(height: 1, background: @hairlineDivider)
+                }
+
+                // Main Split Body: Left XDG Places Sidebar + Right File List.
+                HStack(flex: 1, spacing: 0) {
+                    Card(width: 168, background: @surfaceWell, padding: 10, clip: true) {
+                        ScrollView(flex: 1) {
+                            VStack(spacing: 3) {
+                                Card(height: 20, paddingX: 6) {
+                                    HStack(height: 20, align: .center) {
+                                        Text("PLACES", font: 10, foreground: @mutedText)
+                                    }
+                                }
+                                for place in state.places key place.place_id {
+                                    InteractionTarget(height: 32,
+                                                      action: actions.select_place(place.place_id),
+                                                      a11y.role: .listitem,
+                                                      a11y.label: place.label,
+                                                      a11y.selected: place.active) {
+                                        Visual(preset: PlaceRow,
+                                               background: place.active ? @surfaceItemActive : @none,
+                                               borderColor: place.active ? @accent : @none) {
+                                            HStack(height: 32, align: .center, spacing: 8,
+                                                   overflow: .clip) {
+                                                Icon(place.icon_name, width: 15, height: 15,
+                                                     foreground: place.active ? @accent : @mutedText)
+                                                Text(place.label, flex: 1, font: 13,
+                                                     foreground: @text, overflow: .clip)
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if (state.has_pinned) {
+                                    Card(height: 10, paddingY: 4) {
+                                        Separator(height: 1, background: @hairlineDivider)
+                                    }
+                                    Card(height: 20, paddingX: 6) {
+                                        HStack(height: 20, align: .center) {
+                                            Text("PINNED", font: 10, foreground: @mutedText)
+                                        }
+                                    }
+                                    for pin in state.pinned key pin.place_id {
+                                        InteractionTarget(height: 32,
+                                                          action: actions.select_place(pin.place_id),
+                                                          a11y.role: .listitem,
+                                                          a11y.label: pin.label,
+                                                          a11y.selected: pin.active) {
+                                            Visual(preset: PlaceRow,
+                                                   background: pin.active ? @surfaceItemActive : @none,
+                                                   borderColor: pin.active ? @accent : @none) {
+                                                HStack(height: 32, align: .center, spacing: 8,
+                                                       overflow: .clip) {
+                                                    Icon(pin.icon_name, width: 15, height: 15,
+                                                         foreground: pin.active ? @accent : @mutedText)
+                                                    Text(pin.label, flex: 1, font: 13,
+                                                         foreground: @text, overflow: .clip)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if (state.has_devices) {
+                                    Card(height: 10, paddingY: 4) {
+                                        Separator(height: 1, background: @hairlineDivider)
+                                    }
+                                    Card(height: 20, paddingX: 6) {
+                                        HStack(height: 20, align: .center) {
+                                            Text("DEVICES", font: 10, foreground: @mutedText)
+                                        }
+                                    }
+                                    for dev in state.devices key dev.place_id {
+                                        InteractionTarget(height: 32,
+                                                          action: actions.select_place(dev.place_id),
+                                                          a11y.role: .listitem,
+                                                          a11y.label: dev.label,
+                                                          a11y.selected: dev.active) {
+                                            Visual(preset: PlaceRow,
+                                                   background: dev.active ? @surfaceItemActive : @none,
+                                                   borderColor: dev.active ? @accent : @none) {
+                                                HStack(height: 32, align: .center, spacing: 8,
+                                                       overflow: .clip) {
+                                                    Icon(dev.icon_name, width: 15, height: 15,
+                                                         foreground: dev.active ? @accent : @mutedText)
+                                                    Text(dev.label, flex: 1, font: 13,
+                                                         foreground: @text, overflow: .clip)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Card(width: 1, background: @hairlineDivider) {}
+
+                    VStack(flex: 1, spacing: 0) {
+                        // Column Header.
+                        Card(height: 30, paddingX: 16, background: @surfaceRaised) {
+                            HStack(height: 30, align: .center, spacing: 8) {
+                                Text("Name", flex: 1, font: 11, foreground: @mutedText)
+                                Text("Size", width: 72, font: 11, foreground: @mutedText)
+                                Text("Modified", width: 104, font: 11, foreground: @mutedText)
+                            }
+                        }
+                        Separator(height: 1, background: @hairlineDivider)
+
+                        // Scrollable Entries.
+                        ScrollView(flex: 1) {
+                            VStack(paddingX: 8, paddingY: 6, spacing: 2) {
+                                if (!state.has_entries) {
+                                    VStack(height: 180, align: .center, justify: .center,
+                                           spacing: 8) {
+                                        Icon(.folder, width: 28, height: 28,
+                                             foreground: @mutedText)
+                                        Text(state.empty_message, font: 13, foreground: @mutedText)
+                                    }
+                                }
+
+                                for entry in state.entries key entry.entry_id {
+                                    InteractionTarget(height: 36,
+                                                      action: actions.click_entry(entry.entry_id),
+                                                      a11y.role: .listitem,
+                                                      a11y.label: entry.name,
+                                                      a11y.selected: entry.selected) {
+                                        Visual(preset: EntryRow,
+                                               background: entry.selected ? @surfaceItemActive : @none,
+                                               borderColor: entry.selected ? @accent : @none) {
+                                            HStack(height: 36, paddingX: 8, align: .center,
+                                                   spacing: 8, overflow: .clip) {
+                                                if (state.is_multi_mode && !entry.is_directory) {
+                                                    Card(width: 16, height: 16, cornerRadius: 4,
+                                                         background: entry.selected ? @accent : @controlField,
+                                                         borderWidth: 1,
+                                                         borderColor: entry.selected ? @accent : @controlOutline) {
+                                                        if (entry.selected) {
+                                                            HStack(height: 16, align: .center,
+                                                                   justify: .center) {
+                                                                Icon(.check, width: 11, height: 11,
+                                                                     foreground: @controlPrimaryText)
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                Icon(entry.icon_name, width: 16, height: 16,
+                                                     foreground: entry.is_directory ? @accent : (entry.selected ? @text : @mutedText))
+                                                Text(entry.name, flex: 1, font: 13,
+                                                     foreground: @text, overflow: .clip)
+                                                Text(entry.size_text, width: 72, font: 12,
+                                                     foreground: @mutedText, overflow: .clip)
+                                                Text(entry.mtime_text, width: 104, font: 12,
+                                                     foreground: @mutedText, overflow: .clip)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Inline Validation Error Banner (e.g. invalid new folder name).
+                if (state.has_inline_error) {
+                    Card(height: 36, paddingX: 16, paddingY: 3, background: @surfaceRaised) {
+                        Card(height: 30, paddingX: 10, background: @surfaceWell, cornerRadius: 7,
+                             borderWidth: 1, borderColor: @feedbackError) {
+                            HStack(height: 30, align: .center, spacing: 8, overflow: .clip) {
+                                Icon(.error, width: 14, height: 14, foreground: @feedbackError)
+                                Text(state.inline_error, flex: 1, font: 12,
+                                     foreground: @feedbackError, overflow: .clip)
+                            }
+                        }
+                    }
+                }
+
+                // Inline Overwrite Confirmation Banner (SaveFile mode when target exists).
+                if (state.show_overwrite_warning) {
+                    Card(height: 44, paddingX: 16, paddingY: 4, background: @surfaceRaised) {
+                        Card(height: 36, paddingX: 12, background: @warningSurface, cornerRadius: 8,
+                             borderWidth: 1, borderColor: @warningBorder) {
+                            HStack(height: 36, align: .center, spacing: 8, overflow: .clip) {
+                                Icon(.error, width: 16, height: 16, foreground: @feedbackWarning)
+                                Text(state.overwrite_message, flex: 1, font: 12,
+                                     foreground: @text, overflow: .clip)
+                            }
+                        }
+                    }
+                }
+
+                Separator(height: 1, background: @hairlineDivider)
+
+                // Footer: Filter Dropdown + Selection Summary + Cancel + Primary CTA.
+                Card(height: 54, paddingX: 16, background: @surfaceRaised) {
+                    HStack(height: 54, align: .center, justify: .spaceBetween, spacing: 10) {
+                        HStack(flex: 1, align: .center, spacing: 10, overflow: .clip) {
+                            if (!state.is_folder_mode) {
+                                InteractionTarget(width: 210, height: 32,
+                                                  action: actions.open_filters(),
+                                                  a11y.role: .button,
+                                                  a11y.label: "File type filter") {
+                                    Visual(preset: FilterTrigger) {
+                                        HStack(height: 32, align: .center, justify: .spaceBetween,
+                                               spacing: 6, overflow: .clip) {
+                                            Text(state.active_filter_label, flex: 1, font: 12,
+                                                 foreground: @text, overflow: .clip)
+                                            Text("▾", font: 11, foreground: @mutedText)
+                                        }
+                                    }
+                                }
+                            }
+                            if (!state.is_save_mode) {
+                                Text(state.selection_summary, flex: 1, font: 12,
+                                     foreground: @mutedText, overflow: .clip)
+                            }
+                        }
+
+                        HStack(width: 204, align: .center, spacing: 8) {
+                            InteractionTarget(width: 82, height: 34,
+                                              action: actions.cancel(),
+                                              a11y.role: .button,
+                                              a11y.label: "Cancel") {
+                                Visual(preset: SecondaryActionBtn) {
+                                    HStack(height: 34, align: .center, justify: .center) {
+                                        Text("Cancel", font: 13, foreground: @text)
+                                    }
+                                }
+                            }
+                            InteractionTarget(width: 114, height: 34,
+                                              enabled: state.can_confirm,
+                                              action: actions.confirm(),
+                                              a11y.role: .button,
+                                              a11y.label: state.primary_action_label) {
+                                Visual(preset: PrimaryActionBtn,
+                                       background: !state.can_confirm ? @controlDisabled : (state.show_overwrite_warning ? @controlWarning : @controlPrimary)) {
+                                    HStack(height: 34, align: .center, justify: .center) {
+                                        Text(state.primary_action_label, font: 13,
+                                             foreground: !state.can_confirm ? @controlDisabledText : (state.show_overwrite_warning ? @controlWarningText : @controlPrimaryText))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Filter Dropdown Popover Menu (only when filter trigger anchor is mounted).
+            if (!state.is_folder_mode) {
+                Popup(for: "open_filters", width: 256, height: state.filter_popup_height,
+                      material: "panel", background: @surfaceRaised, backdropBlur: 0,
+                      borderColor: @border, padding: 6,
+                      a11y.role: .menu, a11y.label: "File Type Filters") {
+                    VStack(spacing: 2) {
+                        for flt in state.filters key flt.filter_id {
+                            InteractionTarget(height: 30,
+                                              action: actions.select_filter(flt.filter_id),
+                                              a11y.role: .menuitem,
+                                              a11y.label: flt.label,
+                                              a11y.selected: flt.active) {
+                                Visual(preset: FilterOptionRow,
+                                       background: flt.active ? @surfaceItemActive : @none) {
+                                    HStack(height: 30, align: .center, justify: .spaceBetween,
+                                           spacing: 6, overflow: .clip) {
+                                        Text(flt.label, flex: 1, font: 12, foreground: @text,
+                                             overflow: .clip)
+                                        if (flt.active) {
+                                            Icon(.check, width: 13, height: 13, foreground: @accent)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

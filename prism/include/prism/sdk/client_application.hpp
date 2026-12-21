@@ -23,6 +23,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace prism::runtime {
 class TaskScheduler;
@@ -202,6 +203,8 @@ public:
     void OnTextEdit(std::function<void(std::string_view, std::string_view)> callback);
     void OnAction(std::function<void(std::string_view)> callback);
     void OnHoverAction(std::function<void(std::string_view)> callback);
+    void OnKey(std::function<bool(const contracts::KeyEvent &)> callback);
+    void CollectWakeFds(std::vector<pollfd> &out) const;
     bool TogglePopup(std::string_view popup_for);
     bool ClosePopup();
     std::string ExportParentWindow() const;

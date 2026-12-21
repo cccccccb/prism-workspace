@@ -64,6 +64,7 @@ if(PRISM_BUILD_COMPOSITOR)
 endif()
 add_subdirectory(prism/runtime)
 add_subdirectory(prism/lumen)
+include(cmake/PrismAppPackage.cmake)
 add_subdirectory(prism/svc)
 add_subdirectory(prism/capture)
 add_subdirectory(prism/input)
@@ -72,8 +73,8 @@ if(PRISM_BUILD_COMPOSITOR)
     add_subdirectory(prism)
     add_subdirectory(prism/host)
     add_subdirectory(prism/launcher_runtime)
+    add_subdirectory(prism/file_picker)
 endif()
-include(cmake/PrismAppPackage.cmake)
 
 # 2. Demos Subdirectory (pure Lumen + business modules)
 add_subdirectory(demos)
@@ -112,6 +113,7 @@ if(PRISM_BUILD_COMPOSITOR)
         prism-launcher
         prism-captured
         prism-inputd
+        prism-file-picker
         prism-session-runtime
         prism-invoker
         prism-msg

@@ -525,6 +525,26 @@ void ClientApplication::OnHoverAction(std::function<void(std::string_view)> call
     impl_->on_hover_action = std::move(callback);
 }
 
+void ClientApplication::OnKey(std::function<bool(const contracts::KeyEvent &)> callback)
+{
+    impl_->on_key = std::move(callback);
+}
+
+void ClientApplication::CollectWakeFds(std::vector<pollfd> &out) const
+{
+    if (!impl_ || impl_->closed || impl_->failed || !impl_->bridge) {
+        return;
+    }
+    const int events_fd = impl_->bridge->render_events.Fd();
+    if (events_fd >= 0) {
+        out.push_back({events_fd, POLLIN, 0});
+    }
+    const int term_fd = impl_->bridge->terminal.Fd();
+    if (term_fd >= 0) {
+        out.push_back({term_fd, POLLIN, 0});
+    }
+}
+
 bool ClientApplication::TogglePopup(std::string_view popup_for)
 {
     if (!impl_->scene || impl_->closed || impl_->failed) {
