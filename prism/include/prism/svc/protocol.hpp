@@ -76,6 +76,7 @@ enum class ServiceId : std::uint32_t {
     Semantic = 12,
     Mcp = 13,
     Memory = 14,
+    FileChooser = 15,
 };
 
 struct FrameHeader {

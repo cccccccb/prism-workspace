@@ -2,6 +2,7 @@
 
 #include "broker_service.hpp"
 #include "peer_authority.hpp"
+#include "session_grants.hpp"
 
 #include "prism/svc/service_module.hpp"
 #include "prism/svc/transport.hpp"
@@ -23,6 +24,7 @@ struct DaemonConfig {
     bool strict_authority_mode{false};
     std::vector<std::filesystem::path> trusted_authority_binaries;
     std::vector<std::filesystem::path> trusted_dev_binaries;
+    std::vector<std::filesystem::path> trusted_picker_binaries;
 };
 
 class PrismDaemon final : public ServiceResponder {
@@ -35,6 +37,7 @@ public:
 
     void RegisterModule(std::unique_ptr<IServiceModule> module);
     void RegisterDefaultPhaseAModules();
+    void RegisterFileChooserModule();
 
     bool Start();
     void Run();
@@ -124,6 +127,7 @@ private:
     WorkerPool workers_;
     BrokerPolicyEngine policy_;
     WorkerIdentityRegistry worker_registry_;
+    std::shared_ptr<SessionGrantStore> session_grants_;
     std::unordered_map<std::uint32_t, std::unique_ptr<IServiceModule>> modules_;
 
     ScopedFd epoll_fd_;

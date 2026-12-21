@@ -238,6 +238,10 @@ enum class FsMethod : std::uint32_t {
     ListDir = 4,
     OpenFd = 5,
     GrantSessionPath = 6,
+    ReadGrantedText = 7,
+    WriteGrantedAtomic = 8,
+    OpenGrantedFd = 9,
+    ListGrantedDir = 10,
 };
 
 struct FsPathRequestDto {
@@ -295,6 +299,19 @@ struct FsGrantPathReplyDto {
     bool granted{false};
 };
 
+struct FsGrantRequestDto {
+    std::string grant_id;
+    std::string sub_path;
+    bool writable{false};
+};
+
+struct FsWriteGrantedAtomicRequestDto {
+    std::string grant_id;
+    std::string sub_path;
+    std::string content;
+    bool create_parents{false};
+};
+
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(FsPathRequestDto, path, writable)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(FsReadTextReplyDto, content, size_bytes, mtime_ms)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(FsWriteAtomicRequestDto, path, content,
@@ -308,6 +325,9 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(FsOpenFdReplyDto, size_bytes, wr
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(FsGrantPathRequestDto, app_id, absolute_path,
                                                 allow_write)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(FsGrantPathReplyDto, granted)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(FsGrantRequestDto, grant_id, sub_path, writable)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(FsWriteGrantedAtomicRequestDto, grant_id, sub_path,
+                                                content, create_parents)
 
 // ---------------------------------------------------------------------------
 // 4. prism.system (hardware info, clock, Pi 4B thermal & power telemetry)
@@ -514,5 +534,115 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(MediaOpenRequestDto, source_uri,
                                                 hardware_decode)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(MediaPlaybackStateDto, stream_id, playing,
                                                 position_sec, duration_sec, playback_rate, surface)
+
+// ---------------------------------------------------------------------------
+// 15. prism.file_chooser (system-level sandboxed file chooser broker)
+// ---------------------------------------------------------------------------
+
+enum class FileChooserMethod : std::uint32_t {
+    Open = 1,
+    Cancel = 2,
+    RegisterProvider = 3,
+    Complete = 4,
+};
+
+enum class FileChooserTopic : std::uint32_t {
+    Requests = 1,
+};
+
+enum class FileChooserMode : std::uint8_t {
+    OpenFile = 0,
+    OpenFiles = 1,
+    SaveFile = 2,
+    SelectFolder = 3,
+};
+
+struct FileFilterDto {
+    std::string label;
+    std::vector<std::string> globs;
+    std::vector<std::string> mime_types;
+};
+
+struct FileChooserOpenRequestDto {
+    std::uint8_t mode{static_cast<std::uint8_t>(FileChooserMode::OpenFile)};
+    std::string title;
+    std::string accept_label;
+    std::string parent_window;
+    std::string suggested_name;
+    std::string initial_dir_token;
+    std::vector<FileFilterDto> filters;
+    std::uint32_t max_items{32};
+    bool request_write{false};
+};
+
+struct GrantedFileItemDto {
+    std::string grant_id;
+    std::string display_name;
+    std::string mime_type;
+    std::uint64_t size_bytes{0};
+    std::uint64_t mtime_ms{0};
+    bool is_directory{false};
+    bool writable{false};
+};
+
+struct FileChooserOpenReplyDto {
+    bool accepted{false};
+    std::vector<GrantedFileItemDto> items;
+};
+
+struct FileChooserCancelRequestDto {
+    std::uint64_t request_id{0};
+};
+
+struct FileChooserCancelReplyDto {
+    bool cancelled{false};
+};
+
+struct FileChooserRegisterProviderRequestDto {
+    std::string provider_name;
+    std::string version;
+};
+
+struct FileChooserRegisterProviderReplyDto {
+    bool registered{false};
+};
+
+struct FileChooserDispatchEventDto {
+    std::string kind; // "open" | "cancel"
+    std::uint64_t dispatch_id{0};
+    std::string caller_app_id;
+    std::string resolved_initial_dir;
+    FileChooserOpenRequestDto request;
+};
+
+struct FileChooserCompleteRequestDto {
+    std::uint64_t dispatch_id{0};
+    bool accepted{false};
+    std::vector<std::string> selected_paths;
+};
+
+struct FileChooserCompleteReplyDto {
+    bool recorded{false};
+};
+
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(FileFilterDto, label, globs, mime_types)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(FileChooserOpenRequestDto, mode, title,
+                                                accept_label, parent_window, suggested_name,
+                                                initial_dir_token, filters, max_items,
+                                                request_write)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(GrantedFileItemDto, grant_id, display_name,
+                                                mime_type, size_bytes, mtime_ms, is_directory,
+                                                writable)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(FileChooserOpenReplyDto, accepted, items)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(FileChooserCancelRequestDto, request_id)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(FileChooserCancelReplyDto, cancelled)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(FileChooserRegisterProviderRequestDto,
+                                                provider_name, version)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(FileChooserRegisterProviderReplyDto, registered)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(FileChooserDispatchEventDto, kind, dispatch_id,
+                                                caller_app_id, resolved_initial_dir, request)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(FileChooserCompleteRequestDto, dispatch_id,
+                                                accepted, selected_paths)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(FileChooserCompleteReplyDto, recorded)
 
 } // namespace prism::svc

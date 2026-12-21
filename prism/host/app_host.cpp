@@ -210,10 +210,15 @@ bool AppHost::Bind(const launch::AppPackage &package, bool deferred_presentation
         }
 
         const auto &manifest = package.manifest;
-        ClientConfig config{self.config.socket,      manifest.app_id,
-                            manifest.name,           self.config.font_path,
-                            manifest.width,          manifest.height,
-                            package.assets.string(), self.config.gpu_resource_cache_bytes};
+        ClientConfig config{};
+        config.socket = self.config.socket;
+        config.app_id = manifest.app_id;
+        config.title = manifest.name;
+        config.font_path = self.config.font_path;
+        config.width = manifest.width;
+        config.height = manifest.height;
+        config.assets_root = package.assets.string();
+        config.gpu_resource_cache_bytes = self.config.gpu_resource_cache_bytes;
         config.task_scheduler = self.scheduler;
         config.install_limits = self.config.install_limits;
         if (!self.frontend->ConfigureWindow(std::move(config))) {

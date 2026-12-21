@@ -1,4 +1,5 @@
 #include "prism/svc/service_module.hpp"
+#include "session_grants.hpp"
 
 #include <array>
 #include <chrono>
@@ -37,64 +38,6 @@ static bool PathWithinRoot(const std::filesystem::path &candidate,
         if (t_it == canon_target.end() || *r_it != *t_it) {
             return false;
         }
-    }
-
-    return true;
-}
-
-static std::uint64_t FileTimeMs(const std::filesystem::path &path)
-{
-    struct stat st{};
-    if (::stat(path.c_str(), &st) != 0) {
-        return 0;
-    }
-
-    return static_cast<std::uint64_t>(st.st_mtim.tv_sec) * 1000ULL +
-           static_cast<std::uint64_t>(st.st_mtim.tv_nsec) / 1000000ULL;
-}
-
-static bool WriteFileAtomically(const std::filesystem::path &target, std::string_view content,
-                                bool create_parents)
-{
-    std::error_code ec;
-    if (create_parents && target.has_parent_path()) {
-        std::filesystem::create_directories(target.parent_path(), ec);
-        if (ec) {
-            return false;
-        }
-    }
-
-    const auto now_ns = std::chrono::steady_clock::now().time_since_epoch().count();
-    const std::filesystem::path temp_path =
-        target.string() + ".prismtmp." + std::to_string(::getpid()) + "." + std::to_string(now_ns);
-
-    ScopedFd fd(::open(temp_path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600));
-    if (!fd) {
-        return false;
-    }
-
-    std::size_t written = 0;
-    while (written < content.size()) {
-        const ssize_t n = ::write(fd.Get(), content.data() + written, content.size() - written);
-        if (n < 0) {
-            if (errno == EINTR) {
-                continue;
-            }
-            ::unlink(temp_path.c_str());
-            return false;
-        }
-        written += static_cast<std::size_t>(n);
-    }
-
-    if (::fsync(fd.Get()) != 0) {
-        ::unlink(temp_path.c_str());
-        return false;
-    }
-
-    fd.Reset();
-    if (::rename(temp_path.c_str(), target.c_str()) != 0) {
-        ::unlink(temp_path.c_str());
-        return false;
     }
 
     return true;
@@ -187,7 +130,9 @@ struct FsReadState {
     ServiceResponder *responder{nullptr};
     ClientId client_id{0};
     std::uint64_t req_id{0};
+    std::uint32_t method_id{static_cast<std::uint32_t>(FsMethod::ReadText)};
     std::filesystem::path path;
+    bool no_follow{false};
     FsReadTextReplyDto reply;
     Status status{Status::Ok};
 };
@@ -197,6 +142,19 @@ struct FsReadRunner {
 
     void operator()() const
     {
+        if (state->no_follow) {
+            std::string data;
+            std::uint64_t mtime_ms = 0;
+            if (!ReadFileNoFollowBounded(state->path, PRISM_SVC_MAX_PAYLOAD_BYTES - 4096U, data,
+                                         mtime_ms, state->status)) {
+                return;
+            }
+            state->reply.size_bytes = data.size();
+            state->reply.mtime_ms = mtime_ms;
+            state->reply.content = std::move(data);
+            return;
+        }
+
         std::ifstream in(state->path, std::ios::binary);
         if (!in.is_open()) {
             state->status = Status::NotFound;
@@ -210,7 +168,7 @@ struct FsReadRunner {
         }
 
         state->reply.size_bytes = data.size();
-        state->reply.mtime_ms = FileTimeMs(state->path);
+        state->reply.mtime_ms = QueryFileMtimeMs(state->path);
         state->reply.content = std::move(data);
     }
 };
@@ -223,14 +181,12 @@ struct FsReadCompletion {
         if (state->status != Status::Ok) {
             const ErrorDetailDto err{"Failed to read file"};
             state->responder->Reply(state->client_id, state->req_id, ServiceId::Fs,
-                                    static_cast<std::uint32_t>(FsMethod::ReadText), state->status,
-                                    EncodeDto(err));
+                                    state->method_id, state->status, EncodeDto(err));
             return;
         }
 
-        state->responder->Reply(state->client_id, state->req_id, ServiceId::Fs,
-                                static_cast<std::uint32_t>(FsMethod::ReadText), Status::Ok,
-                                EncodeDto(state->reply));
+        state->responder->Reply(state->client_id, state->req_id, ServiceId::Fs, state->method_id,
+                                Status::Ok, EncodeDto(state->reply));
     }
 };
 
@@ -238,9 +194,11 @@ struct FsWriteState {
     ServiceResponder *responder{nullptr};
     ClientId client_id{0};
     std::uint64_t req_id{0};
+    std::uint32_t method_id{static_cast<std::uint32_t>(FsMethod::WriteAtomic)};
     std::filesystem::path path;
     std::string content;
     bool create_parents{true};
+    bool reject_symlink_target{false};
     FsWriteAtomicReplyDto reply;
     bool ok{false};
 };
@@ -250,12 +208,13 @@ struct FsWriteRunner {
 
     void operator()() const
     {
-        if (!WriteFileAtomically(state->path, state->content, state->create_parents)) {
+        if (!WriteFileAtomicallySafe(state->path, state->content, state->create_parents,
+                                     state->reject_symlink_target)) {
             return;
         }
 
         state->reply.bytes_written = state->content.size();
-        state->reply.mtime_ms = FileTimeMs(state->path);
+        state->reply.mtime_ms = QueryFileMtimeMs(state->path);
         state->ok = true;
     }
 };
@@ -268,14 +227,12 @@ struct FsWriteCompletion {
         if (!state->ok) {
             const ErrorDetailDto err{"Atomic file write failed"};
             state->responder->Reply(state->client_id, state->req_id, ServiceId::Fs,
-                                    static_cast<std::uint32_t>(FsMethod::WriteAtomic),
-                                    Status::InternalError, EncodeDto(err));
+                                    state->method_id, Status::InternalError, EncodeDto(err));
             return;
         }
 
-        state->responder->Reply(state->client_id, state->req_id, ServiceId::Fs,
-                                static_cast<std::uint32_t>(FsMethod::WriteAtomic), Status::Ok,
-                                EncodeDto(state->reply));
+        state->responder->Reply(state->client_id, state->req_id, ServiceId::Fs, state->method_id,
+                                Status::Ok, EncodeDto(state->reply));
     }
 };
 
@@ -304,7 +261,7 @@ struct FsStatRunner {
         if (state->reply.is_regular_file) {
             state->reply.size_bytes = std::filesystem::file_size(state->path, ec);
         }
-        state->reply.mtime_ms = FileTimeMs(state->path);
+        state->reply.mtime_ms = QueryFileMtimeMs(state->path);
     }
 };
 
@@ -323,6 +280,7 @@ struct FsListDirState {
     ServiceResponder *responder{nullptr};
     ClientId client_id{0};
     std::uint64_t req_id{0};
+    std::uint32_t method_id{static_cast<std::uint32_t>(FsMethod::ListDir)};
     std::filesystem::path path;
     FsListDirReplyDto reply;
     Status status{Status::Ok};
@@ -359,18 +317,29 @@ struct FsListDirCompletion {
         if (state->status != Status::Ok) {
             const ErrorDetailDto err{"Directory not found"};
             state->responder->Reply(state->client_id, state->req_id, ServiceId::Fs,
-                                    static_cast<std::uint32_t>(FsMethod::ListDir), state->status,
-                                    EncodeDto(err));
+                                    state->method_id, state->status, EncodeDto(err));
             return;
         }
 
-        state->responder->Reply(state->client_id, state->req_id, ServiceId::Fs,
-                                static_cast<std::uint32_t>(FsMethod::ListDir), Status::Ok,
-                                EncodeDto(state->reply));
+        state->responder->Reply(state->client_id, state->req_id, ServiceId::Fs, state->method_id,
+                                Status::Ok, EncodeDto(state->reply));
     }
 };
 
-constexpr std::array<MethodDescriptor, 6> kFsMethods = {{
+bool PeerHasFsWrite(const PeerIdentity &peer) noexcept
+{
+    if (peer.privileged) {
+        return true;
+    }
+    for (const auto &cap : peer.capabilities) {
+        if (cap == PRISM_SVC_CAP_FS_WRITE) {
+            return true;
+        }
+    }
+    return false;
+}
+
+constexpr std::array<MethodDescriptor, 10> kFsMethods = {{
     {static_cast<std::uint32_t>(FsMethod::ReadText), "fs.read_text", PRISM_SVC_CAP_FS_READ,
      RiskLevel::Low, CallMode::Unary, "{\"path\":\"string\"}",
      "{\"content\":\"string\",\"size_bytes\":\"uint64\"}",
@@ -393,11 +362,32 @@ constexpr std::array<MethodDescriptor, 6> kFsMethods = {{
      RiskLevel::High, CallMode::Unary,
      "{\"app_id\":\"string\",\"absolute_path\":\"string\",\"allow_write\":\"bool\"}",
      "{\"granted\":\"bool\"}", "Privileged Host grant for a user-selected external path"},
+    {static_cast<std::uint32_t>(FsMethod::ReadGrantedText), "fs.read_granted_text",
+     PRISM_SVC_CAP_FS_READ, RiskLevel::Low, CallMode::Unary,
+     "{\"grant_id\":\"string\",\"sub_path\":\"string\"}",
+     "{\"content\":\"string\",\"size_bytes\":\"uint64\"}",
+     "Read UTF-8 text from a file_chooser session grant without exposing host paths"},
+    {static_cast<std::uint32_t>(FsMethod::WriteGrantedAtomic), "fs.write_granted_atomic",
+     PRISM_SVC_CAP_FS_WRITE, RiskLevel::Medium, CallMode::Unary,
+     "{\"grant_id\":\"string\",\"sub_path\":\"string\",\"content\":\"string\"}",
+     "{\"bytes_written\":\"uint64\"}",
+     "Atomically write UTF-8 text to a writable file_chooser session grant"},
+    {static_cast<std::uint32_t>(FsMethod::OpenGrantedFd), "fs.open_granted_fd",
+     PRISM_SVC_CAP_FS_READ, RiskLevel::Medium, CallMode::Unary,
+     "{\"grant_id\":\"string\",\"sub_path\":\"string\",\"writable\":\"bool\"}",
+     "{\"size_bytes\":\"uint64\",\"writable\":\"bool\"}",
+     "Open a granted file with O_NOFOLLOW and deliver FD via SCM_RIGHTS"},
+    {static_cast<std::uint32_t>(FsMethod::ListGrantedDir), "fs.list_granted_dir",
+     PRISM_SVC_CAP_FS_READ, RiskLevel::Low, CallMode::Unary,
+     "{\"grant_id\":\"string\",\"sub_path\":\"string\"}", "{\"entries\":[]}",
+     "List entries inside a SelectFolder directory session grant"},
 }};
 
 class FsService final : public IServiceModule {
 public:
-    explicit FsService(const std::filesystem::path &sandbox_root) : guard_(sandbox_root)
+    FsService(const std::filesystem::path &sandbox_root, std::shared_ptr<SessionGrantStore> grants)
+        : guard_(sandbox_root),
+          grants_(grants ? std::move(grants) : std::make_shared<SessionGrantStore>())
     {
     }
 
@@ -409,13 +399,17 @@ public:
 
     void HandleCall(const ServiceCallContext &ctx) override
     {
-        static constexpr std::array<std::pair<FsMethod, MethodHandler>, 6> kHandlers = {{
+        static constexpr std::array<std::pair<FsMethod, MethodHandler>, 10> kHandlers = {{
             {FsMethod::ReadText, &FsService::HandleReadText},
             {FsMethod::WriteAtomic, &FsService::HandleWriteAtomic},
             {FsMethod::Stat, &FsService::HandleStat},
             {FsMethod::ListDir, &FsService::HandleListDir},
             {FsMethod::OpenFd, &FsService::HandleOpenFd},
             {FsMethod::GrantSessionPath, &FsService::HandleGrantPath},
+            {FsMethod::ReadGrantedText, &FsService::HandleReadGrantedText},
+            {FsMethod::WriteGrantedAtomic, &FsService::HandleWriteGrantedAtomic},
+            {FsMethod::OpenGrantedFd, &FsService::HandleOpenGrantedFd},
+            {FsMethod::ListGrantedDir, &FsService::HandleListGrantedDir},
         }};
 
         const auto method = static_cast<FsMethod>(ctx.method_id);
@@ -427,6 +421,11 @@ public:
         }
 
         ctx.ReplyError(Status::NotFound, "Unknown fs method");
+    }
+
+    void OnClientDisconnected(ClientId client_id) override
+    {
+        grants_->RevokeClient(client_id);
     }
 
 private:
@@ -592,14 +591,147 @@ private:
         ctx.ReplyDto(FsGrantPathReplyDto{true});
     }
 
+    void HandleReadGrantedText(const ServiceCallContext &ctx)
+    {
+        FsGrantRequestDto req;
+        if (!DecodeDto(ctx.payload, req) || req.grant_id.empty()) {
+            ctx.ReplyError(Status::InvalidArgument, "Invalid read_granted_text request");
+            return;
+        }
+
+        ResolvedFileGrant resolved;
+        if (!grants_->ResolveGrant(*ctx.peer, ctx.client_id, req.grant_id, req.sub_path, false,
+                                   false, resolved) ||
+            resolved.is_directory) {
+            ctx.ReplyError(Status::PermissionDenied, "Invalid or unauthorized file grant");
+            return;
+        }
+
+        auto state = std::make_shared<FsReadState>();
+        state->responder = ctx.responder;
+        state->client_id = ctx.client_id;
+        state->req_id = ctx.req_id;
+        state->method_id = static_cast<std::uint32_t>(FsMethod::ReadGrantedText);
+        state->path = std::move(resolved.path);
+        state->no_follow = true;
+
+        if (!ctx.responder->Workers().Submit(FsReadRunner{state}, FsReadCompletion{state})) {
+            ctx.ReplyError(Status::Busy, "Worker queue full");
+        }
+    }
+
+    void HandleWriteGrantedAtomic(const ServiceCallContext &ctx)
+    {
+        FsWriteGrantedAtomicRequestDto req;
+        if (!DecodeDto(ctx.payload, req) || req.grant_id.empty()) {
+            ctx.ReplyError(Status::InvalidArgument, "Invalid write_granted_atomic request");
+            return;
+        }
+
+        ResolvedFileGrant resolved;
+        if (!grants_->ResolveGrant(*ctx.peer, ctx.client_id, req.grant_id, req.sub_path, true,
+                                   false, resolved) ||
+            resolved.is_directory) {
+            ctx.ReplyError(Status::PermissionDenied, "Invalid or non-writable file grant");
+            return;
+        }
+
+        auto state = std::make_shared<FsWriteState>();
+        state->responder = ctx.responder;
+        state->client_id = ctx.client_id;
+        state->req_id = ctx.req_id;
+        state->method_id = static_cast<std::uint32_t>(FsMethod::WriteGrantedAtomic);
+        state->path = std::move(resolved.path);
+        state->content = std::move(req.content);
+        state->create_parents = !req.sub_path.empty() && req.create_parents;
+        state->reject_symlink_target = true;
+
+        if (!ctx.responder->Workers().Submit(FsWriteRunner{state}, FsWriteCompletion{state})) {
+            ctx.ReplyError(Status::Busy, "Worker queue full");
+        }
+    }
+
+    void HandleOpenGrantedFd(const ServiceCallContext &ctx)
+    {
+        FsGrantRequestDto req;
+        if (!DecodeDto(ctx.payload, req) || req.grant_id.empty()) {
+            ctx.ReplyError(Status::InvalidArgument, "Invalid open_granted_fd request");
+            return;
+        }
+
+        if (req.writable && !PeerHasFsWrite(*ctx.peer)) {
+            ctx.ReplyError(Status::PermissionDenied, "Missing fs.write capability");
+            return;
+        }
+
+        ResolvedFileGrant resolved;
+        if (!grants_->ResolveGrant(*ctx.peer, ctx.client_id, req.grant_id, req.sub_path,
+                                   req.writable, false, resolved) ||
+            resolved.is_directory) {
+            ctx.ReplyError(Status::PermissionDenied, "Invalid or unauthorized file grant");
+            return;
+        }
+
+        int open_flags = (req.writable ? O_RDWR : O_RDONLY) | O_CLOEXEC | O_NOFOLLOW;
+        if (req.writable && resolved.allow_create) {
+            open_flags |= O_CREAT;
+        }
+
+        ScopedFd fd(::open(resolved.path.c_str(), open_flags, 0644));
+        if (!fd) {
+            const Status st =
+                (errno == ELOOP || errno == EACCES) ? Status::PermissionDenied : Status::NotFound;
+            ctx.ReplyError(st, "Unable to open granted file");
+            return;
+        }
+
+        struct stat st{};
+        if (::fstat(fd.Get(), &st) != 0 || !S_ISREG(st.st_mode)) {
+            ctx.ReplyError(Status::PermissionDenied, "Granted target is not a regular file");
+            return;
+        }
+
+        const std::uint64_t size = st.st_size > 0 ? static_cast<std::uint64_t>(st.st_size) : 0ULL;
+        ctx.ReplyDto(FsOpenFdReplyDto{size, req.writable}, fd.Get());
+    }
+
+    void HandleListGrantedDir(const ServiceCallContext &ctx)
+    {
+        FsGrantRequestDto req;
+        if (!DecodeDto(ctx.payload, req) || req.grant_id.empty()) {
+            ctx.ReplyError(Status::InvalidArgument, "Invalid list_granted_dir request");
+            return;
+        }
+
+        ResolvedFileGrant resolved;
+        if (!grants_->ResolveGrant(*ctx.peer, ctx.client_id, req.grant_id, req.sub_path, false,
+                                   true, resolved)) {
+            ctx.ReplyError(Status::PermissionDenied, "Invalid or unauthorized directory grant");
+            return;
+        }
+
+        auto state = std::make_shared<FsListDirState>();
+        state->responder = ctx.responder;
+        state->client_id = ctx.client_id;
+        state->req_id = ctx.req_id;
+        state->method_id = static_cast<std::uint32_t>(FsMethod::ListGrantedDir);
+        state->path = std::move(resolved.path);
+
+        if (!ctx.responder->Workers().Submit(FsListDirRunner{state}, FsListDirCompletion{state})) {
+            ctx.ReplyError(Status::Busy, "Worker queue full");
+        }
+    }
+
     SandboxPathGuard guard_;
+    std::shared_ptr<SessionGrantStore> grants_;
 };
 
 } // namespace
 
-std::unique_ptr<IServiceModule> CreateFsService(const std::filesystem::path &sandbox_root)
+std::unique_ptr<IServiceModule> CreateFsService(const std::filesystem::path &sandbox_root,
+                                                std::shared_ptr<SessionGrantStore> grants)
 {
-    return std::make_unique<FsService>(sandbox_root);
+    return std::make_unique<FsService>(sandbox_root, std::move(grants));
 }
 
 } // namespace prism::svc

@@ -32,7 +32,7 @@ constexpr std::array<std::pair<CallMode, std::string_view>, 3> kCallModeNames = 
     {CallMode::EventTopic, "event_topic"},
 }};
 
-constexpr std::array<std::pair<ServiceId, std::string_view>, 14> kServiceNames = {{
+constexpr std::array<std::pair<ServiceId, std::string_view>, 15> kServiceNames = {{
     {ServiceId::Broker, "prism.broker"},
     {ServiceId::Settings, "prism.settings"},
     {ServiceId::Fs, "prism.fs"},
@@ -47,6 +47,7 @@ constexpr std::array<std::pair<ServiceId, std::string_view>, 14> kServiceNames =
     {ServiceId::Semantic, "prism.semantic"},
     {ServiceId::Mcp, "prism.mcp"},
     {ServiceId::Memory, "prism.memory"},
+    {ServiceId::FileChooser, "prism.file_chooser"},
 }};
 
 static void WriteU16Le(std::uint8_t *dst, std::uint16_t val) noexcept

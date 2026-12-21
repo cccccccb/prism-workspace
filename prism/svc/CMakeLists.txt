@@ -1,3 +1,5 @@
+pkg_check_modules(PRISM_GIO REQUIRED IMPORTED_TARGET gio-2.0)
+
 add_library(prism_svc STATIC
     frame_codec.cpp
     uds_transport.cpp
@@ -5,9 +7,12 @@ add_library(prism_svc STATIC
     client_connection.cpp
     sqlite_store.cpp
     peer_authority.cpp
+    xdg_mime.cpp
+    session_grants.cpp
     broker_service.cpp
     settings_service.cpp
     fs_service.cpp
+    file_chooser_service.cpp
     system_service.cpp
     apps_service.cpp
     daemon_server.cpp
@@ -17,10 +22,13 @@ target_include_directories(prism_svc PUBLIC
     "${CMAKE_SOURCE_DIR}/prism/include"
 )
 
-target_link_libraries(prism_svc PUBLIC
-    nlohmann_json::nlohmann_json
-    Threads::Threads
-    ${CMAKE_DL_LIBS}
+target_link_libraries(prism_svc
+    PUBLIC
+        nlohmann_json::nlohmann_json
+        Threads::Threads
+        ${CMAKE_DL_LIBS}
+    PRIVATE
+        PkgConfig::PRISM_GIO
 )
 
 add_library(prism_backend_sdk STATIC

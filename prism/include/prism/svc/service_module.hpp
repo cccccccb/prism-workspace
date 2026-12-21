@@ -93,6 +93,10 @@ public:
     {
     }
 
+    virtual void HandleCancel(ClientId, std::uint64_t)
+    {
+    }
+
     virtual void OnClientDisconnected(ClientId)
     {
     }
@@ -125,8 +129,15 @@ private:
     std::string reason_;
 };
 
+class BrokerPolicyEngine;
+class SessionGrantStore;
+
 std::unique_ptr<IServiceModule> CreateSettingsService(const std::filesystem::path &db_path);
-std::unique_ptr<IServiceModule> CreateFsService(const std::filesystem::path &sandbox_root);
+std::unique_ptr<IServiceModule>
+CreateFsService(const std::filesystem::path &sandbox_root,
+                std::shared_ptr<SessionGrantStore> grants = nullptr);
+std::unique_ptr<IServiceModule> CreateFileChooserService(std::shared_ptr<SessionGrantStore> grants,
+                                                         BrokerPolicyEngine &policy);
 std::unique_ptr<IServiceModule> CreateSystemService();
 std::unique_ptr<IServiceModule> CreateAppsService(std::vector<std::filesystem::path> app_roots);
 std::unique_ptr<IServiceModule> CreateNetStubService();

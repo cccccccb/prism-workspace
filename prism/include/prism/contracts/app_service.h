@@ -30,6 +30,8 @@ extern "C" {
 #define PRISM_SVC_CAP_NET_HTTP "net.http"
 #define PRISM_SVC_CAP_AUDIO_CONTROL "audio.control"
 #define PRISM_SVC_CAP_MEDIA_PLAYBACK "media.playback"
+#define PRISM_SVC_CAP_FILE_CHOOSER "file_chooser.use"
+#define PRISM_SVC_CAP_FILE_CHOOSER_PROVIDER "file_chooser.provider"
 
 enum PrismSvcStatusV1 {
     PRISM_SVC_OK_V1 = 0,

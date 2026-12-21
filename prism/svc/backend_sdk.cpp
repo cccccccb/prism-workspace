@@ -1,5 +1,6 @@
 #include "prism/app/backend_sdk.hpp"
 
+#include <array>
 #include <vector>
 
 namespace prism::app {
@@ -21,6 +22,23 @@ static bool HasServiceBusApi(const PrismHostApiV1 *host) noexcept
                offsetof(PrismHostApiV1, unsubscribe_service) + sizeof(host->unsubscribe_service) &&
            host->invoke_service && host->cancel_service_call && host->subscribe_service &&
            host->unsubscribe_service;
+}
+
+static std::string ExportParentHandleIfSupported(const PrismHostApiV1 *host)
+{
+    if (!host ||
+        host->struct_size <
+            offsetof(PrismHostApiV1, export_parent_window) + sizeof(host->export_parent_window) ||
+        !host->export_parent_window) {
+        return {};
+    }
+
+    std::array<char, 256> buffer{};
+    const std::size_t len = host->export_parent_window(host->context, buffer.data(), buffer.size());
+    if (len == 0U || len >= buffer.size()) {
+        return {};
+    }
+    return std::string(buffer.data(), len);
 }
 
 } // namespace
@@ -349,6 +367,72 @@ CallGuard FsClient::OpenFd(std::string path, bool writable,
     return client_.Call<svc::FsPathRequestDto, svc::FsOpenFdReplyDto>(
         svc::ServiceId::Fs, static_cast<std::uint32_t>(svc::FsMethod::OpenFd),
         {std::move(path), writable}, std::move(cb));
+}
+
+CallGuard FsClient::ReadGrantedText(std::string grant_id,
+                                    std::function<void(ServiceResult<svc::FsReadTextReplyDto>)> cb,
+                                    std::string sub_path)
+{
+    return client_.Call<svc::FsGrantRequestDto, svc::FsReadTextReplyDto>(
+        svc::ServiceId::Fs, static_cast<std::uint32_t>(svc::FsMethod::ReadGrantedText),
+        {std::move(grant_id), std::move(sub_path), false}, std::move(cb));
+}
+
+CallGuard
+FsClient::WriteGrantedAtomic(std::string grant_id, std::string content,
+                             std::function<void(ServiceResult<svc::FsWriteAtomicReplyDto>)> cb,
+                             std::string sub_path, bool create_parents)
+{
+    return client_.Call<svc::FsWriteGrantedAtomicRequestDto, svc::FsWriteAtomicReplyDto>(
+        svc::ServiceId::Fs, static_cast<std::uint32_t>(svc::FsMethod::WriteGrantedAtomic),
+        {std::move(grant_id), std::move(sub_path), std::move(content), create_parents},
+        std::move(cb));
+}
+
+CallGuard FsClient::OpenGrantedFd(std::string grant_id, bool writable,
+                                  std::function<void(ServiceResult<svc::FsOpenFdReplyDto>)> cb,
+                                  std::string sub_path)
+{
+    return client_.Call<svc::FsGrantRequestDto, svc::FsOpenFdReplyDto>(
+        svc::ServiceId::Fs, static_cast<std::uint32_t>(svc::FsMethod::OpenGrantedFd),
+        {std::move(grant_id), std::move(sub_path), writable}, std::move(cb));
+}
+
+CallGuard FsClient::ListGrantedDir(std::string grant_id,
+                                   std::function<void(ServiceResult<svc::FsListDirReplyDto>)> cb,
+                                   std::string sub_path)
+{
+    return client_.Call<svc::FsGrantRequestDto, svc::FsListDirReplyDto>(
+        svc::ServiceId::Fs, static_cast<std::uint32_t>(svc::FsMethod::ListGrantedDir),
+        {std::move(grant_id), std::move(sub_path), false}, std::move(cb));
+}
+
+CallGuard
+FileChooserClient::Open(const PrismHostApiV1 *host, svc::FileChooserOpenRequestDto req,
+                        std::function<void(ServiceResult<svc::FileChooserOpenReplyDto>)> cb)
+{
+    if (req.parent_window.empty()) {
+        req.parent_window = ExportParentHandleIfSupported(host);
+    }
+    return Open(std::move(req), std::move(cb));
+}
+
+CallGuard
+FileChooserClient::Open(svc::FileChooserOpenRequestDto req,
+                        std::function<void(ServiceResult<svc::FileChooserOpenReplyDto>)> cb)
+{
+    return client_.Call<svc::FileChooserOpenRequestDto, svc::FileChooserOpenReplyDto>(
+        svc::ServiceId::FileChooser, static_cast<std::uint32_t>(svc::FileChooserMethod::Open), req,
+        std::move(cb));
+}
+
+CallGuard
+FileChooserClient::Cancel(std::uint64_t request_id,
+                          std::function<void(ServiceResult<svc::FileChooserCancelReplyDto>)> cb)
+{
+    return client_.Call<svc::FileChooserCancelRequestDto, svc::FileChooserCancelReplyDto>(
+        svc::ServiceId::FileChooser, static_cast<std::uint32_t>(svc::FileChooserMethod::Cancel),
+        {request_id}, std::move(cb));
 }
 
 CallGuard SystemClient::GetInfo(std::function<void(ServiceResult<svc::SystemInfoReplyDto>)> cb)

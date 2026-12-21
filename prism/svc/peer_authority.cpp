@@ -106,13 +106,17 @@ std::optional<std::uint64_t> ReadProcessStartTicks(std::uint32_t pid)
 PeerTrustTier ClassifyPeerTrust(std::uint32_t peer_uid, std::uint32_t own_uid,
                                 const std::optional<std::filesystem::path> &peer_exe,
                                 std::span<const std::filesystem::path> authority_binaries,
-                                std::span<const std::filesystem::path> dev_binaries)
+                                std::span<const std::filesystem::path> dev_binaries,
+                                std::span<const std::filesystem::path> picker_binaries)
 {
     if (peer_uid != own_uid || !peer_exe) {
         return PeerTrustTier::Unregistered;
     }
     if (MatchesCanonicalBinary(*peer_exe, authority_binaries)) {
         return PeerTrustTier::TrustedAuthority;
+    }
+    if (MatchesCanonicalBinary(*peer_exe, picker_binaries)) {
+        return PeerTrustTier::TrustedPicker;
     }
     if (MatchesCanonicalBinary(*peer_exe, dev_binaries)) {
         return PeerTrustTier::TrustedDevClient;

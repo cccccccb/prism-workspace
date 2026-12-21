@@ -41,7 +41,8 @@ static void DelEpollFd(int epoll_fd, int fd) noexcept
 } // namespace
 
 PrismDaemon::PrismDaemon(DaemonConfig config)
-    : config_(std::move(config)), workers_(config_.worker_threads)
+    : config_(std::move(config)), workers_(config_.worker_threads),
+      session_grants_(std::make_shared<SessionGrantStore>())
 {
     if (config_.socket_path.empty()) {
         config_.socket_path = ResolveDefaultSocketPath();
@@ -83,7 +84,7 @@ void PrismDaemon::RegisterModule(std::unique_ptr<IServiceModule> module)
 void PrismDaemon::RegisterDefaultPhaseAModules()
 {
     RegisterModule(CreateSettingsService(config_.data_dir / "settings.db"));
-    RegisterModule(CreateFsService(config_.data_dir / "sandbox"));
+    RegisterModule(CreateFsService(config_.data_dir / "sandbox", session_grants_));
     RegisterModule(CreateSystemService());
     RegisterModule(CreateAppsService(config_.app_roots));
 
@@ -91,6 +92,11 @@ void PrismDaemon::RegisterDefaultPhaseAModules()
     RegisterModule(CreateNetStubService());
     RegisterModule(CreateAudioStubService());
     RegisterModule(CreateMediaStubService());
+}
+
+void PrismDaemon::RegisterFileChooserModule()
+{
+    RegisterModule(CreateFileChooserService(session_grants_, policy_));
 }
 
 bool PrismDaemon::Start()
@@ -272,10 +278,17 @@ void PrismDaemon::AcceptClients()
                              session->peer.gid);
         const auto peer_exe = ReadProcessExePath(session->peer.pid);
         session->proc_start_ticks = ReadProcessStartTicks(session->peer.pid).value_or(0);
-        session->trust_tier =
-            ClassifyPeerTrust(session->peer.uid, ::getuid(), peer_exe,
-                              config_.trusted_authority_binaries, config_.trusted_dev_binaries);
+        session->trust_tier = ClassifyPeerTrust(
+            session->peer.uid, ::getuid(), peer_exe, config_.trusted_authority_binaries,
+            config_.trusted_dev_binaries, config_.trusted_picker_binaries);
         BindAuthoritativeWorker(*session);
+        if (!session->authoritative && session->trust_tier == PeerTrustTier::TrustedPicker) {
+            session->peer.app_id = "prism.file_picker";
+            session->peer.capabilities = {PRISM_SVC_CAP_FILE_CHOOSER_PROVIDER};
+            session->peer.privileged = false;
+            session->authoritative = true;
+            session->context_locked = true;
+        }
 
         const int raw_fd = client_fd.Get();
         session->conn = std::make_unique<UdsConnection>(std::move(client_fd));
@@ -397,6 +410,11 @@ void PrismDaemon::HandleCallFrame(ClientSession &session, const Frame &frame)
 
 void PrismDaemon::HandleCancelFrame(ClientSession &session, const Frame &frame)
 {
+    for (auto &[svc_id, module] : modules_) {
+        (void)svc_id;
+        module->HandleCancel(session.id, frame.header.req_id);
+    }
+
     const ErrorDetailDto err{"Request cancelled"};
     Reply(session.id, frame.header.req_id, static_cast<ServiceId>(frame.header.service_id),
           frame.header.method_id, Status::Cancelled, EncodeDto(err),
@@ -536,7 +554,9 @@ Status PrismDaemon::RegisterWorkerIdentity(ClientId id, const BrokerRegisterWork
         return Status::PermissionDenied;
     }
 
-    if (!worker_registry_.Register(req)) {
+    BrokerRegisterWorkerRequestDto sanitized = req;
+    std::erase(sanitized.capabilities, std::string(PRISM_SVC_CAP_FILE_CHOOSER_PROVIDER));
+    if (!worker_registry_.Register(sanitized)) {
         return Status::InvalidArgument;
     }
 
@@ -568,6 +588,7 @@ Status PrismDaemon::RevokeWorkerIdentity(ClientId id, const BrokerRevokeWorkerRe
     }
 
     out_revoked = worker_registry_.Revoke(req.worker_pid);
+    session_grants_->RevokePid(req.worker_pid);
 
     std::vector<ClientId> to_disconnect;
     for (const auto &[client_id, client] : clients_) {

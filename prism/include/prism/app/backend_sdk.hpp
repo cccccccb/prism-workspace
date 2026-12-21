@@ -272,6 +272,35 @@ public:
                       std::function<void(ServiceResult<svc::FsListDirReplyDto>)> cb);
     CallGuard OpenFd(std::string path, bool writable,
                      std::function<void(ServiceResult<svc::FsOpenFdReplyDto>)> cb);
+    CallGuard ReadGrantedText(std::string grant_id,
+                              std::function<void(ServiceResult<svc::FsReadTextReplyDto>)> cb,
+                              std::string sub_path = {});
+    CallGuard WriteGrantedAtomic(std::string grant_id, std::string content,
+                                 std::function<void(ServiceResult<svc::FsWriteAtomicReplyDto>)> cb,
+                                 std::string sub_path = {}, bool create_parents = false);
+    CallGuard OpenGrantedFd(std::string grant_id, bool writable,
+                            std::function<void(ServiceResult<svc::FsOpenFdReplyDto>)> cb,
+                            std::string sub_path = {});
+    CallGuard ListGrantedDir(std::string grant_id,
+                             std::function<void(ServiceResult<svc::FsListDirReplyDto>)> cb,
+                             std::string sub_path = {});
+
+private:
+    ServiceClient &client_;
+};
+
+class FileChooserClient {
+public:
+    explicit FileChooserClient(ServiceClient &client) noexcept : client_(client)
+    {
+    }
+
+    CallGuard Open(const PrismHostApiV1 *host, svc::FileChooserOpenRequestDto req,
+                   std::function<void(ServiceResult<svc::FileChooserOpenReplyDto>)> cb);
+    CallGuard Open(svc::FileChooserOpenRequestDto req,
+                   std::function<void(ServiceResult<svc::FileChooserOpenReplyDto>)> cb);
+    CallGuard Cancel(std::uint64_t request_id,
+                     std::function<void(ServiceResult<svc::FileChooserCancelReplyDto>)> cb);
 
 private:
     ServiceClient &client_;
