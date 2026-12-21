@@ -1,3 +1,4 @@
+#include "prism/protocols/fs.hpp"
 #include "prism/svc/service_module.hpp"
 #include "session_grants.hpp"
 
@@ -130,10 +131,10 @@ struct FsReadState {
     ServiceResponder *responder{nullptr};
     ClientId client_id{0};
     std::uint64_t req_id{0};
-    std::uint32_t method_id{static_cast<std::uint32_t>(FsMethod::ReadText)};
+    std::uint32_t method_id{static_cast<std::uint32_t>(proto::fs::Method::ReadText)};
     std::filesystem::path path;
     bool no_follow{false};
-    FsReadTextReplyDto reply;
+    proto::fs::ReadTextReply reply;
     Status status{Status::Ok};
 };
 
@@ -179,14 +180,14 @@ struct FsReadCompletion {
     void operator()() const
     {
         if (state->status != Status::Ok) {
-            const ErrorDetailDto err{"Failed to read file"};
-            state->responder->Reply(state->client_id, state->req_id, ServiceId::Fs,
-                                    state->method_id, state->status, EncodeDto(err));
+            const proto::ErrorDetail err{"Failed to read file"};
+            state->responder->Reply(state->client_id, state->req_id, proto::fs::kServiceId,
+                                    state->method_id, state->status, proto::EncodeDto(err));
             return;
         }
 
-        state->responder->Reply(state->client_id, state->req_id, ServiceId::Fs, state->method_id,
-                                Status::Ok, EncodeDto(state->reply));
+        state->responder->Reply(state->client_id, state->req_id, proto::fs::kServiceId,
+                                state->method_id, Status::Ok, proto::EncodeDto(state->reply));
     }
 };
 
@@ -194,12 +195,12 @@ struct FsWriteState {
     ServiceResponder *responder{nullptr};
     ClientId client_id{0};
     std::uint64_t req_id{0};
-    std::uint32_t method_id{static_cast<std::uint32_t>(FsMethod::WriteAtomic)};
+    std::uint32_t method_id{static_cast<std::uint32_t>(proto::fs::Method::WriteAtomic)};
     std::filesystem::path path;
     std::string content;
     bool create_parents{true};
     bool reject_symlink_target{false};
-    FsWriteAtomicReplyDto reply;
+    proto::fs::WriteAtomicReply reply;
     bool ok{false};
 };
 
@@ -225,14 +226,14 @@ struct FsWriteCompletion {
     void operator()() const
     {
         if (!state->ok) {
-            const ErrorDetailDto err{"Atomic file write failed"};
-            state->responder->Reply(state->client_id, state->req_id, ServiceId::Fs,
-                                    state->method_id, Status::InternalError, EncodeDto(err));
+            const proto::ErrorDetail err{"Atomic file write failed"};
+            state->responder->Reply(state->client_id, state->req_id, proto::fs::kServiceId,
+                                    state->method_id, Status::InternalError, proto::EncodeDto(err));
             return;
         }
 
-        state->responder->Reply(state->client_id, state->req_id, ServiceId::Fs, state->method_id,
-                                Status::Ok, EncodeDto(state->reply));
+        state->responder->Reply(state->client_id, state->req_id, proto::fs::kServiceId,
+                                state->method_id, Status::Ok, proto::EncodeDto(state->reply));
     }
 };
 
@@ -241,7 +242,7 @@ struct FsStatState {
     ClientId client_id{0};
     std::uint64_t req_id{0};
     std::filesystem::path path;
-    FsStatReplyDto reply;
+    proto::fs::StatReply reply;
 };
 
 struct FsStatRunner {
@@ -270,9 +271,9 @@ struct FsStatCompletion {
 
     void operator()() const
     {
-        state->responder->Reply(state->client_id, state->req_id, ServiceId::Fs,
-                                static_cast<std::uint32_t>(FsMethod::Stat), Status::Ok,
-                                EncodeDto(state->reply));
+        state->responder->Reply(state->client_id, state->req_id, proto::fs::kServiceId,
+                                static_cast<std::uint32_t>(proto::fs::Method::Stat), Status::Ok,
+                                proto::EncodeDto(state->reply));
     }
 };
 
@@ -280,9 +281,9 @@ struct FsListDirState {
     ServiceResponder *responder{nullptr};
     ClientId client_id{0};
     std::uint64_t req_id{0};
-    std::uint32_t method_id{static_cast<std::uint32_t>(FsMethod::ListDir)};
+    std::uint32_t method_id{static_cast<std::uint32_t>(proto::fs::Method::ListDir)};
     std::filesystem::path path;
-    FsListDirReplyDto reply;
+    proto::fs::ListDirReply reply;
     Status status{Status::Ok};
 };
 
@@ -298,7 +299,7 @@ struct FsListDirRunner {
         }
 
         for (const auto &entry : std::filesystem::directory_iterator(state->path, ec)) {
-            FsDirEntryDto dto;
+            proto::fs::DirEntry dto;
             dto.name = entry.path().filename().string();
             dto.is_directory = entry.is_directory(ec);
             if (!dto.is_directory) {
@@ -315,14 +316,14 @@ struct FsListDirCompletion {
     void operator()() const
     {
         if (state->status != Status::Ok) {
-            const ErrorDetailDto err{"Directory not found"};
-            state->responder->Reply(state->client_id, state->req_id, ServiceId::Fs,
-                                    state->method_id, state->status, EncodeDto(err));
+            const proto::ErrorDetail err{"Directory not found"};
+            state->responder->Reply(state->client_id, state->req_id, proto::fs::kServiceId,
+                                    state->method_id, state->status, proto::EncodeDto(err));
             return;
         }
 
-        state->responder->Reply(state->client_id, state->req_id, ServiceId::Fs, state->method_id,
-                                Status::Ok, EncodeDto(state->reply));
+        state->responder->Reply(state->client_id, state->req_id, proto::fs::kServiceId,
+                                state->method_id, Status::Ok, proto::EncodeDto(state->reply));
     }
 };
 
@@ -340,44 +341,44 @@ bool PeerHasFsWrite(const PeerIdentity &peer) noexcept
 }
 
 constexpr std::array<MethodDescriptor, 10> kFsMethods = {{
-    {static_cast<std::uint32_t>(FsMethod::ReadText), "fs.read_text", PRISM_SVC_CAP_FS_READ,
+    {static_cast<std::uint32_t>(proto::fs::Method::ReadText), "fs.read_text", PRISM_SVC_CAP_FS_READ,
      RiskLevel::Low, CallMode::Unary, "{\"path\":\"string\"}",
      "{\"content\":\"string\",\"size_bytes\":\"uint64\"}",
      "Asynchronously read UTF-8 text from sandboxed app directory or granted path"},
-    {static_cast<std::uint32_t>(FsMethod::WriteAtomic), "fs.write_atomic", PRISM_SVC_CAP_FS_WRITE,
-     RiskLevel::Medium, CallMode::Unary, "{\"path\":\"string\",\"content\":\"string\"}",
-     "{\"bytes_written\":\"uint64\"}",
+    {static_cast<std::uint32_t>(proto::fs::Method::WriteAtomic), "fs.write_atomic",
+     PRISM_SVC_CAP_FS_WRITE, RiskLevel::Medium, CallMode::Unary,
+     "{\"path\":\"string\",\"content\":\"string\"}", "{\"bytes_written\":\"uint64\"}",
      "Atomically write UTF-8 text using temp file + fsync + rename"},
-    {static_cast<std::uint32_t>(FsMethod::Stat), "fs.stat", PRISM_SVC_CAP_FS_READ, RiskLevel::Low,
-     CallMode::Unary, "{\"path\":\"string\"}", "{\"exists\":\"bool\",\"size_bytes\":\"uint64\"}",
-     "Query metadata of a sandboxed path"},
-    {static_cast<std::uint32_t>(FsMethod::ListDir), "fs.list_dir", PRISM_SVC_CAP_FS_READ,
+    {static_cast<std::uint32_t>(proto::fs::Method::Stat), "fs.stat", PRISM_SVC_CAP_FS_READ,
+     RiskLevel::Low, CallMode::Unary, "{\"path\":\"string\"}",
+     "{\"exists\":\"bool\",\"size_bytes\":\"uint64\"}", "Query metadata of a sandboxed path"},
+    {static_cast<std::uint32_t>(proto::fs::Method::ListDir), "fs.list_dir", PRISM_SVC_CAP_FS_READ,
      RiskLevel::Low, CallMode::Unary, "{\"path\":\"string\"}", "{\"entries\":[]}",
      "List directory entries within app sandbox or granted directory"},
-    {static_cast<std::uint32_t>(FsMethod::OpenFd), "fs.open_fd", PRISM_SVC_CAP_FS_READ,
+    {static_cast<std::uint32_t>(proto::fs::Method::OpenFd), "fs.open_fd", PRISM_SVC_CAP_FS_READ,
      RiskLevel::Medium, CallMode::Unary, "{\"path\":\"string\",\"writable\":\"bool\"}",
      "{\"size_bytes\":\"uint64\",\"writable\":\"bool\"}",
      "Open sandboxed file and deliver controlled file descriptor via SCM_RIGHTS"},
-    {static_cast<std::uint32_t>(FsMethod::GrantSessionPath), "fs.grant_session_path", "",
+    {static_cast<std::uint32_t>(proto::fs::Method::GrantSessionPath), "fs.grant_session_path", "",
      RiskLevel::High, CallMode::Unary,
      "{\"app_id\":\"string\",\"absolute_path\":\"string\",\"allow_write\":\"bool\"}",
      "{\"granted\":\"bool\"}", "Privileged Host grant for a user-selected external path"},
-    {static_cast<std::uint32_t>(FsMethod::ReadGrantedText), "fs.read_granted_text",
+    {static_cast<std::uint32_t>(proto::fs::Method::ReadGrantedText), "fs.read_granted_text",
      PRISM_SVC_CAP_FS_READ, RiskLevel::Low, CallMode::Unary,
      "{\"grant_id\":\"string\",\"sub_path\":\"string\"}",
      "{\"content\":\"string\",\"size_bytes\":\"uint64\"}",
      "Read UTF-8 text from a file_chooser session grant without exposing host paths"},
-    {static_cast<std::uint32_t>(FsMethod::WriteGrantedAtomic), "fs.write_granted_atomic",
+    {static_cast<std::uint32_t>(proto::fs::Method::WriteGrantedAtomic), "fs.write_granted_atomic",
      PRISM_SVC_CAP_FS_WRITE, RiskLevel::Medium, CallMode::Unary,
      "{\"grant_id\":\"string\",\"sub_path\":\"string\",\"content\":\"string\"}",
      "{\"bytes_written\":\"uint64\"}",
      "Atomically write UTF-8 text to a writable file_chooser session grant"},
-    {static_cast<std::uint32_t>(FsMethod::OpenGrantedFd), "fs.open_granted_fd",
+    {static_cast<std::uint32_t>(proto::fs::Method::OpenGrantedFd), "fs.open_granted_fd",
      PRISM_SVC_CAP_FS_READ, RiskLevel::Medium, CallMode::Unary,
      "{\"grant_id\":\"string\",\"sub_path\":\"string\",\"writable\":\"bool\"}",
      "{\"size_bytes\":\"uint64\",\"writable\":\"bool\"}",
      "Open a granted file with O_NOFOLLOW and deliver FD via SCM_RIGHTS"},
-    {static_cast<std::uint32_t>(FsMethod::ListGrantedDir), "fs.list_granted_dir",
+    {static_cast<std::uint32_t>(proto::fs::Method::ListGrantedDir), "fs.list_granted_dir",
      PRISM_SVC_CAP_FS_READ, RiskLevel::Low, CallMode::Unary,
      "{\"grant_id\":\"string\",\"sub_path\":\"string\"}", "{\"entries\":[]}",
      "List entries inside a SelectFolder directory session grant"},
@@ -393,26 +394,27 @@ public:
 
     ServiceDescriptor Descriptor() const noexcept override
     {
-        return {ServiceId::Fs, ServiceName(ServiceId::Fs),
+        return {proto::fs::kServiceId, proto::fs::kServiceName,
                 "Sandboxed async file IO, atomic save, and SCM_RIGHTS fd broker", true, kFsMethods};
     }
 
     void HandleCall(const ServiceCallContext &ctx) override
     {
-        static constexpr std::array<std::pair<FsMethod, MethodHandler>, 10> kHandlers = {{
-            {FsMethod::ReadText, &FsService::HandleReadText},
-            {FsMethod::WriteAtomic, &FsService::HandleWriteAtomic},
-            {FsMethod::Stat, &FsService::HandleStat},
-            {FsMethod::ListDir, &FsService::HandleListDir},
-            {FsMethod::OpenFd, &FsService::HandleOpenFd},
-            {FsMethod::GrantSessionPath, &FsService::HandleGrantPath},
-            {FsMethod::ReadGrantedText, &FsService::HandleReadGrantedText},
-            {FsMethod::WriteGrantedAtomic, &FsService::HandleWriteGrantedAtomic},
-            {FsMethod::OpenGrantedFd, &FsService::HandleOpenGrantedFd},
-            {FsMethod::ListGrantedDir, &FsService::HandleListGrantedDir},
+        using Method = proto::fs::Method;
+        static constexpr std::array<std::pair<Method, MethodHandler>, 10> kHandlers = {{
+            {Method::ReadText, &FsService::HandleReadText},
+            {Method::WriteAtomic, &FsService::HandleWriteAtomic},
+            {Method::Stat, &FsService::HandleStat},
+            {Method::ListDir, &FsService::HandleListDir},
+            {Method::OpenFd, &FsService::HandleOpenFd},
+            {Method::GrantSessionPath, &FsService::HandleGrantPath},
+            {Method::ReadGrantedText, &FsService::HandleReadGrantedText},
+            {Method::WriteGrantedAtomic, &FsService::HandleWriteGrantedAtomic},
+            {Method::OpenGrantedFd, &FsService::HandleOpenGrantedFd},
+            {Method::ListGrantedDir, &FsService::HandleListGrantedDir},
         }};
 
-        const auto method = static_cast<FsMethod>(ctx.method_id);
+        const auto method = static_cast<Method>(ctx.method_id);
         for (const auto &[key, handler] : kHandlers) {
             if (key == method) {
                 (this->*handler)(ctx);
@@ -433,8 +435,8 @@ private:
 
     void HandleReadText(const ServiceCallContext &ctx)
     {
-        FsPathRequestDto req;
-        if (!DecodeDto(ctx.payload, req)) {
+        proto::fs::ReadText req;
+        if (!proto::DecodeDto(ctx.payload, req)) {
             ctx.ReplyError(Status::InvalidArgument, "Invalid read_text request");
             return;
         }
@@ -458,8 +460,8 @@ private:
 
     void HandleWriteAtomic(const ServiceCallContext &ctx)
     {
-        FsWriteAtomicRequestDto req;
-        if (!DecodeDto(ctx.payload, req)) {
+        proto::fs::WriteAtomic req;
+        if (!proto::DecodeDto(ctx.payload, req)) {
             ctx.ReplyError(Status::InvalidArgument, "Invalid write_atomic request");
             return;
         }
@@ -485,8 +487,8 @@ private:
 
     void HandleStat(const ServiceCallContext &ctx)
     {
-        FsPathRequestDto req;
-        if (!DecodeDto(ctx.payload, req)) {
+        proto::fs::Stat req;
+        if (!proto::DecodeDto(ctx.payload, req)) {
             ctx.ReplyError(Status::InvalidArgument, "Invalid stat request");
             return;
         }
@@ -510,8 +512,8 @@ private:
 
     void HandleListDir(const ServiceCallContext &ctx)
     {
-        FsPathRequestDto req;
-        if (!DecodeDto(ctx.payload, req)) {
+        proto::fs::ListDir req;
+        if (!proto::DecodeDto(ctx.payload, req)) {
             ctx.ReplyError(Status::InvalidArgument, "Invalid list_dir request");
             return;
         }
@@ -535,8 +537,8 @@ private:
 
     void HandleOpenFd(const ServiceCallContext &ctx)
     {
-        FsPathRequestDto req;
-        if (!DecodeDto(ctx.payload, req)) {
+        proto::fs::OpenFd req;
+        if (!proto::DecodeDto(ctx.payload, req)) {
             ctx.ReplyError(Status::InvalidArgument, "Invalid open_fd request");
             return;
         }
@@ -575,26 +577,27 @@ private:
             size = static_cast<std::uint64_t>(st.st_size);
         }
 
-        FsOpenFdReplyDto reply{size, req.writable};
+        proto::fs::OpenFdReply reply{size, req.writable};
         ctx.ReplyDto(reply, fd.Get());
     }
 
     void HandleGrantPath(const ServiceCallContext &ctx)
     {
-        FsGrantPathRequestDto req;
-        if (!DecodeDto(ctx.payload, req) || req.app_id.empty() || req.absolute_path.empty()) {
+        proto::fs::GrantSessionPath req;
+        if (!proto::DecodeDto(ctx.payload, req) || req.app_id.empty() ||
+            req.absolute_path.empty()) {
             ctx.ReplyError(Status::InvalidArgument, "app_id and absolute_path are required");
             return;
         }
 
         guard_.GrantPath(req.app_id, req.absolute_path, req.allow_write);
-        ctx.ReplyDto(FsGrantPathReplyDto{true});
+        ctx.ReplyDto(proto::fs::GrantSessionPathReply{true});
     }
 
     void HandleReadGrantedText(const ServiceCallContext &ctx)
     {
-        FsGrantRequestDto req;
-        if (!DecodeDto(ctx.payload, req) || req.grant_id.empty()) {
+        proto::fs::ReadGrantedText req;
+        if (!proto::DecodeDto(ctx.payload, req) || req.grant_id.empty()) {
             ctx.ReplyError(Status::InvalidArgument, "Invalid read_granted_text request");
             return;
         }
@@ -611,7 +614,7 @@ private:
         state->responder = ctx.responder;
         state->client_id = ctx.client_id;
         state->req_id = ctx.req_id;
-        state->method_id = static_cast<std::uint32_t>(FsMethod::ReadGrantedText);
+        state->method_id = static_cast<std::uint32_t>(proto::fs::Method::ReadGrantedText);
         state->path = std::move(resolved.path);
         state->no_follow = true;
 
@@ -622,8 +625,8 @@ private:
 
     void HandleWriteGrantedAtomic(const ServiceCallContext &ctx)
     {
-        FsWriteGrantedAtomicRequestDto req;
-        if (!DecodeDto(ctx.payload, req) || req.grant_id.empty()) {
+        proto::fs::WriteGrantedAtomic req;
+        if (!proto::DecodeDto(ctx.payload, req) || req.grant_id.empty()) {
             ctx.ReplyError(Status::InvalidArgument, "Invalid write_granted_atomic request");
             return;
         }
@@ -640,7 +643,7 @@ private:
         state->responder = ctx.responder;
         state->client_id = ctx.client_id;
         state->req_id = ctx.req_id;
-        state->method_id = static_cast<std::uint32_t>(FsMethod::WriteGrantedAtomic);
+        state->method_id = static_cast<std::uint32_t>(proto::fs::Method::WriteGrantedAtomic);
         state->path = std::move(resolved.path);
         state->content = std::move(req.content);
         state->create_parents = !req.sub_path.empty() && req.create_parents;
@@ -653,8 +656,8 @@ private:
 
     void HandleOpenGrantedFd(const ServiceCallContext &ctx)
     {
-        FsGrantRequestDto req;
-        if (!DecodeDto(ctx.payload, req) || req.grant_id.empty()) {
+        proto::fs::OpenGrantedFd req;
+        if (!proto::DecodeDto(ctx.payload, req) || req.grant_id.empty()) {
             ctx.ReplyError(Status::InvalidArgument, "Invalid open_granted_fd request");
             return;
         }
@@ -692,13 +695,13 @@ private:
         }
 
         const std::uint64_t size = st.st_size > 0 ? static_cast<std::uint64_t>(st.st_size) : 0ULL;
-        ctx.ReplyDto(FsOpenFdReplyDto{size, req.writable}, fd.Get());
+        ctx.ReplyDto(proto::fs::OpenFdReply{size, req.writable}, fd.Get());
     }
 
     void HandleListGrantedDir(const ServiceCallContext &ctx)
     {
-        FsGrantRequestDto req;
-        if (!DecodeDto(ctx.payload, req) || req.grant_id.empty()) {
+        proto::fs::ListGrantedDir req;
+        if (!proto::DecodeDto(ctx.payload, req) || req.grant_id.empty()) {
             ctx.ReplyError(Status::InvalidArgument, "Invalid list_granted_dir request");
             return;
         }
@@ -714,7 +717,7 @@ private:
         state->responder = ctx.responder;
         state->client_id = ctx.client_id;
         state->req_id = ctx.req_id;
-        state->method_id = static_cast<std::uint32_t>(FsMethod::ListGrantedDir);
+        state->method_id = static_cast<std::uint32_t>(proto::fs::Method::ListGrantedDir);
         state->path = std::move(resolved.path);
 
         if (!ctx.responder->Workers().Submit(FsListDirRunner{state}, FsListDirCompletion{state})) {

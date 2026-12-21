@@ -4,8 +4,9 @@
 #include "topbar_gestures.hpp"
 #include "wm_bridge.hpp"
 
-#include "prism/app/backend_sdk.hpp"
+#include "prism/app/message_bus.hpp"
 #include "prism/app/module_adapter.hpp"
+#include "prism/protocols/apps.hpp"
 
 #include <algorithm>
 #include <array>
@@ -116,8 +117,7 @@ std::string DetectPowerIcon()
 class TopbarModule {
 public:
     explicit TopbarModule(const PrismHostApiV1 *host)
-        : host_(host), writer_(host), services_(host), system_(services_), apps_(services_),
-          gestures_(host, wm_, blueprint_)
+        : host_(host), writer_(host), bus_(host), gestures_(host, wm_, blueprint_)
     {
         if (SupportsLayout(host_)) {
             subscription_ = host_->subscribe_layout(host_->context, 1);
@@ -143,12 +143,12 @@ public:
 
     void OnServiceReply(const PrismServiceReplyV1 &reply)
     {
-        services_.OnServiceReply(reply);
+        bus_.OnServiceReply(reply);
     }
 
     void OnServiceEvent(const PrismServiceEventV1 &event)
     {
-        services_.OnServiceEvent(event);
+        bus_.OnServiceEvent(event);
     }
 
     void OnTypedAction(std::uint32_t action_id, std::span<const PrismValueV1> args)
@@ -269,7 +269,7 @@ private:
     struct InstalledAppsCallback {
         TopbarModule *module{nullptr};
 
-        void operator()(prism::app::ServiceResult<svc::AppsListInstalledReplyDto> result) const
+        void operator()(prism::app::ServiceResult<proto::apps::ListInstalledReply> result) const
         {
             if (module && result.Ok()) {
                 module->lens_.SetInstalledApps(result.value.apps);
@@ -280,10 +280,10 @@ private:
 
     void RefreshInstalledApps()
     {
-        if (!services_.Available()) {
+        if (!bus_.Available()) {
             return;
         }
-        apps_call_ = apps_.ListInstalled(InstalledAppsCallback{this});
+        apps_call_ = bus_.Send(proto::apps::ListInstalled{}, InstalledAppsCallback{this});
     }
 
     void HandleHoverTile(std::uint64_t node_id)
@@ -515,9 +515,7 @@ private:
 
     const PrismHostApiV1 *host_{nullptr};
     Contract::Writer writer_;
-    prism::app::ServiceClient services_;
-    prism::app::SystemClient system_;
-    prism::app::AppsClient apps_;
+    prism::app::MessageBus bus_;
     prism::app::CallGuard apps_call_;
     WmBridge wm_;
     BlueprintModel blueprint_;

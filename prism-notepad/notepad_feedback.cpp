@@ -196,7 +196,7 @@ void Notepad::FeedbackAction(const PrismFeedbackActionEventV1 &event)
     if (purpose == FeedbackPurpose::SaveFailure) {
         RequestFile(true, name);
     } else if (event.action_id == 1 && !grant_id.empty()) {
-        svc::GrantedFileItemDto retry_item;
+        proto::file_chooser::GrantedFileItem retry_item;
         retry_item.grant_id = grant_id;
         retry_item.display_name = name;
         retry_item.writable = submitted_writable_;

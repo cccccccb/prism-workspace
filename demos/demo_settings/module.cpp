@@ -1,7 +1,9 @@
 #include "settings_contract.hpp"
 
-#include "prism/app/backend_sdk.hpp"
+#include "prism/app/message_bus.hpp"
 #include "prism/app/module_adapter.hpp"
+#include "prism/protocols/settings.hpp"
+#include "prism/protocols/system.hpp"
 
 #include <algorithm>
 #include <array>
@@ -34,9 +36,7 @@ static std::string Fixed(double value, unsigned precision = 0)
 
 class SettingsModule {
 public:
-    explicit SettingsModule(const PrismHostApiV1 *host)
-        : host_(host), writer_(host), services_(host), settings_svc_(services_),
-          system_svc_(services_)
+    explicit SettingsModule(const PrismHostApiV1 *host) : host_(host), writer_(host), bus_(host)
     {
         PublishStatic();
         PublishMetrics();
@@ -127,12 +127,12 @@ public:
 
     void OnServiceReply(const PrismServiceReplyV1 &reply)
     {
-        services_.OnServiceReply(reply);
+        bus_.OnServiceReply(reply);
     }
 
     void OnServiceEvent(const PrismServiceEventV1 &event)
     {
-        services_.OnServiceEvent(event);
+        bus_.OnServiceEvent(event);
     }
 
 private:
@@ -141,7 +141,7 @@ private:
     struct HostInfoReceiver {
         SettingsModule *self{nullptr};
 
-        void operator()(prism::app::ServiceResult<prism::svc::SystemInfoReplyDto> res) const
+        void operator()(prism::app::ServiceResult<prism::proto::system::InfoReply> res) const
         {
             if (self) {
                 self->OnHostInfo(std::move(res));
@@ -152,7 +152,7 @@ private:
     struct TelemetryReceiver {
         SettingsModule *self{nullptr};
 
-        void operator()(prism::app::ServiceResult<prism::svc::SystemTelemetryReplyDto> res) const
+        void operator()(prism::app::ServiceResult<prism::proto::system::TelemetryReply> res) const
         {
             if (self) {
                 self->OnTelemetry(std::move(res));
@@ -160,7 +160,7 @@ private:
         }
     };
 
-    void OnHostInfo(prism::app::ServiceResult<prism::svc::SystemInfoReplyDto> res)
+    void OnHostInfo(prism::app::ServiceResult<prism::proto::system::InfoReply> res)
     {
         if (!res.Ok()) {
             return;
@@ -186,7 +186,7 @@ private:
         PublishMetrics();
     }
 
-    void OnTelemetry(prism::app::ServiceResult<prism::svc::SystemTelemetryReplyDto> res)
+    void OnTelemetry(prism::app::ServiceResult<prism::proto::system::TelemetryReply> res)
     {
         if (!res.Ok()) {
             return;
@@ -276,9 +276,13 @@ private:
         PublishStatic();
         Schedule();
 
-        if (services_.Available()) {
-            persist_call_ = settings_svc_.Set("app.demo_settings.sampling_ms",
-                                              std::to_string(interval_ms_), {});
+        if (bus_.Available()) {
+            persist_call_ = bus_.Send(
+                prism::proto::settings::Set{
+                    .key = "app.demo_settings.sampling_ms",
+                    .value_json = std::to_string(interval_ms_),
+                },
+                {});
         }
     }
 
@@ -330,11 +334,11 @@ private:
 
     void RequestMetrics()
     {
-        if (!services_.Available()) {
+        if (!bus_.Available()) {
             return;
         }
-        info_call_ = system_svc_.GetInfo(HostInfoReceiver{this});
-        telemetry_call_ = system_svc_.GetTelemetry(TelemetryReceiver{this});
+        info_call_ = bus_.Send(prism::proto::system::GetInfo{}, HostInfoReceiver{this});
+        telemetry_call_ = bus_.Send(prism::proto::system::GetTelemetry{}, TelemetryReceiver{this});
     }
 
     void PublishStatic()
@@ -361,9 +365,7 @@ private:
 
     const PrismHostApiV1 *host_{nullptr};
     Contract::Writer writer_;
-    prism::app::ServiceClient services_;
-    prism::app::SettingsClient settings_svc_;
-    prism::app::SystemClient system_svc_;
+    prism::app::MessageBus bus_;
     prism::app::CallGuard info_call_;
     prism::app::CallGuard telemetry_call_;
     prism::app::CallGuard persist_call_;

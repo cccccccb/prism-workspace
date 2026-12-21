@@ -3,7 +3,9 @@
 #include "catalogue.hpp"
 #include "player_contract.hpp"
 
-#include "prism/app/backend_sdk.hpp"
+#include "prism/app/message_bus.hpp"
+#include "prism/protocols/audio.hpp"
+#include "prism/protocols/media.hpp"
 
 #include <array>
 #include <cstdint>
@@ -46,9 +48,7 @@ private:
     const PrismHostApiV1 *host_{nullptr};
     std::string assets_root_;
     prism::player::Contract::Writer writer_;
-    prism::app::ServiceClient services_;
-    prism::app::AudioClient audio_svc_;
-    prism::app::MediaClient media_svc_;
+    prism::app::MessageBus bus_;
     prism::app::CallGuard audio_call_;
     prism::app::CallGuard media_call_;
     Catalogue catalogue_;

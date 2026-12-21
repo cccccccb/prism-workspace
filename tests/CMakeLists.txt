@@ -15,7 +15,7 @@ add_test(NAME prism_lumen_runtime_test COMMAND prism_lumen_runtime_test)
 
 add_executable(prism_backend_svc_test backend_svc_and_sdk_test.cpp)
 target_include_directories(prism_backend_svc_test PRIVATE "${CMAKE_SOURCE_DIR}/prism/svc")
-target_link_libraries(prism_backend_svc_test PRIVATE prism_backend_sdk prism_svc)
+target_link_libraries(prism_backend_svc_test PRIVATE prism_app_ipc prism_svc)
 target_compile_definitions(prism_backend_svc_test PRIVATE
     PRISM_WORKSPACE_ROOT="${CMAKE_SOURCE_DIR}"
 )

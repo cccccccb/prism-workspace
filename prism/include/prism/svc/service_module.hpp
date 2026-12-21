@@ -1,6 +1,6 @@
 #pragma once
 
-#include "prism/svc/contracts.hpp"
+#include "prism/protocols/common.hpp"
 #include "prism/svc/protocol.hpp"
 #include "prism/svc/transport.hpp"
 
@@ -36,7 +36,7 @@ public:
 struct ServiceCallContext {
     ClientId client_id{0};
     std::uint64_t req_id{0};
-    ServiceId service_id{ServiceId::Broker};
+    ServiceId service_id{kInvalidServiceId};
     std::uint32_t method_id{0};
     std::uint8_t flags{0};
     const PeerIdentity *peer{nullptr};
@@ -54,14 +54,15 @@ struct ServiceCallContext {
 
     template <typename Dto> void ReplyDto(const Dto &dto, int fd = -1) const
     {
-        ReplyOk(EncodeDto(dto), fd);
+        ReplyOk(proto::EncodeDto(dto), fd);
     }
 
     void ReplyError(Status status, std::string_view message) const
     {
         if (responder) {
-            const ErrorDetailDto detail{std::string(message)};
-            responder->Reply(client_id, req_id, service_id, method_id, status, EncodeDto(detail),
+            const proto::ErrorDetail detail{std::string(message)};
+            responder->Reply(client_id, req_id, service_id, method_id, status,
+                             proto::EncodeDto(detail),
                              static_cast<std::uint8_t>(FrameFlags::JsonDto), -1);
         }
     }
@@ -70,7 +71,7 @@ struct ServiceCallContext {
 struct ServiceSubscribeContext {
     ClientId client_id{0};
     std::uint64_t sub_id{0};
-    ServiceId service_id{ServiceId::Broker};
+    ServiceId service_id{kInvalidServiceId};
     std::uint32_t topic_id{0};
     const PeerIdentity *peer{nullptr};
     std::span<const std::uint8_t> filter_payload;

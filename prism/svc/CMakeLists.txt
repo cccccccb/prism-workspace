@@ -31,19 +31,7 @@ target_link_libraries(prism_svc
         PkgConfig::PRISM_GIO
 )
 
-add_library(prism_backend_sdk STATIC
-    backend_sdk.cpp
-)
-
-target_include_directories(prism_backend_sdk PUBLIC
-    "${CMAKE_SOURCE_DIR}/prism/include"
-)
-
-target_link_libraries(prism_backend_sdk PUBLIC
-    prism_svc
-)
-
-set_target_properties(prism_svc prism_backend_sdk PROPERTIES
+set_target_properties(prism_svc PROPERTIES
     POSITION_INDEPENDENT_CODE ON
 )
 

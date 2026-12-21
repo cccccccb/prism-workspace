@@ -55,7 +55,7 @@ function(prism_add_lumen_app)
     add_library(${ARG_TARGET} MODULE ${ARG_SOURCES} "${contract_out}")
     add_dependencies(${ARG_TARGET} ${ARG_TARGET}_lumen_gen)
     target_include_directories(${ARG_TARGET} PRIVATE "${gen_dir}")
-    target_link_libraries(${ARG_TARGET} PRIVATE prism_contracts prism_backend_sdk ${ARG_LIBS})
+    target_link_libraries(${ARG_TARGET} PRIVATE prism_contracts prism_app_ipc ${ARG_LIBS})
     set_target_properties(${ARG_TARGET} PROPERTIES
         PREFIX ""
         OUTPUT_NAME "${ARG_MODULE_NAME}"

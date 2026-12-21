@@ -197,16 +197,17 @@ bool PickerDaemon::ConnectAndRegister()
         return false;
     }
 
-    const svc::FileChooserRegisterProviderRequestDto reg_req{"prism-file-picker", "1.0"};
-    const auto reg_bytes = svc::EncodeDto(reg_req);
+    const proto::file_chooser::RegisterProvider reg_req{"prism-file-picker", "1.0"};
+    const auto reg_bytes = proto::EncodeDto(reg_req);
     register_req_id_ =
-        client_.SendCall(svc::ServiceId::FileChooser,
-                         static_cast<std::uint32_t>(svc::FileChooserMethod::RegisterProvider),
+        client_.SendCall(proto::file_chooser::kServiceId,
+                         static_cast<std::uint32_t>(proto::file_chooser::Method::RegisterProvider),
                          reg_bytes, static_cast<std::uint8_t>(svc::FrameFlags::JsonDto));
 
-    subscribe_req_id_ = client_.SendSubscribe(
-        svc::ServiceId::FileChooser, static_cast<std::uint32_t>(svc::FileChooserTopic::Requests),
-        {}, static_cast<std::uint8_t>(svc::FrameFlags::JsonDto));
+    subscribe_req_id_ =
+        client_.SendSubscribe(proto::file_chooser::kServiceId,
+                              static_cast<std::uint32_t>(proto::file_chooser::Topic::Requests), {},
+                              static_cast<std::uint8_t>(svc::FrameFlags::JsonDto));
 
     return register_req_id_ != 0U && subscribe_req_id_ != 0U && client_.Flush();
 }
@@ -255,13 +256,14 @@ void PickerDaemon::OnServiceReply(const svc::Frame &frame)
 
 void PickerDaemon::OnServiceEvent(const svc::Frame &frame)
 {
-    if (frame.header.service_id != static_cast<std::uint32_t>(svc::ServiceId::FileChooser) ||
-        frame.header.method_id != static_cast<std::uint32_t>(svc::FileChooserTopic::Requests)) {
+    if (frame.header.service_id != static_cast<std::uint32_t>(proto::file_chooser::kServiceId) ||
+        frame.header.method_id !=
+            static_cast<std::uint32_t>(proto::file_chooser::Topic::Requests)) {
         return;
     }
 
-    svc::FileChooserDispatchEventDto ev;
-    if (!svc::DecodeDto(frame.payload, ev) || ev.dispatch_id == 0U) {
+    proto::file_chooser::DispatchEvent ev;
+    if (!proto::DecodeDto(frame.payload, ev) || ev.dispatch_id == 0U) {
         return;
     }
 
@@ -272,7 +274,7 @@ void PickerDaemon::OnServiceEvent(const svc::Frame &frame)
     }
 }
 
-void PickerDaemon::HandleOpenRequest(const svc::FileChooserDispatchEventDto &event)
+void PickerDaemon::HandleOpenRequest(const proto::file_chooser::DispatchEvent &event)
 {
     if (active_windows_.contains(event.dispatch_id)) {
         return;
@@ -312,14 +314,14 @@ void PickerDaemon::HandleWindowCompletion(PickerCompletion completion)
         return;
     }
 
-    svc::FileChooserCompleteRequestDto req;
+    proto::file_chooser::Complete req;
     req.dispatch_id = completion.dispatch_id;
     req.accepted = completion.accepted;
     req.selected_paths = std::move(completion.selected_paths);
 
-    const auto bytes = svc::EncodeDto(req);
-    client_.SendCall(svc::ServiceId::FileChooser,
-                     static_cast<std::uint32_t>(svc::FileChooserMethod::Complete), bytes,
+    const auto bytes = proto::EncodeDto(req);
+    client_.SendCall(proto::file_chooser::kServiceId,
+                     static_cast<std::uint32_t>(proto::file_chooser::Method::Complete), bytes,
                      static_cast<std::uint8_t>(svc::FrameFlags::JsonDto));
     client_.Flush();
 }

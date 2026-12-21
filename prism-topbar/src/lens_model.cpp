@@ -87,7 +87,7 @@ LensModel::LensModel()
     RebuildResults();
 }
 
-void LensModel::SetInstalledApps(const std::vector<svc::InstalledAppDto> &apps)
+void LensModel::SetInstalledApps(const std::vector<proto::apps::InstalledApp> &apps)
 {
     std::vector<AppRecord> filtered;
     filtered.reserve(apps.size());

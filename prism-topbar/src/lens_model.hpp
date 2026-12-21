@@ -1,6 +1,6 @@
 #pragma once
 
-#include "prism/svc/contracts.hpp"
+#include "prism/protocols/apps.hpp"
 #include "wm_bridge.hpp"
 
 #include <cstdint>
@@ -35,7 +35,7 @@ class LensModel {
 public:
     LensModel();
 
-    void SetInstalledApps(const std::vector<svc::InstalledAppDto> &apps);
+    void SetInstalledApps(const std::vector<proto::apps::InstalledApp> &apps);
     void SetQuery(std::string_view query);
 
     const std::string &Query() const noexcept

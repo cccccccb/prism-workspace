@@ -1,6 +1,6 @@
 #pragma once
 
-#include "prism/svc/contracts.hpp"
+#include "prism/protocols/broker.hpp"
 
 #include <cstdint>
 #include <filesystem>
@@ -38,7 +38,7 @@ PeerTrustTier ClassifyPeerTrust(std::uint32_t peer_uid, std::uint32_t own_uid,
 
 class WorkerIdentityRegistry {
 public:
-    bool Register(const BrokerRegisterWorkerRequestDto &req);
+    bool Register(const proto::broker::RegisterWorker &req);
     bool Revoke(std::uint32_t pid);
     const RegisteredWorkerRecord *LookupLive(std::uint32_t pid, std::uint64_t live_start_ticks);
 

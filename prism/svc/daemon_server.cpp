@@ -411,17 +411,17 @@ void PrismDaemon::HandleCallFrame(ClientSession &session, const Frame &frame)
 
     const AccessDecision decision = policy_.EvaluateCall(session.peer, service_id, method_id);
     if (decision.status != Status::Ok) {
-        const ErrorDetailDto err{decision.detail};
+        const proto::ErrorDetail err{decision.detail};
         Reply(session.id, frame.header.req_id, service_id, method_id, decision.status,
-              EncodeDto(err), static_cast<std::uint8_t>(FrameFlags::JsonDto), -1);
+              proto::EncodeDto(err), static_cast<std::uint8_t>(FrameFlags::JsonDto), -1);
         return;
     }
 
     const auto mod_it = modules_.find(frame.header.service_id);
     if (mod_it == modules_.end()) {
-        const ErrorDetailDto err{"Service module not registered"};
+        const proto::ErrorDetail err{"Service module not registered"};
         Reply(session.id, frame.header.req_id, service_id, method_id, Status::NotFound,
-              EncodeDto(err), static_cast<std::uint8_t>(FrameFlags::JsonDto), -1);
+              proto::EncodeDto(err), static_cast<std::uint8_t>(FrameFlags::JsonDto), -1);
         return;
     }
 
@@ -438,9 +438,9 @@ void PrismDaemon::HandleCancelFrame(ClientSession &session, const Frame &frame)
         module->HandleCancel(session.id, frame.header.req_id);
     }
 
-    const ErrorDetailDto err{"Request cancelled"};
+    const proto::ErrorDetail err{"Request cancelled"};
     Reply(session.id, frame.header.req_id, static_cast<ServiceId>(frame.header.service_id),
-          frame.header.method_id, Status::Cancelled, EncodeDto(err),
+          frame.header.method_id, Status::Cancelled, proto::EncodeDto(err),
           static_cast<std::uint8_t>(FrameFlags::JsonDto), -1);
 }
 
@@ -451,17 +451,17 @@ void PrismDaemon::HandleSubscribeFrame(ClientSession &session, const Frame &fram
 
     const AccessDecision decision = policy_.EvaluateSubscribe(session.peer, service_id, topic_id);
     if (decision.status != Status::Ok) {
-        const ErrorDetailDto err{decision.detail};
+        const proto::ErrorDetail err{decision.detail};
         Reply(session.id, frame.header.req_id, service_id, topic_id, decision.status,
-              EncodeDto(err), static_cast<std::uint8_t>(FrameFlags::JsonDto), -1);
+              proto::EncodeDto(err), static_cast<std::uint8_t>(FrameFlags::JsonDto), -1);
         return;
     }
 
     const auto mod_it = modules_.find(frame.header.service_id);
     if (mod_it == modules_.end()) {
-        const ErrorDetailDto err{"Service module not registered"};
+        const proto::ErrorDetail err{"Service module not registered"};
         Reply(session.id, frame.header.req_id, service_id, topic_id, Status::NotFound,
-              EncodeDto(err), static_cast<std::uint8_t>(FrameFlags::JsonDto), -1);
+              proto::EncodeDto(err), static_cast<std::uint8_t>(FrameFlags::JsonDto), -1);
         return;
     }
 
@@ -475,8 +475,8 @@ void PrismDaemon::HandleSubscribeFrame(ClientSession &session, const Frame &fram
         return;
     }
 
-    const ErrorDetailDto err{"Subscription rejected"};
-    Reply(session.id, frame.header.req_id, service_id, topic_id, status, EncodeDto(err),
+    const proto::ErrorDetail err{"Subscription rejected"};
+    Reply(session.id, frame.header.req_id, service_id, topic_id, status, proto::EncodeDto(err),
           static_cast<std::uint8_t>(FrameFlags::JsonDto), -1);
 }
 
@@ -513,7 +513,7 @@ void PrismDaemon::BindAuthoritativeWorker(ClientSession &session)
     session.context_locked = true;
 }
 
-bool PrismDaemon::ApplyClientContext(ClientId id, const BrokerRegisterContextRequestDto &req,
+bool PrismDaemon::ApplyClientContext(ClientId id, const proto::broker::RegisterContext &req,
                                      PeerIdentity &out_peer)
 {
     const auto it = clients_.find(id);
@@ -530,10 +530,11 @@ bool PrismDaemon::ApplyClientContext(ClientId id, const BrokerRegisterContextReq
         // Authoritative PID binding from prism-launcher is immutable: reject app_id spoofing
         // and ignore any self-asserted capabilities or privilege escalation flags.
         if (req.app_id != session.peer.app_id) {
-            policy_.RecordAudit(session.peer, ServiceId::Broker,
-                                static_cast<std::uint32_t>(BrokerMethod::RegisterClientContext),
-                                Status::PermissionDenied,
-                                "Blocked app_id spoofing attempt: claimed '" + req.app_id + "'");
+            policy_.RecordAudit(
+                session.peer, proto::broker::kServiceId,
+                static_cast<std::uint32_t>(proto::broker::Method::RegisterClientContext),
+                Status::PermissionDenied,
+                "Blocked app_id spoofing attempt: claimed '" + req.app_id + "'");
             return false;
         }
         out_peer = session.peer;
@@ -546,10 +547,11 @@ bool PrismDaemon::ApplyClientContext(ClientId id, const BrokerRegisterContextReq
 
     if (config_.strict_authority_mode && session.trust_tier != PeerTrustTier::TrustedAuthority &&
         session.trust_tier != PeerTrustTier::TrustedDevClient) {
-        policy_.RecordAudit(session.peer, ServiceId::Broker,
-                            static_cast<std::uint32_t>(BrokerMethod::RegisterClientContext),
-                            Status::PermissionDenied,
-                            "Rejected unregistered self-asserted context for '" + req.app_id + "'");
+        policy_.RecordAudit(
+            session.peer, proto::broker::kServiceId,
+            static_cast<std::uint32_t>(proto::broker::Method::RegisterClientContext),
+            Status::PermissionDenied,
+            "Rejected unregistered self-asserted context for '" + req.app_id + "'");
         return false;
     }
 
@@ -561,7 +563,7 @@ bool PrismDaemon::ApplyClientContext(ClientId id, const BrokerRegisterContextReq
     return true;
 }
 
-Status PrismDaemon::RegisterWorkerIdentity(ClientId id, const BrokerRegisterWorkerRequestDto &req)
+Status PrismDaemon::RegisterWorkerIdentity(ClientId id, const proto::broker::RegisterWorker &req)
 {
     const auto it = clients_.find(id);
     if (it == clients_.end()) {
@@ -570,14 +572,15 @@ Status PrismDaemon::RegisterWorkerIdentity(ClientId id, const BrokerRegisterWork
 
     const auto &session = *it->second;
     if (config_.strict_authority_mode && session.trust_tier != PeerTrustTier::TrustedAuthority) {
-        policy_.RecordAudit(session.peer, ServiceId::Broker,
-                            static_cast<std::uint32_t>(BrokerMethod::RegisterWorkerIdentity),
-                            Status::PermissionDenied,
-                            "Only trusted launcher authority may register worker identities");
+        policy_.RecordAudit(
+            session.peer, proto::broker::kServiceId,
+            static_cast<std::uint32_t>(proto::broker::Method::RegisterWorkerIdentity),
+            Status::PermissionDenied,
+            "Only trusted launcher authority may register worker identities");
         return Status::PermissionDenied;
     }
 
-    BrokerRegisterWorkerRequestDto sanitized = req;
+    proto::broker::RegisterWorker sanitized = req;
     std::erase(sanitized.capabilities, std::string(PRISM_SVC_CAP_FILE_CHOOSER_PROVIDER));
     if (!worker_registry_.Register(sanitized)) {
         return Status::InvalidArgument;
@@ -592,7 +595,7 @@ Status PrismDaemon::RegisterWorkerIdentity(ClientId id, const BrokerRegisterWork
     return Status::Ok;
 }
 
-Status PrismDaemon::RevokeWorkerIdentity(ClientId id, const BrokerRevokeWorkerRequestDto &req,
+Status PrismDaemon::RevokeWorkerIdentity(ClientId id, const proto::broker::RevokeWorker &req,
                                          bool &out_revoked)
 {
     out_revoked = false;
@@ -603,8 +606,8 @@ Status PrismDaemon::RevokeWorkerIdentity(ClientId id, const BrokerRevokeWorkerRe
 
     const auto &session = *it->second;
     if (config_.strict_authority_mode && session.trust_tier != PeerTrustTier::TrustedAuthority) {
-        policy_.RecordAudit(session.peer, ServiceId::Broker,
-                            static_cast<std::uint32_t>(BrokerMethod::RevokeWorkerIdentity),
+        policy_.RecordAudit(session.peer, proto::broker::kServiceId,
+                            static_cast<std::uint32_t>(proto::broker::Method::RevokeWorkerIdentity),
                             Status::PermissionDenied,
                             "Only trusted launcher authority may revoke worker identities");
         return Status::PermissionDenied;

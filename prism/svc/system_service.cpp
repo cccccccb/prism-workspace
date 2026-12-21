@@ -1,3 +1,4 @@
+#include "prism/protocols/system.hpp"
 #include "prism/svc/service_module.hpp"
 
 #include <array>
@@ -90,16 +91,17 @@ static std::uint32_t ReadRpiThrottledFlags()
 }
 
 constexpr std::array<MethodDescriptor, 3> kSystemMethods = {{
-    {static_cast<std::uint32_t>(SystemMethod::GetInfo), "system.get_info",
+    {static_cast<std::uint32_t>(proto::system::Method::GetInfo), "system.get_info",
      PRISM_SVC_CAP_SYSTEM_INFO, RiskLevel::Low, CallMode::Unary, "{}",
      "{\"hostname\":\"string\",\"cpu_cores\":\"uint32\",\"memory_total_kb\":\"uint64\"}",
      "Query host hardware, kernel, memory, and uptime info"},
-    {static_cast<std::uint32_t>(SystemMethod::GetTelemetry), "system.get_telemetry",
+    {static_cast<std::uint32_t>(proto::system::Method::GetTelemetry), "system.get_telemetry",
      PRISM_SVC_CAP_SYSTEM_INFO, RiskLevel::Low, CallMode::Unary, "{}",
      "{\"cpu_temp_c\":\"number\",\"under_voltage_now\":\"bool\",\"load_avg_1m\":\"number\"}",
      "Query CPU temperature, Raspberry Pi power/throttle flags, and load average"},
-    {static_cast<std::uint32_t>(SystemMethod::GetClock), "system.get_clock", "", RiskLevel::Low,
-     CallMode::Unary, "{}", "{\"wall_epoch_ms\":\"uint64\",\"monotonic_ms\":\"uint64\"}",
+    {static_cast<std::uint32_t>(proto::system::Method::GetClock), "system.get_clock", "",
+     RiskLevel::Low, CallMode::Unary, "{}",
+     "{\"wall_epoch_ms\":\"uint64\",\"monotonic_ms\":\"uint64\"}",
      "Query synchronized wall-clock and monotonic timestamps"},
 }};
 
@@ -107,20 +109,21 @@ class SystemService final : public IServiceModule {
 public:
     ServiceDescriptor Descriptor() const noexcept override
     {
-        return {ServiceId::System, ServiceName(ServiceId::System),
+        return {proto::system::kServiceId, proto::system::kServiceName,
                 "System hardware info, clock, and Raspberry Pi thermal/power telemetry", true,
                 kSystemMethods};
     }
 
     void HandleCall(const ServiceCallContext &ctx) override
     {
-        static constexpr std::array<std::pair<SystemMethod, MethodHandler>, 3> kHandlers = {{
-            {SystemMethod::GetInfo, &SystemService::HandleGetInfo},
-            {SystemMethod::GetTelemetry, &SystemService::HandleGetTelemetry},
-            {SystemMethod::GetClock, &SystemService::HandleGetClock},
+        using Method = proto::system::Method;
+        static constexpr std::array<std::pair<Method, MethodHandler>, 3> kHandlers = {{
+            {Method::GetInfo, &SystemService::HandleGetInfo},
+            {Method::GetTelemetry, &SystemService::HandleGetTelemetry},
+            {Method::GetClock, &SystemService::HandleGetClock},
         }};
 
-        const auto method = static_cast<SystemMethod>(ctx.method_id);
+        const auto method = static_cast<Method>(ctx.method_id);
         for (const auto &[key, handler] : kHandlers) {
             if (key == method) {
                 (this->*handler)(ctx);
@@ -136,7 +139,7 @@ private:
 
     void HandleGetInfo(const ServiceCallContext &ctx)
     {
-        SystemInfoReplyDto reply;
+        proto::system::InfoReply reply;
         std::array<char, 256> host_buf{};
         if (::gethostname(host_buf.data(), host_buf.size() - 1) == 0) {
             reply.hostname = host_buf.data();
@@ -156,7 +159,7 @@ private:
 
     void HandleGetTelemetry(const ServiceCallContext &ctx)
     {
-        SystemTelemetryReplyDto reply;
+        proto::system::TelemetryReply reply;
         reply.temp_available = ReadCpuTempCelsius(reply.cpu_temp_c);
         reply.throttled_flags = ReadRpiThrottledFlags();
         reply.under_voltage_now = (reply.throttled_flags & 0x1u) != 0u;
@@ -170,7 +173,7 @@ private:
         const auto wall = std::chrono::system_clock::now().time_since_epoch();
         const auto mono = std::chrono::steady_clock::now().time_since_epoch();
 
-        SystemClockReplyDto reply;
+        proto::system::ClockReply reply;
         reply.wall_epoch_ms = static_cast<std::uint64_t>(
             std::chrono::duration_cast<std::chrono::milliseconds>(wall).count());
         reply.monotonic_ms = static_cast<std::uint64_t>(

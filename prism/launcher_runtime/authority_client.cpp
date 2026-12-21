@@ -1,6 +1,6 @@
 #include "authority_client_p.hpp"
 
-#include "prism/svc/contracts.hpp"
+#include "prism/protocols/broker.hpp"
 
 #include <chrono>
 #include <iostream>
@@ -44,7 +44,7 @@ SingleCallOutcome SendAndAwaitReply(svc::ServiceClientConnection &conn, std::uin
                                     svc::Status &out_status)
 {
     const std::uint64_t req_id =
-        conn.SendCall(svc::ServiceId::Broker, method_id, payload,
+        conn.SendCall(proto::broker::kServiceId, method_id, payload,
                       static_cast<std::uint8_t>(svc::FrameFlags::JsonDto), -1);
     if (req_id == 0U) {
         return SingleCallOutcome::TransportBroken;
@@ -125,15 +125,16 @@ bool PrismdAuthorityClient::RegisterWorker(pid_t pid, const launch::AppManifest 
         return false;
     }
 
-    svc::BrokerRegisterWorkerRequestDto req;
+    proto::broker::RegisterWorker req;
     req.worker_pid = static_cast<std::uint32_t>(pid);
     req.app_id = manifest.app_id;
     req.capabilities = manifest.capabilities;
     req.privileged = (granted_profile == launch::SandboxProfile::System);
 
     svc::Status status = svc::Status::Unavailable;
-    const bool ok = CallSync(static_cast<std::uint32_t>(svc::BrokerMethod::RegisterWorkerIdentity),
-                             svc::EncodeDto(req), kRegisterTimeoutMs, status);
+    const bool ok =
+        CallSync(static_cast<std::uint32_t>(proto::broker::Method::RegisterWorkerIdentity),
+                 proto::EncodeDto(req), kRegisterTimeoutMs, status);
     if (!ok || status != svc::Status::Ok) {
         std::cerr << "launcher authority registration skipped/failed pid=" << pid
                   << " app=" << manifest.app_id << " status=" << static_cast<std::uint32_t>(status)
@@ -149,10 +150,10 @@ void PrismdAuthorityClient::RevokeWorker(pid_t pid)
         return;
     }
 
-    svc::BrokerRevokeWorkerRequestDto req{static_cast<std::uint32_t>(pid)};
+    proto::broker::RevokeWorker req{static_cast<std::uint32_t>(pid)};
     svc::Status status = svc::Status::Unavailable;
-    (void)CallSync(static_cast<std::uint32_t>(svc::BrokerMethod::RevokeWorkerIdentity),
-                   svc::EncodeDto(req), kRevokeTimeoutMs, status);
+    (void)CallSync(static_cast<std::uint32_t>(proto::broker::Method::RevokeWorkerIdentity),
+                   proto::EncodeDto(req), kRevokeTimeoutMs, status);
 }
 
 } // namespace prism::launcher::detail

@@ -9,8 +9,7 @@
 
 namespace prism::notepad {
 
-Notepad::Notepad(const PrismHostApiV1 *host)
-    : host_(host), writer_(host), services_(host), chooser_(services_), fs_(services_)
+Notepad::Notepad(const PrismHostApiV1 *host) : host_(host), writer_(host), bus_(host)
 {
     New();
     message_ = "Ready";
@@ -25,12 +24,12 @@ bool Notepad::HasPendingOperation() const noexcept
 
 void Notepad::OnServiceReply(const PrismServiceReplyV1 &reply)
 {
-    services_.OnServiceReply(reply);
+    bus_.OnServiceReply(reply);
 }
 
 void Notepad::OnServiceEvent(const PrismServiceEventV1 &event)
 {
-    services_.OnServiceEvent(event);
+    bus_.OnServiceEvent(event);
 }
 
 void Notepad::HandleTypedEditDoc(std::span<const PrismValueV1> args)

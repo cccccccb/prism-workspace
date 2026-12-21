@@ -1,3 +1,4 @@
+#include "prism/protocols/settings.hpp"
 #include "prism/svc/service_module.hpp"
 
 #include "sqlite_store_p.hpp"
@@ -79,21 +80,22 @@ static bool CanAccessKey(const PeerIdentity &peer, std::string_view key, bool wr
 }
 
 constexpr std::array<MethodDescriptor, 5> kSettingsMethods = {{
-    {static_cast<std::uint32_t>(SettingsMethod::Get), "settings.get", PRISM_SVC_CAP_SETTINGS_READ,
-     RiskLevel::Low, CallMode::Unary, "{\"key\":\"string\"}",
+    {static_cast<std::uint32_t>(proto::settings::Method::Get), "settings.get",
+     PRISM_SVC_CAP_SETTINGS_READ, RiskLevel::Low, CallMode::Unary, "{\"key\":\"string\"}",
      "{\"found\":\"bool\",\"entry\":{\"key\":\"string\",\"value_json\":\"string\"}}",
      "Read a setting value from system.* or own app.<id>.* domain"},
-    {static_cast<std::uint32_t>(SettingsMethod::Set), "settings.set", PRISM_SVC_CAP_SETTINGS_WRITE,
-     RiskLevel::Low, CallMode::Unary, "{\"key\":\"string\",\"value_json\":\"string\"}",
-     "{\"found\":\"bool\",\"entry\":{}}", "Atomically persist a setting value in SQLite WAL store"},
-    {static_cast<std::uint32_t>(SettingsMethod::Remove), "settings.remove",
+    {static_cast<std::uint32_t>(proto::settings::Method::Set), "settings.set",
+     PRISM_SVC_CAP_SETTINGS_WRITE, RiskLevel::Low, CallMode::Unary,
+     "{\"key\":\"string\",\"value_json\":\"string\"}", "{\"found\":\"bool\",\"entry\":{}}",
+     "Atomically persist a setting value in SQLite WAL store"},
+    {static_cast<std::uint32_t>(proto::settings::Method::Remove), "settings.remove",
      PRISM_SVC_CAP_SETTINGS_WRITE, RiskLevel::Low, CallMode::Unary, "{\"key\":\"string\"}",
      "{\"found\":\"bool\"}", "Delete a setting key from SQLite WAL store"},
-    {static_cast<std::uint32_t>(SettingsMethod::ListPrefix), "settings.list_prefix",
+    {static_cast<std::uint32_t>(proto::settings::Method::ListPrefix), "settings.list_prefix",
      PRISM_SVC_CAP_SETTINGS_READ, RiskLevel::Low, CallMode::Unary,
      "{\"prefix\":\"string\",\"limit\":\"uint32\"}", "{\"entries\":[]}",
      "List settings matching a domain prefix"},
-    {static_cast<std::uint32_t>(SettingsTopic::Changed), "settings.changed",
+    {static_cast<std::uint32_t>(proto::settings::Topic::Changed), "settings.changed",
      PRISM_SVC_CAP_SETTINGS_READ, RiskLevel::Low, CallMode::EventTopic, "{\"prefix\":\"string\"}",
      "{\"key\":\"string\",\"value_json\":\"string\",\"removed\":\"bool\"}",
      "Subscribe to setting changes matching a prefix"},
@@ -108,7 +110,7 @@ struct GetTaskState {
     ClientId client_id{0};
     std::uint64_t req_id{0};
     std::string key;
-    SettingsGetReplyDto reply;
+    proto::settings::GetReply reply;
     bool ok{false};
 };
 
@@ -144,16 +146,16 @@ struct GetWorkCompletion {
     void operator()() const
     {
         if (!state->ok) {
-            const ErrorDetailDto err{"SQLite read failed"};
-            state->responder->Reply(state->client_id, state->req_id, ServiceId::Settings,
-                                    static_cast<std::uint32_t>(SettingsMethod::Get),
-                                    Status::InternalError, EncodeDto(err));
+            const proto::ErrorDetail err{"SQLite read failed"};
+            state->responder->Reply(state->client_id, state->req_id, proto::settings::kServiceId,
+                                    static_cast<std::uint32_t>(proto::settings::Method::Get),
+                                    Status::InternalError, proto::EncodeDto(err));
             return;
         }
 
-        state->responder->Reply(state->client_id, state->req_id, ServiceId::Settings,
-                                static_cast<std::uint32_t>(SettingsMethod::Get), Status::Ok,
-                                EncodeDto(state->reply));
+        state->responder->Reply(state->client_id, state->req_id, proto::settings::kServiceId,
+                                static_cast<std::uint32_t>(proto::settings::Method::Get),
+                                Status::Ok, proto::EncodeDto(state->reply));
     }
 };
 
@@ -227,7 +229,7 @@ struct ListTaskState {
     std::uint64_t req_id{0};
     std::string prefix;
     std::uint32_t limit{128};
-    SettingsListReplyDto reply;
+    proto::settings::ListReply reply;
     bool ok{false};
 };
 
@@ -267,16 +269,16 @@ struct ListWorkCompletion {
     void operator()() const
     {
         if (!state->ok) {
-            const ErrorDetailDto err{"SQLite prefix scan failed"};
-            state->responder->Reply(state->client_id, state->req_id, ServiceId::Settings,
-                                    static_cast<std::uint32_t>(SettingsMethod::ListPrefix),
-                                    Status::InternalError, EncodeDto(err));
+            const proto::ErrorDetail err{"SQLite prefix scan failed"};
+            state->responder->Reply(state->client_id, state->req_id, proto::settings::kServiceId,
+                                    static_cast<std::uint32_t>(proto::settings::Method::ListPrefix),
+                                    Status::InternalError, proto::EncodeDto(err));
             return;
         }
 
-        state->responder->Reply(state->client_id, state->req_id, ServiceId::Settings,
-                                static_cast<std::uint32_t>(SettingsMethod::ListPrefix), Status::Ok,
-                                EncodeDto(state->reply));
+        state->responder->Reply(state->client_id, state->req_id, proto::settings::kServiceId,
+                                static_cast<std::uint32_t>(proto::settings::Method::ListPrefix),
+                                Status::Ok, proto::EncodeDto(state->reply));
     }
 };
 
@@ -289,21 +291,22 @@ public:
 
     ServiceDescriptor Descriptor() const noexcept override
     {
-        return {ServiceId::Settings, ServiceName(ServiceId::Settings),
+        return {proto::settings::kServiceId, proto::settings::kServiceName,
                 "Scoped system and application settings backed by SQLite WAL", true,
                 kSettingsMethods};
     }
 
     void HandleCall(const ServiceCallContext &ctx) override
     {
-        static constexpr std::array<std::pair<SettingsMethod, MethodHandler>, 4> kHandlers = {{
-            {SettingsMethod::Get, &SettingsService::HandleGet},
-            {SettingsMethod::Set, &SettingsService::HandleSet},
-            {SettingsMethod::Remove, &SettingsService::HandleRemove},
-            {SettingsMethod::ListPrefix, &SettingsService::HandleListPrefix},
+        using Method = proto::settings::Method;
+        static constexpr std::array<std::pair<Method, MethodHandler>, 4> kHandlers = {{
+            {Method::Get, &SettingsService::HandleGet},
+            {Method::Set, &SettingsService::HandleSet},
+            {Method::Remove, &SettingsService::HandleRemove},
+            {Method::ListPrefix, &SettingsService::HandleListPrefix},
         }};
 
-        const auto method = static_cast<SettingsMethod>(ctx.method_id);
+        const auto method = static_cast<Method>(ctx.method_id);
         for (const auto &[key, handler] : kHandlers) {
             if (key == method) {
                 (this->*handler)(ctx);
@@ -316,12 +319,12 @@ public:
 
     Status HandleSubscribe(const ServiceSubscribeContext &ctx) override
     {
-        if (ctx.topic_id != static_cast<std::uint32_t>(SettingsTopic::Changed)) {
+        if (ctx.topic_id != static_cast<std::uint32_t>(proto::settings::Topic::Changed)) {
             return Status::NotFound;
         }
 
-        SettingsSubscribeFilterDto filter;
-        if (!DecodeDto(ctx.filter_payload, filter)) {
+        proto::settings::WatchChanged filter;
+        if (!proto::DecodeDto(ctx.filter_payload, filter)) {
             return Status::InvalidArgument;
         }
 
@@ -347,9 +350,9 @@ public:
                       [client_id](const Subscription &sub) { return sub.client_id == client_id; });
     }
 
-    void NotifySubscribers(const SettingsChangedEventDto &event)
+    void NotifySubscribers(const proto::settings::ChangedEvent &event)
     {
-        const auto bytes = EncodeDto(event);
+        const auto bytes = proto::EncodeDto(event);
         for (const auto &sub : subscriptions_) {
             if (!sub.responder) {
                 continue;
@@ -363,8 +366,9 @@ public:
                 continue;
             }
 
-            sub.responder->EmitEvent(sub.client_id, sub.sub_id, ServiceId::Settings,
-                                     static_cast<std::uint32_t>(SettingsTopic::Changed), bytes);
+            sub.responder->EmitEvent(sub.client_id, sub.sub_id, proto::settings::kServiceId,
+                                     static_cast<std::uint32_t>(proto::settings::Topic::Changed),
+                                     bytes);
         }
     }
 
@@ -385,19 +389,20 @@ private:
         void operator()() const
         {
             if (!state->ok) {
-                const ErrorDetailDto err{"SQLite write failed"};
-                state->responder->Reply(state->client_id, state->req_id, ServiceId::Settings,
-                                        static_cast<std::uint32_t>(SettingsMethod::Set),
-                                        Status::InternalError, EncodeDto(err));
+                const proto::ErrorDetail err{"SQLite write failed"};
+                state->responder->Reply(state->client_id, state->req_id,
+                                        proto::settings::kServiceId,
+                                        static_cast<std::uint32_t>(proto::settings::Method::Set),
+                                        Status::InternalError, proto::EncodeDto(err));
                 return;
             }
 
-            SettingsGetReplyDto reply;
+            proto::settings::GetReply reply;
             reply.found = true;
             reply.entry = {state->key, state->value_json, state->now_ms};
-            state->responder->Reply(state->client_id, state->req_id, ServiceId::Settings,
-                                    static_cast<std::uint32_t>(SettingsMethod::Set), Status::Ok,
-                                    EncodeDto(reply));
+            state->responder->Reply(state->client_id, state->req_id, proto::settings::kServiceId,
+                                    static_cast<std::uint32_t>(proto::settings::Method::Set),
+                                    Status::Ok, proto::EncodeDto(reply));
             state->service->NotifySubscribers(
                 {state->key, state->value_json, false, state->now_ms});
         }
@@ -409,18 +414,19 @@ private:
         void operator()() const
         {
             if (!state->ok) {
-                const ErrorDetailDto err{"SQLite delete failed"};
-                state->responder->Reply(state->client_id, state->req_id, ServiceId::Settings,
-                                        static_cast<std::uint32_t>(SettingsMethod::Remove),
-                                        Status::InternalError, EncodeDto(err));
+                const proto::ErrorDetail err{"SQLite delete failed"};
+                state->responder->Reply(state->client_id, state->req_id,
+                                        proto::settings::kServiceId,
+                                        static_cast<std::uint32_t>(proto::settings::Method::Remove),
+                                        Status::InternalError, proto::EncodeDto(err));
                 return;
             }
 
-            SettingsGetReplyDto reply;
+            proto::settings::GetReply reply;
             reply.found = state->removed;
-            state->responder->Reply(state->client_id, state->req_id, ServiceId::Settings,
-                                    static_cast<std::uint32_t>(SettingsMethod::Remove), Status::Ok,
-                                    EncodeDto(reply));
+            state->responder->Reply(state->client_id, state->req_id, proto::settings::kServiceId,
+                                    static_cast<std::uint32_t>(proto::settings::Method::Remove),
+                                    Status::Ok, proto::EncodeDto(reply));
 
             if (state->removed) {
                 state->service->NotifySubscribers({state->key, {}, true, state->now_ms});
@@ -447,8 +453,8 @@ private:
 
     void HandleGet(const ServiceCallContext &ctx)
     {
-        SettingsKeyRequestDto req;
-        if (!DecodeDto(ctx.payload, req) || !ValidSettingsKey(req.key)) {
+        proto::settings::Get req;
+        if (!proto::DecodeDto(ctx.payload, req) || !ValidSettingsKey(req.key)) {
             ctx.ReplyError(Status::InvalidArgument, "Invalid settings key");
             return;
         }
@@ -478,8 +484,8 @@ private:
 
     void HandleSet(const ServiceCallContext &ctx)
     {
-        SettingsSetRequestDto req;
-        if (!DecodeDto(ctx.payload, req) || !ValidSettingsKey(req.key)) {
+        proto::settings::Set req;
+        if (!proto::DecodeDto(ctx.payload, req) || !ValidSettingsKey(req.key)) {
             ctx.ReplyError(Status::InvalidArgument, "Invalid settings set request");
             return;
         }
@@ -517,8 +523,8 @@ private:
 
     void HandleRemove(const ServiceCallContext &ctx)
     {
-        SettingsKeyRequestDto req;
-        if (!DecodeDto(ctx.payload, req) || !ValidSettingsKey(req.key)) {
+        proto::settings::Remove req;
+        if (!proto::DecodeDto(ctx.payload, req) || !ValidSettingsKey(req.key)) {
             ctx.ReplyError(Status::InvalidArgument, "Invalid settings key");
             return;
         }
@@ -551,8 +557,8 @@ private:
 
     void HandleListPrefix(const ServiceCallContext &ctx)
     {
-        SettingsListRequestDto req;
-        if (!DecodeDto(ctx.payload, req) || req.prefix.empty()) {
+        proto::settings::ListPrefix req;
+        if (!proto::DecodeDto(ctx.payload, req) || req.prefix.empty()) {
             ctx.ReplyError(Status::InvalidArgument, "Non-empty settings prefix is required");
             return;
         }

@@ -21,8 +21,7 @@ constexpr std::uint64_t kPlaybackTickNs = 250000000ULL; // 4 Hz UI progress upda
 } // namespace
 
 Player::Player(const PrismHostApiV1 *host, std::string_view assets_root)
-    : host_(host), assets_root_(assets_root), writer_(host), services_(host), audio_svc_(services_),
-      media_svc_(services_)
+    : host_(host), assets_root_(assets_root), writer_(host), bus_(host)
 {
     LoadCatalogue();
     Publish();
@@ -102,12 +101,12 @@ void Player::Complete(const PrismWorkCompletionV1 &completion)
 
 void Player::OnServiceReply(const PrismServiceReplyV1 &reply)
 {
-    services_.OnServiceReply(reply);
+    bus_.OnServiceReply(reply);
 }
 
 void Player::OnServiceEvent(const PrismServiceEventV1 &event)
 {
-    services_.OnServiceEvent(event);
+    bus_.OnServiceEvent(event);
 }
 
 void Player::HandleTogglePlay(std::span<const PrismValueV1>)
@@ -168,8 +167,14 @@ void Player::HandleToggleVideoMode(std::span<const PrismValueV1>)
     video_mode_ = !video_mode_;
     if (video_mode_) {
         library_ = false;
-        if (services_.Available()) {
-            media_call_ = media_svc_.Open({"prism://demo/sample", false, true}, {});
+        if (bus_.Available()) {
+            media_call_ = bus_.Send(
+                prism::proto::media::Open{
+                    .source_uri = "prism://demo/sample",
+                    .use_attached_fd = false,
+                    .hardware_decode = true,
+                },
+                {});
         }
     }
     Publish();
@@ -205,8 +210,8 @@ void Player::HandleSetVolume(std::span<const PrismValueV1> args)
     }
 
     volume_ = std::clamp(payload.vol, 0.0, 1.0);
-    if (services_.Available()) {
-        audio_call_ = audio_svc_.SetVolume(volume_, {});
+    if (bus_.Available()) {
+        audio_call_ = bus_.Send(prism::proto::audio::SetVolume{.volume = volume_}, {});
     }
     Publish();
 }

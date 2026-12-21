@@ -159,9 +159,13 @@
       "inputSchema": {
         "type": "object",
         "properties": {
+          "service_name": {
+            "type": "string",
+            "description": "Service name from prism_list_services() (e.g. 'prism.system'); hashed to ServiceId when provided."
+          },
           "service_id": {
             "type": "integer",
-            "description": "Numeric ServiceId from prism_list_services()."
+            "description": "Numeric ServiceId hash from prism_list_services() (optional if service_name is provided)."
           },
           "method_id": {
             "type": "integer",
@@ -172,7 +176,7 @@
             "description": "Typed JSON DTO payload matching input_schema."
           }
         },
-        "required": ["service_id", "method_id"]
+        "required": ["method_id"]
       }
     }
   ],

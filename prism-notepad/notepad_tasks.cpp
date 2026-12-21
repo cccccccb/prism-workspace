@@ -33,7 +33,7 @@ bool Notepad::SupportsCloseContinuation() const
 bool Notepad::RequestFile(bool save, std::string_view suggested_name)
 {
     ClearFeedback();
-    if (!services_.Available()) {
+    if (!bus_.Available()) {
         message_ = "File chooser service is unavailable; document retained";
         AbortClosing();
         ShowFeedback(PRISM_FEEDBACK_ERROR_V1, "File chooser unavailable", message_);
@@ -41,10 +41,11 @@ bool Notepad::RequestFile(bool save, std::string_view suggested_name)
     }
 
     const auto &document = documents_[active_];
-    svc::FileChooserOpenRequestDto req;
-    req.mode = static_cast<std::uint8_t>(save ? svc::FileChooserMode::SaveFile
-                                              : svc::FileChooserMode::OpenFile);
+    proto::file_chooser::Open req;
+    req.mode = static_cast<std::uint8_t>(save ? proto::file_chooser::Mode::SaveFile
+                                              : proto::file_chooser::Mode::OpenFile);
     req.title = save ? "Save File" : "Open File";
+    req.parent_window = bus_.ExportParentWindow();
     req.initial_dir_token = "last";
     req.request_write = true;
     if (save) {
@@ -66,8 +67,7 @@ bool Notepad::RequestFile(bool save, std::string_view suggested_name)
         };
     }
 
-    chooser_call_ = chooser_.Open(host_, std::move(req),
-                                  std::bind_front(&Notepad::OnFileChooserReply, this));
+    chooser_call_ = bus_.Send(req, std::bind_front(&Notepad::OnFileChooserReply, this));
     if (!chooser_call_) {
         message_ = "File selection could not start; document retained";
         AbortClosing();
@@ -140,7 +140,8 @@ void Notepad::TaskComplete(const PrismTaskResultV1 &result)
         AbortClosing();
         ShowFeedback(result.outcome == PRISM_TASK_CANCELLED_V1 ? PRISM_FEEDBACK_INFO_V1
                                                                : PRISM_FEEDBACK_ERROR_V1,
-                     result.outcome == PRISM_TASK_CANCELLED_V1 ? "Cancelled" : "Confirmation failed",
+                     result.outcome == PRISM_TASK_CANCELLED_V1 ? "Cancelled"
+                                                               : "Confirmation failed",
                      message_);
         Publish();
         return;

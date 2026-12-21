@@ -39,30 +39,30 @@ bool ValidFolderName(std::string_view name) noexcept
            name.find('/') == std::string_view::npos && name.find('\0') == std::string_view::npos;
 }
 
-std::string DefaultTitleForMode(svc::FileChooserMode mode)
+std::string DefaultTitleForMode(proto::file_chooser::Mode mode)
 {
     switch (mode) {
-    case svc::FileChooserMode::OpenFile:
+    case proto::file_chooser::Mode::OpenFile:
         return "Open File";
-    case svc::FileChooserMode::OpenFiles:
+    case proto::file_chooser::Mode::OpenFiles:
         return "Open Files";
-    case svc::FileChooserMode::SaveFile:
+    case proto::file_chooser::Mode::SaveFile:
         return "Save File";
-    case svc::FileChooserMode::SelectFolder:
+    case proto::file_chooser::Mode::SelectFolder:
         return "Select Folder";
     }
     return "Open File";
 }
 
-std::string DefaultAcceptLabel(svc::FileChooserMode mode)
+std::string DefaultAcceptLabel(proto::file_chooser::Mode mode)
 {
     switch (mode) {
-    case svc::FileChooserMode::OpenFile:
-    case svc::FileChooserMode::OpenFiles:
+    case proto::file_chooser::Mode::OpenFile:
+    case proto::file_chooser::Mode::OpenFiles:
         return "Open";
-    case svc::FileChooserMode::SaveFile:
+    case proto::file_chooser::Mode::SaveFile:
         return "Save";
-    case svc::FileChooserMode::SelectFolder:
+    case proto::file_chooser::Mode::SelectFolder:
         return "Select Folder";
     }
     return "Open";

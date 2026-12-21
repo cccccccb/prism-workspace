@@ -32,24 +32,6 @@ constexpr std::array<std::pair<CallMode, std::string_view>, 3> kCallModeNames = 
     {CallMode::EventTopic, "event_topic"},
 }};
 
-constexpr std::array<std::pair<ServiceId, std::string_view>, 15> kServiceNames = {{
-    {ServiceId::Broker, "prism.broker"},
-    {ServiceId::Settings, "prism.settings"},
-    {ServiceId::Fs, "prism.fs"},
-    {ServiceId::System, "prism.system"},
-    {ServiceId::Apps, "prism.apps"},
-    {ServiceId::Net, "prism.net"},
-    {ServiceId::Audio, "prism.audio"},
-    {ServiceId::Media, "prism.media"},
-    {ServiceId::Notify, "prism.notify"},
-    {ServiceId::Clipboard, "prism.clipboard"},
-    {ServiceId::Assets, "prism.assets"},
-    {ServiceId::Semantic, "prism.semantic"},
-    {ServiceId::Mcp, "prism.mcp"},
-    {ServiceId::Memory, "prism.memory"},
-    {ServiceId::FileChooser, "prism.file_chooser"},
-}};
-
 static void WriteU16Le(std::uint8_t *dst, std::uint16_t val) noexcept
 {
     dst[0] = static_cast<std::uint8_t>(val & 0xFFu);
@@ -119,11 +101,6 @@ std::string_view RiskLevelName(RiskLevel risk) noexcept
 std::string_view CallModeName(CallMode mode) noexcept
 {
     return LookupName(kCallModeNames, mode, "unary");
-}
-
-std::string_view ServiceName(ServiceId id) noexcept
-{
-    return LookupName(kServiceNames, id, "prism.unknown");
 }
 
 void EncodeFrameHeader(const FrameHeader &header, std::span<std::uint8_t, 32> out) noexcept

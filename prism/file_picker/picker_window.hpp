@@ -5,8 +5,8 @@
 #include "prism/contracts/events.hpp"
 #include "prism/contracts/theme.hpp"
 #include "prism/lumen/runtime.hpp"
+#include "prism/protocols/file_chooser.hpp"
 #include "prism/sdk/client_application.hpp"
-#include "prism/svc/contracts.hpp"
 
 #include <chrono>
 #include <cstdint>
@@ -35,7 +35,7 @@ class PickerWindow {
 public:
     using CompletionCallback = std::function<void(PickerCompletion)>;
 
-    PickerWindow(std::uint64_t dispatch_id, const svc::FileChooserDispatchEventDto &event,
+    PickerWindow(std::uint64_t dispatch_id, const proto::file_chooser::DispatchEvent &event,
                  SidebarRegistry &sidebar, std::shared_ptr<const ir::CompiledPackageIR> ir,
                  const PickerWindowConfig &config, CompletionCallback on_complete);
     ~PickerWindow();
@@ -72,7 +72,7 @@ private:
     void DispatchTypedAction(const lumen::TypedActionEvent &event);
 
     std::uint64_t dispatch_id_{0};
-    svc::FileChooserDispatchEventDto event_;
+    proto::file_chooser::DispatchEvent event_;
     std::shared_ptr<const ir::CompiledPackageIR> ir_;
     PickerWindowConfig config_;
     CompletionCallback on_complete_;

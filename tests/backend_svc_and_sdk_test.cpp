@@ -1,8 +1,13 @@
 #include "daemon_server.hpp"
 #include "test_support.hpp"
 
-#include "prism/app/backend_sdk.hpp"
-#include "prism/svc/contracts.hpp"
+#include "prism/app/message_bus.hpp"
+#include "prism/protocols/apps.hpp"
+#include "prism/protocols/broker.hpp"
+#include "prism/protocols/fs.hpp"
+#include "prism/protocols/media.hpp"
+#include "prism/protocols/settings.hpp"
+#include "prism/protocols/system.hpp"
 #include "prism/svc/transport.hpp"
 
 #include <chrono>
@@ -19,7 +24,7 @@ using namespace prism::app;
 
 struct TestHostHarness {
     ServiceClientConnection conn;
-    ServiceClient *sdk_client{nullptr};
+    MessageBus *sdk_bus{nullptr};
     int batch_begins{0};
     int batch_commits{0};
     PrismHostApiV1 api{};
@@ -77,9 +82,9 @@ struct TestHostHarness {
         return static_cast<TestHostHarness *>(ctx)->conn.SendUnsubscribe(sub_id) ? 0 : -1;
     }
 
-    void Attach(ServiceClient *client)
+    void Attach(MessageBus *bus)
     {
-        sdk_client = client;
+        sdk_bus = bus;
         conn.SetHandlers(
             [this](const Frame &f) {
                 PrismServiceReplyV1 r{};
@@ -89,8 +94,8 @@ struct TestHostHarness {
                 r.flags = f.header.flags;
                 r.payload = {f.payload.data(), f.payload.size()};
                 r.attached_fd = f.attached_fd;
-                if (sdk_client) {
-                    sdk_client->OnServiceReply(r);
+                if (sdk_bus) {
+                    sdk_bus->OnServiceReply(r);
                 }
             },
             [this](const Frame &f) {
@@ -102,8 +107,8 @@ struct TestHostHarness {
                 e.flags = f.header.flags;
                 e.payload = {f.payload.data(), f.payload.size()};
                 e.attached_fd = f.attached_fd;
-                if (sdk_client) {
-                    sdk_client->OnServiceEvent(e);
+                if (sdk_bus) {
+                    sdk_bus->OnServiceEvent(e);
                 }
             });
     }
@@ -142,107 +147,117 @@ int main()
 
     TestHostHarness host;
     PRISM_CHECK(host.conn.Connect(cfg.socket_path));
-    ServiceClient client(&host.api);
-    host.Attach(&client);
+    MessageBus bus(&host.api);
+    host.Attach(&bus);
 
     // 1. Register context + check Broker discovery (5 Phase A + 3 Stage 2.5 stubs).
     bool reg_ok = false;
-    auto g_reg = client.Call<BrokerRegisterContextRequestDto, BrokerRegisterContextReplyDto>(
-        ServiceId::Broker, static_cast<std::uint32_t>(BrokerMethod::RegisterClientContext),
-        {"prism_notepad",
-         {PRISM_SVC_CAP_BROKER_INSPECT, PRISM_SVC_CAP_SETTINGS_READ, PRISM_SVC_CAP_SETTINGS_WRITE,
-          PRISM_SVC_CAP_FS_READ, PRISM_SVC_CAP_FS_WRITE, PRISM_SVC_CAP_SYSTEM_INFO,
-          PRISM_SVC_CAP_APPS_READ, PRISM_SVC_CAP_MEDIA_PLAYBACK},
-         false},
-        [&](ServiceResult<BrokerRegisterContextReplyDto> r) {
+    auto g_reg = bus.Send(
+        prism::proto::broker::RegisterContext{
+            .app_id = "prism_notepad",
+            .capabilities = {PRISM_SVC_CAP_BROKER_INSPECT, PRISM_SVC_CAP_SETTINGS_READ,
+                             PRISM_SVC_CAP_SETTINGS_WRITE, PRISM_SVC_CAP_FS_READ,
+                             PRISM_SVC_CAP_FS_WRITE, PRISM_SVC_CAP_SYSTEM_INFO,
+                             PRISM_SVC_CAP_APPS_READ, PRISM_SVC_CAP_MEDIA_PLAYBACK},
+            .privileged = false,
+        },
+        [&](ServiceResult<prism::proto::broker::RegisterContextReply> r) {
             PRISM_CHECK(r.Ok() && r.value.accepted);
             reg_ok = true;
         });
     host.PumpUntil([&]() { return reg_ok; });
 
-    BrokerClient broker(client);
     bool list_ok = false;
-    auto g_list = broker.ListServices([&](ServiceResult<BrokerListServicesReplyDto> r) {
-        PRISM_CHECK(r.Ok() && r.value.services.size() == 8);
-        list_ok = true;
-    });
+    auto g_list = bus.Send(prism::proto::broker::ListServices{},
+                           [&](ServiceResult<prism::proto::broker::ListServicesReply> r) {
+                               PRISM_CHECK(r.Ok() && r.value.services.size() == 8);
+                               list_ok = true;
+                           });
     host.PumpUntil([&]() { return list_ok; });
 
     // 2. Settings SQLite WAL + live subscription + cross-app domain isolation.
-    SettingsClient settings(client);
     bool event_seen = false;
-    auto sub = settings.SubscribeChanged("app.prism_notepad.",
-                                         [&](const SettingsChangedEventDto &ev, int) {
-                                             PRISM_CHECK(ev.key == "app.prism_notepad.font_size");
-                                             PRISM_CHECK(ev.value_json == "16");
-                                             event_seen = true;
-                                         });
+    auto sub = bus.Subscribe(prism::proto::settings::WatchChanged{.prefix = "app.prism_notepad."},
+                             [&](const prism::proto::settings::ChangedEvent &ev, int) {
+                                 PRISM_CHECK(ev.key == "app.prism_notepad.font_size");
+                                 PRISM_CHECK(ev.value_json == "16");
+                                 event_seen = true;
+                             });
 
     bool set_ok = false;
-    auto g_set = settings.Set("app.prism_notepad.font_size", "16",
-                              [&](ServiceResult<SettingsGetReplyDto> r) {
-                                  PRISM_CHECK(r.Ok() && r.value.found);
-                                  set_ok = true;
-                              });
+    auto g_set = bus.Send(
+        prism::proto::settings::Set{.key = "app.prism_notepad.font_size", .value_json = "16"},
+        [&](ServiceResult<prism::proto::settings::GetReply> r) {
+            PRISM_CHECK(r.Ok() && r.value.found);
+            set_ok = true;
+        });
     host.PumpUntil([&]() { return set_ok && event_seen; });
 
     bool cross_denied = false;
     auto g_cross =
-        settings.Set("app.other_app.secret", "1", [&](ServiceResult<SettingsGetReplyDto> r) {
-            PRISM_CHECK(r.status == Status::PermissionDenied);
-            cross_denied = true;
-        });
+        bus.Send(prism::proto::settings::Set{.key = "app.other_app.secret", .value_json = "1"},
+                 [&](ServiceResult<prism::proto::settings::GetReply> r) {
+                     PRISM_CHECK(r.status == Status::PermissionDenied);
+                     cross_denied = true;
+                 });
     host.PumpUntil([&]() { return cross_denied; });
 
     // 3. Sandboxed FS: traversal denied, WriteAtomic + ReadText + SCM_RIGHTS OpenFd succeed.
-    FsClient fs(client);
     bool trav_denied = false;
-    auto g_trav = fs.ReadText("../escape.txt", [&](ServiceResult<FsReadTextReplyDto> r) {
-        PRISM_CHECK(r.status == Status::PermissionDenied);
-        trav_denied = true;
-    });
+    auto g_trav = bus.Send(prism::proto::fs::ReadText{.path = "../escape.txt"},
+                           [&](ServiceResult<prism::proto::fs::ReadTextReply> r) {
+                               PRISM_CHECK(r.status == Status::PermissionDenied);
+                               trav_denied = true;
+                           });
     host.PumpUntil([&]() { return trav_denied; });
 
     bool write_ok = false;
-    auto g_wr = fs.WriteAtomic("doc.txt", "Prism WAL + Sandbox",
-                               [&](ServiceResult<FsWriteAtomicReplyDto> r) {
-                                   PRISM_CHECK(r.Ok() && r.value.bytes_written == 19);
-                                   write_ok = true;
-                               });
+    auto g_wr =
+        bus.Send(prism::proto::fs::WriteAtomic{.path = "doc.txt", .content = "Prism WAL + Sandbox"},
+                 [&](ServiceResult<prism::proto::fs::WriteAtomicReply> r) {
+                     PRISM_CHECK(r.Ok() && r.value.bytes_written == 19);
+                     write_ok = true;
+                 });
     host.PumpUntil([&]() { return write_ok; });
 
     bool fd_ok = false;
-    auto g_fd = fs.OpenFd("doc.txt", false, [&](ServiceResult<FsOpenFdReplyDto> r) {
-        PRISM_CHECK(r.Ok() && r.attached_fd >= 0);
-        char buf[64]{};
-        const ssize_t n = ::read(r.attached_fd, buf, sizeof(buf) - 1);
-        PRISM_CHECK(n == 19 &&
-                    std::string_view(buf, static_cast<std::size_t>(n)) == "Prism WAL + Sandbox");
-        fd_ok = true;
-    });
+    auto g_fd =
+        bus.Send(prism::proto::fs::OpenFd{.path = "doc.txt", .writable = false},
+                 [&](ServiceResult<prism::proto::fs::OpenFdReply> r) {
+                     PRISM_CHECK(r.Ok() && r.attached_fd >= 0);
+                     char buf[64]{};
+                     const ssize_t n = ::read(r.attached_fd, buf, sizeof(buf) - 1);
+                     PRISM_CHECK(n == 19 && std::string_view(buf, static_cast<std::size_t>(n)) ==
+                                                "Prism WAL + Sandbox");
+                     fd_ok = true;
+                 });
     host.PumpUntil([&]() { return fd_ok; });
 
     // 4. System + Apps catalog + Frozen Stage 2.5 stub.
-    SystemClient sys(client);
     bool sys_ok = false;
-    auto g_sys = sys.GetInfo([&](ServiceResult<SystemInfoReplyDto> r) {
-        PRISM_CHECK(r.Ok() && r.value.cpu_cores >= 1);
-        sys_ok = true;
-    });
+    auto g_sys = bus.Send(prism::proto::system::GetInfo{},
+                          [&](ServiceResult<prism::proto::system::InfoReply> r) {
+                              PRISM_CHECK(r.Ok() && r.value.cpu_cores >= 1);
+                              sys_ok = true;
+                          });
     host.PumpUntil([&]() { return sys_ok; });
 
-    AppsClient apps(client);
     bool apps_ok = false;
-    auto g_apps = apps.ListInstalled([&](ServiceResult<AppsListInstalledReplyDto> r) {
-        PRISM_CHECK(r.Ok() && r.value.apps.size() == 2);
-        apps_ok = true;
-    });
+    auto g_apps = bus.Send(prism::proto::apps::ListInstalled{},
+                           [&](ServiceResult<prism::proto::apps::ListInstalledReply> r) {
+                               PRISM_CHECK(r.Ok() && r.value.apps.size() == 2);
+                               apps_ok = true;
+                           });
     host.PumpUntil([&]() { return apps_ok; });
 
-    MediaClient media(client);
     bool media_stub = false;
-    auto g_media =
-        media.Open({"file:///test.mp4", false, true}, [&](ServiceResult<MediaPlaybackStateDto> r) {
+    auto g_media = bus.Send(
+        prism::proto::media::Open{
+            .source_uri = "file:///test.mp4",
+            .use_attached_fd = false,
+            .hardware_decode = true,
+        },
+        [&](ServiceResult<prism::proto::media::PlaybackState> r) {
             PRISM_CHECK(r.status == Status::Unavailable);
             media_stub = true;
         });

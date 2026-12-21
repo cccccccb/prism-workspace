@@ -1,6 +1,6 @@
 #pragma once
 
-#include "prism/svc/contracts.hpp"
+#include "prism/protocols/broker.hpp"
 #include "prism/svc/service_module.hpp"
 
 #include <cstdint>
@@ -33,23 +33,23 @@ public:
 
     void RecordAudit(const PeerIdentity &peer, ServiceId service_id, std::uint32_t method_id,
                      Status status, std::string detail);
-    std::vector<BrokerAuditEntryDto> AuditSnapshot() const;
+    std::vector<proto::broker::AuditEntry> AuditSnapshot() const;
 
 private:
     static bool HasCapability(const PeerIdentity &peer, std::string_view capability) noexcept;
 
     std::unordered_map<std::uint32_t, ServiceDescriptor> services_;
-    std::deque<BrokerAuditEntryDto> audit_log_;
+    std::deque<proto::broker::AuditEntry> audit_log_;
     static constexpr std::size_t kMaxAuditEntries = 512;
 };
 
 class BrokerService final : public IServiceModule {
 public:
     using ContextUpdater =
-        std::function<bool(ClientId, const BrokerRegisterContextRequestDto &, PeerIdentity &)>;
-    using WorkerRegistrar = std::function<Status(ClientId, const BrokerRegisterWorkerRequestDto &)>;
+        std::function<bool(ClientId, const proto::broker::RegisterContext &, PeerIdentity &)>;
+    using WorkerRegistrar = std::function<Status(ClientId, const proto::broker::RegisterWorker &)>;
     using WorkerRevoker =
-        std::function<Status(ClientId, const BrokerRevokeWorkerRequestDto &, bool &)>;
+        std::function<Status(ClientId, const proto::broker::RevokeWorker &, bool &)>;
 
     BrokerService(BrokerPolicyEngine &policy, ContextUpdater context_updater,
                   WorkerRegistrar worker_registrar = {}, WorkerRevoker worker_revoker = {});

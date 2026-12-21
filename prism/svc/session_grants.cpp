@@ -173,7 +173,7 @@ bool PathWithinCanonicalRoot(const std::filesystem::path &candidate,
     return true;
 }
 
-std::optional<GrantedFileItemDto>
+std::optional<proto::file_chooser::GrantedFileItem>
 SessionGrantStore::IssueGrant(ClientId owner_client_id, const std::string &owner_app_id,
                               std::uint32_t owner_pid, const std::filesystem::path &raw_abs_path,
                               bool expect_directory, bool writable, bool allow_create)
@@ -195,7 +195,7 @@ SessionGrantStore::IssueGrant(ClientId owner_client_id, const std::string &owner
         return std::nullopt;
     }
 
-    GrantedFileItemDto dto;
+    proto::file_chooser::GrantedFileItem dto;
     dto.grant_id = token;
     dto.display_name = canonical_path.filename().string();
     if (dto.display_name.empty()) {

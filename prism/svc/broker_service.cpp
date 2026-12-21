@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <iostream>
 #include <utility>
 
 namespace prism::svc {
@@ -17,27 +18,28 @@ static std::uint64_t NowEpochMs() noexcept
 }
 
 constexpr std::array<MethodDescriptor, 6> kBrokerMethods = {{
-    {static_cast<std::uint32_t>(BrokerMethod::ListServices), "broker.list_services", "",
+    {static_cast<std::uint32_t>(proto::broker::Method::ListServices), "broker.list_services", "",
      RiskLevel::Low, CallMode::Unary, "{}", "{\"services\":[]}",
      "List registered Prism backend services and implementation status"},
-    {static_cast<std::uint32_t>(BrokerMethod::DescribeService), "broker.describe", "",
+    {static_cast<std::uint32_t>(proto::broker::Method::DescribeService), "broker.describe", "",
      RiskLevel::Low, CallMode::Unary, "{\"service_id\":\"uint32\"}", "{\"methods\":[]}",
      "Describe a service schema for SDK discovery and Stage 3 MCP/Skill export"},
-    {static_cast<std::uint32_t>(BrokerMethod::GetAuditLog), "broker.audit_log",
+    {static_cast<std::uint32_t>(proto::broker::Method::GetAuditLog), "broker.audit_log",
      PRISM_SVC_CAP_BROKER_INSPECT, RiskLevel::Medium, CallMode::Unary, "{}", "{\"entries\":[]}",
      "Read recent deterministic policy broker audit records"},
-    {static_cast<std::uint32_t>(BrokerMethod::RegisterClientContext), "broker.register_context", "",
-     RiskLevel::Low, CallMode::Unary, "{\"app_id\":\"string\",\"capabilities\":[]}",
-     "{\"accepted\":\"bool\"}",
+    {static_cast<std::uint32_t>(proto::broker::Method::RegisterClientContext),
+     "broker.register_context", "", RiskLevel::Low, CallMode::Unary,
+     "{\"app_id\":\"string\",\"capabilities\":[]}", "{\"accepted\":\"bool\"}",
      "Bind process connection to authoritative or dev-authorized app identity"},
-    {static_cast<std::uint32_t>(BrokerMethod::RegisterWorkerIdentity), "broker.register_worker", "",
-     RiskLevel::Low, CallMode::Unary,
+    {static_cast<std::uint32_t>(proto::broker::Method::RegisterWorkerIdentity),
+     "broker.register_worker", "", RiskLevel::Low, CallMode::Unary,
      "{\"worker_pid\":\"uint32\",\"app_id\":\"string\",\"capabilities\":[],\"privileged\":"
      "\"bool\"}",
      "{\"accepted\":\"bool\",\"worker_pid\":\"uint32\"}",
      "Authoritatively bind a launched worker PID to manifest identity (trusted launcher only)"},
-    {static_cast<std::uint32_t>(BrokerMethod::RevokeWorkerIdentity), "broker.revoke_worker", "",
-     RiskLevel::Low, CallMode::Unary, "{\"worker_pid\":\"uint32\"}", "{\"revoked\":\"bool\"}",
+    {static_cast<std::uint32_t>(proto::broker::Method::RevokeWorkerIdentity),
+     "broker.revoke_worker", "", RiskLevel::Low, CallMode::Unary, "{\"worker_pid\":\"uint32\"}",
+     "{\"revoked\":\"bool\"}",
      "Revoke an exited worker PID from authoritative identity registry (trusted launcher only)"},
 }};
 
@@ -45,7 +47,14 @@ constexpr std::array<MethodDescriptor, 6> kBrokerMethods = {{
 
 void BrokerPolicyEngine::RegisterService(ServiceDescriptor descriptor)
 {
-    services_[static_cast<std::uint32_t>(descriptor.id)] = descriptor;
+    const auto raw_id = static_cast<std::uint32_t>(descriptor.id);
+    const auto existing = services_.find(raw_id);
+    if (existing != services_.end() && existing->second.name != descriptor.name) {
+        std::cerr << "prismd: ServiceId hash collision between '" << existing->second.name
+                  << "' and '" << descriptor.name << "' (id=" << raw_id << ")\n";
+        return;
+    }
+    services_[raw_id] = descriptor;
 }
 
 const ServiceDescriptor *BrokerPolicyEngine::FindService(ServiceId id) const noexcept
@@ -83,10 +92,9 @@ std::vector<ServiceDescriptor> BrokerPolicyEngine::AllServices() const
         result.push_back(desc);
     }
 
-    std::sort(result.begin(), result.end(),
-              [](const ServiceDescriptor &a, const ServiceDescriptor &b) {
-                  return static_cast<std::uint32_t>(a.id) < static_cast<std::uint32_t>(b.id);
-              });
+    std::sort(
+        result.begin(), result.end(),
+        [](const ServiceDescriptor &a, const ServiceDescriptor &b) { return a.name < b.name; });
     return result;
 }
 
@@ -186,9 +194,9 @@ void BrokerPolicyEngine::RecordAudit(const PeerIdentity &peer, ServiceId service
                           static_cast<std::uint32_t>(status), std::move(detail)});
 }
 
-std::vector<BrokerAuditEntryDto> BrokerPolicyEngine::AuditSnapshot() const
+std::vector<proto::broker::AuditEntry> BrokerPolicyEngine::AuditSnapshot() const
 {
-    return std::vector<BrokerAuditEntryDto>(audit_log_.begin(), audit_log_.end());
+    return std::vector<proto::broker::AuditEntry>(audit_log_.begin(), audit_log_.end());
 }
 
 BrokerService::BrokerService(BrokerPolicyEngine &policy, ContextUpdater context_updater,
@@ -200,22 +208,23 @@ BrokerService::BrokerService(BrokerPolicyEngine &policy, ContextUpdater context_
 
 ServiceDescriptor BrokerService::Descriptor() const noexcept
 {
-    return {ServiceId::Broker, ServiceName(ServiceId::Broker),
+    return {proto::broker::kServiceId, proto::broker::kServiceName,
             "Service discovery, capability enforcement, and audit broker", true, kBrokerMethods};
 }
 
 void BrokerService::HandleCall(const ServiceCallContext &ctx)
 {
-    static constexpr std::array<std::pair<BrokerMethod, MethodHandler>, 6> kHandlers = {{
-        {BrokerMethod::ListServices, &BrokerService::HandleListServices},
-        {BrokerMethod::DescribeService, &BrokerService::HandleDescribeService},
-        {BrokerMethod::GetAuditLog, &BrokerService::HandleGetAuditLog},
-        {BrokerMethod::RegisterClientContext, &BrokerService::HandleRegisterContext},
-        {BrokerMethod::RegisterWorkerIdentity, &BrokerService::HandleRegisterWorker},
-        {BrokerMethod::RevokeWorkerIdentity, &BrokerService::HandleRevokeWorker},
+    using Method = proto::broker::Method;
+    static constexpr std::array<std::pair<Method, MethodHandler>, 6> kHandlers = {{
+        {Method::ListServices, &BrokerService::HandleListServices},
+        {Method::DescribeService, &BrokerService::HandleDescribeService},
+        {Method::GetAuditLog, &BrokerService::HandleGetAuditLog},
+        {Method::RegisterClientContext, &BrokerService::HandleRegisterContext},
+        {Method::RegisterWorkerIdentity, &BrokerService::HandleRegisterWorker},
+        {Method::RevokeWorkerIdentity, &BrokerService::HandleRevokeWorker},
     }};
 
-    const auto method = static_cast<BrokerMethod>(ctx.method_id);
+    const auto method = static_cast<Method>(ctx.method_id);
     for (const auto &[key, handler] : kHandlers) {
         if (key == method) {
             (this->*handler)(ctx);
@@ -228,7 +237,7 @@ void BrokerService::HandleCall(const ServiceCallContext &ctx)
 
 void BrokerService::HandleListServices(const ServiceCallContext &ctx)
 {
-    BrokerListServicesReplyDto reply;
+    proto::broker::ListServicesReply reply;
     for (const auto &svc : policy_.AllServices()) {
         reply.services.push_back({static_cast<std::uint32_t>(svc.id), std::string(svc.name),
                                   std::string(svc.summary), svc.implemented,
@@ -240,8 +249,8 @@ void BrokerService::HandleListServices(const ServiceCallContext &ctx)
 
 void BrokerService::HandleDescribeService(const ServiceCallContext &ctx)
 {
-    BrokerDescribeRequestDto req;
-    if (!DecodeDto(ctx.payload, req)) {
+    proto::broker::Describe req;
+    if (!proto::DecodeDto(ctx.payload, req)) {
         ctx.ReplyError(Status::InvalidArgument, "Invalid describe request");
         return;
     }
@@ -252,7 +261,7 @@ void BrokerService::HandleDescribeService(const ServiceCallContext &ctx)
         return;
     }
 
-    BrokerDescribeReplyDto reply;
+    proto::broker::DescribeReply reply;
     reply.service_id = static_cast<std::uint32_t>(svc->id);
     reply.name = std::string(svc->name);
     reply.summary = std::string(svc->summary);
@@ -271,15 +280,15 @@ void BrokerService::HandleDescribeService(const ServiceCallContext &ctx)
 
 void BrokerService::HandleGetAuditLog(const ServiceCallContext &ctx)
 {
-    BrokerAuditLogReplyDto reply;
+    proto::broker::AuditLogReply reply;
     reply.entries = policy_.AuditSnapshot();
     ctx.ReplyDto(reply);
 }
 
 void BrokerService::HandleRegisterContext(const ServiceCallContext &ctx)
 {
-    BrokerRegisterContextRequestDto req;
-    if (!DecodeDto(ctx.payload, req) || req.app_id.empty()) {
+    proto::broker::RegisterContext req;
+    if (!proto::DecodeDto(ctx.payload, req) || req.app_id.empty()) {
         ctx.ReplyError(Status::InvalidArgument, "app_id is required");
         return;
     }
@@ -290,14 +299,14 @@ void BrokerService::HandleRegisterContext(const ServiceCallContext &ctx)
         return;
     }
 
-    BrokerRegisterContextReplyDto reply{true, updated.pid, updated.uid};
+    proto::broker::RegisterContextReply reply{true, updated.pid, updated.uid};
     ctx.ReplyDto(reply);
 }
 
 void BrokerService::HandleRegisterWorker(const ServiceCallContext &ctx)
 {
-    BrokerRegisterWorkerRequestDto req;
-    if (!DecodeDto(ctx.payload, req) || req.worker_pid <= 1U || req.app_id.empty()) {
+    proto::broker::RegisterWorker req;
+    if (!proto::DecodeDto(ctx.payload, req) || req.worker_pid <= 1U || req.app_id.empty()) {
         ctx.ReplyError(Status::InvalidArgument, "worker_pid and app_id are required");
         return;
     }
@@ -309,13 +318,13 @@ void BrokerService::HandleRegisterWorker(const ServiceCallContext &ctx)
         return;
     }
 
-    ctx.ReplyDto(BrokerRegisterWorkerReplyDto{true, req.worker_pid});
+    ctx.ReplyDto(proto::broker::RegisterWorkerReply{true, req.worker_pid});
 }
 
 void BrokerService::HandleRevokeWorker(const ServiceCallContext &ctx)
 {
-    BrokerRevokeWorkerRequestDto req;
-    if (!DecodeDto(ctx.payload, req) || req.worker_pid <= 1U) {
+    proto::broker::RevokeWorker req;
+    if (!proto::DecodeDto(ctx.payload, req) || req.worker_pid <= 1U) {
         ctx.ReplyError(Status::InvalidArgument, "worker_pid is required");
         return;
     }
@@ -328,7 +337,7 @@ void BrokerService::HandleRevokeWorker(const ServiceCallContext &ctx)
         return;
     }
 
-    ctx.ReplyDto(BrokerRevokeWorkerReplyDto{revoked});
+    ctx.ReplyDto(proto::broker::RevokeWorkerReply{revoked});
 }
 
 } // namespace prism::svc

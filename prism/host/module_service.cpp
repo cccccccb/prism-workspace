@@ -55,15 +55,15 @@ bool ModuleSession::ConnectServiceBus(std::vector<std::string> capabilities, boo
 
     service_->connected = true;
 
-    svc::BrokerRegisterContextRequestDto ctx_req;
+    proto::broker::RegisterContext ctx_req;
     ctx_req.app_id = app_id_;
     ctx_req.capabilities = std::move(capabilities);
     ctx_req.privileged = privileged;
 
-    const auto bytes = svc::EncodeDto(ctx_req);
+    const auto bytes = proto::EncodeDto(ctx_req);
     service_->context_reg_req_id = service_->client.SendCall(
-        svc::ServiceId::Broker,
-        static_cast<std::uint32_t>(svc::BrokerMethod::RegisterClientContext), bytes,
+        proto::broker::kServiceId,
+        static_cast<std::uint32_t>(proto::broker::Method::RegisterClientContext), bytes,
         static_cast<std::uint8_t>(svc::FrameFlags::JsonDto), -1);
     return service_->context_reg_req_id != 0;
 }
@@ -133,8 +133,8 @@ void ModuleSession::HandleServiceReplyFrame(const svc::Frame &frame)
 
     std::string diag;
     if (frame.header.status_code != PRISM_SVC_OK_V1) {
-        svc::ErrorDetailDto err;
-        if (svc::DecodeDto(frame.payload, err)) {
+        proto::ErrorDetail err;
+        if (proto::DecodeDto(frame.payload, err)) {
             diag = std::move(err.message);
         }
     }

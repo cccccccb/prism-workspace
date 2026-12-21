@@ -216,7 +216,8 @@ lumen::ListValue BuildFiltersList(const std::vector<FilterOptionItem> &items)
 
 } // namespace
 
-PickerWindow::PickerWindow(std::uint64_t dispatch_id, const svc::FileChooserDispatchEventDto &event,
+PickerWindow::PickerWindow(std::uint64_t dispatch_id,
+                           const proto::file_chooser::DispatchEvent &event,
                            SidebarRegistry &sidebar,
                            std::shared_ptr<const ir::CompiledPackageIR> ir,
                            const PickerWindowConfig &config, CompletionCallback on_complete)

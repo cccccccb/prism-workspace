@@ -61,23 +61,27 @@ enum class CallMode : std::uint8_t {
     EventTopic = 2,
 };
 
-enum class ServiceId : std::uint32_t {
-    Broker = 1,
-    Settings = 2,
-    Fs = 3,
-    System = 4,
-    Apps = 5,
-    Net = 6,
-    Audio = 7,
-    Media = 8,
-    Notify = 9,
-    Clipboard = 10,
-    Assets = 11,
-    Semantic = 12,
-    Mcp = 13,
-    Memory = 14,
-    FileChooser = 15,
-};
+// Decentralized service addressing: each service derives its stable 32-bit
+// wire ServiceId at compile time from its canonical reverse-DNS name via FNV-1a.
+// Zero is reserved for invalid/unset identifiers.
+enum class ServiceId : std::uint32_t {};
+
+inline constexpr ServiceId kInvalidServiceId = static_cast<ServiceId>(0u);
+
+constexpr std::uint32_t Fnv1a32(std::string_view text) noexcept
+{
+    std::uint32_t hash = 2166136261u;
+    for (const unsigned char ch : text) {
+        hash ^= static_cast<std::uint32_t>(ch);
+        hash *= 16777619u;
+    }
+    return hash == 0u ? 1u : hash;
+}
+
+constexpr ServiceId ServiceIdFromName(std::string_view service_name) noexcept
+{
+    return service_name.empty() ? kInvalidServiceId : static_cast<ServiceId>(Fnv1a32(service_name));
+}
 
 struct FrameHeader {
     std::uint32_t magic{PRISM_SVC_WIRE_MAGIC};
@@ -111,7 +115,7 @@ struct MethodDescriptor {
 };
 
 struct ServiceDescriptor {
-    ServiceId id{ServiceId::Broker};
+    ServiceId id{kInvalidServiceId};
     std::string_view name;
     std::string_view summary;
     bool implemented{true};
@@ -130,7 +134,6 @@ struct PeerIdentity {
 std::string_view StatusName(Status status) noexcept;
 std::string_view RiskLevelName(RiskLevel risk) noexcept;
 std::string_view CallModeName(CallMode mode) noexcept;
-std::string_view ServiceName(ServiceId id) noexcept;
 
 void EncodeFrameHeader(const FrameHeader &header, std::span<std::uint8_t, 32> out) noexcept;
 bool DecodeFrameHeader(std::span<const std::uint8_t, 32> in, FrameHeader &out) noexcept;

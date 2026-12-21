@@ -3,7 +3,7 @@
 #include "picker_window.hpp"
 #include "sidebar_provider.hpp"
 
-#include "prism/svc/contracts.hpp"
+#include "prism/protocols/file_chooser.hpp"
 #include "prism/svc/transport.hpp"
 
 #include <atomic>
@@ -46,7 +46,7 @@ private:
 
     void OnServiceReply(const svc::Frame &frame);
     void OnServiceEvent(const svc::Frame &frame);
-    void HandleOpenRequest(const svc::FileChooserDispatchEventDto &event);
+    void HandleOpenRequest(const proto::file_chooser::DispatchEvent &event);
     void HandleCancelRequest(std::uint64_t dispatch_id);
     void HandleWindowCompletion(PickerCompletion completion);
     void ReapFinishedWindows();

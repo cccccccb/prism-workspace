@@ -1,6 +1,6 @@
 #pragma once
 
-#include "prism/svc/contracts.hpp"
+#include "prism/protocols/broker.hpp"
 #include "prism/svc/transport.hpp"
 
 #include <cstdint>

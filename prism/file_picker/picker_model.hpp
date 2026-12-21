@@ -2,7 +2,7 @@
 
 #include "sidebar_provider.hpp"
 
-#include "prism/svc/contracts.hpp"
+#include "prism/protocols/file_chooser.hpp"
 
 #include <cstdint>
 #include <filesystem>
@@ -35,13 +35,13 @@ struct FileEntryItem {
 struct FilterOptionItem {
     std::int64_t id{0};
     std::string label;
-    svc::FileFilterDto filter;
+    proto::file_chooser::FileFilter filter;
     bool active{false};
 };
 
 class PickerModel {
 public:
-    PickerModel(const svc::FileChooserDispatchEventDto &event, SidebarRegistry &sidebar);
+    PickerModel(const proto::file_chooser::DispatchEvent &event, SidebarRegistry &sidebar);
 
     void RefreshSidebar();
     void NavigateTo(const std::filesystem::path &dir);
@@ -72,7 +72,7 @@ public:
     bool CanConfirm() const noexcept;
     std::vector<std::string> BuildSelectedPaths() const;
 
-    svc::FileChooserMode Mode() const noexcept
+    proto::file_chooser::Mode Mode() const noexcept
     {
         return mode_;
     }
@@ -88,17 +88,17 @@ public:
 
     bool IsSaveMode() const noexcept
     {
-        return mode_ == svc::FileChooserMode::SaveFile;
+        return mode_ == proto::file_chooser::Mode::SaveFile;
     }
 
     bool IsMultiMode() const noexcept
     {
-        return mode_ == svc::FileChooserMode::OpenFiles;
+        return mode_ == proto::file_chooser::Mode::OpenFiles;
     }
 
     bool IsFolderMode() const noexcept
     {
-        return mode_ == svc::FileChooserMode::SelectFolder;
+        return mode_ == proto::file_chooser::Mode::SelectFolder;
     }
 
     bool ShowOverwriteWarning() const noexcept
@@ -178,7 +178,7 @@ public:
 
 private:
     void SyncSidebarSections();
-    void InitFilters(const std::vector<svc::FileFilterDto> &raw_filters);
+    void InitFilters(const std::vector<proto::file_chooser::FileFilter> &raw_filters);
     void ReloadDirectory();
     void RebuildBreadcrumbs();
     void UpdateActivePlaceHighlight();
@@ -188,7 +188,7 @@ private:
     const FileEntryItem *FindEntry(std::int64_t entry_id) const noexcept;
 
     SidebarRegistry &sidebar_;
-    svc::FileChooserMode mode_{svc::FileChooserMode::OpenFile};
+    proto::file_chooser::Mode mode_{proto::file_chooser::Mode::OpenFile};
     std::string title_;
     std::string accept_label_;
     std::uint32_t max_items_{1};

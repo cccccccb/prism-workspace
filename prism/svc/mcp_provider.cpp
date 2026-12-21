@@ -1,6 +1,10 @@
 #include "prism/mcp/provider_abi.h"
 #include "prism/mcp/provider_dto.hpp"
-#include "prism/svc/contracts.hpp"
+#include "prism/protocols/apps.hpp"
+#include "prism/protocols/broker.hpp"
+#include "prism/protocols/fs.hpp"
+#include "prism/protocols/settings.hpp"
+#include "prism/protocols/system.hpp"
 #include "prism/svc/transport.hpp"
 
 #include <array>
@@ -185,18 +189,18 @@ public:
 
         nlohmann::json installed_apps = nlohmann::json::array();
         if (ok) {
-            const auto listed =
-                CallService(prism::svc::ServiceId::Broker,
-                            static_cast<std::uint32_t>(prism::svc::BrokerMethod::ListServices), {});
+            const auto listed = CallService(
+                prism::proto::broker::kServiceId,
+                static_cast<std::uint32_t>(prism::proto::broker::Method::ListServices), {});
             if (listed.transport_ok && listed.status == prism::svc::Status::Ok &&
                 listed.payload.contains("services")) {
                 daemon.services = listed.payload["services"];
                 daemon.service_count = daemon.services.size();
             }
 
-            const auto apps =
-                CallService(prism::svc::ServiceId::Apps,
-                            static_cast<std::uint32_t>(prism::svc::AppsMethod::ListInstalled), {});
+            const auto apps = CallService(
+                prism::proto::apps::kServiceId,
+                static_cast<std::uint32_t>(prism::proto::apps::Method::ListInstalled), {});
             if (apps.transport_ok && apps.status == prism::svc::Status::Ok &&
                 apps.payload.contains("apps")) {
                 installed_apps = apps.payload["apps"];
@@ -236,7 +240,7 @@ private:
             return false;
         }
 
-        prism::svc::BrokerRegisterContextRequestDto req;
+        prism::proto::broker::RegisterContext req;
         req.app_id = app_id_;
         req.privileged = false;
         req.capabilities = {
@@ -249,10 +253,10 @@ private:
         }
 
         context_registered_ = true;
-        const auto outcome =
-            CallService(prism::svc::ServiceId::Broker,
-                        static_cast<std::uint32_t>(prism::svc::BrokerMethod::RegisterClientContext),
-                        nlohmann::json(req), 3000);
+        const auto outcome = CallService(
+            prism::proto::broker::kServiceId,
+            static_cast<std::uint32_t>(prism::proto::broker::Method::RegisterClientContext),
+            nlohmann::json(req), 3000);
         if (!outcome.transport_ok || outcome.status != prism::svc::Status::Ok) {
             context_registered_ = false;
             conn_.Disconnect();
@@ -345,8 +349,8 @@ private:
     prism::mcp::ProviderInvokeReplyDto ListServices(const nlohmann::json &args)
     {
         const auto listed =
-            CallService(prism::svc::ServiceId::Broker,
-                        static_cast<std::uint32_t>(prism::svc::BrokerMethod::ListServices), {});
+            CallService(prism::proto::broker::kServiceId,
+                        static_cast<std::uint32_t>(prism::proto::broker::Method::ListServices), {});
         if (!listed.transport_ok || listed.status != prism::svc::Status::Ok) {
             return MakeSvcError(listed);
         }
@@ -359,11 +363,11 @@ private:
                     dto.services.push_back(entry);
                     continue;
                 }
-                prism::svc::BrokerDescribeRequestDto req;
+                prism::proto::broker::Describe req;
                 req.service_id = entry["service_id"].get<std::uint32_t>();
                 const auto desc = CallService(
-                    prism::svc::ServiceId::Broker,
-                    static_cast<std::uint32_t>(prism::svc::BrokerMethod::DescribeService),
+                    prism::proto::broker::kServiceId,
+                    static_cast<std::uint32_t>(prism::proto::broker::Method::DescribeService),
                     nlohmann::json(req));
                 dto.services.push_back((desc.transport_ok && desc.status == prism::svc::Status::Ok)
                                            ? desc.payload
@@ -378,15 +382,15 @@ private:
     prism::mcp::ProviderInvokeReplyDto SystemInfo(const nlohmann::json &)
     {
         const auto info =
-            CallService(prism::svc::ServiceId::System,
-                        static_cast<std::uint32_t>(prism::svc::SystemMethod::GetInfo), {});
+            CallService(prism::proto::system::kServiceId,
+                        static_cast<std::uint32_t>(prism::proto::system::Method::GetInfo), {});
         if (!info.transport_ok || info.status != prism::svc::Status::Ok) {
             return MakeSvcError(info);
         }
 
         const auto telemetry =
-            CallService(prism::svc::ServiceId::System,
-                        static_cast<std::uint32_t>(prism::svc::SystemMethod::GetTelemetry), {});
+            CallService(prism::proto::system::kServiceId,
+                        static_cast<std::uint32_t>(prism::proto::system::Method::GetTelemetry), {});
         const SystemInfoResultDto dto{
             info.payload,
             telemetry.status == prism::svc::Status::Ok ? telemetry.payload
@@ -403,10 +407,10 @@ private:
                                                  "Missing required parameter 'key'");
         }
 
-        const prism::svc::SettingsKeyRequestDto req{*key};
-        const auto res = CallService(prism::svc::ServiceId::Settings,
-                                     static_cast<std::uint32_t>(prism::svc::SettingsMethod::Get),
-                                     nlohmann::json(req));
+        const prism::proto::settings::Get req{*key};
+        const auto res = CallService(
+            prism::proto::settings::kServiceId,
+            static_cast<std::uint32_t>(prism::proto::settings::Method::Get), nlohmann::json(req));
         if (!res.transport_ok || res.status != prism::svc::Status::Ok) {
             return MakeSvcError(res);
         }
@@ -425,18 +429,19 @@ private:
                                                  "Parameters 'key' and 'value_json' are required");
         }
 
-        const prism::svc::SettingsSetRequestDto req{*key, *value_json};
-        const auto res = CallService(prism::svc::ServiceId::Settings,
-                                     static_cast<std::uint32_t>(prism::svc::SettingsMethod::Set),
-                                     nlohmann::json(req));
+        const prism::proto::settings::Set req{*key, *value_json};
+        const auto res = CallService(
+            prism::proto::settings::kServiceId,
+            static_cast<std::uint32_t>(prism::proto::settings::Method::Set), nlohmann::json(req));
         if (!res.transport_ok || res.status != prism::svc::Status::Ok) {
             return MakeSvcError(res);
         }
 
-        const prism::svc::SettingsKeyRequestDto verify_req{*key};
-        const auto verify = CallService(prism::svc::ServiceId::Settings,
-                                        static_cast<std::uint32_t>(prism::svc::SettingsMethod::Get),
-                                        nlohmann::json(verify_req));
+        const prism::proto::settings::Get verify_req{*key};
+        const auto verify =
+            CallService(prism::proto::settings::kServiceId,
+                        static_cast<std::uint32_t>(prism::proto::settings::Method::Get),
+                        nlohmann::json(verify_req));
         const bool verified = verify.transport_ok && verify.status == prism::svc::Status::Ok &&
                               verify.payload.value("found", false);
         const SettingsWriteResultDto dto{res.payload, verify.payload};
@@ -447,9 +452,9 @@ private:
     {
         const std::string path =
             prism::mcp::GetJsonString(args, "path").value_or(std::string(kDefaultFsPath));
-        const prism::svc::FsPathRequestDto req{path, false};
-        const auto res = CallService(prism::svc::ServiceId::Fs,
-                                     static_cast<std::uint32_t>(prism::svc::FsMethod::ListDir),
+        const prism::proto::fs::ListDir req{path, false};
+        const auto res = CallService(prism::proto::fs::kServiceId,
+                                     static_cast<std::uint32_t>(prism::proto::fs::Method::ListDir),
                                      nlohmann::json(req));
         if (!res.transport_ok || res.status != prism::svc::Status::Ok) {
             return MakeSvcError(res);
@@ -466,9 +471,9 @@ private:
                                                  "Missing required parameter 'path'");
         }
 
-        const prism::svc::FsPathRequestDto req{*path, false};
-        const auto res = CallService(prism::svc::ServiceId::Fs,
-                                     static_cast<std::uint32_t>(prism::svc::FsMethod::ReadText),
+        const prism::proto::fs::ReadText req{*path, false};
+        const auto res = CallService(prism::proto::fs::kServiceId,
+                                     static_cast<std::uint32_t>(prism::proto::fs::Method::ReadText),
                                      nlohmann::json(req));
         if (!res.transport_ok || res.status != prism::svc::Status::Ok) {
             return MakeSvcError(res);
@@ -486,10 +491,10 @@ private:
                                                  "Parameters 'path' and 'content' are required");
         }
 
-        const prism::svc::FsWriteAtomicRequestDto req{*path, *content, true};
-        const auto res = CallService(prism::svc::ServiceId::Fs,
-                                     static_cast<std::uint32_t>(prism::svc::FsMethod::WriteAtomic),
-                                     nlohmann::json(req));
+        const prism::proto::fs::WriteAtomic req{*path, *content, true};
+        const auto res = CallService(
+            prism::proto::fs::kServiceId,
+            static_cast<std::uint32_t>(prism::proto::fs::Method::WriteAtomic), nlohmann::json(req));
         if (!res.transport_ok || res.status != prism::svc::Status::Ok) {
             return MakeSvcError(res);
         }
@@ -503,12 +508,18 @@ private:
 
     prism::mcp::ProviderInvokeReplyDto CallServiceTool(const nlohmann::json &args)
     {
-        const auto svc_id = prism::mcp::GetJsonU32(args, "service_id");
+        auto svc_id = prism::mcp::GetJsonU32(args, "service_id");
+        if (!svc_id) {
+            if (const auto svc_name = prism::mcp::GetJsonString(args, "service_name");
+                svc_name && !svc_name->empty()) {
+                svc_id = static_cast<std::uint32_t>(prism::svc::ServiceIdFromName(*svc_name));
+            }
+        }
         const auto method_id = prism::mcp::GetJsonU32(args, "method_id");
         if (!svc_id || !method_id) {
             return prism::mcp::MakeProviderError(
                 std::string(kErrInvalidArgument),
-                "Integer parameters 'service_id' and 'method_id' are required");
+                "Parameters 'service_id' (or 'service_name') and 'method_id' are required");
         }
 
         const nlohmann::json payload = (args.is_object() && args.contains("payload"))

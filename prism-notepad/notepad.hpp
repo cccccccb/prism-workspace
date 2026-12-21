@@ -2,10 +2,12 @@
 
 #include "notepad_contract.hpp"
 
-#include "prism/app/backend_sdk.hpp"
+#include "prism/app/message_bus.hpp"
 #include "prism/contracts/app_close.h"
 #include "prism/contracts/app_feedback.h"
 #include "prism/contracts/app_task.h"
+#include "prism/protocols/file_chooser.hpp"
+#include "prism/protocols/fs.hpp"
 
 #include <array>
 #include <cstdint>
@@ -84,11 +86,11 @@ private:
     bool SupportsTasks(std::uint32_t capability) const;
     bool SupportsCloseContinuation() const;
 
-    bool StartGrantedOpen(const svc::GrantedFileItemDto &item);
+    bool StartGrantedOpen(const proto::file_chooser::GrantedFileItem &item);
     bool StartGrantedSave(std::size_t index, std::string grant_id, std::string display_name);
-    void OnFileChooserReply(prism::app::ServiceResult<svc::FileChooserOpenReplyDto> result);
-    void OnGrantedReadReply(prism::app::ServiceResult<svc::FsReadTextReplyDto> result);
-    void OnGrantedWriteReply(prism::app::ServiceResult<svc::FsWriteAtomicReplyDto> result);
+    void OnFileChooserReply(prism::app::ServiceResult<proto::file_chooser::OpenReply> result);
+    void OnGrantedReadReply(prism::app::ServiceResult<proto::fs::ReadTextReply> result);
+    void OnGrantedWriteReply(prism::app::ServiceResult<proto::fs::WriteAtomicReply> result);
 
     void FinishSavedDocument(std::size_t);
     void ContinueOwnerClose();
@@ -109,9 +111,7 @@ private:
 
     const PrismHostApiV1 *host_;
     Contract::Writer writer_;
-    prism::app::ServiceClient services_;
-    prism::app::FileChooserClient chooser_;
-    prism::app::FsClient fs_;
+    prism::app::MessageBus bus_;
     prism::app::CallGuard chooser_call_;
     prism::app::CallGuard fs_call_;
 

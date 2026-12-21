@@ -22,25 +22,25 @@ constexpr std::size_t kMaxPendingPerClient = 4U;
 constexpr std::size_t kMaxRememberedApps = 128U;
 
 constexpr std::array<MethodDescriptor, 5> kFileChooserMethods = {{
-    {static_cast<std::uint32_t>(FileChooserMethod::Open), "file_chooser.open",
+    {static_cast<std::uint32_t>(proto::file_chooser::Method::Open), "file_chooser.open",
      PRISM_SVC_CAP_FILE_CHOOSER, RiskLevel::Low, CallMode::Unary,
      "{\"mode\":\"uint8\",\"parent_window\":\"string\",\"filters\":[]}",
      "{\"accepted\":\"bool\",\"items\":[]}",
      "Open the system file chooser modal and return scoped session grant IDs"},
-    {static_cast<std::uint32_t>(FileChooserMethod::Cancel), "file_chooser.cancel",
+    {static_cast<std::uint32_t>(proto::file_chooser::Method::Cancel), "file_chooser.cancel",
      PRISM_SVC_CAP_FILE_CHOOSER, RiskLevel::Low, CallMode::Unary, "{\"request_id\":\"uint64\"}",
      "{\"cancelled\":\"bool\"}", "Cancel an in-flight file chooser request for this client"},
-    {static_cast<std::uint32_t>(FileChooserMethod::RegisterProvider),
+    {static_cast<std::uint32_t>(proto::file_chooser::Method::RegisterProvider),
      "file_chooser.register_provider", PRISM_SVC_CAP_FILE_CHOOSER_PROVIDER, RiskLevel::Low,
      CallMode::Unary, "{\"provider_name\":\"string\",\"version\":\"string\"}",
      "{\"registered\":\"bool\"}",
      "Register the trusted resident prism-file-picker UI daemon as active provider"},
-    {static_cast<std::uint32_t>(FileChooserMethod::Complete), "file_chooser.complete",
+    {static_cast<std::uint32_t>(proto::file_chooser::Method::Complete), "file_chooser.complete",
      PRISM_SVC_CAP_FILE_CHOOSER_PROVIDER, RiskLevel::Low, CallMode::Unary,
      "{\"dispatch_id\":\"uint64\",\"accepted\":\"bool\",\"selected_paths\":[]}",
      "{\"recorded\":\"bool\"}",
      "Complete a dispatched file chooser request and mint scoped session grants"},
-    {static_cast<std::uint32_t>(FileChooserTopic::Requests), "file_chooser.requests",
+    {static_cast<std::uint32_t>(proto::file_chooser::Topic::Requests), "file_chooser.requests",
      PRISM_SVC_CAP_FILE_CHOOSER_PROVIDER, RiskLevel::Low, CallMode::EventTopic, "{}",
      "{\"kind\":\"string\",\"dispatch_id\":\"uint64\"}",
      "Receive open/cancel dispatch events for the trusted system file picker"},
@@ -61,9 +61,9 @@ bool ValidSuggestedName(std::string_view name) noexcept
            name.find('\0') == std::string_view::npos && name != "." && name != "..";
 }
 
-bool ValidOpenRequest(const FileChooserOpenRequestDto &req) noexcept
+bool ValidOpenRequest(const proto::file_chooser::Open &req) noexcept
 {
-    if (req.mode > static_cast<std::uint8_t>(FileChooserMode::SelectFolder)) {
+    if (req.mode > static_cast<std::uint8_t>(proto::file_chooser::Mode::SelectFolder)) {
         return false;
     }
     if (req.title.size() > 160U || req.accept_label.size() > 64U ||
@@ -83,20 +83,21 @@ public:
 
     ServiceDescriptor Descriptor() const noexcept override
     {
-        return {ServiceId::FileChooser, ServiceName(ServiceId::FileChooser),
+        return {proto::file_chooser::kServiceId, proto::file_chooser::kServiceName,
                 "System-level sandboxed file chooser dialog broker", true, kFileChooserMethods};
     }
 
     void HandleCall(const ServiceCallContext &ctx) override
     {
-        static constexpr std::array<std::pair<FileChooserMethod, MethodHandler>, 4> kHandlers = {{
-            {FileChooserMethod::Open, &FileChooserService::HandleOpen},
-            {FileChooserMethod::Cancel, &FileChooserService::HandleCancelRequest},
-            {FileChooserMethod::RegisterProvider, &FileChooserService::HandleRegisterProvider},
-            {FileChooserMethod::Complete, &FileChooserService::HandleComplete},
+        using Method = proto::file_chooser::Method;
+        static constexpr std::array<std::pair<Method, MethodHandler>, 4> kHandlers = {{
+            {Method::Open, &FileChooserService::HandleOpen},
+            {Method::Cancel, &FileChooserService::HandleCancelRequest},
+            {Method::RegisterProvider, &FileChooserService::HandleRegisterProvider},
+            {Method::Complete, &FileChooserService::HandleComplete},
         }};
 
-        const auto method = static_cast<FileChooserMethod>(ctx.method_id);
+        const auto method = static_cast<Method>(ctx.method_id);
         for (const auto &[key, handler] : kHandlers) {
             if (key == method) {
                 (this->*handler)(ctx);
@@ -109,7 +110,7 @@ public:
 
     Status HandleSubscribe(const ServiceSubscribeContext &ctx) override
     {
-        if (ctx.topic_id != static_cast<std::uint32_t>(FileChooserTopic::Requests)) {
+        if (ctx.topic_id != static_cast<std::uint32_t>(proto::file_chooser::Topic::Requests)) {
             return Status::NotFound;
         }
         if (provider_client_id_ != 0U && provider_client_id_ != ctx.client_id) {
@@ -165,7 +166,7 @@ private:
         ClientId caller_client_id{0};
         std::uint64_t caller_req_id{0};
         PeerIdentity caller_peer;
-        FileChooserMode mode{FileChooserMode::OpenFile};
+        proto::file_chooser::Mode mode{proto::file_chooser::Mode::OpenFile};
         std::string parent_window;
         std::uint32_t max_items{1};
         bool request_write{false};
@@ -210,12 +211,12 @@ private:
             return;
         }
 
-        FileChooserDispatchEventDto ev;
+        proto::file_chooser::DispatchEvent ev;
         ev.kind = "cancel";
         ev.dispatch_id = dispatch_id;
         provider_responder_->EmitEvent(
-            provider_client_id_, provider_sub_id_, ServiceId::FileChooser,
-            static_cast<std::uint32_t>(FileChooserTopic::Requests), EncodeDto(ev));
+            provider_client_id_, provider_sub_id_, proto::file_chooser::kServiceId,
+            static_cast<std::uint32_t>(proto::file_chooser::Topic::Requests), proto::EncodeDto(ev));
     }
 
     void FailAllPending(std::string_view reason)
@@ -225,11 +226,11 @@ private:
         for (const auto &[dispatch_id, item] : stale) {
             (void)dispatch_id;
             if (item.responder) {
-                const ErrorDetailDto err{std::string(reason)};
+                const proto::ErrorDetail err{std::string(reason)};
                 item.responder->Reply(item.caller_client_id, item.caller_req_id,
-                                      ServiceId::FileChooser,
-                                      static_cast<std::uint32_t>(FileChooserMethod::Open),
-                                      Status::Unavailable, EncodeDto(err));
+                                      proto::file_chooser::kServiceId,
+                                      static_cast<std::uint32_t>(proto::file_chooser::Method::Open),
+                                      Status::Unavailable, proto::EncodeDto(err));
             }
         }
     }
@@ -242,11 +243,11 @@ private:
                 pending_.erase(it);
                 NotifyProviderCancel(item.dispatch_id);
                 if (reply_to_open && item.responder) {
-                    const ErrorDetailDto err{"File chooser request cancelled"};
-                    item.responder->Reply(item.caller_client_id, item.caller_req_id,
-                                          ServiceId::FileChooser,
-                                          static_cast<std::uint32_t>(FileChooserMethod::Open),
-                                          Status::Cancelled, EncodeDto(err));
+                    const proto::ErrorDetail err{"File chooser request cancelled"};
+                    item.responder->Reply(
+                        item.caller_client_id, item.caller_req_id, proto::file_chooser::kServiceId,
+                        static_cast<std::uint32_t>(proto::file_chooser::Method::Open),
+                        Status::Cancelled, proto::EncodeDto(err));
                 }
                 return true;
             }
@@ -274,8 +275,8 @@ private:
 
     void HandleRegisterProvider(const ServiceCallContext &ctx)
     {
-        FileChooserRegisterProviderRequestDto req;
-        if (!DecodeDto(ctx.payload, req)) {
+        proto::file_chooser::RegisterProvider req;
+        if (!proto::DecodeDto(ctx.payload, req)) {
             ctx.ReplyError(Status::InvalidArgument, "Invalid register_provider payload");
             return;
         }
@@ -287,16 +288,17 @@ private:
 
         provider_client_id_ = ctx.client_id;
         provider_responder_ = ctx.responder;
-        policy_.RecordAudit(*ctx.peer, ServiceId::FileChooser,
-                            static_cast<std::uint32_t>(FileChooserMethod::RegisterProvider),
-                            Status::Ok, "registered provider: " + req.provider_name);
-        ctx.ReplyDto(FileChooserRegisterProviderReplyDto{true});
+        policy_.RecordAudit(
+            *ctx.peer, proto::file_chooser::kServiceId,
+            static_cast<std::uint32_t>(proto::file_chooser::Method::RegisterProvider), Status::Ok,
+            "registered provider: " + req.provider_name);
+        ctx.ReplyDto(proto::file_chooser::RegisterProviderReply{true});
     }
 
     void HandleOpen(const ServiceCallContext &ctx)
     {
-        FileChooserOpenRequestDto req;
-        if (!DecodeDto(ctx.payload, req) || !ValidOpenRequest(req)) {
+        proto::file_chooser::Open req;
+        if (!proto::DecodeDto(ctx.payload, req) || !ValidOpenRequest(req)) {
             ctx.ReplyError(Status::InvalidArgument, "Invalid file_chooser.open request");
             return;
         }
@@ -306,8 +308,8 @@ private:
             return;
         }
 
-        const auto mode = static_cast<FileChooserMode>(req.mode);
-        if (mode == FileChooserMode::SaveFile &&
+        const auto mode = static_cast<proto::file_chooser::Mode>(req.mode);
+        if (mode == proto::file_chooser::Mode::SaveFile &&
             !HasCapability(*ctx.peer, PRISM_SVC_CAP_FS_WRITE)) {
             ctx.ReplyError(Status::PermissionDenied, "SaveFile requires fs.write capability");
             return;
@@ -324,7 +326,7 @@ private:
         }
 
         const std::uint32_t max_items =
-            mode == FileChooserMode::OpenFiles
+            mode == proto::file_chooser::Mode::OpenFiles
                 ? std::clamp<std::uint32_t>(req.max_items == 0U ? 32U : req.max_items, 1U,
                                             kMaxSelectItems)
                 : 1U;
@@ -338,10 +340,10 @@ private:
         pending.mode = mode;
         pending.parent_window = req.parent_window;
         pending.max_items = max_items;
-        pending.request_write = req.request_write || (mode == FileChooserMode::SaveFile);
+        pending.request_write = req.request_write || (mode == proto::file_chooser::Mode::SaveFile);
         pending.responder = ctx.responder;
 
-        FileChooserDispatchEventDto ev;
+        proto::file_chooser::DispatchEvent ev;
         ev.kind = "open";
         ev.dispatch_id = pending.dispatch_id;
         ev.caller_app_id = ctx.peer->app_id;
@@ -355,20 +357,20 @@ private:
 
         pending_.emplace(pending.dispatch_id, std::move(pending));
         provider_responder_->EmitEvent(
-            provider_client_id_, provider_sub_id_, ServiceId::FileChooser,
-            static_cast<std::uint32_t>(FileChooserTopic::Requests), EncodeDto(ev));
+            provider_client_id_, provider_sub_id_, proto::file_chooser::kServiceId,
+            static_cast<std::uint32_t>(proto::file_chooser::Topic::Requests), proto::EncodeDto(ev));
     }
 
     void HandleCancelRequest(const ServiceCallContext &ctx)
     {
-        FileChooserCancelRequestDto req;
-        if (!DecodeDto(ctx.payload, req) || req.request_id == 0U) {
+        proto::file_chooser::Cancel req;
+        if (!proto::DecodeDto(ctx.payload, req) || req.request_id == 0U) {
             ctx.ReplyError(Status::InvalidArgument, "Invalid cancel request");
             return;
         }
 
         const bool cancelled = CancelPendingByCallerReq(ctx.client_id, req.request_id, true);
-        ctx.ReplyDto(FileChooserCancelReplyDto{cancelled});
+        ctx.ReplyDto(proto::file_chooser::CancelReply{cancelled});
     }
 
     void HandleComplete(const ServiceCallContext &ctx)
@@ -378,36 +380,36 @@ private:
             return;
         }
 
-        FileChooserCompleteRequestDto req;
-        if (!DecodeDto(ctx.payload, req) || req.dispatch_id == 0U) {
+        proto::file_chooser::Complete req;
+        if (!proto::DecodeDto(ctx.payload, req) || req.dispatch_id == 0U) {
             ctx.ReplyError(Status::InvalidArgument, "Invalid complete payload");
             return;
         }
 
         const auto it = pending_.find(req.dispatch_id);
         if (it == pending_.end()) {
-            ctx.ReplyDto(FileChooserCompleteReplyDto{false});
+            ctx.ReplyDto(proto::file_chooser::CompleteReply{false});
             return;
         }
 
         const PendingRequest pending = std::move(it->second);
         pending_.erase(it);
 
-        FileChooserOpenReplyDto caller_reply;
+        proto::file_chooser::OpenReply caller_reply;
         if (!req.accepted) {
-            policy_.RecordAudit(pending.caller_peer, ServiceId::FileChooser,
-                                static_cast<std::uint32_t>(FileChooserMethod::Open), Status::Ok,
-                                "file chooser cancelled by user");
+            policy_.RecordAudit(pending.caller_peer, proto::file_chooser::kServiceId,
+                                static_cast<std::uint32_t>(proto::file_chooser::Method::Open),
+                                Status::Ok, "file chooser cancelled by user");
             pending.responder->Reply(pending.caller_client_id, pending.caller_req_id,
-                                     ServiceId::FileChooser,
-                                     static_cast<std::uint32_t>(FileChooserMethod::Open),
-                                     Status::Ok, EncodeDto(caller_reply));
-            ctx.ReplyDto(FileChooserCompleteReplyDto{true});
+                                     proto::file_chooser::kServiceId,
+                                     static_cast<std::uint32_t>(proto::file_chooser::Method::Open),
+                                     Status::Ok, proto::EncodeDto(caller_reply));
+            ctx.ReplyDto(proto::file_chooser::CompleteReply{true});
             return;
         }
 
-        const bool expect_dir = pending.mode == FileChooserMode::SelectFolder;
-        const bool allow_create = pending.mode == FileChooserMode::SaveFile;
+        const bool expect_dir = pending.mode == proto::file_chooser::Mode::SelectFolder;
+        const bool allow_create = pending.mode == proto::file_chooser::Mode::SaveFile;
         const bool caller_can_write = HasCapability(pending.caller_peer, PRISM_SVC_CAP_FS_WRITE);
         const bool want_write = pending.request_write && caller_can_write;
 
@@ -439,26 +441,27 @@ private:
         }
 
         if (caller_reply.items.empty()) {
-            const ErrorDetailDto err{"Selected file path could not be authorized"};
+            const proto::ErrorDetail err{"Selected file path could not be authorized"};
             pending.responder->Reply(pending.caller_client_id, pending.caller_req_id,
-                                     ServiceId::FileChooser,
-                                     static_cast<std::uint32_t>(FileChooserMethod::Open),
-                                     Status::PermissionDenied, EncodeDto(err));
-            ctx.ReplyDto(FileChooserCompleteReplyDto{true});
+                                     proto::file_chooser::kServiceId,
+                                     static_cast<std::uint32_t>(proto::file_chooser::Method::Open),
+                                     Status::PermissionDenied, proto::EncodeDto(err));
+            ctx.ReplyDto(proto::file_chooser::CompleteReply{true});
             return;
         }
 
         caller_reply.accepted = true;
         RememberLastDir(pending.caller_peer.app_id, last_selected, expect_dir);
-        policy_.RecordAudit(pending.caller_peer, ServiceId::FileChooser,
-                            static_cast<std::uint32_t>(FileChooserMethod::Open), Status::Ok,
+        policy_.RecordAudit(pending.caller_peer, proto::file_chooser::kServiceId,
+                            static_cast<std::uint32_t>(proto::file_chooser::Method::Open),
+                            Status::Ok,
                             "granted " + std::to_string(caller_reply.items.size()) + " item(s)");
 
         pending.responder->Reply(pending.caller_client_id, pending.caller_req_id,
-                                 ServiceId::FileChooser,
-                                 static_cast<std::uint32_t>(FileChooserMethod::Open), Status::Ok,
-                                 EncodeDto(caller_reply));
-        ctx.ReplyDto(FileChooserCompleteReplyDto{true});
+                                 proto::file_chooser::kServiceId,
+                                 static_cast<std::uint32_t>(proto::file_chooser::Method::Open),
+                                 Status::Ok, proto::EncodeDto(caller_reply));
+        ctx.ReplyDto(proto::file_chooser::CompleteReply{true});
     }
 
     std::shared_ptr<SessionGrantStore> grants_;

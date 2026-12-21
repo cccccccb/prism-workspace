@@ -1,6 +1,6 @@
 #include "dock_contract.hpp"
 
-#include "prism/app/backend_sdk.hpp"
+#include "prism/app/message_bus.hpp"
 #include "prism/app/module_adapter.hpp"
 #include "prism/contracts/launch.hpp"
 
@@ -47,7 +47,7 @@ static std::string_view FeedbackIcon(Feedback fb) noexcept
 
 class DockModule {
 public:
-    explicit DockModule(const PrismHostApiV1 *host) : host_(host), writer_(host), services_(host)
+    explicit DockModule(const PrismHostApiV1 *host) : host_(host), writer_(host), bus_(host)
     {
         if (host_ &&
             host_->struct_size >= offsetof(PrismHostApiV1, subscribe_instances) +
@@ -123,12 +123,12 @@ public:
 
     void OnServiceReply(const PrismServiceReplyV1 &reply)
     {
-        services_.OnServiceReply(reply);
+        bus_.OnServiceReply(reply);
     }
 
     void OnServiceEvent(const PrismServiceEventV1 &event)
     {
-        services_.OnServiceEvent(event);
+        bus_.OnServiceEvent(event);
     }
 
 private:
@@ -189,7 +189,7 @@ private:
 
     const PrismHostApiV1 *host_{nullptr};
     Contract::Writer writer_;
-    prism::app::ServiceClient services_;
+    prism::app::MessageBus bus_;
     std::map<std::uint64_t, std::string> windows_;
     RequestState music_;
     RequestState settings_;

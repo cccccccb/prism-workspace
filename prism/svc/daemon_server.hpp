@@ -87,17 +87,17 @@ private:
     void HandleSubscribeFrame(ClientSession &session, const Frame &frame);
     void HandleUnsubscribeFrame(ClientSession &session, const Frame &frame);
 
-    bool ApplyClientContext(ClientId id, const BrokerRegisterContextRequestDto &req,
+    bool ApplyClientContext(ClientId id, const proto::broker::RegisterContext &req,
                             PeerIdentity &out_peer);
-    Status RegisterWorkerIdentity(ClientId id, const BrokerRegisterWorkerRequestDto &req);
-    Status RevokeWorkerIdentity(ClientId id, const BrokerRevokeWorkerRequestDto &req,
+    Status RegisterWorkerIdentity(ClientId id, const proto::broker::RegisterWorker &req);
+    Status RevokeWorkerIdentity(ClientId id, const proto::broker::RevokeWorker &req,
                                 bool &out_revoked);
     void BindAuthoritativeWorker(ClientSession &session);
 
     struct ContextBinder {
         PrismDaemon *daemon{nullptr};
 
-        bool operator()(ClientId id, const BrokerRegisterContextRequestDto &req,
+        bool operator()(ClientId id, const proto::broker::RegisterContext &req,
                         PeerIdentity &out_peer) const
         {
             return daemon->ApplyClientContext(id, req, out_peer);
@@ -107,7 +107,7 @@ private:
     struct WorkerRegisterAdapter {
         PrismDaemon *daemon{nullptr};
 
-        Status operator()(ClientId id, const BrokerRegisterWorkerRequestDto &req) const
+        Status operator()(ClientId id, const proto::broker::RegisterWorker &req) const
         {
             return daemon->RegisterWorkerIdentity(id, req);
         }
@@ -116,7 +116,7 @@ private:
     struct WorkerRevokeAdapter {
         PrismDaemon *daemon{nullptr};
 
-        Status operator()(ClientId id, const BrokerRevokeWorkerRequestDto &req,
+        Status operator()(ClientId id, const proto::broker::RevokeWorker &req,
                           bool &out_revoked) const
         {
             return daemon->RevokeWorkerIdentity(id, req, out_revoked);

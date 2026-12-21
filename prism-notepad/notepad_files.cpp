@@ -8,7 +8,7 @@
 
 namespace prism::notepad {
 
-void Notepad::OnFileChooserReply(prism::app::ServiceResult<svc::FileChooserOpenReplyDto> result)
+void Notepad::OnFileChooserReply(prism::app::ServiceResult<proto::file_chooser::OpenReply> result)
 {
     const auto purpose = chooser_purpose_;
     chooser_purpose_ = ChooserPurpose::None;
@@ -52,7 +52,7 @@ void Notepad::OnFileChooserReply(prism::app::ServiceResult<svc::FileChooserOpenR
     Publish();
 }
 
-bool Notepad::StartGrantedOpen(const svc::GrantedFileItemDto &item)
+bool Notepad::StartGrantedOpen(const proto::file_chooser::GrantedFileItem &item)
 {
     ClearFeedback();
     if (busy_ || item.grant_id.empty()) {
@@ -80,8 +80,8 @@ bool Notepad::StartGrantedOpen(const svc::GrantedFileItemDto &item)
         return false;
     }
 
-    fs_call_ =
-        fs_.ReadGrantedText(item.grant_id, std::bind_front(&Notepad::OnGrantedReadReply, this));
+    fs_call_ = bus_.Send(proto::fs::ReadGrantedText{.grant_id = item.grant_id},
+                         std::bind_front(&Notepad::OnGrantedReadReply, this));
     if (!fs_call_) {
         message_ = "File read request could not start; document retained";
         ShowFileFailure(false, message_, item.grant_id, item.display_name);
@@ -116,8 +116,8 @@ bool Notepad::StartGrantedSave(std::size_t index, std::string grant_id, std::str
     }
 
     const std::string snapshot = documents_[index].text;
-    fs_call_ = fs_.WriteGrantedAtomic(grant_id, snapshot,
-                                      std::bind_front(&Notepad::OnGrantedWriteReply, this));
+    fs_call_ = bus_.Send(proto::fs::WriteGrantedAtomic{.grant_id = grant_id, .content = snapshot},
+                         std::bind_front(&Notepad::OnGrantedWriteReply, this));
     if (!fs_call_) {
         message_ = "File write request could not start; document retained";
         AbortClosing();
@@ -136,7 +136,7 @@ bool Notepad::StartGrantedSave(std::size_t index, std::string grant_id, std::str
     return true;
 }
 
-void Notepad::OnGrantedReadReply(prism::app::ServiceResult<svc::FsReadTextReplyDto> result)
+void Notepad::OnGrantedReadReply(prism::app::ServiceResult<proto::fs::ReadTextReply> result)
 {
     fs_call_.Release();
     if (!busy_ || saving_) {
@@ -180,7 +180,7 @@ void Notepad::OnGrantedReadReply(prism::app::ServiceResult<svc::FsReadTextReplyD
     Publish();
 }
 
-void Notepad::OnGrantedWriteReply(prism::app::ServiceResult<svc::FsWriteAtomicReplyDto> result)
+void Notepad::OnGrantedWriteReply(prism::app::ServiceResult<proto::fs::WriteAtomicReply> result)
 {
     fs_call_.Release();
     if (!busy_ || !saving_) {

@@ -11,12 +11,12 @@
 
 namespace prism::file_picker {
 
-PickerModel::PickerModel(const svc::FileChooserDispatchEventDto &event, SidebarRegistry &sidebar)
-    : sidebar_(sidebar), mode_(static_cast<svc::FileChooserMode>(event.request.mode)),
+PickerModel::PickerModel(const proto::file_chooser::DispatchEvent &event, SidebarRegistry &sidebar)
+    : sidebar_(sidebar), mode_(static_cast<proto::file_chooser::Mode>(event.request.mode)),
       title_(event.request.title.empty() ? DefaultTitleForMode(mode_) : event.request.title),
       accept_label_(event.request.accept_label.empty() ? DefaultAcceptLabel(mode_)
                                                        : event.request.accept_label),
-      max_items_(mode_ == svc::FileChooserMode::OpenFiles
+      max_items_(mode_ == proto::file_chooser::Mode::OpenFiles
                      ? std::clamp<std::uint32_t>(event.request.max_items, 1U, 64U)
                      : 1U),
       home_dir_(ResolveHomeDirectory()), save_filename_(event.request.suggested_name)
@@ -56,7 +56,7 @@ void PickerModel::RefreshSidebar()
     UpdateActivePlaceHighlight();
 }
 
-void PickerModel::InitFilters(const std::vector<svc::FileFilterDto> &raw_filters)
+void PickerModel::InitFilters(const std::vector<proto::file_chooser::FileFilter> &raw_filters)
 {
     filters_.clear();
     std::int64_t next_id = 1;
@@ -75,7 +75,7 @@ void PickerModel::InitFilters(const std::vector<svc::FileFilterDto> &raw_filters
     }
 
     if (!has_all_files) {
-        svc::FileFilterDto all;
+        proto::file_chooser::FileFilter all;
         all.label = "All Files (*)";
         filters_.push_back({next_id++, all.label, std::move(all), false});
     }
@@ -325,7 +325,7 @@ bool PickerModel::ClickEntry(std::int64_t entry_id, bool double_click, bool togg
     for (auto &item : entries_) {
         item.selected = selected_paths_.contains(item.full_path);
     }
-    return double_click && mode_ == svc::FileChooserMode::OpenFile;
+    return double_click && mode_ == proto::file_chooser::Mode::OpenFile;
 }
 
 void PickerModel::MoveSelection(int delta)

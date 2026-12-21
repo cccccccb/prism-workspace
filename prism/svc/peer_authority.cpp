@@ -124,7 +124,7 @@ PeerTrustTier ClassifyPeerTrust(std::uint32_t peer_uid, std::uint32_t own_uid,
     return PeerTrustTier::Unregistered;
 }
 
-bool WorkerIdentityRegistry::Register(const BrokerRegisterWorkerRequestDto &req)
+bool WorkerIdentityRegistry::Register(const proto::broker::RegisterWorker &req)
 {
     if (req.worker_pid <= 1U || req.app_id.empty() || req.capabilities.size() > 64U) {
         return false;

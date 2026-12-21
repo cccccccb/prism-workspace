@@ -1,6 +1,6 @@
 #pragma once
 
-#include "prism/svc/contracts.hpp"
+#include "prism/protocols/file_chooser.hpp"
 #include "prism/svc/service_module.hpp"
 
 #include <cstdint>
@@ -23,7 +23,7 @@ struct ResolvedFileGrant {
 
 class SessionGrantStore {
 public:
-    std::optional<GrantedFileItemDto>
+    std::optional<proto::file_chooser::GrantedFileItem>
     IssueGrant(ClientId owner_client_id, const std::string &owner_app_id, std::uint32_t owner_pid,
                const std::filesystem::path &raw_abs_path, bool expect_directory, bool writable,
                bool allow_create);
