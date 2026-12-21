@@ -109,8 +109,9 @@ bool AppendRowPatches(const ir::CompiledPackageIR &ir, const StateStore &state,
 
         const ExprEvalContext ctx{ir, state, &row};
         const RuntimeValue val = EvaluateExpr(ctx, binding.expr_index);
+        const std::int64_t row_key = detail::EvaluateRowKey(ir, state, list_desc, row, i);
         const std::uint64_t key =
-            detail::MakeNodeSourceKey(template_node, true, list_desc.source_slot, row.key);
+            detail::MakeNodeSourceKey(template_node, true, list_desc.source_slot, row_key);
         auto patch = BuildScenePatch(key, binding.prop, mapped, val);
         if (!patch) {
             return false;

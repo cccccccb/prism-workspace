@@ -352,11 +352,11 @@ struct ClientApplication::Impl {
     std::function<bool()> on_close_requested;
     const std::thread::id owner_thread{std::this_thread::get_id()};
     bool close_accept_queued{};
-    std::function<void(std::string_view)> on_action;
-    std::function<void(std::string_view)> on_hover_action;
+    std::function<void(const runtime::Activation &)> on_action;
+    std::function<void(const runtime::EventBinding &)> on_hover;
     std::function<bool(const contracts::KeyEvent &)> on_key;
     runtime::ControlValueDelivery control_delivery;
-    std::function<void(std::string_view, std::string_view)> on_text_edit;
+    std::function<void(const runtime::TextEdit &)> on_text_edit;
     std::function<void(const contracts::GestureEvent &)> on_gesture;
 
     struct PendingGesture {

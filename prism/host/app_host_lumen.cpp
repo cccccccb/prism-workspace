@@ -4,7 +4,7 @@
 #include "prism/sdk/client_application.hpp"
 #include "prism/sdk/module_session.hpp"
 
-#include <charconv>
+#include <algorithm>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -17,82 +17,16 @@ namespace {
 
 constexpr std::size_t kMaxHotReloadSourceBytes = 256U * 1024U;
 
-struct ParsedActionCall {
-    std::uint32_t call_id{0};
-    bool has_row{false};
-    std::uint32_t list_slot{0};
-    std::int64_t row_key{0};
-};
-
-static bool ParseUnsigned(std::string_view text, std::uint32_t &out) noexcept
+const lumen::StructRow *ResolveBindingRow(const lumen::LumenSession &session,
+                                          const runtime::EventBinding &binding) noexcept
 {
-    if (text.empty()) {
-        return false;
+    if (!binding.has_row) {
+        return nullptr;
     }
-
-    std::uint32_t parsed = 0;
-    const auto [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), parsed);
-    if (ec != std::errc{} || ptr != text.data() + text.size()) {
-        return false;
+    if (const auto *row = session.FindListRowForList(binding.list_index, binding.row_key)) {
+        return row;
     }
-
-    out = parsed;
-    return true;
-}
-
-static bool ParseSigned(std::string_view text, std::int64_t &out) noexcept
-{
-    if (text.empty()) {
-        return false;
-    }
-
-    std::int64_t parsed = 0;
-    const auto [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), parsed);
-    if (ec != std::errc{} || ptr != text.data() + text.size()) {
-        return false;
-    }
-
-    out = parsed;
-    return true;
-}
-
-static bool ParsePrefixedId(std::string_view text, std::string_view prefix,
-                            std::uint32_t &out_id) noexcept
-{
-    if (!text.starts_with(prefix)) {
-        return false;
-    }
-
-    return ParseUnsigned(text.substr(prefix.size()), out_id);
-}
-
-static bool ParseActionCallTarget(std::string_view text, ParsedActionCall &out) noexcept
-{
-    constexpr std::string_view kPrefix = PRISM_LUMEN_ACTION_CALL_PREFIX;
-    if (!text.starts_with(kPrefix)) {
-        return false;
-    }
-
-    const std::string_view rest = text.substr(kPrefix.size());
-    const std::size_t at = rest.find('@');
-    if (at == std::string_view::npos) {
-        out.has_row = false;
-        return ParseUnsigned(rest, out.call_id);
-    }
-
-    if (!ParseUnsigned(rest.substr(0, at), out.call_id)) {
-        return false;
-    }
-
-    const std::string_view row_part = rest.substr(at + 1);
-    const std::size_t colon = row_part.find(':');
-    if (colon == std::string_view::npos) {
-        return false;
-    }
-
-    out.has_row = true;
-    return ParseUnsigned(row_part.substr(0, colon), out.list_slot) &&
-           ParseSigned(row_part.substr(colon + 1), out.row_key);
+    return session.FindListRow(binding.list_slot, binding.row_key);
 }
 
 class ControlValueConverter {
@@ -252,19 +186,17 @@ bool AppHostLumenController::FlushPendingBlueprint(ClientApplication &frontend,
     return frontend.ReplaceBlueprint(load, session_.BuildBlueprint(), diagnostic);
 }
 
-bool AppHostLumenController::HandleAction(std::string_view action, ModuleSession *business)
+bool AppHostLumenController::HandleEvent(const runtime::EventBinding &binding,
+                                         ModuleSession *business)
 {
-    std::uint32_t id = 0;
-    if (ParsePrefixedId(action, PRISM_LUMEN_LOCAL_MUTATION_PREFIX, id)) {
-        AccumulateDelta(session_.ApplyLocalMutation(id));
+    if (binding.kind == runtime::EventTargetKind::LumenLocalMut) {
+        AccumulateDelta(session_.ApplyLocalMutation(binding.target_id));
         return true;
     }
 
-    ParsedActionCall parsed{};
-    if (ParseActionCallTarget(action, parsed)) {
-        const lumen::StructRow *row =
-            parsed.has_row ? session_.FindListRow(parsed.list_slot, parsed.row_key) : nullptr;
-        const auto event = session_.ResolveActionCall(parsed.call_id, row, std::nullopt);
+    if (binding.kind == runtime::EventTargetKind::LumenActionCall) {
+        const lumen::StructRow *row = ResolveBindingRow(session_, binding);
+        const auto event = session_.ResolveActionCall(binding.target_id, row, std::nullopt);
         if (event && business) {
             business->DeliverTypedAction(*event);
         }
@@ -274,32 +206,14 @@ bool AppHostLumenController::HandleAction(std::string_view action, ModuleSession
     return false;
 }
 
-bool AppHostLumenController::HandleHoverAction(std::string_view action, ModuleSession *business)
+bool AppHostLumenController::HandleTextEdit(const runtime::TextEdit &edit, ModuleSession *business)
 {
-    if (!action.empty()) {
-        return HandleAction(action, business);
-    }
-
-    const auto event = session_.ResolveNamedAction("clear_hover", {});
-    if (event && business) {
-        business->DeliverTypedAction(*event);
-        return true;
-    }
-
-    return false;
-}
-
-bool AppHostLumenController::HandleTextEdit(std::string_view action, std::string_view text,
-                                            ModuleSession *business)
-{
-    ParsedActionCall parsed{};
-    if (!ParseActionCallTarget(action, parsed)) {
+    if (edit.event.kind != runtime::EventTargetKind::LumenActionCall) {
         return false;
     }
 
-    const lumen::StructRow *row =
-        parsed.has_row ? session_.FindListRow(parsed.list_slot, parsed.row_key) : nullptr;
-    const auto event = session_.ResolveActionCall(parsed.call_id, row, text);
+    const lumen::StructRow *row = ResolveBindingRow(session_, edit.event);
+    const auto event = session_.ResolveActionCall(edit.event.target_id, row, edit.text);
     if (event && business) {
         business->DeliverTypedAction(*event);
     }
@@ -310,28 +224,21 @@ bool AppHostLumenController::HandleTextEdit(std::string_view action, std::string
 bool AppHostLumenController::HandleControlValue(const runtime::ControlEdit &edit,
                                                 ModuleSession *business)
 {
-    ParsedActionCall parsed{};
-    if (!ParseActionCallTarget(edit.action, parsed)) {
+    if (edit.binding.kind == runtime::EventTargetKind::None) {
+        return true;
+    }
+    if (edit.binding.kind != runtime::EventTargetKind::LumenActionCall) {
         return false;
     }
 
-    const lumen::StructRow *row =
-        parsed.has_row ? session_.FindListRow(parsed.list_slot, parsed.row_key) : nullptr;
+    const lumen::StructRow *row = ResolveBindingRow(session_, edit.binding);
     const auto value = ToLumenValue(edit.event.value);
-    const auto event = session_.ResolveControlActionCall(parsed.call_id, value, row);
+    const auto event = session_.ResolveControlActionCall(edit.binding.target_id, value, row);
     if (event && business) {
         business->DeliverTypedAction(*event);
     }
 
     return true;
-}
-
-std::string AppHostLumenController::ResolvePopupTarget(std::string_view popup_for) const
-{
-    if (const auto resolved = session_.ResolvePopupActionId(popup_for)) {
-        return *resolved;
-    }
-    return std::string(popup_for);
 }
 
 bool AppHostLumenController::HotReloadSource(std::string_view source, std::string_view uri,

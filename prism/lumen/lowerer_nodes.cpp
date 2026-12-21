@@ -409,6 +409,7 @@ std::uint32_t IrLowerer::LowerForLoop(const ForLoopNode &loop, compiler::SourceS
         Error(scope.module_id, loop.key_expr->span,
               "Keyed 'for' loop key must be number or string");
     }
+    const std::uint32_t key_expr_index = MaterializeBoundExpr(key);
 
     std::uint32_t template_root = ir::kInvalidIndex;
     for (const auto &child : loop.body) {
@@ -419,7 +420,7 @@ std::uint32_t IrLowerer::LowerForLoop(const ForLoopNode &loop, compiler::SourceS
     }
 
     ir_.keyed_lists.push_back({node_id, source_slot, slot_desc.struct_layout, filter_expr,
-                               key.expr_index, template_root, 1024U});
+                               key_expr_index, template_root, 1024U});
 
     pending_deps_.push_back({source_slot, node_id, list_idx,
                              ir::ImpactFlags::FullLayout | ir::ImpactFlags::InputGeometry});

@@ -1,8 +1,11 @@
+#include "builtin_expr_p.hpp"
 #include "prism/lumen/runtime.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <iomanip>
+#include <span>
 #include <sstream>
 #include <stdexcept>
 
@@ -53,6 +56,87 @@ static bool ValuesEqual(const RuntimeValue &lhs, const RuntimeValue &rhs) noexce
 
     return false;
 }
+
+static RuntimeValue EvalBuiltinMin(std::span<const RuntimeValue> args)
+{
+    return std::min(AsNumber(args[0]), AsNumber(args[1]));
+}
+
+static RuntimeValue EvalBuiltinMax(std::span<const RuntimeValue> args)
+{
+    return std::max(AsNumber(args[0]), AsNumber(args[1]));
+}
+
+static RuntimeValue EvalBuiltinClamp(std::span<const RuntimeValue> args)
+{
+    const double lo = AsNumber(args[1]);
+    const double hi = AsNumber(args[2]);
+    return std::clamp(AsNumber(args[0]), std::min(lo, hi), std::max(lo, hi));
+}
+
+static RuntimeValue EvalBuiltinAbs(std::span<const RuntimeValue> args)
+{
+    return std::abs(AsNumber(args[0]));
+}
+
+static RuntimeValue EvalBuiltinRound(std::span<const RuntimeValue> args)
+{
+    return std::round(AsNumber(args[0]));
+}
+
+static RuntimeValue EvalBuiltinFloor(std::span<const RuntimeValue> args)
+{
+    return std::floor(AsNumber(args[0]));
+}
+
+static RuntimeValue EvalBuiltinCeil(std::span<const RuntimeValue> args)
+{
+    return std::ceil(AsNumber(args[0]));
+}
+
+static RuntimeValue EvalBuiltinLen(std::span<const RuntimeValue> args)
+{
+    if (const auto *s = std::get_if<std::string>(&args[0])) {
+        return static_cast<double>(s->size());
+    }
+    return 0.0;
+}
+
+static RuntimeValue EvalBuiltinEmpty(std::span<const RuntimeValue> args)
+{
+    if (const auto *s = std::get_if<std::string>(&args[0])) {
+        return s->empty();
+    }
+    return true;
+}
+
+static RuntimeValue EvalBuiltinFormat(std::span<const RuntimeValue> args)
+{
+    if (args.size() == 1U) {
+        return FormatRuntimeValue(args[0]);
+    }
+    const double value = AsNumber(args[0]);
+    const int digits = std::clamp(static_cast<int>(std::lround(AsNumber(args[1]))), 0, 6);
+    std::ostringstream oss;
+    oss << std::fixed << std::setprecision(digits) << value;
+    return oss.str();
+}
+
+static RuntimeValue EvalBuiltinAlpha(std::span<const RuntimeValue> args)
+{
+    const std::uint32_t rgba =
+        std::holds_alternative<std::uint32_t>(args[0]) ? std::get<std::uint32_t>(args[0]) : 0U;
+    return ApplyColorAlpha(rgba, AsNumber(args[1]));
+}
+
+using BuiltinEvaluator = RuntimeValue (*)(std::span<const RuntimeValue>);
+
+inline constexpr std::array<BuiltinEvaluator, static_cast<std::size_t>(ir::BuiltinFn::Count)>
+    kBuiltinEvaluators = {
+        &EvalBuiltinMin,   &EvalBuiltinMax,    &EvalBuiltinClamp, &EvalBuiltinAbs,
+        &EvalBuiltinRound, &EvalBuiltinFloor,  &EvalBuiltinCeil,  &EvalBuiltinLen,
+        &EvalBuiltinEmpty, &EvalBuiltinFormat, &EvalBuiltinAlpha,
+};
 
 class ExprVm {
 public:
@@ -243,6 +327,13 @@ private:
         Push(std::abs(rhs) > 1e-12 ? (lhs / rhs) : 0.0);
     }
 
+    void OpMod(const ir::ExprOp &)
+    {
+        const double rhs = AsNumber(Pop());
+        const double lhs = AsNumber(Pop());
+        Push(std::abs(rhs) > 1e-12 ? std::fmod(lhs, rhs) : 0.0);
+    }
+
     void OpSelect(const ir::ExprOp &)
     {
         RuntimeValue else_val = Pop();
@@ -271,23 +362,42 @@ private:
         Push(std::move(combined));
     }
 
+    void OpCallBuiltin(const ir::ExprOp &op)
+    {
+        const std::size_t fn_idx = op.arg_a;
+        const std::uint32_t argc = op.arg_b;
+        if (fn_idx >= kBuiltinEvaluators.size()) {
+            throw std::runtime_error("Unknown builtin expression function");
+        }
+        const auto &spec = kBuiltinExprSpecs[fn_idx];
+        if (argc < spec.min_args || argc > spec.max_args || argc > stack_.size()) {
+            throw std::runtime_error("Invalid builtin expression argument count");
+        }
+        const std::size_t base = stack_.size() - argc;
+        RuntimeValue result =
+            kBuiltinEvaluators[fn_idx](std::span<const RuntimeValue>(stack_.data() + base, argc));
+        stack_.resize(base);
+        Push(std::move(result));
+    }
+
     void Dispatch(const ir::ExprOp &op)
     {
-        static constexpr std::array<OpHandler, 27> kHandlers = {
-            &ExprVm::OpPushNumber, &ExprVm::OpPushBool,
-            &ExprVm::OpPushString, &ExprVm::OpPushU32,
-            &ExprVm::OpPushU32,    &ExprVm::OpPushThemeToken,
-            &ExprVm::OpPushU32,    &ExprVm::OpPushGradient,
-            &ExprVm::OpLoadSlot,   &ExprVm::OpLoadItemField,
-            &ExprVm::OpNot,        &ExprVm::OpNeg,
-            &ExprVm::OpAnd,        &ExprVm::OpOr,
-            &ExprVm::OpEq,         &ExprVm::OpNe,
-            &ExprVm::OpLt,         &ExprVm::OpLe,
-            &ExprVm::OpGt,         &ExprVm::OpGe,
-            &ExprVm::OpAdd,        &ExprVm::OpSub,
-            &ExprVm::OpMul,        &ExprVm::OpDiv,
-            &ExprVm::OpSelect,     &ExprVm::OpToString,
-            &ExprVm::OpConcat,
+        static constexpr std::array<OpHandler, 29> kHandlers = {
+            &ExprVm::OpPushNumber,  &ExprVm::OpPushBool,
+            &ExprVm::OpPushString,  &ExprVm::OpPushU32,
+            &ExprVm::OpPushU32,     &ExprVm::OpPushThemeToken,
+            &ExprVm::OpPushU32,     &ExprVm::OpPushGradient,
+            &ExprVm::OpLoadSlot,    &ExprVm::OpLoadItemField,
+            &ExprVm::OpNot,         &ExprVm::OpNeg,
+            &ExprVm::OpAnd,         &ExprVm::OpOr,
+            &ExprVm::OpEq,          &ExprVm::OpNe,
+            &ExprVm::OpLt,          &ExprVm::OpLe,
+            &ExprVm::OpGt,          &ExprVm::OpGe,
+            &ExprVm::OpAdd,         &ExprVm::OpSub,
+            &ExprVm::OpMul,         &ExprVm::OpDiv,
+            &ExprVm::OpMod,         &ExprVm::OpSelect,
+            &ExprVm::OpToString,    &ExprVm::OpConcat,
+            &ExprVm::OpCallBuiltin,
         };
 
         const auto index = static_cast<std::size_t>(op.opcode);

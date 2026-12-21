@@ -248,17 +248,22 @@ void ClientApplication::Impl::CompleteInteractionResult(const runtime::Interacti
         control_delivery.Enqueue(input_ui, *result.control_edit);
     }
     DeliverInteractionEvents();
-    if (result.hover_action && on_hover_action && input_ui == installed_ui && !closed && !failed) {
-        on_hover_action(*result.hover_action);
+    if (on_hover && input_ui == installed_ui && !closed && !failed) {
+        if (result.hover_leave) {
+            on_hover(*result.hover_leave);
+        }
+        if (result.hover_enter && input_ui == installed_ui && !closed && !failed) {
+            on_hover(*result.hover_enter);
+        }
     }
     if (result.text_edit && on_text_edit && input_ui == installed_ui && !closed && !failed) {
-        on_text_edit(result.text_edit->action, result.text_edit->text);
+        on_text_edit(*result.text_edit);
     }
     if (result.activation && input_ui == installed_ui && !closed && !failed) {
         // The Scene has finished the input sequence before business code may
         // replace a region, install a new UI, or close this application.
         if (!HandleOwnerFeedbackAction(*result.activation) && on_action) {
-            on_action(result.activation->action);
+            on_action(*result.activation);
         }
     }
 }

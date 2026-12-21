@@ -19,8 +19,6 @@ struct Blueprint;
 struct NodePatch;
 } // namespace prism::runtime
 
-#define PRISM_LUMEN_ACTION_CALL_PREFIX "__lumen_call:"
-#define PRISM_LUMEN_LOCAL_MUTATION_PREFIX "__lumen_local:"
 #define PRISM_LUMEN_THEME_TOKEN_PREFIX "@"
 #define PRISM_LUMEN_GRADIENT_PREFIX "__lumen_gradient:"
 
@@ -163,11 +161,17 @@ private:
 
 class KeyedListReconciler {
 public:
-    KeyedListDiff Reconcile(std::uint32_t list_id, const ListValue &next_rows);
+    KeyedListDiff Reconcile(std::uint32_t list_id, const ListValue &next_rows,
+                            std::span<const std::int64_t> row_keys = {});
     void Reset() noexcept;
 
 private:
-    std::unordered_map<std::uint32_t, ListValue> previous_lists_;
+    struct CachedList {
+        ListValue value;
+        std::vector<std::int64_t> keys;
+    };
+
+    std::unordered_map<std::uint32_t, CachedList> previous_lists_;
 };
 
 struct ExprEvalContext {
@@ -210,7 +214,7 @@ public:
                                                        std::vector<RuntimeValue> args,
                                                        std::string *diagnostic = nullptr) const;
     const StructRow *FindListRow(std::uint32_t slot_id, std::int64_t key) const noexcept;
-    std::optional<std::string> ResolvePopupActionId(std::string_view action_name) const;
+    const StructRow *FindListRowForList(std::uint32_t list_idx, std::int64_t key) const noexcept;
 
     std::vector<NodePropPatch> EvaluateDirtyPatches(const BatchDelta &delta) const;
     std::optional<std::vector<runtime::NodePatch>>

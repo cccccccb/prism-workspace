@@ -91,6 +91,11 @@ std::optional<ControlEdit> Scene::CommitControl(const Activation &activation)
     owner->runtime.control_session->Synchronize(before, owner->runtime.control_revision);
     const auto interaction = owner->runtime.control_session->Begin();
     auto event = owner->runtime.control_session->Commit(interaction, std::move(proposed));
-    return ControlEdit{node->id, std::string(InputAction(*node)), std::move(*event)};
+    const EventBinding &binding =
+        !owner->Content().events.commit.Empty()
+            ? owner->Content().events.commit
+            : (!owner->Content().events.change.Empty() ? owner->Content().events.change
+                                                       : owner->Content().events.click);
+    return ControlEdit{node->id, std::string(InputAction(*node)), std::move(*event), binding};
 }
 } // namespace prism::runtime

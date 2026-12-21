@@ -281,6 +281,15 @@ Scene::Node *Scene::MakeShallowNode(Blueprint blueprint, std::size_t depth,
         node->EditContent().authored.MarkExplicit(binding.target);
     }
     descriptor->bindings = std::move(blueprint.bindings);
+    node->EditContent().events = std::move(blueprint.events);
+    if (node->Content().action.empty()) {
+        const auto &primary = node->Content().events.PrimaryAction();
+        if (!primary.Empty()) {
+            node->EditContent().action = primary.action_name;
+        }
+    } else if (node->Content().events.click.Empty()) {
+        node->EditContent().events.click = EventBinding::Named(node->Content().action);
+    }
     if (blueprint.gesture &&
         (blueprint.kind != Kind::InteractionTarget || !ValidGestureSpec(*blueprint.gesture))) {
         throw std::invalid_argument("Invalid Blueprint gesture");
@@ -328,6 +337,7 @@ Blueprint Scene::CurrentBlueprint(const Node &node) const
     result.bindings = node.Content().descriptor->bindings;
     result.transitions = node.Content().descriptor->transitions;
     result.state_rules = node.Content().descriptor->state_rules;
+    result.events = node.Content().events;
     result.gesture = node.Content().gesture;
     result.allowed_properties = node.Content().descriptor->allowed_properties;
     result.source_key = node.Content().descriptor->source_key;

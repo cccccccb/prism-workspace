@@ -135,6 +135,7 @@ enum class BinaryOp : std::uint8_t {
     Sub,
     Mul,
     Div,
+    Mod,
 };
 
 struct LiteralExpr {

@@ -104,40 +104,42 @@ void AppHost::Impl::HandleControlValue(const runtime::ControlEdit &edit)
     }
 }
 
-void AppHost::Impl::HandleTextEdit(std::string_view action, std::string_view text)
+void AppHost::Impl::HandleTextEdit(const runtime::TextEdit &edit)
 {
-    if (runtime::IsOwnerTaskReservedName(action) || runtime::IsOwnerFeedbackReservedName(action)) {
+    if (runtime::IsOwnerTaskReservedName(edit.action) ||
+        runtime::IsOwnerFeedbackReservedName(edit.action)) {
         return;
     }
 
-    if (lumen && lumen->HandleTextEdit(action, text, business.get())) {
+    if (lumen && lumen->HandleTextEdit(edit, business.get())) {
         return;
     }
 
     if (business) {
-        business->TextEdit(action, text);
+        business->TextEdit(edit.action, edit.text);
     }
 }
 
-void AppHost::Impl::HandleAction(std::string_view action)
+void AppHost::Impl::HandleAction(const runtime::Activation &activation)
 {
-    if (HandleOwnerTaskAction(action) || runtime::IsOwnerFeedbackReservedName(action)) {
+    if (HandleOwnerTaskAction(activation.action) ||
+        runtime::IsOwnerFeedbackReservedName(activation.action)) {
         return;
     }
 
-    if (lumen && lumen->HandleAction(action, business.get())) {
+    if (lumen && lumen->HandleEvent(activation.event, business.get())) {
         return;
     }
 
     if (business) {
-        business->Action(action);
+        business->Action(activation.action);
     }
 }
 
-void AppHost::Impl::HandleHoverAction(std::string_view action)
+void AppHost::Impl::HandleHover(const runtime::EventBinding &binding)
 {
     if (lumen) {
-        lumen->HandleHoverAction(action, business.get());
+        lumen->HandleEvent(binding, business.get());
     }
 }
 
@@ -151,9 +153,7 @@ bool AppHost::Impl::TogglePopup(std::string_view popup_for)
         return frontend->ClosePopup();
     }
 
-    const std::string resolved =
-        lumen ? lumen->ResolvePopupTarget(popup_for) : std::string(popup_for);
-    return frontend->TogglePopup(resolved);
+    return frontend->TogglePopup(popup_for);
 }
 
 std::string AppHost::Impl::ExportParentWindow() const
@@ -207,7 +207,7 @@ bool AppHost::Impl::StartBusiness()
     frontend->OnControlValue(std::bind_front(&Impl::HandleControlValue, this));
     frontend->OnTextEdit(std::bind_front(&Impl::HandleTextEdit, this));
     frontend->OnAction(std::bind_front(&Impl::HandleAction, this));
-    frontend->OnHoverAction(std::bind_front(&Impl::HandleHoverAction, this));
+    frontend->OnHover(std::bind_front(&Impl::HandleHover, this));
     frontend->OnGesture(std::bind_front(&Impl::HandleGesture, this));
 
     if (config.initial_theme) {

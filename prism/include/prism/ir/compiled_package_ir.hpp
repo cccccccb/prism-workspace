@@ -91,6 +91,21 @@ struct ScalarValue {
     bool operator==(const ScalarValue &) const = default;
 };
 
+enum class BuiltinFn : std::uint16_t {
+    Min = 0,
+    Max,
+    Clamp,
+    Abs,
+    Round,
+    Floor,
+    Ceil,
+    Len,
+    Empty,
+    Format,
+    Alpha,
+    Count,
+};
+
 enum class ExprOpCode : std::uint8_t {
     PushNumber = 0,
     PushBool,
@@ -116,9 +131,11 @@ enum class ExprOpCode : std::uint8_t {
     Sub,
     Mul,
     Div,
+    Mod,
     Select,
     ToString,
     Concat,
+    CallBuiltin,
 };
 
 struct ExprOp {

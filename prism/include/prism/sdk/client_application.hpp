@@ -5,6 +5,7 @@
 #include "prism/contracts/theme.hpp"
 #include "prism/contracts/types.hpp"
 #include "prism/runtime/control_value.hpp"
+#include "prism/runtime/event_binding.hpp"
 #include "prism/runtime/poll_wait.hpp"
 #include "prism/runtime/prepared_component.hpp"
 #include "prism/runtime/prepared_regions.hpp"
@@ -28,6 +29,8 @@
 namespace prism::runtime {
 class TaskScheduler;
 enum class ImageState;
+struct Activation;
+struct TextEdit;
 } // namespace prism::runtime
 
 namespace prism::sdk {
@@ -192,9 +195,9 @@ public:
     // task input before queuing the worker command; repeated calls are harmless.
     bool AcceptClose();
     void OnControlValue(std::function<void(const runtime::ControlEdit &)> callback);
-    void OnTextEdit(std::function<void(std::string_view, std::string_view)> callback);
-    void OnAction(std::function<void(std::string_view)> callback);
-    void OnHoverAction(std::function<void(std::string_view)> callback);
+    void OnTextEdit(std::function<void(const runtime::TextEdit &)> callback);
+    void OnAction(std::function<void(const runtime::Activation &)> callback);
+    void OnHover(std::function<void(const runtime::EventBinding &)> callback);
     void OnKey(std::function<bool(const contracts::KeyEvent &)> callback);
     void CollectWakeFds(std::vector<pollfd> &out) const;
     bool TogglePopup(std::string_view popup_for);

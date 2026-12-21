@@ -142,6 +142,7 @@ app PrismTopBar {
             Popup(for: "open_blueprint", width: 332, height: 362, material: "panel",
                   background: @surfaceRaised, backdropBlur: 0, borderColor: @border,
                   shadowBlur: 18, padding: 14, onHover: actions.clear_hover(),
+                  onHoverLeave: actions.clear_hover(),
                   a11y.role: .dialog, a11y.label: "Layout Blueprint") {
                 VStack(spacing: 12) {
                     HStack(height: 22, align: .center, justify: .spaceBetween) {

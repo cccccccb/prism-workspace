@@ -1,3 +1,4 @@
+#include "builtin_expr_p.hpp"
 #include "lowerer_p.hpp"
 
 #include "prism/compiler/error.hpp"
@@ -32,12 +33,14 @@ public:
         }
 
         if (const auto *call = std::get_if<CallExpr>(&expr.data)) {
-            BoundExpr bound;
-            bound.is_static = true;
-            bound.type = ir::ValueType::ActionRef;
-            bound.static_value.kind = ir::ValueKind::ActionCall;
-            bound.static_value.u32_a = lowerer_.RegisterActionCall(*call, scope_, expr.span);
-            return bound;
+            if (IsActionRootCall(*call)) {
+                BoundExpr bound;
+                bound.is_static = true;
+                bound.type = ir::ValueType::ActionRef;
+                bound.static_value.kind = ir::ValueKind::ActionCall;
+                bound.static_value.u32_a = lowerer_.RegisterActionCall(*call, scope_, expr.span);
+                return bound;
+            }
         }
 
         if (auto folded = TryStaticEval(expr, expected, enum_domain)) {
@@ -74,6 +77,14 @@ public:
     }
 
 private:
+    static bool IsActionRootCall(const CallExpr &call) noexcept
+    {
+        const auto *member = std::get_if<MemberExpr>(&call.callee->data);
+        const auto *root_builtin =
+            member ? std::get_if<BuiltinRootExpr>(&member->object->data) : nullptr;
+        return root_builtin && root_builtin->root == BuiltinRoot::Actions;
+    }
+
     void PushOp(ir::ExprOp op, int stack_delta)
     {
         lowerer_.Ir().expr_ops.push_back(op);
@@ -278,7 +289,8 @@ private:
                 BoundExpr out;
                 out.is_static = true;
                 if (bin->op == BinaryOp::Add || bin->op == BinaryOp::Sub ||
-                    bin->op == BinaryOp::Mul || bin->op == BinaryOp::Div) {
+                    bin->op == BinaryOp::Mul || bin->op == BinaryOp::Div ||
+                    bin->op == BinaryOp::Mod) {
                     out.type = ir::ValueType::Number;
                     out.static_value.kind = ir::ValueKind::Number;
                     if (bin->op == BinaryOp::Add) {
@@ -287,8 +299,10 @@ private:
                         out.static_value.number_value = a - b;
                     } else if (bin->op == BinaryOp::Mul) {
                         out.static_value.number_value = a * b;
-                    } else {
+                    } else if (bin->op == BinaryOp::Div) {
                         out.static_value.number_value = std::abs(b) > 1e-12 ? (a / b) : 0.0;
+                    } else {
+                        out.static_value.number_value = std::abs(b) > 1e-12 ? std::fmod(a, b) : 0.0;
                     }
                     return out;
                 }
@@ -444,6 +458,10 @@ private:
             return EmitStringInterp(*interp);
         }
 
+        if (const auto *call = std::get_if<CallExpr>(&expr.data)) {
+            return EmitBuiltinCall(*call, expr.span);
+        }
+
         lowerer_.Error(scope_.module_id, expr.span, "Unsupported expression form");
     }
 
@@ -540,7 +558,7 @@ private:
                            "Arithmetic/comparison operator requires numeric operands");
         }
 
-        constexpr std::array<std::pair<BinaryOp, ir::ExprOpCode>, 8> kNumOps = {{
+        constexpr std::array<std::pair<BinaryOp, ir::ExprOpCode>, 9> kNumOps = {{
             {BinaryOp::Lt, ir::ExprOpCode::Lt},
             {BinaryOp::Le, ir::ExprOpCode::Le},
             {BinaryOp::Gt, ir::ExprOpCode::Gt},
@@ -549,6 +567,7 @@ private:
             {BinaryOp::Sub, ir::ExprOpCode::Sub},
             {BinaryOp::Mul, ir::ExprOpCode::Mul},
             {BinaryOp::Div, ir::ExprOpCode::Div},
+            {BinaryOp::Mod, ir::ExprOpCode::Mod},
         }};
 
         for (const auto &[op, code] : kNumOps) {
@@ -598,6 +617,46 @@ private:
         return ir::ValueType::String;
     }
 
+    ir::ValueType EmitBuiltinCall(const CallExpr &call, compiler::SourceSpan span)
+    {
+        const auto *ident = std::get_if<IdentExpr>(&call.callee->data);
+        if (!ident) {
+            lowerer_.Error(
+                scope_.module_id, span,
+                "Only pure builtin functions or 'actions.<name>(...)' calls are allowed");
+        }
+        const BuiltinExprSpec *spec = FindBuiltinExprSpec(ident->name);
+        if (!spec) {
+            lowerer_.Error(scope_.module_id, span,
+                           "Unknown builtin function '" + ident->name + "'");
+        }
+        const std::size_t argc = call.args.size();
+        if (argc < spec->min_args || argc > spec->max_args) {
+            lowerer_.Error(scope_.module_id, span,
+                           "Builtin '" + ident->name + "' argument count mismatch");
+        }
+        for (std::size_t i = 0; i < argc; ++i) {
+            if (spec->fn == ir::BuiltinFn::Alpha && i == 0 &&
+                std::holds_alternative<ThemeTokenExpr>(call.args[i]->data)) {
+                lowerer_.Error(scope_.module_id, call.args[i]->span,
+                               "alpha() requires a literal or dynamic Color value, not a @token");
+            }
+            const ir::ValueType expected = spec->arg_types[i];
+            const std::optional<ir::ValueType> hint =
+                expected == ir::ValueType::Void ? std::nullopt : std::optional(expected);
+            const ir::ValueType actual = EmitNode(*call.args[i], hint, EnumDomain::None);
+            if (expected != ir::ValueType::Void && actual != expected) {
+                lowerer_.Error(scope_.module_id, call.args[i]->span,
+                               "Type mismatch in argument " + std::to_string(i + 1U) +
+                                   " of builtin '" + ident->name + "'");
+            }
+        }
+        PushOp({ir::ExprOpCode::CallBuiltin, static_cast<std::uint32_t>(spec->fn),
+                static_cast<std::uint32_t>(argc), 0.0},
+               1 - static_cast<int>(argc));
+        return spec->return_type;
+    }
+
     IrLowerer &lowerer_;
     const EvalScope &scope_;
     std::uint16_t stack_depth_{0};
@@ -614,6 +673,30 @@ BoundExpr IrLowerer::CompileExpr(const Expr &expr, const EvalScope &scope,
 {
     ExprEmitter emitter(*this, scope);
     return emitter.Compile(expr, expected_type, enum_domain);
+}
+
+std::uint32_t IrLowerer::MaterializeBoundExpr(const BoundExpr &expr)
+{
+    if (!expr.is_static) {
+        return expr.expr_index;
+    }
+
+    const std::uint32_t start_op = static_cast<std::uint32_t>(ir_.expr_ops.size());
+    ir::ExprOp push_op;
+    if (expr.static_value.kind == ir::ValueKind::Number) {
+        push_op = {ir::ExprOpCode::PushNumber, 0, 0, expr.static_value.number_value};
+    } else if (expr.static_value.kind == ir::ValueKind::Bool) {
+        push_op = {ir::ExprOpCode::PushBool, expr.static_value.u32_a, 0, 0.0};
+    } else if (expr.static_value.kind == ir::ValueKind::Color) {
+        push_op = {ir::ExprOpCode::PushColor, expr.static_value.u32_a, 0, 0.0};
+    } else {
+        push_op = {ir::ExprOpCode::PushString, expr.static_value.u32_a, expr.static_value.u32_b,
+                   0.0};
+    }
+    ir_.expr_ops.push_back(push_op);
+    const std::uint32_t expr_id = static_cast<std::uint32_t>(ir_.exprs.size());
+    ir_.exprs.push_back({{start_op, 1U}, expr.type, 1U, 1U});
+    return expr_id;
 }
 
 std::uint32_t IrLowerer::RegisterActionCall(const CallExpr &call, const EvalScope &scope,
@@ -654,24 +737,7 @@ std::uint32_t IrLowerer::RegisterActionCall(const CallExpr &call, const EvalScop
     for (std::size_t i = 0; i < call.args.size(); ++i) {
         const auto expected = ir_.action_params[action_desc.params.offset + i].type;
         const BoundExpr arg = CompileExpr(*call.args[i], scope, expected);
-        if (arg.is_static) {
-            const std::uint32_t start_op = static_cast<std::uint32_t>(ir_.expr_ops.size());
-            ir::ExprOp push_op;
-            if (arg.static_value.kind == ir::ValueKind::Number) {
-                push_op = {ir::ExprOpCode::PushNumber, 0, 0, arg.static_value.number_value};
-            } else if (arg.static_value.kind == ir::ValueKind::Bool) {
-                push_op = {ir::ExprOpCode::PushBool, arg.static_value.u32_a, 0, 0.0};
-            } else {
-                push_op = {ir::ExprOpCode::PushString, arg.static_value.u32_a,
-                           arg.static_value.u32_b, 0.0};
-            }
-            ir_.expr_ops.push_back(push_op);
-            const std::uint32_t expr_id = static_cast<std::uint32_t>(ir_.exprs.size());
-            ir_.exprs.push_back({{start_op, 1U}, arg.type, 1U, 1U});
-            ir_.action_arg_exprs.push_back(expr_id);
-        } else {
-            ir_.action_arg_exprs.push_back(arg.expr_index);
-        }
+        ir_.action_arg_exprs.push_back(MaterializeBoundExpr(arg));
     }
 
     const std::uint32_t call_id = static_cast<std::uint32_t>(ir_.action_calls.size());
@@ -707,23 +773,7 @@ std::uint32_t IrLowerer::RegisterLocalMutation(const LocalMutationExpr &mutation
         }
     } else {
         const BoundExpr val = CompileExpr(*mutation.value, scope, slot.type);
-        if (val.is_static) {
-            const std::uint32_t start_op = static_cast<std::uint32_t>(ir_.expr_ops.size());
-            ir::ExprOp push_op;
-            if (val.static_value.kind == ir::ValueKind::Number) {
-                push_op = {ir::ExprOpCode::PushNumber, 0, 0, val.static_value.number_value};
-            } else if (val.static_value.kind == ir::ValueKind::Bool) {
-                push_op = {ir::ExprOpCode::PushBool, val.static_value.u32_a, 0, 0.0};
-            } else {
-                push_op = {ir::ExprOpCode::PushString, val.static_value.u32_a,
-                           val.static_value.u32_b, 0.0};
-            }
-            ir_.expr_ops.push_back(push_op);
-            expr_index = static_cast<std::uint32_t>(ir_.exprs.size());
-            ir_.exprs.push_back({{start_op, 1U}, val.type, 1U, 1U});
-        } else {
-            expr_index = val.expr_index;
-        }
+        expr_index = MaterializeBoundExpr(val);
     }
 
     const std::uint32_t mutation_id = static_cast<std::uint32_t>(ir_.local_mutations.size());

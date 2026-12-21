@@ -65,8 +65,8 @@ private:
     void FlushUi();
     void Finish(bool accepted);
 
-    void HandleRawAction(std::string_view action);
-    void HandleTextEdit(std::string_view action, std::string_view text);
+    void HandleActivation(const runtime::Activation &activation);
+    void HandleTextEdit(const runtime::TextEdit &edit);
     bool HandleKey(const contracts::KeyEvent &key);
     bool HandleCloseRequested();
     void DispatchTypedAction(const lumen::TypedActionEvent &event);

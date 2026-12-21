@@ -1,4 +1,5 @@
 #include "prism/lumen/runtime.hpp"
+#include "runtime_blueprint_p.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -248,10 +249,39 @@ LumenSession::ResolveControlActionCall(std::uint32_t action_call_id,
     return event;
 }
 
+const StructRow *LumenSession::FindListRowForList(std::uint32_t list_idx,
+                                                  std::int64_t key) const noexcept
+{
+    if (!ir_ || list_idx >= ir_->keyed_lists.size()) {
+        return nullptr;
+    }
+
+    const auto &list_desc = ir_->keyed_lists[list_idx];
+    if (list_desc.source_slot >= ir_->slots.size()) {
+        return nullptr;
+    }
+
+    const auto &rows = state_.List(list_desc.source_slot).rows;
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        if (detail::EvaluateRowKey(*ir_, state_, list_desc, rows[i], i) == key) {
+            return &rows[i];
+        }
+    }
+    return nullptr;
+}
+
 const StructRow *LumenSession::FindListRow(std::uint32_t slot_id, std::int64_t key) const noexcept
 {
     if (!ir_ || slot_id >= ir_->slots.size()) {
         return nullptr;
+    }
+
+    for (std::uint32_t list_idx = 0; list_idx < ir_->keyed_lists.size(); ++list_idx) {
+        if (ir_->keyed_lists[list_idx].source_slot == slot_id) {
+            if (const auto *found = FindListRowForList(list_idx, key)) {
+                return found;
+            }
+        }
     }
 
     const auto &rows = state_.List(slot_id).rows;
@@ -262,23 +292,6 @@ const StructRow *LumenSession::FindListRow(std::uint32_t slot_id, std::int64_t k
     }
 
     return nullptr;
-}
-
-std::optional<std::string> LumenSession::ResolvePopupActionId(std::string_view action_name) const
-{
-    if (!ir_ || action_name.empty()) {
-        return std::nullopt;
-    }
-
-    for (std::uint32_t call_idx = 0; call_idx < ir_->action_calls.size(); ++call_idx) {
-        const auto &call = ir_->action_calls[call_idx];
-        if (call.action_id < ir_->actions.size() &&
-            ir_->String(ir_->actions[call.action_id].name) == action_name) {
-            return std::string(PRISM_LUMEN_ACTION_CALL_PREFIX) + std::to_string(call_idx);
-        }
-    }
-
-    return std::nullopt;
 }
 
 std::optional<TypedActionEvent> LumenSession::ResolveNamedAction(std::string_view action_name,
@@ -408,12 +421,19 @@ BatchDelta LumenSession::ComputeDeltaForSlots(std::span<const std::uint32_t> dir
 
     for (const std::uint32_t slot_id : dirty_slots) {
         if (slot_id < ir_->slots.size() && ir_->slots[slot_id].type == ir::ValueType::List) {
+            const auto &list_value = state_.List(slot_id);
             for (std::uint32_t list_idx = 0; list_idx < ir_->keyed_lists.size(); ++list_idx) {
-                if (ir_->keyed_lists[list_idx].source_slot == slot_id) {
-                    const auto diff = reconciler_.Reconcile(list_idx, state_.List(slot_id));
+                const auto &list_desc = ir_->keyed_lists[list_idx];
+                if (list_desc.source_slot == slot_id) {
+                    std::vector<std::int64_t> row_keys;
+                    row_keys.reserve(list_value.rows.size());
+                    for (std::size_t i = 0; i < list_value.rows.size(); ++i) {
+                        row_keys.push_back(
+                            detail::EvaluateRowKey(*ir_, state_, list_desc, list_value.rows[i], i));
+                    }
+                    const auto diff = reconciler_.Reconcile(list_idx, list_value, row_keys);
                     if (!diff.added_indices.empty() || !diff.removed_keys.empty() ||
-                        diff.order_changed ||
-                        ir_->keyed_lists[list_idx].filter_expr != ir::kInvalidIndex) {
+                        diff.order_changed || list_desc.filter_expr != ir::kInvalidIndex) {
                         delta.structure_changed = true;
                     }
                 }

@@ -16,6 +16,18 @@ std::string_view Scene::InputAction(const Node &node) const
     return node.Content().action;
 }
 
+EventBinding Scene::ClickEventBinding(const Node &node, std::string_view fallback_action) const
+{
+    const Node *owner = IsChoiceOption(node.Content().kind) && Parent(node) ? Parent(node) : &node;
+    if (!owner->Content().events.click.Empty()) {
+        return owner->Content().events.click;
+    }
+    if (!owner->Content().events.commit.Empty()) {
+        return owner->Content().events.commit;
+    }
+    return EventBinding::Named(std::string(fallback_action));
+}
+
 std::uint64_t Scene::ControlRevision(const Node &node) const
 {
     return IsChoiceOption(node.Content().kind) && Parent(node)
@@ -169,6 +181,7 @@ std::optional<Activation> Scene::HandleChoiceKey(const contracts::KeyEvent &even
     auto *next = options[index];
     CancelControlCapture(next->id);
     SetInputFocus(next->id, event.source.seat, true);
-    return Activation{next->id, std::string(InputAction(*next))};
+    const std::string action(InputAction(*next));
+    return Activation{next->id, action, ClickEventBinding(*next, action)};
 }
 } // namespace prism::runtime

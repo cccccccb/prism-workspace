@@ -490,12 +490,12 @@ void ClientApplication::OnControlValue(std::function<void(const runtime::Control
     impl_->control_delivery.SetHandler(std::move(callback));
 }
 
-void ClientApplication::OnTextEdit(std::function<void(std::string_view, std::string_view)> callback)
+void ClientApplication::OnTextEdit(std::function<void(const runtime::TextEdit &)> callback)
 {
     impl_->on_text_edit = std::move(callback);
 }
 
-void ClientApplication::OnAction(std::function<void(std::string_view)> callback)
+void ClientApplication::OnAction(std::function<void(const runtime::Activation &)> callback)
 {
     impl_->on_action = std::move(callback);
 }
@@ -520,9 +520,9 @@ std::string ClientApplication::GlRenderer() const
     return impl_->gl_renderer;
 }
 
-void ClientApplication::OnHoverAction(std::function<void(std::string_view)> callback)
+void ClientApplication::OnHover(std::function<void(const runtime::EventBinding &)> callback)
 {
-    impl_->on_hover_action = std::move(callback);
+    impl_->on_hover = std::move(callback);
 }
 
 void ClientApplication::OnKey(std::function<bool(const contracts::KeyEvent &)> callback)

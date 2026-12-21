@@ -1,10 +1,10 @@
 #include "picker_window.hpp"
 
 #include "prism/runtime/blueprint.hpp"
+#include "prism/runtime/scene.hpp"
 
 #include <algorithm>
 #include <array>
-#include <charconv>
 #include <iostream>
 #include <utility>
 
@@ -74,64 +74,16 @@ enum class PickerAction : std::uint32_t {
     Cancel = 14,
 };
 
-struct ParsedActionCall {
-    std::uint32_t call_id{0};
-    bool has_row{false};
-    std::uint32_t list_slot{0};
-    std::int64_t row_key{0};
-};
-
-bool ParseUnsigned(std::string_view text, std::uint32_t &out) noexcept
+const lumen::StructRow *ResolveBindingRow(const lumen::LumenSession &session,
+                                          const runtime::EventBinding &binding) noexcept
 {
-    if (text.empty()) {
-        return false;
+    if (!binding.has_row) {
+        return nullptr;
     }
-    std::uint32_t parsed = 0;
-    const auto [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), parsed);
-    if (ec != std::errc{} || ptr != text.data() + text.size()) {
-        return false;
+    if (const auto *row = session.FindListRowForList(binding.list_index, binding.row_key)) {
+        return row;
     }
-    out = parsed;
-    return true;
-}
-
-bool ParseSigned(std::string_view text, std::int64_t &out) noexcept
-{
-    if (text.empty()) {
-        return false;
-    }
-    std::int64_t parsed = 0;
-    const auto [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), parsed);
-    if (ec != std::errc{} || ptr != text.data() + text.size()) {
-        return false;
-    }
-    out = parsed;
-    return true;
-}
-
-bool ParseActionTarget(std::string_view text, ParsedActionCall &out) noexcept
-{
-    constexpr std::string_view kPrefix = PRISM_LUMEN_ACTION_CALL_PREFIX;
-    if (!text.starts_with(kPrefix)) {
-        return false;
-    }
-    const std::string_view rest = text.substr(kPrefix.size());
-    const std::size_t at = rest.find('@');
-    if (at == std::string_view::npos) {
-        out.has_row = false;
-        return ParseUnsigned(rest, out.call_id);
-    }
-    if (!ParseUnsigned(rest.substr(0, at), out.call_id)) {
-        return false;
-    }
-    const std::string_view row_part = rest.substr(at + 1U);
-    const std::size_t colon = row_part.find(':');
-    if (colon == std::string_view::npos) {
-        return false;
-    }
-    out.has_row = true;
-    return ParseUnsigned(row_part.substr(0, colon), out.list_slot) &&
-           ParseSigned(row_part.substr(colon + 1U), out.row_key);
+    return session.FindListRow(binding.list_slot, binding.row_key);
 }
 
 std::int64_t ArgInt64(const std::vector<lumen::RuntimeValue> &args, std::size_t index) noexcept
@@ -324,7 +276,7 @@ bool PickerWindow::Open()
         return false;
     }
 
-    app_->OnAction(std::bind_front(&PickerWindow::HandleRawAction, this));
+    app_->OnAction(std::bind_front(&PickerWindow::HandleActivation, this));
     app_->OnTextEdit(std::bind_front(&PickerWindow::HandleTextEdit, this));
     app_->OnKey(std::bind_front(&PickerWindow::HandleKey, this));
     app_->OnCloseRequested(std::bind_front(&PickerWindow::HandleCloseRequested, this));
@@ -493,28 +445,24 @@ bool PickerWindow::HandleCloseRequested()
     return true;
 }
 
-void PickerWindow::HandleRawAction(std::string_view action)
+void PickerWindow::HandleActivation(const runtime::Activation &activation)
 {
-    ParsedActionCall parsed{};
-    if (!ParseActionTarget(action, parsed)) {
+    if (activation.event.kind != runtime::EventTargetKind::LumenActionCall) {
         return;
     }
-    const lumen::StructRow *row =
-        parsed.has_row ? session_.FindListRow(parsed.list_slot, parsed.row_key) : nullptr;
-    if (const auto ev = session_.ResolveActionCall(parsed.call_id, row, std::nullopt)) {
+    const lumen::StructRow *row = ResolveBindingRow(session_, activation.event);
+    if (const auto ev = session_.ResolveActionCall(activation.event.target_id, row, std::nullopt)) {
         DispatchTypedAction(*ev);
     }
 }
 
-void PickerWindow::HandleTextEdit(std::string_view action, std::string_view text)
+void PickerWindow::HandleTextEdit(const runtime::TextEdit &edit)
 {
-    ParsedActionCall parsed{};
-    if (!ParseActionTarget(action, parsed)) {
+    if (edit.event.kind != runtime::EventTargetKind::LumenActionCall) {
         return;
     }
-    const lumen::StructRow *row =
-        parsed.has_row ? session_.FindListRow(parsed.list_slot, parsed.row_key) : nullptr;
-    if (const auto ev = session_.ResolveActionCall(parsed.call_id, row, text)) {
+    const lumen::StructRow *row = ResolveBindingRow(session_, edit.event);
+    if (const auto ev = session_.ResolveActionCall(edit.event.target_id, row, edit.text)) {
         DispatchTypedAction(*ev);
     }
 }
@@ -647,8 +595,7 @@ void PickerWindow::DispatchTypedAction(const lumen::TypedActionEvent &event)
         break;
     case PickerAction::OpenFilters:
         if (app_) {
-            const auto resolved = session_.ResolvePopupActionId("open_filters");
-            app_->TogglePopup(resolved ? *resolved : std::string("open_filters"));
+            app_->TogglePopup("open_filters");
         }
         break;
     case PickerAction::SelectFilter:

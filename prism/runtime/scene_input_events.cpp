@@ -108,7 +108,8 @@ Scene::HandleInputButton(const contracts::PointerButtonEvent &event,
         (!IsControlTarget(node->Content().kind) ||
          ControlRevision(*node) == current->control_revision)) {
         if (!current->action.empty()) {
-            activation = Activation{node->id, current->action};
+            activation =
+                Activation{node->id, current->action, ClickEventBinding(*node, current->action)};
         }
     }
     current->gesture = 0;
@@ -200,11 +201,41 @@ std::optional<Activation> Scene::HandleInputKey(const contracts::KeyEvent &event
          ControlRevision(*node) == current->control_revision) &&
         (!submitted || IsInteractive(current->node, snapshot))) {
         if (!current->action.empty()) {
-            activation = Activation{node->id, current->action};
+            activation =
+                Activation{node->id, current->action, ClickEventBinding(*node, current->action)};
         }
     }
     keys.erase(current);
     return activation;
+}
+
+void Scene::UpdateHoverEvents(InteractionResult &result, const Node *hovered) noexcept
+{
+    EventBinding next_enter;
+    EventBinding next_leave;
+    for (const auto *cur = hovered; cur; cur = Parent(*cur)) {
+        if (next_enter.Empty() && !cur->Content().events.hover_enter.Empty()) {
+            next_enter = cur->Content().events.hover_enter;
+        }
+        if (next_leave.Empty() && !cur->Content().events.hover_leave.Empty()) {
+            next_leave = cur->Content().events.hover_leave;
+        }
+        if (!next_enter.Empty() && !next_leave.Empty()) {
+            break;
+        }
+    }
+    if (next_leave != input_state_->active_hover_leave) {
+        if (!input_state_->active_hover_leave.Empty()) {
+            result.hover_leave = input_state_->active_hover_leave;
+        }
+        input_state_->active_hover_leave = std::move(next_leave);
+    }
+    if (next_enter != input_state_->active_hover_enter) {
+        if (!next_enter.Empty()) {
+            result.hover_enter = next_enter;
+        }
+        input_state_->active_hover_enter = std::move(next_enter);
+    }
 }
 
 InteractionResult Scene::HandleInput(const contracts::WindowEvent &event)
@@ -242,20 +273,10 @@ InteractionResult Scene::DispatchInput(const contracts::WindowEvent &event,
     if (HandlePopupInput(event, snapshot, submitted)) {
         result.changed = ReconcileInput() || pixels_revision_ != previous_pixels;
         ResolveInteractionStyles();
-        std::string next_hover;
-        if (active_popup_ && !input_state_->pointers.empty()) {
-            const auto *hovered = Find(input_state_->pointers.back().hovered);
-            for (const auto *cur = hovered; cur; cur = Parent(*cur)) {
-                if (!cur->Content().hover_action.empty()) {
-                    next_hover = cur->Content().hover_action;
-                    break;
-                }
-            }
-        }
-        if (next_hover != input_state_->active_hover_action) {
-            input_state_->active_hover_action = next_hover;
-            result.hover_action = std::move(next_hover);
-        }
+        const Node *hovered = active_popup_ && !input_state_->pointers.empty()
+                                  ? Find(input_state_->pointers.back().hovered)
+                                  : nullptr;
+        UpdateHoverEvents(result, hovered);
         return result;
     }
     if (HandleScrollInput(event, snapshot, submitted)) {
@@ -332,20 +353,9 @@ InteractionResult Scene::DispatchInput(const contracts::WindowEvent &event,
 
     result.changed = ReconcileInput() || result.changed || pixels_revision_ != previous_pixels;
     ResolveInteractionStyles();
-    std::string next_hover;
-    if (!input_state_->pointers.empty()) {
-        const auto *hovered = Find(input_state_->pointers.back().hovered);
-        for (const auto *cur = hovered; cur; cur = Parent(*cur)) {
-            if (!cur->Content().hover_action.empty()) {
-                next_hover = cur->Content().hover_action;
-                break;
-            }
-        }
-    }
-    if (next_hover != input_state_->active_hover_action) {
-        input_state_->active_hover_action = next_hover;
-        result.hover_action = std::move(next_hover);
-    }
+    const Node *hovered =
+        !input_state_->pointers.empty() ? Find(input_state_->pointers.back().hovered) : nullptr;
+    UpdateHoverEvents(result, hovered);
     return result;
 }
 } // namespace prism::runtime

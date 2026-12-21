@@ -14,6 +14,12 @@ void Scene::StartSlider(Node &node, contracts::InputSource source, std::uint32_t
     InputState::SliderStream stream;
     stream.node = node.id;
     stream.action = node.Content().action;
+    stream.change_event = node.Content().events.change;
+    stream.commit_event = node.Content().events.commit;
+    if (stream.change_event.Empty() && stream.commit_event.Empty()) {
+        stream.change_event = node.Content().events.click;
+        stream.commit_event = node.Content().events.click;
+    }
     stream.source = source;
     stream.key = key;
     stream.track = track;
@@ -117,7 +123,11 @@ std::vector<ControlEdit> Scene::TakeControlEvents()
                 1, stream.revision, ValuePhase::Preview, stream.session.AuthoritativeValue(),
                 stream.session.PresentedValue(), ValueCancelReason::None});
             event.interaction = stream.interaction;
-            result.push_back({stream.node, stream.action, std::move(event)});
+            const EventBinding &binding =
+                event.phase == ValuePhase::Preview
+                    ? stream.change_event
+                    : (!stream.commit_event.Empty() ? stream.commit_event : stream.change_event);
+            result.push_back({stream.node, stream.action, std::move(event), binding});
         }
     }
     // Cancellation and transaction reconciliation only mark retained streams; allocation

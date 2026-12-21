@@ -37,14 +37,19 @@
 
 ---
 
-## 清单 C：在 Lumen 新增控件 / 属性 / 内置图标
+## 清单 C：在 Lumen 新增控件 / 属性 / 内置纯函数
 
-1. **IR 定义**：
-   - `prism/include/prism/ir/`：在 `ControlKind` / `PropId` / 对应枚举补充枚举项（维持 Pre-release 单一契约，不随意升 IR 版本号）。
-2. **编译器白名单与编译/降级**：
-   - [prism/lumen/catalog.cpp](../../../../prism/lumen/catalog.cpp)：在 `kControls` / `kProps` / `kBuiltinIcons` / `kEnumEntries` 注册精确名称与类型（**严禁**向客户端暴露 `@viewport.*` 或窗口宽高属性）。
-   - `prism/lumen/lowerer_nodes.cpp` 与 `prism/lumen/runtime_blueprint.cpp`：接入降级与运行时蓝图绑定；若影响渲染层，同步更新 `prism/render_skia/`。
-3. **文档与 Skill 白名单同步**：
+1. **C++20 `consteval` 单一真源（`prism/include/prism/ui/`）**：
+   - [ui_enums.hpp](../../../../prism/include/prism/ui/ui_enums.hpp)：新增 `ControlKind` / `PropId` / 强类型枚举及 `kEnumEntries` 映射（维持 Pre-release 单一契约，不随意升 IR 版本号）。
+   - [ui_prop_schema.hpp](../../../../prism/include/prism/ui/ui_prop_schema.hpp)：在 `kPropMetas` 注册 DSL 名称、别名、值类型、边界、脏标记、影响位、状态覆写与插值资格（**严禁**向客户端暴露 `@viewport.*` 或窗口宽高属性）。
+   - [ui_control_schema.hpp](../../../../prism/include/prism/ui/ui_control_schema.hpp)：在 `kControlMetas` 注册控件元数据、布局角色、缓存策略与允许属性掩码。
+2. **Runtime 绑定与纯图元行为注册（不改动渲染器控件分支）**：
+   - [prism/runtime/property_bindings.cpp](../../../../prism/runtime/property_bindings.cpp)：在 `PropertyBinder::Impl::Bindings()` 为 `SceneBound` 属性绑定目标成员指针（`consteval Validate()` 会在编译期强制交叉校验类型与下标）。
+   - [prism/runtime/control_registry.cpp](../../../../prism/runtime/control_registry.cpp)：注册新控件的 `measure` / `layout_children` / `emit_visuals`；`emit_visuals` 只能发射 `RenderTree` 现有基础图元（`RectVisual`、`RoundedRectVisual`、`TextVisual`、`ImageVisual`、`IconVisual`、`ExternalSurfaceVisual` 等），禁止向渲染树添加具体业务控件图元。
+   - 若新增事件槽，在 [event_binding.hpp](../../../../prism/include/prism/runtime/event_binding.hpp) 与 [runtime_blueprint.cpp](../../../../prism/lumen/runtime_blueprint.cpp) 注册结构化 `EventSlot`，禁止使用字符串前缀拼接编码事件。
+3. **新增表达式内置纯函数**：
+   - 在 [compiled_package_ir.hpp](../../../../prism/include/prism/ir/compiled_package_ir.hpp) 的 `BuiltinFn`、[prism/lumen/builtin_expr_p.hpp](../../../../prism/lumen/builtin_expr_p.hpp) 的 `kBuiltinExprSpecs` 与 [prism/lumen/runtime_expr_vm.cpp](../../../../prism/lumen/runtime_expr_vm.cpp) 的 `kBuiltinEvaluators` 同步新增条目。
+4. **文档与 Skill 白名单同步**：
    - [docs/LUMEN_LANGUAGE_SPEC.md](../../../LUMEN_LANGUAGE_SPEC.md)
    - [docs/skills/prism-lumen-ui/references/whitelists.md](../../prism-lumen-ui/references/whitelists.md)
    - 如新增字段影响 `emit-cpp`，同步核对 `prism/lumen/cpp_emitter.cpp` 与 [docs/skills/prism-app-backend/references/dto-and-contract-cookbook.md](../../prism-app-backend/references/dto-and-contract-cookbook.md)。

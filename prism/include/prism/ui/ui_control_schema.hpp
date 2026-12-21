@@ -86,7 +86,8 @@ constexpr PropertyMask ContainerProps() noexcept
            PropertyMask::Bit(PropId::CornerRadius) | PropertyMask::Bit(PropId::Clip) |
            PropertyMask::Bit(PropId::PaddingX) | PropertyMask::Bit(PropId::PaddingY) |
            PropertyMask::Bit(PropId::Align) | PropertyMask::Bit(PropId::Justify) |
-           PropertyMask::Bit(PropId::Overflow);
+           PropertyMask::Bit(PropId::Overflow) | PropertyMask::Bit(PropId::OnHover) |
+           PropertyMask::Bit(PropId::OnHoverLeave);
 }
 
 constexpr PropertyMask VisualProps() noexcept
@@ -115,7 +116,8 @@ constexpr PropertyMask TextEditorProps() noexcept
 {
     return ContainerProps() | PropertyMask::Bit(PropId::Text) |
            PropertyMask::Bit(PropId::Placeholder) | PropertyMask::Bit(PropId::PlaceholderColor) |
-           PropertyMask::Bit(PropId::Action) | PropertyMask::Bit(PropId::Font) |
+           PropertyMask::Bit(PropId::Action) | PropertyMask::Bit(PropId::OnEdit) |
+           PropertyMask::Bit(PropId::OnCommit) | PropertyMask::Bit(PropId::Font) |
            PropertyMask::Bit(PropId::LineHeight) | PropertyMask::Bit(PropId::Foreground);
 }
 
@@ -215,7 +217,8 @@ inline constexpr std::array<ControlMeta, kControlCount> kControlMetas = {{
      CachePolicy::Pure, ctrl_flags::kInteractiveContainer | ctrl_flags::kControlTarget, 0.0, 3, 107,
      prop_groups::ContainerProps() | PropertyMask::Bit(PropId::Value) |
          PropertyMask::Bit(PropId::Minimum) | PropertyMask::Bit(PropId::Maximum) |
-         PropertyMask::Bit(PropId::Step) | PropertyMask::Bit(PropId::Action)},
+         PropertyMask::Bit(PropId::Step) | PropertyMask::Bit(PropId::Action) |
+         PropertyMask::Bit(PropId::OnChange) | PropertyMask::Bit(PropId::OnCommit)},
     {ControlKind::Separator, "Separator", std::nullopt, A11yRole::None, LayoutRole::Leaf,
      CachePolicy::Pure, ctrl_flags::kPrimDsl, 0.0, 1, 118,
      prop_groups::SizeProps() | PropertyMask::Bit(PropId::Background)},

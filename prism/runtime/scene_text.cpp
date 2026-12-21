@@ -84,6 +84,14 @@ bool Scene::HandleTextInput(const contracts::WindowEvent &event, InteractionResu
         if (key->modifiers.alt || key->modifiers.meta) {
             return true;
         }
+        if (node->Content().kind == Kind::TextField && !key->modifiers.control &&
+            !key->modifiers.shift && (key->physical_key == 0x28 || key->physical_key == 0x58)) {
+            if (!node->Content().events.commit.Empty()) {
+                result.activation = Activation{node->id, node->Content().events.commit.action_name,
+                                               node->Content().events.commit};
+            }
+            return true;
+        }
         if (key->modifiers.control && (key->physical_key == 0x06 || key->physical_key == 0x1b)) {
             input_state_->clipboard = editor.Selection();
             if (key->physical_key == 0x1b) {
@@ -104,7 +112,10 @@ bool Scene::HandleTextInput(const contracts::WindowEvent &event, InteractionResu
         node->EditContent().text = editor.Text();
         node->EditContent().authored.SetResolved(DslProperty::Text, node->Content().text);
         ++transaction_revision_;
-        result.text_edit = TextEdit{node->Content().action, node->Content().text};
+        const EventBinding edit_binding = !node->Content().events.edit.Empty()
+                                              ? node->Content().events.edit
+                                              : node->Content().events.click;
+        result.text_edit = TextEdit{node->Content().action, node->Content().text, edit_binding};
     }
     ++node->revision;
     Invalidate(Dirty::Paint);

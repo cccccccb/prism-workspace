@@ -274,16 +274,7 @@ private:
                  << ir_.String(field.name) << "));\n";
         }
 
-        std::string key_expr = "static_cast<std::int64_t>(i)";
-        if (layout.fields.count > 0) {
-            const auto &first = ir_.struct_fields[layout.fields.offset];
-            if (first.type == ir::ValueType::Number) {
-                key_expr =
-                    "static_cast<std::int64_t>(item." + std::string(ir_.String(first.name)) + ")";
-            }
-        }
-
-        out_ << "            rows.push_back({" << key_expr << ", nullptr, kFields});\n";
+        out_ << "            rows.push_back({static_cast<std::int64_t>(i), nullptr, kFields});\n";
         out_ << "        }\n";
         out_ << "        for (std::size_t i = 0; i < rows.size(); ++i) {\n";
         out_ << "            rows[i].fields = fields.data() + (i * kFields);\n";

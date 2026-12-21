@@ -17,14 +17,14 @@
 
 ---
 
-## 2. 合法属性白名单（共 70 个，区分大小写）
+## 2. 合法属性白名单（区分大小写）
 
-- **尺寸与布局**：`width`、`height`、`flex`、`spacing`、`padding`、`paddingX`、`paddingY`、`inset`、`columns`、`rowHeight`、`align`、`justify`、`anchor`、`overflow`、`clip`、`visible`
-- **外观与材质**：`material`（`"window"` / `"card"` / `"panel"` / `"control"`）、`background`、`foreground`、`cornerRadius`、`borderWidth`、`borderColor`、`shadowBlur`、`shadowY`、`shadowColor`、`innerShadowBlur`、`innerShadowY`、`innerShadowColor`、`backdropBlur`、`opacity`
+- **尺寸与布局**：`width`、`height`、`x`、`y`、`flex`、`spacing`、`padding`、`paddingX`、`paddingY`、`inset`、`columns`、`rowHeight`、`align`、`justify`、`anchor`、`overflow`、`clip`、`visible`
+- **外观与材质**：`material`（`"window"` / `"card"` / `"panel"` / `"control"`）、`background`、`foreground`、`cornerRadius`、`borderWidth`、`borderColor`、`shadowBlur`、`shadowX`、`shadowY`、`shadowSpread`、`shadowStyle`（`.normal` / `.outer`）、`shadowColor`、`innerShadowBlur`、`innerShadowY`、`innerShadowColor`、`backdropBlur`、`opacity`
 - **变换（放 `Visual` 上）**：`translateX`、`translateY`、`scaleX`、`scaleY`、`scale`（简写，自动展开为 `scaleX`+`scaleY`）、`originX`、`originY`
-- **文本与媒体**：`text`、`font`（数字字号）、`lineHeight`、`icon`、`src`（`asset("...")`）、`stream`、`fit`
+- **文本与媒体**：`text`、`placeholder`、`placeholderColor`、`font`（数字字号）、`lineHeight`、`icon`、`src`（`asset("...")`）、`stream`、`fit`
 - **表单与滑块/滚动**：`value`、`checked`、`enabled`、`selectedKey`、`optionKey`、`minimum`、`maximum`、`step`、`sliderPart`、`scrollSpeed`、`scrollPart`、`inputShape`
-- **事件与动作**：`action`（也兼容 `onClick`）、`onEdit`、`onChange`、`onCommit`、`gestureAction`、`gestureThreshold`
+- **事件与动作**：`action`（点击激活）、`onEdit`（文本实时编辑）、`onChange`（连续值预览，如滑块拖动中）、`onCommit`（值提交 / `TextField` 回车确认）、`onHover`（别名 `onHoverEnter`，指针进入）、`onHoverLeave`（指针离开）、`gestureAction`、`gestureThreshold`
 - **浮层与提示**：`for`、`tooltip`、`tooltipDelayMs`
 - **无障碍语义**：`a11y.role`、`a11y.label`、`a11y.value`、`a11y.selected`、`a11y.expose`
 
@@ -71,5 +71,17 @@
 - **`on <trigger>`（共 7 个）**：`hovered`、`pressed`、`focused`、`focusVisible`、`dragging`、`selected`、`disabled`
 - **`focusRing { ... }` 合法字段（共 4 个）**：`cornerRadius`、`borderWidth`、`borderColor`、`motion`
 - **内置 `motion` 名称（共 6 个，加双引号）**：`"control.feedback"`（按钮/控件最常用）、`"panel.visibility"`、`"window.geometry"`、`"group.geometry"`、`"task.open"`、`"task.close"`
+- **状态覆写与过渡支持**：凡当前控件允许且带可覆写/可插值标记的外观属性（包括 `background`、`foreground`、`cornerRadius`、`borderWidth`、`borderColor`、`shadowBlur`、`shadowY`、`shadowColor`、`opacity`、`translateX/Y`、`scaleX/Y`）均可直接在 `preset` 的 `on <trigger>` 与 `motion(...)` 中使用
 - **架构禁用项**：**不存在** `@viewport.width` / `@viewport.height`（窗口宽高全部由 Wayland 合成器 BSP 布局统一计算，客户端不允许读取窗口尺寸）
 - **合法基础类型（共 7 个 + 列表）**：`string`、`number`、`bool`、`color`、`icon`、`asset`、`ActionRef`、`list<T>`
+
+---
+
+## 6. 合法表达式运算符与内置纯函数白名单
+
+- **运算符**：算术 `+` `-` `*` `/` `%`、比较 `==` `!=` `<` `<=` `>` `>=`、逻辑 `&&` `||` `!`、三元 `cond ? a : b`、字符串插值 `"进度 ${round(state.progress * 100)}%"`
+- **内置纯函数（共 11 个，零副作用）**：
+  - 数学：`min(a, b)`、`max(a, b)`、`clamp(x, lo, hi)`、`abs(x)`、`round(x)`、`floor(x)`、`ceil(x)`
+  - 字符串：`len(str)`（返回字节长度）、`empty(str)`（返回布尔值）、`format(val)` / `format(num, digits)`（固定小数位格式化，0..6 位）
+  - 颜色：`alpha(color, opacity)`（对颜色字面量或颜色槽按 `0..1` 缩放透明度，返回新 `color`）
+- **列表键表达式**：`for item in state.items key <expr> { ... }` 中的 `key <expr>` 支持任意返回 `number` 或 `string` 的纯表达式（如 `key item.id`、`key item.path`、`key "${item.group}:${item.name}"`）

@@ -410,23 +410,35 @@ std::uint32_t SlotBinder::MapIrAction(std::uint32_t ir_action) const noexcept
                                                    : ir::kInvalidIndex;
 }
 
-KeyedListDiff KeyedListReconciler::Reconcile(std::uint32_t list_id, const ListValue &next_rows)
+KeyedListDiff KeyedListReconciler::Reconcile(std::uint32_t list_id, const ListValue &next_rows,
+                                             std::span<const std::int64_t> row_keys)
 {
+    std::vector<std::int64_t> next_keys;
+    next_keys.reserve(next_rows.rows.size());
+    if (row_keys.size() == next_rows.rows.size()) {
+        next_keys.assign(row_keys.begin(), row_keys.end());
+    } else {
+        for (const auto &row : next_rows.rows) {
+            next_keys.push_back(row.key);
+        }
+    }
+
     KeyedListDiff diff;
     const auto prev_it = previous_lists_.find(list_id);
     if (prev_it == previous_lists_.end()) {
         for (std::size_t i = 0; i < next_rows.rows.size(); ++i) {
             diff.added_indices.push_back(i);
         }
-        previous_lists_[list_id] = next_rows;
+        previous_lists_[list_id] = CachedList{next_rows, std::move(next_keys)};
         return diff;
     }
 
-    const auto &prev_rows = prev_it->second.rows;
+    const auto &prev_rows = prev_it->second.value.rows;
+    const auto &prev_keys = prev_it->second.keys;
     std::unordered_map<std::int64_t, std::size_t> prev_index;
     prev_index.reserve(prev_rows.size());
     for (std::size_t i = 0; i < prev_rows.size(); ++i) {
-        prev_index.emplace(prev_rows[i].key, i);
+        prev_index.emplace(prev_keys[i], i);
     }
 
     std::unordered_set<std::int64_t> seen_keys;
@@ -435,8 +447,9 @@ KeyedListDiff KeyedListReconciler::Reconcile(std::uint32_t list_id, const ListVa
 
     for (std::size_t i = 0; i < next_rows.rows.size(); ++i) {
         const auto &row = next_rows.rows[i];
-        seen_keys.insert(row.key);
-        const auto pit = prev_index.find(row.key);
+        const std::int64_t key = next_keys[i];
+        seen_keys.insert(key);
+        const auto pit = prev_index.find(key);
         if (pit == prev_index.end()) {
             diff.added_indices.push_back(i);
         } else {
@@ -444,19 +457,19 @@ KeyedListDiff KeyedListReconciler::Reconcile(std::uint32_t list_id, const ListVa
                 diff.order_changed = true;
             }
             last_prev_pos = pit->second;
-            if (prev_rows[pit->second] != row) {
+            if (prev_rows[pit->second].fields != row.fields) {
                 diff.updated_indices.push_back(i);
             }
         }
     }
 
-    for (const auto &old_row : prev_rows) {
-        if (!seen_keys.contains(old_row.key)) {
-            diff.removed_keys.push_back(old_row.key);
+    for (std::size_t i = 0; i < prev_rows.size(); ++i) {
+        if (!seen_keys.contains(prev_keys[i])) {
+            diff.removed_keys.push_back(prev_keys[i]);
         }
     }
 
-    previous_lists_[list_id] = next_rows;
+    previous_lists_[list_id] = CachedList{next_rows, std::move(next_keys)};
     return diff;
 }
 

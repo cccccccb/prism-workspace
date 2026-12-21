@@ -1,6 +1,7 @@
 #pragma once
 
 #include "prism/contracts/types.hpp"
+#include "prism/runtime/event_binding.hpp"
 
 #include <cstdint>
 #include <optional>
@@ -42,6 +43,7 @@ struct ControlEdit {
     contracts::NodeId node;
     std::string action;
     ControlValueEvent event;
+    EventBinding binding{};
 };
 
 // Owner-thread state only. Rendering receives copied values, never this object.

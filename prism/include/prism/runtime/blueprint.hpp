@@ -3,6 +3,7 @@
 
 #include "prism/contracts/contour.hpp"
 #include "prism/runtime/contour_recipe.hpp"
+#include "prism/runtime/event_binding.hpp"
 #include "prism/runtime/gesture_spec.hpp"
 #include <memory>
 #include <optional>
@@ -40,6 +41,7 @@ struct Blueprint {
     std::vector<GradientSpecRef> gradient_specs;
     std::vector<TransitionSpec> transitions;
     std::vector<StateRule> state_rules;
+    EventBindings events;
     std::optional<GestureSpec> gesture;
     PropertyMask allowed_properties{PropertyMask::All()};
     std::uint64_t source_key{0};

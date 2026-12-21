@@ -141,8 +141,11 @@ ExprPtr LumenParser::ParseAdditive()
 ExprPtr LumenParser::ParseMultiplicative()
 {
     ExprPtr lhs = ParseUnary();
-    while (Check(TokenKind::Star) || Check(TokenKind::Slash)) {
-        const BinaryOp op = Advance().kind == TokenKind::Star ? BinaryOp::Mul : BinaryOp::Div;
+    while (Check(TokenKind::Star) || Check(TokenKind::Slash) || Check(TokenKind::Percent)) {
+        const TokenKind kind = Advance().kind;
+        const BinaryOp op = kind == TokenKind::Star    ? BinaryOp::Mul
+                            : kind == TokenKind::Slash ? BinaryOp::Div
+                                                       : BinaryOp::Mod;
         ExprPtr rhs = ParseUnary();
         const compiler::SourceSpan span = {origin_.id, lhs->span.begin, rhs->span.end};
         lhs = MakeExpr(BinaryExpr{op, std::move(lhs), std::move(rhs)}, span);

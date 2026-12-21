@@ -59,7 +59,7 @@ struct Scene::NodeValues {
     std::string text;
     std::string placeholder;
     std::string action;
-    std::string hover_action;
+    EventBindings events;
     std::string icon;
     std::string stream_id;
     double value{0};
@@ -338,6 +338,8 @@ struct Scene::InputState {
     struct SliderStream {
         contracts::NodeId node;
         std::string action;
+        EventBinding change_event;
+        EventBinding commit_event;
         contracts::InputSource source;
         std::uint32_t key{}; // Zero is a pointer stream.
         contracts::LogicalRect track;
@@ -359,7 +361,8 @@ struct Scene::InputState {
     std::vector<Touch> touches;
     // Only active targets are revisited for pointer motion; idle nodes need no scan.
     std::vector<contracts::NodeId> active;
-    std::string active_hover_action;
+    EventBinding active_hover_enter;
+    EventBinding active_hover_leave;
 };
 
 struct Scene::PopupSurfaceAdoption {

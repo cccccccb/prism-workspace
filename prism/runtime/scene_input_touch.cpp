@@ -74,7 +74,8 @@ std::optional<Activation> Scene::HandleTouchUp(const contracts::TouchUpEvent &ev
     std::optional<Activation> activation;
     if (!dragged && hit && hit->node == current->captured &&
         node->Content().action == current->action && !current->action.empty()) {
-        activation = Activation{current->captured, current->action};
+        activation = Activation{current->captured, current->action,
+                                ClickEventBinding(*node, current->action)};
     }
     touches.erase(current);
     return activation;

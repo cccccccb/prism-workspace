@@ -138,6 +138,7 @@ enum class PropId : std::uint16_t {
     OnChange,
     OnCommit,
     OnHover,
+    OnHoverLeave,
     MinViewportWidth,
     MaxViewportWidth,
     MinViewportHeight,

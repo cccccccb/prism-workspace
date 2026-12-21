@@ -93,6 +93,7 @@ public:
         return options_;
     }
 
+    std::uint32_t MaterializeBoundExpr(const BoundExpr &expr);
     std::uint32_t RegisterActionCall(const CallExpr &call, const EvalScope &scope,
                                      compiler::SourceSpan span);
     std::uint32_t RegisterLocalMutation(const LocalMutationExpr &mutation, const EvalScope &scope,

@@ -510,6 +510,7 @@ void AppHost::Close()
         self.frontend->CancelUiLoad();
         self.frontend->OnUiSubmitted({});
         self.frontend->OnAction({});
+        self.frontend->OnHover({});
         self.frontend->OnTextEdit({});
         self.frontend->OnControlValue({});
         self.frontend->OnCloseRequested({});

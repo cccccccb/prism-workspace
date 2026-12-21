@@ -6,6 +6,7 @@
 #include "prism/runtime/blueprint.hpp"
 
 #include <array>
+#include <cmath>
 #include <optional>
 #include <string>
 #include <utility>
@@ -17,9 +18,6 @@ namespace detail {
 
 std::optional<runtime::DslProperty> MapPropId(ir::PropId id) noexcept
 {
-    if (id == ir::PropId::OnEdit || id == ir::PropId::OnChange || id == ir::PropId::OnCommit) {
-        return runtime::DslProperty::Action;
-    }
     if (static_cast<std::size_t>(id) < ui::kPropCount &&
         ui::MetaOf(id).Has(ui::PropFlags::SceneBound)) {
         return id;
@@ -64,6 +62,31 @@ std::uint64_t MakeNodeSourceKey(std::uint32_t template_node, bool has_row, std::
     return h == 0ULL ? 1ULL : h;
 }
 
+std::int64_t EvaluateRowKey(const ir::CompiledPackageIR &ir, const StateStore &state,
+                            const ir::KeyedListDesc &list_desc, const StructRow &row,
+                            std::size_t fallback_index) noexcept
+{
+    if (list_desc.key_expr != ir::kInvalidIndex && list_desc.key_expr < ir.exprs.size()) {
+        try {
+            const ExprEvalContext ctx{ir, state, &row};
+            const RuntimeValue evaluated = EvaluateExpr(ctx, list_desc.key_expr);
+            if (const auto *num = std::get_if<double>(&evaluated)) {
+                return static_cast<std::int64_t>(std::llround(*num));
+            }
+            if (const auto *str = std::get_if<std::string>(&evaluated)) {
+                std::uint64_t h = 14695981039346656037ULL;
+                for (const unsigned char ch : *str) {
+                    h ^= ch;
+                    h *= 1099511628211ULL;
+                }
+                return static_cast<std::int64_t>(h);
+            }
+        } catch (...) {
+        }
+    }
+    return row.key != 0 ? row.key : static_cast<std::int64_t>(fallback_index);
+}
+
 } // namespace detail
 
 namespace {
@@ -91,6 +114,26 @@ static bool SupportsBlueprintTransition(runtime::Kind kind, runtime::DslProperty
 static bool SupportsBlueprintState(runtime::Kind kind, runtime::DslProperty prop) noexcept
 {
     return ui::KindAllowsStateOverride(kind, prop);
+}
+
+constexpr std::optional<runtime::EventSlot> MapEventSlot(ir::PropId prop) noexcept
+{
+    switch (prop) {
+    case ir::PropId::Action:
+        return runtime::EventSlot::Click;
+    case ir::PropId::OnEdit:
+        return runtime::EventSlot::Edit;
+    case ir::PropId::OnChange:
+        return runtime::EventSlot::Change;
+    case ir::PropId::OnCommit:
+        return runtime::EventSlot::Commit;
+    case ir::PropId::OnHover:
+        return runtime::EventSlot::HoverEnter;
+    case ir::PropId::OnHoverLeave:
+        return runtime::EventSlot::HoverLeave;
+    default:
+        return std::nullopt;
+    }
 }
 
 static void ErasePropEntries(runtime::Blueprint &bp, runtime::DslProperty prop)
@@ -368,6 +411,25 @@ private:
             return;
         }
 
+        if (const auto slot = MapEventSlot(assign.prop)) {
+            if (assign.value.kind == ir::ValueKind::ActionCall &&
+                assign.value.u32_a < ir_.action_calls.size()) {
+                const auto &call = ir_.action_calls[assign.value.u32_a];
+                const std::string action_name =
+                    call.action_id < ir_.actions.size()
+                        ? std::string(ir_.String(ir_.actions[call.action_id].name))
+                        : std::string{};
+                bp.events.Get(*slot) = runtime::EventBinding::LumenAction(
+                    action_name, assign.value.u32_a, has_item_context_, item_list_index_,
+                    item_list_slot_, item_row_key_);
+                return;
+            }
+            if (assign.value.kind == ir::ValueKind::LocalMutation) {
+                bp.events.Get(*slot) = runtime::EventBinding::LumenMutation(assign.value.u32_a);
+                return;
+            }
+        }
+
         const auto mapped = MapPropId(assign.prop);
         if (!mapped) {
             return;
@@ -381,11 +443,7 @@ private:
         } else if (val.kind == ir::ValueKind::Bool) {
             SetBlueprintProp(bp, *mapped, val.u32_a != 0U);
         } else if (val.kind == ir::ValueKind::String) {
-            std::string str(ir_.String({val.u32_a, val.u32_b}));
-            if (assign.prop == ir::PropId::PopupFor) {
-                str = ResolvePopupForString(std::move(str));
-            }
-            SetBlueprintProp(bp, *mapped, std::move(str));
+            SetBlueprintProp(bp, *mapped, std::string(ir_.String({val.u32_a, val.u32_b})));
         } else if (val.kind == ir::ValueKind::Color) {
             SetBlueprintProp(bp, *mapped, UnpackColor(val.u32_a));
         } else if (val.kind == ir::ValueKind::Gradient) {
@@ -408,20 +466,6 @@ private:
             } else {
                 SetBlueprintProp(bp, *mapped, std::string(uri));
             }
-        } else if (val.kind == ir::ValueKind::ActionCall) {
-            std::string encoded =
-                std::string(PRISM_LUMEN_ACTION_CALL_PREFIX) + std::to_string(val.u32_a);
-            if (has_item_context_) {
-                encoded.push_back('@');
-                encoded += std::to_string(item_list_slot_);
-                encoded.push_back(':');
-                encoded += std::to_string(item_row_key_);
-            }
-            SetBlueprintProp(bp, *mapped, std::move(encoded));
-        } else if (val.kind == ir::ValueKind::LocalMutation) {
-            SetBlueprintProp(bp, *mapped,
-                             std::string(PRISM_LUMEN_LOCAL_MUTATION_PREFIX) +
-                                 std::to_string(val.u32_a));
         }
     }
 
@@ -480,13 +524,16 @@ private:
 
                 if (list_desc.template_root != ir::kInvalidIndex) {
                     const bool prev_has = has_item_context_;
+                    const std::uint32_t prev_list_idx = item_list_index_;
                     const std::uint32_t prev_slot = item_list_slot_;
                     const std::int64_t prev_key = item_row_key_;
                     has_item_context_ = true;
+                    item_list_index_ = child.control_flow_index;
                     item_list_slot_ = list_desc.source_slot;
-                    item_row_key_ = row.key;
+                    item_row_key_ = detail::EvaluateRowKey(ir_, state_, list_desc, row, i);
                     parent_bp.children.push_back(Materialize(list_desc.template_root, &row));
                     has_item_context_ = prev_has;
+                    item_list_index_ = prev_list_idx;
                     item_list_slot_ = prev_slot;
                     item_row_key_ = prev_key;
                 }
@@ -497,21 +544,10 @@ private:
         parent_bp.children.push_back(Materialize(child_id, item_row));
     }
 
-    std::string ResolvePopupForString(std::string value) const
-    {
-        for (std::uint32_t call_idx = 0; call_idx < ir_.action_calls.size(); ++call_idx) {
-            const auto &call = ir_.action_calls[call_idx];
-            if (call.action_id < ir_.actions.size() &&
-                ir_.String(ir_.actions[call.action_id].name) == value) {
-                return std::string(PRISM_LUMEN_ACTION_CALL_PREFIX) + std::to_string(call_idx);
-            }
-        }
-        return value;
-    }
-
     const ir::CompiledPackageIR &ir_;
     const StateStore &state_;
     bool has_item_context_{false};
+    std::uint32_t item_list_index_{0};
     std::uint32_t item_list_slot_{0};
     std::int64_t item_row_key_{0};
 };

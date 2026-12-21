@@ -150,11 +150,13 @@ struct TextLayoutInfo {
 struct Activation {
     contracts::NodeId node{};
     std::string action;
+    EventBinding event{};
 };
 
 struct TextEdit {
     std::string action;
     std::string text;
+    EventBinding event{};
 };
 
 struct InteractionResult {
@@ -162,7 +164,8 @@ struct InteractionResult {
     std::optional<TextEdit> text_edit;
     bool changed{};
     std::optional<Activation> activation;
-    std::optional<std::string> hover_action;
+    std::optional<EventBinding> hover_enter;
+    std::optional<EventBinding> hover_leave;
 };
 
 class SceneConstruction;
@@ -543,6 +546,8 @@ private:
     void CancelSeatInput(std::uint64_t seat) noexcept;
     void CancelControlCapture(contracts::NodeId node) noexcept;
     std::string_view InputAction(const Node &node) const;
+    EventBinding ClickEventBinding(const Node &node, std::string_view fallback_action) const;
+    void UpdateHoverEvents(InteractionResult &result, const Node *hovered) noexcept;
     std::uint64_t ControlRevision(const Node &node) const;
     bool Selected(const Node &node) const;
     bool ValidChoiceAssignment(const Node &node, DslProperty property,
