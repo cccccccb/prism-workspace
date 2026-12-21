@@ -14,7 +14,7 @@ add_executable(prism-invoker invoker.cpp)
 target_link_libraries(prism-invoker PRIVATE prism_launch_client)
 set_target_properties(prism-launcher prism-invoker PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 
-add_executable(prism-session-runtime session.cpp session_manifest.cpp)
+add_executable(prism-session-runtime session.cpp session_manifest.cpp session_orchestrator.cpp)
 target_include_directories(prism-session-runtime PRIVATE "${PROJECT_SOURCE_DIR}/prism/include")
 target_link_libraries(prism-session-runtime PRIVATE nlohmann_json::nlohmann_json)
 set_target_properties(prism-session-runtime PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")

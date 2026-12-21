@@ -1,8 +1,14 @@
 {
   "id": "launcher",
+  "tier": "desktop",
   "executable": "${bin_dir}/prism-launcher",
   "role": "critical",
   "optional": false,
+  "readiness": "notify",
+  "depends_on": [
+    "prismd",
+    "wm"
+  ],
   "channel": {
     "name": "wm_launcher",
     "endpoint": "b",

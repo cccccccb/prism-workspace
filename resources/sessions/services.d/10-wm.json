@@ -1,8 +1,10 @@
 {
   "id": "wm",
+  "tier": "core",
   "executable": "${bin_dir}/prism-wm",
   "role": "critical",
   "optional": false,
+  "readiness": "notify",
   "channel": {
     "name": "wm_launcher",
     "endpoint": "a",

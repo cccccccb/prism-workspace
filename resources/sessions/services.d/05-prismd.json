@@ -1,0 +1,12 @@
+{
+  "id": "prismd",
+  "tier": "core",
+  "executable": "${bin_dir}/prismd",
+  "role": "critical",
+  "optional": false,
+  "readiness": "notify",
+  "args": [
+    "--apps-dir",
+    "${apps_root}"
+  ]
+}

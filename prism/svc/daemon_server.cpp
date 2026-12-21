@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cerrno>
+#include <cstdlib>
 #include <cstring>
 #include <sys/epoll.h>
 #include <sys/eventfd.h>
@@ -38,6 +39,25 @@ static void DelEpollFd(int epoll_fd, int fd) noexcept
     ::epoll_ctl(epoll_fd, EPOLL_CTL_DEL, fd, nullptr);
 }
 
+static std::filesystem::path ResolveDefaultDataDir(const std::filesystem::path &socket_path)
+{
+    if (const char *xdg_data = std::getenv("XDG_DATA_HOME"); xdg_data && xdg_data[0] != '\0') {
+        const std::filesystem::path base(xdg_data);
+        if (base.is_absolute()) {
+            return base / "prism" / "prismd";
+        }
+    }
+
+    if (const char *home = std::getenv("HOME"); home && home[0] != '\0') {
+        const std::filesystem::path base(home);
+        if (base.is_absolute()) {
+            return base / ".local" / "share" / "prism" / "prismd";
+        }
+    }
+
+    return socket_path.parent_path() / "prismd-data";
+}
+
 } // namespace
 
 PrismDaemon::PrismDaemon(DaemonConfig config)
@@ -49,7 +69,7 @@ PrismDaemon::PrismDaemon(DaemonConfig config)
     }
 
     if (config_.data_dir.empty()) {
-        config_.data_dir = config_.socket_path.parent_path() / "prismd-data";
+        config_.data_dir = ResolveDefaultDataDir(config_.socket_path);
     }
 
     auto broker = std::make_unique<BrokerService>(
@@ -102,6 +122,9 @@ void PrismDaemon::RegisterFileChooserModule()
 bool PrismDaemon::Start()
 {
     std::error_code ec;
+    if (!config_.data_dir.empty()) {
+        std::filesystem::create_directories(config_.data_dir, ec);
+    }
     if (config_.socket_path.has_parent_path()) {
         std::filesystem::create_directories(config_.socket_path.parent_path(), ec);
     }

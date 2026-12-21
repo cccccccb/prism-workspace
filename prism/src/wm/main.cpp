@@ -1,5 +1,6 @@
 #include "prism/core/logging.hpp"
 #include "prism/ipc/ipc_server.hpp"
+#include "prism/session/readiness.hpp"
 #include "prism/wm/compositor.hpp"
 #include "prism/wm/layer_type.hpp"
 #include "prism/wm/wlr_server.hpp"
@@ -83,6 +84,7 @@ int main(int argc, char *argv[])
         }
     }
     if (g_running.load()) {
+        (void)prism::session::NotifyServiceReady();
         PRISM_LOG_INFO("WM-MAIN", "=========================================================");
         PRISM_LOG_INFO("WM-MAIN", "  PrismWM Compositor is now running persistently (Active)");
         PRISM_LOG_INFO("WM-MAIN", "  Wayland Display Socket: %s", server.GetSocketName().c_str());

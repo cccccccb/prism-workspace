@@ -1,8 +1,12 @@
 {
   "id": "captured",
+  "tier": "services",
   "executable": "${bin_dir}/prism-captured",
   "role": "auxiliary",
   "optional": true,
+  "depends_on": [
+    "wm"
+  ],
   "args": [
     "--wayland-display",
     "${wayland_display}"

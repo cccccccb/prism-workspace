@@ -1,3 +1,4 @@
+#include "prism/session/readiness.hpp"
 #include "prism/theme/compiler.hpp"
 #include "service_p.hpp"
 #include <cerrno>
@@ -141,6 +142,7 @@ void Service::Impl::Open()
     Require(!chmod(socket_path.c_str(), 0600) && !listen(listener, 32),
             "Cannot listen on launcher socket");
 
+    (void)prism::session::NotifyServiceReady();
     std::cout << "launcher socket=" << socket_path << " pool=" << config.pool_size << std::endl;
 }
 

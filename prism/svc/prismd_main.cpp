@@ -1,5 +1,7 @@
 #include "daemon_server.hpp"
 
+#include "prism/session/readiness.hpp"
+
 #include <array>
 #include <csignal>
 #include <filesystem>
@@ -165,6 +167,7 @@ int main(int argc, char **argv)
     g_daemon = &daemon;
     std::signal(SIGINT, OnShutdownSignal);
     std::signal(SIGTERM, OnShutdownSignal);
+    (void)prism::session::NotifyServiceReady();
 
     daemon.Run();
     g_daemon = nullptr;

@@ -1,8 +1,12 @@
 {
   "id": "inputd",
+  "tier": "services",
   "executable": "${bin_dir}/prism-inputd",
   "role": "auxiliary",
   "optional": true,
+  "depends_on": [
+    "wm"
+  ],
   "args": [
     "--wayland-display",
     "${wayland_display}"

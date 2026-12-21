@@ -1,8 +1,13 @@
 {
   "id": "file-picker",
+  "tier": "services",
   "executable": "${bin_dir}/prism-file-picker",
   "role": "auxiliary",
   "optional": true,
+  "depends_on": [
+    "prismd",
+    "wm"
+  ],
   "args": [
     "--wayland-display",
     "${wayland_display}",
