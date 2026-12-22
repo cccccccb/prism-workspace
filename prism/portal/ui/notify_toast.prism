@@ -1,0 +1,121 @@
+use ./notify_presets {
+    NotifyCloseBtn,
+    NotifySecondaryBtn,
+    NotifyPrimaryBtn
+}
+
+app PrismNotifyToast {
+    state {
+        tone: number = 0
+        icon_name: string = "info"
+        title: string = ""
+        message: string = ""
+        has_message: bool = false
+        has_act0: bool = false
+        act0_label: string = ""
+        act0_primary: bool = false
+        act0_width: number = 76
+        has_act1: bool = false
+        act1_label: string = ""
+        act1_primary: bool = false
+        act1_width: number = 76
+    }
+
+    actions {
+        dismiss()
+        invoke_action0()
+        invoke_action1()
+        hover_enter()
+        hover_leave()
+    }
+
+    layout {
+        Card(background: @none, padding: 24, inputShape: .visible,
+             a11y.role: .status, a11y.label: state.title) {
+            Card(background: @surfaceRaised, cornerRadius: @panel_radius, borderWidth: 1,
+                 borderColor: state.tone == 3 ? @dangerBorder : (state.tone == 2 ? @warningBorder : (state.tone == 1 ? @successBorder : @subtleBorder)),
+                 shadowBlur: @panel_shadow_blur, shadowY: @panel_shadow_y,
+                 shadowColor: @shadow,
+                 clip: true, inputShape: .bounds,
+                 onHover: actions.hover_enter(),
+                 onHoverLeave: actions.hover_leave()) {
+                HStack(flex: 1, paddingX: 16, align: .center, spacing: 12) {
+                    Card(width: 34, height: 34, cornerRadius: @control_radius,
+                         background: state.tone == 3 ? @dangerSurface : (state.tone == 2 ? @warningSurface : (state.tone == 1 ? @successSurface : @infoSurface)),
+                         borderWidth: 1,
+                         borderColor: state.tone == 3 ? @dangerBorder : (state.tone == 2 ? @warningBorder : (state.tone == 1 ? @successBorder : @infoBorder)),
+                         align: .center, justify: .center) {
+                        Icon(state.icon_name, width: 17, height: 17,
+                             foreground: state.tone == 3 ? @feedbackError : (state.tone == 2 ? @feedbackWarning : (state.tone == 1 ? @feedbackSuccess : @accent)))
+                    }
+
+                    VStack(flex: 1, spacing: 3, justify: .center) {
+                        Text(state.title, height: 19, font: 13.5, fontWeight: .semibold,
+                             lineHeight: 19, foreground: @text, overflow: .clip)
+                        if (state.has_message) {
+                            Text(state.message, height: 17, font: 12.5, lineHeight: 17,
+                                 foreground: @mutedText, overflow: .clip)
+                        }
+                    }
+
+                    if (state.has_act0) {
+                        InteractionTarget(width: state.act0_width, height: 30,
+                                          action: actions.invoke_action0(),
+                                          a11y.role: .button,
+                                          a11y.label: state.act0_label) {
+                            if (!state.act0_primary) {
+                                Visual(preset: NotifySecondaryBtn) {
+                                    HStack(height: 30, align: .center, justify: .center) {
+                                        Text(state.act0_label, font: 12.5, fontWeight: .medium,
+                                             foreground: @text)
+                                    }
+                                }
+                            }
+                            if (state.act0_primary) {
+                                Visual(preset: NotifyPrimaryBtn) {
+                                    HStack(height: 30, align: .center, justify: .center) {
+                                        Text(state.act0_label, font: 12.5, fontWeight: .medium,
+                                             foreground: @controlPrimaryText)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (state.has_act1) {
+                        InteractionTarget(width: state.act1_width, height: 30,
+                                          action: actions.invoke_action1(),
+                                          a11y.role: .button,
+                                          a11y.label: state.act1_label) {
+                            if (!state.act1_primary) {
+                                Visual(preset: NotifySecondaryBtn) {
+                                    HStack(height: 30, align: .center, justify: .center) {
+                                        Text(state.act1_label, font: 12.5, fontWeight: .medium,
+                                             foreground: @text)
+                                    }
+                                }
+                            }
+                            if (state.act1_primary) {
+                                Visual(preset: NotifyPrimaryBtn) {
+                                    HStack(height: 30, align: .center, justify: .center) {
+                                        Text(state.act1_label, font: 12.5, fontWeight: .medium,
+                                             foreground: @controlPrimaryText)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    InteractionTarget(width: 24, height: 24,
+                                      action: actions.dismiss(),
+                                      a11y.role: .button,
+                                      a11y.label: "Dismiss toast") {
+                        Visual(preset: NotifyCloseBtn) {
+                            Icon(.close, width: 13, height: 13, foreground: @mutedText)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

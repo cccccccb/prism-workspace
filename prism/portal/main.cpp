@@ -14,6 +14,8 @@ enum class CliFlag : std::uint8_t {
     PrismdSocket,
     ChooserPirPath,
     DialogPirPath,
+    NotifyDesktopPirPath,
+    NotifyToastPirPath,
     SidebarConfig,
     ThemesRoot,
     ThemeId,
@@ -34,11 +36,13 @@ struct CliFlagEntry {
     bool takes_value;
 };
 
-constexpr std::array<CliFlagEntry, 10> kCliFlags = {{
+constexpr std::array<CliFlagEntry, 12> kCliFlags = {{
     {"--wayland-display", CliFlag::WaylandDisplay, true},
     {"--prismd-socket", CliFlag::PrismdSocket, true},
     {"--chooser-pir", CliFlag::ChooserPirPath, true},
     {"--dialog-pir", CliFlag::DialogPirPath, true},
+    {"--notify-desktop-pir", CliFlag::NotifyDesktopPirPath, true},
+    {"--notify-toast-pir", CliFlag::NotifyToastPirPath, true},
     {"--sidebar-config", CliFlag::SidebarConfig, true},
     {"--themes-root", CliFlag::ThemesRoot, true},
     {"--theme", CliFlag::ThemeId, true},
@@ -102,6 +106,22 @@ void ApplyDefaultPaths(prism::portal::PortalDaemonConfig &cfg)
         if (std::filesystem::is_regular_file(share_dialog_prism, ec)) {
             cfg.dialog_prism_source_path = share_dialog_prism;
         }
+        const auto share_notify_desktop_pir = share_dir / "notify_desktop.pir";
+        if (std::filesystem::is_regular_file(share_notify_desktop_pir, ec)) {
+            cfg.notify_desktop_pir_path = share_notify_desktop_pir;
+        }
+        const auto share_notify_desktop_prism = share_dir / "notify_desktop.prism";
+        if (std::filesystem::is_regular_file(share_notify_desktop_prism, ec)) {
+            cfg.notify_desktop_prism_source_path = share_notify_desktop_prism;
+        }
+        const auto share_notify_toast_pir = share_dir / "notify_toast.pir";
+        if (std::filesystem::is_regular_file(share_notify_toast_pir, ec)) {
+            cfg.notify_toast_pir_path = share_notify_toast_pir;
+        }
+        const auto share_notify_toast_prism = share_dir / "notify_toast.prism";
+        if (std::filesystem::is_regular_file(share_notify_toast_prism, ec)) {
+            cfg.notify_toast_prism_source_path = share_notify_toast_prism;
+        }
         const auto share_sidebar = share_dir / "sidebar.json";
         if (std::filesystem::is_regular_file(share_sidebar, ec)) {
             cfg.sidebar_config_path = share_sidebar;
@@ -127,6 +147,12 @@ void ApplyFlag(CliFlag flag, std::string_view value, prism::portal::PortalDaemon
         break;
     case CliFlag::DialogPirPath:
         cfg.dialog_pir_path = value;
+        break;
+    case CliFlag::NotifyDesktopPirPath:
+        cfg.notify_desktop_pir_path = value;
+        break;
+    case CliFlag::NotifyToastPirPath:
+        cfg.notify_toast_pir_path = value;
         break;
     case CliFlag::SidebarConfig:
         cfg.sidebar_config_path = value;

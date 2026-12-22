@@ -138,12 +138,16 @@ void Notepad::OnGrantedReadReply(prism::app::ServiceResult<proto::fs::ReadTextRe
     if (!result.Ok()) {
         message_ = result.diagnostic.empty() ? "Could not read file; document retained"
                                              : result.diagnostic;
+        SendToast(proto::notify::Tone::Error, "Could not open " + submitted_name_, message_, 6000,
+                  "notepad.open", {{"choose_open", "Choose File", true}});
         Publish();
         return;
     }
 
     if (!runtime::TextBuffer::Valid(result.value.content)) {
         message_ = "File is not valid UTF-8 text; document retained";
+        SendToast(proto::notify::Tone::Error, "Unsupported encoding", message_, 6000,
+                  "notepad.open", {{"choose_open", "Choose File", true}});
         Publish();
         return;
     }
@@ -180,6 +184,9 @@ void Notepad::OnGrantedWriteReply(prism::app::ServiceResult<proto::fs::WriteAtom
         message_ = result.diagnostic.empty() ? "Could not save file; document retained"
                                              : result.diagnostic;
         AbortClosing();
+        SendToast(proto::notify::Tone::Error, "Could not save " + submitted_name_, message_, 6000,
+                  "notepad.save",
+                  {{"choose_file", "Choose File", false}, {"retry_save", "Retry", true}});
         Publish();
         return;
     }
@@ -192,6 +199,11 @@ void Notepad::OnGrantedWriteReply(prism::app::ServiceResult<proto::fs::WriteAtom
     document.saved = submitted_text_;
     message_ = document.text != document.saved ? "Saved snapshot; newer edits are still unsaved"
                                                : "Saved successfully";
+
+    if (document.text == document.saved && !close_id_ && closing_ != pending_document_) {
+        SendToast(proto::notify::Tone::Success, "Saved " + document.title,
+                  "Changes written to disk.", 2500, "notepad.save");
+    }
 
     FinishSavedDocument(pending_document_);
     Publish();

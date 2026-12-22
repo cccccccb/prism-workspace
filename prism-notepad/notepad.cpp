@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <functional>
 #include <limits>
 #include <utility>
 
@@ -11,6 +12,10 @@ namespace prism::notepad {
 
 Notepad::Notepad(const PrismHostApiV1 *host) : host_(host), writer_(host), bus_(host)
 {
+    if (bus_.Available()) {
+        notify_sub_ = bus_.Subscribe(proto::notify::WatchEvents{},
+                                     std::bind_front(&Notepad::OnNotifyEvent, this));
+    }
     New();
     message_ = "Ready";
     Publish();

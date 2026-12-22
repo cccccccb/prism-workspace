@@ -169,7 +169,7 @@ void WlrServer::HandleXdgMap(WlrXdgView *view)
     }
     ArrangeXdgViews();
     ReconcileDialogPresentations();
-    if (!view->shell_role) {
+    if (!view->shell_role && !view->no_focus) {
         FocusXdgView(view);
     } else {
         SynchronizeXdgFocus();
@@ -519,7 +519,7 @@ void WlrServer::FocusStandaloneDialog(WlrXdgView *view)
 void WlrServer::FocusXdgView(WlrXdgView *view)
 {
     view = DialogFocusTarget(view);
-    if (!view || !view->mapped || view->shell_role || view->dialog_orphaned) {
+    if (!view || !view->mapped || view->shell_role || view->dialog_orphaned || view->no_focus) {
         return;
     }
     if (view->dialog && !view->dialog_parent) {

@@ -296,4 +296,45 @@ void Notepad::AbortClosing()
     }
 }
 
+void Notepad::SendToast(proto::notify::Tone tone, std::string title, std::string message,
+                        std::uint32_t timeout_ms, std::string replace_key,
+                        std::vector<proto::notify::NotifyAction> actions)
+{
+    if (!bus_.Available()) {
+        return;
+    }
+
+    const std::string parent = bus_.ExportParentWindow();
+    if (parent.empty()) {
+        return;
+    }
+
+    proto::notify::Send req;
+    req.scope = static_cast<std::uint8_t>(proto::notify::Scope::Window);
+    req.tone = static_cast<std::uint8_t>(tone);
+    req.parent_window = parent;
+    req.title = std::move(title);
+    req.message = std::move(message);
+    req.timeout_ms = timeout_ms;
+    req.replace_key = std::move(replace_key);
+    req.actions = std::move(actions);
+
+    notify_call_ = bus_.Send(req, {});
+}
+
+void Notepad::OnNotifyEvent(const proto::notify::ClientEvent &event, int)
+{
+    if (event.kind != "action" || HasPendingOperation()) {
+        return;
+    }
+
+    if (event.action_id == "retry_save") {
+        HandleTypedSave({});
+    } else if (event.action_id == "choose_file") {
+        HandleTypedSaveAs({});
+    } else if (event.action_id == "choose_open") {
+        HandleTypedOpenPanel({});
+    }
+}
+
 } // namespace prism::notepad

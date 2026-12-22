@@ -17,7 +17,8 @@
     "fs.read",
     "fs.write",
     "file_chooser.use",
-    "dialog.show"
+    "dialog.show",
+    "notify.send"
   ],
   "sandbox": "app",
   "window": {

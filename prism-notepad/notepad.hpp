@@ -7,6 +7,7 @@
 #include "prism/protocols/dialog.hpp"
 #include "prism/protocols/file_chooser.hpp"
 #include "prism/protocols/fs.hpp"
+#include "prism/protocols/notify.hpp"
 
 #include <array>
 #include <cstdint>
@@ -74,6 +75,10 @@ private:
     bool StartGrantedSave(std::size_t index, std::string grant_id, std::string display_name);
     void OnFileChooserReply(prism::app::ServiceResult<proto::file_chooser::OpenReply> result);
     void OnDialogReply(prism::app::ServiceResult<proto::dialog::ShowReply> result);
+    void OnNotifyEvent(const proto::notify::ClientEvent &event, int attached_fd);
+    void SendToast(proto::notify::Tone tone, std::string title, std::string message,
+                   std::uint32_t timeout_ms, std::string replace_key,
+                   std::vector<proto::notify::NotifyAction> actions = {});
     void OnGrantedReadReply(prism::app::ServiceResult<proto::fs::ReadTextReply> result);
     void OnGrantedWriteReply(prism::app::ServiceResult<proto::fs::WriteAtomicReply> result);
 
@@ -91,6 +96,8 @@ private:
     prism::app::CallGuard chooser_call_;
     prism::app::CallGuard dialog_call_;
     prism::app::CallGuard fs_call_;
+    prism::app::CallGuard notify_call_;
+    prism::app::ScopedSubscription notify_sub_;
 
     std::array<Document, 8> documents_;
     std::array<bool, 8> discard_approved_{};

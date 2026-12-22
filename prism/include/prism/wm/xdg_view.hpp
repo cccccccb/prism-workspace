@@ -14,6 +14,12 @@ struct wlr_scene_tree;
 namespace prism::wm {
 class WlrServer;
 
+enum class OverlayAnchor : std::uint8_t {
+    Center = 0,
+    WorkAreaTopRight = 1,
+    ParentBottomCenter = 2,
+};
+
 struct NativePresentation {
     contracts::LogicalRect bounds, source;
     contracts::ThemeDecoration decoration;
@@ -32,6 +38,8 @@ struct WlrXdgView {
     bool mapped{}, visible{}, fullscreen{}, maximized{};
     WlrXdgView *dialog_parent{};
     bool dialog_hint{}, modal_hint{}, dialog{}, modal{}, dialog_orphaned{}, had_dialog_parent{};
+    OverlayAnchor overlay_anchor{OverlayAnchor::Center};
+    bool no_focus{false};
     std::optional<NativePresentation> presentation;
     std::uint32_t size_configure{};
     int configured_width{}, configured_height{};

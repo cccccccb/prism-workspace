@@ -124,6 +124,11 @@ void PrismDaemon::RegisterDialogModule()
     RegisterModule(CreateDialogService(policy_));
 }
 
+void PrismDaemon::RegisterNotifyModule()
+{
+    RegisterModule(CreateNotifyService(policy_));
+}
+
 void PrismDaemon::RegisterFontsModule()
 {
     RegisterModule(CreateFontsService());
@@ -318,7 +323,8 @@ void PrismDaemon::AcceptClients()
         if (!session->authoritative && session->trust_tier == PeerTrustTier::TrustedPortal) {
             session->peer.app_id = "prism.portal";
             session->peer.capabilities = {PRISM_SVC_CAP_FILE_CHOOSER_PROVIDER,
-                                          PRISM_SVC_CAP_DIALOG_PROVIDER};
+                                          PRISM_SVC_CAP_DIALOG_PROVIDER,
+                                          PRISM_SVC_CAP_NOTIFY_PROVIDER};
             session->peer.privileged = false;
             session->authoritative = true;
             session->context_locked = true;
@@ -594,6 +600,7 @@ Status PrismDaemon::RegisterWorkerIdentity(ClientId id, const proto::broker::Reg
     proto::broker::RegisterWorker sanitized = req;
     std::erase(sanitized.capabilities, std::string(PRISM_SVC_CAP_FILE_CHOOSER_PROVIDER));
     std::erase(sanitized.capabilities, std::string(PRISM_SVC_CAP_DIALOG_PROVIDER));
+    std::erase(sanitized.capabilities, std::string(PRISM_SVC_CAP_NOTIFY_PROVIDER));
     if (!worker_registry_.Register(sanitized)) {
         return Status::InvalidArgument;
     }

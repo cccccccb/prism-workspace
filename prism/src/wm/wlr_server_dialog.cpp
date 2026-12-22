@@ -34,6 +34,66 @@ bool IsForeignParentLink(const wlr_xdg_foreign_v2 *foreign, const WlrXdgView *pa
 }
 
 constexpr std::size_t kMaxDialogDepth = 4;
+constexpr int kDesktopNotifyMarginX = 0;
+constexpr int kDesktopNotifyMarginTop = 0;
+constexpr int kParentToastMarginBottom = 34;
+constexpr int kWorkAreaToastMarginBottom = 12;
+
+struct OverlayPlacementRule {
+    std::string_view app_id;
+    OverlayAnchor anchor;
+    bool no_focus;
+};
+
+constexpr std::array<OverlayPlacementRule, 2> kOverlayPlacementRules = {{
+    {"prism.notify.desktop", OverlayAnchor::WorkAreaTopRight, true},
+    {"prism.notify.toast", OverlayAnchor::ParentBottomCenter, true},
+}};
+
+void ApplyOverlayRole(WlrXdgView *view, wlr_scene_tree *chrome_tree)
+{
+    view->overlay_anchor = OverlayAnchor::Center;
+    view->no_focus = false;
+    if (!view->dialog || view->modal || !view->toplevel || !view->toplevel->app_id) {
+        return;
+    }
+
+    const std::string_view app_id(view->toplevel->app_id);
+    for (const auto &rule : kOverlayPlacementRules) {
+        if (rule.app_id == app_id) {
+            view->overlay_anchor = rule.anchor;
+            view->no_focus = rule.no_focus;
+            if (chrome_tree && view->scene_tree) {
+                wlr_scene_node_reparent(&view->scene_tree->node, chrome_tree);
+            }
+            return;
+        }
+    }
+}
+
+std::pair<int, int> ComputeOverlayOrigin(OverlayAnchor anchor, const wlr_box &work,
+                                         const WlrXdgView *parent, int width, int height) noexcept
+{
+    switch (anchor) {
+    case OverlayAnchor::WorkAreaTopRight:
+        return {work.x + work.width - width - kDesktopNotifyMarginX,
+                work.y + kDesktopNotifyMarginTop};
+    case OverlayAnchor::ParentBottomCenter:
+        if (parent) {
+            return {parent->x + (parent->width - width) / 2,
+                    parent->y + parent->height - height - kParentToastMarginBottom};
+        }
+        return {work.x + (work.width - width) / 2,
+                work.y + work.height - height - kWorkAreaToastMarginBottom};
+    case OverlayAnchor::Center:
+        break;
+    }
+
+    if (parent) {
+        return {parent->x + (parent->width - width) / 2, parent->y + (parent->height - height) / 2};
+    }
+    return {work.x + (work.width - width) / 2, work.y + (work.height - height) / 2};
+}
 
 std::size_t DialogChainDepth(const WlrXdgView *view) noexcept
 {
@@ -217,6 +277,8 @@ bool WlrServer::RefreshDialogRelation(WlrXdgView *view)
 
     if (!valid) {
         wlr_xdg_toplevel_send_close(view->toplevel);
+    } else {
+        ApplyOverlayRole(view, chrome_tree_);
     }
     return valid;
 }
@@ -269,10 +331,8 @@ void WlrServer::ArrangeSingleDialog(WlrXdgView *view)
     const int width = view->mapped ? std::max(1, geometry.width) : view->width;
     const int height = view->mapped ? std::max(1, geometry.height) : view->height;
 
-    const int desired_x =
-        parent ? parent->x + (parent->width - width) / 2 : work.x + (work.width - width) / 2;
-    const int desired_y =
-        parent ? parent->y + (parent->height - height) / 2 : work.y + (work.height - height) / 2;
+    const auto [desired_x, desired_y] =
+        ComputeOverlayOrigin(view->overlay_anchor, work, parent, width, height);
     const int x = std::clamp(desired_x, work.x, work.x + std::max(0, work.width - width));
     const int y = std::clamp(desired_y, work.y, work.y + std::max(0, work.height - height));
 
@@ -286,7 +346,7 @@ void WlrServer::ArrangeSingleDialog(WlrXdgView *view)
     wlr_scene_node_set_position(&view->scene_tree->node, x, y);
 
     if (view->visible) {
-        if (parent) {
+        if (parent && !view->no_focus) {
             wlr_scene_node_place_above(&view->scene_tree->node, &parent->scene_tree->node);
         } else {
             wlr_scene_node_raise_to_top(&view->scene_tree->node);

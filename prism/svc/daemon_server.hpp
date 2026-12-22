@@ -39,6 +39,7 @@ public:
     void RegisterDefaultPhaseAModules();
     void RegisterFileChooserModule();
     void RegisterDialogModule();
+    void RegisterNotifyModule();
     void RegisterFontsModule();
 
     bool Start();

@@ -158,6 +158,7 @@ int main(int argc, char **argv)
     daemon.RegisterDefaultPhaseAModules();
     daemon.RegisterFileChooserModule();
     daemon.RegisterDialogModule();
+    daemon.RegisterNotifyModule();
     daemon.RegisterFontsModule();
 
     if (!daemon.Start()) {

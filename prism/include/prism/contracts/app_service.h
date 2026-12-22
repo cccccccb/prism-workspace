@@ -35,6 +35,9 @@ extern "C" {
 #define PRISM_SVC_CAP_DIALOG "dialog.show"
 #define PRISM_SVC_CAP_DIALOG_SYSTEM "dialog.system"
 #define PRISM_SVC_CAP_DIALOG_PROVIDER "dialog.provider"
+#define PRISM_SVC_CAP_NOTIFY "notify.send"
+#define PRISM_SVC_CAP_NOTIFY_SYSTEM "notify.system"
+#define PRISM_SVC_CAP_NOTIFY_PROVIDER "notify.provider"
 
 enum PrismSvcStatusV1 {
     PRISM_SVC_OK_V1 = 0,
