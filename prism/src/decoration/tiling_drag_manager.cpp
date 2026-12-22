@@ -54,6 +54,29 @@ void TilingDragManager::AttachToScene(struct wlr_scene_tree *overlay_tree)
     HideDropIndicator();
 }
 
+void TilingDragManager::SetSpec(std::shared_ptr<TilingDecorationSpec> spec)
+{
+    spec_ = spec ? std::move(spec) : TilingDecorationSpec::CreateDefault();
+    if (!drop_zone_tree_) {
+        return;
+    }
+
+    float fill_col[4];
+    ColorToFloat4(spec_->drop_zone.fill_color, fill_col);
+    if (drop_zone_fill_) {
+        wlr_scene_rect_set_color(drop_zone_fill_, fill_col);
+    }
+
+    float border_col[4];
+    ColorToFloat4(spec_->drop_zone.border_color, border_col);
+    for (auto *edge :
+         {drop_border_top_, drop_border_bottom_, drop_border_left_, drop_border_right_}) {
+        if (edge) {
+            wlr_scene_rect_set_color(edge, border_col);
+        }
+    }
+}
+
 bool TilingDragManager::BeginDrag(std::shared_ptr<wm::Window> window, float start_x, float start_y)
 {
     if (!window) {

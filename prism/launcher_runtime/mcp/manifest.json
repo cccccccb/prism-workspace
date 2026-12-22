@@ -80,12 +80,12 @@
         "properties": {
           "op": {
             "type": "string",
-            "enum": ["focus", "swap", "workspace", "move_workspace", "layout", "preset", "equalize", "flip_axis", "highlight", "fold", "fullscreen", "close", "get_theme", "set_theme", "set_color_scheme"],
+            "enum": ["focus", "swap", "workspace", "move_workspace", "layout", "preset", "equalize", "flip_axis", "highlight", "fold", "fullscreen", "close", "get_theme", "set_theme", "set_color_scheme", "list_themes"],
             "description": "Window, spatial layout preset, prism highlight, or theme operation to perform."
           },
           "value": {
             "type": "string",
-            "description": "Operation argument (e.g. left/right/up/down, splith/splitv, auto_bsp/master/columns/rows/grid, ai/blueprint/clear, workspace name, on/off/toggle, glass/square/translucent/transparent, dark/light). Optional for focus/highlight when node_id/instance_id/app_id is provided."
+            "description": "Operation argument (e.g. left/right/up/down, splith/splitv, auto_bsp/master/columns/rows/grid, ai/blueprint/clear, workspace name, on/off/toggle, theme id like glass/square/translucent/transparent, or palette id like dark/light/high-contrast-dark). Optional for focus/highlight when node_id/instance_id/app_id is provided."
           },
           "node_id": {
             "type": "integer",
@@ -122,7 +122,7 @@
     },
     "theme_rejected": {
       "message_template": "Theme request rejected: {{detail}}",
-      "fix_hint_template": "Use a valid theme ID (glass, square, translucent, transparent) and scheme (dark or light).",
+      "fix_hint_template": "Call prism_window_control(op='list_themes') to inspect available theme IDs and palette identifiers (e.g. dark, light, high-contrast-dark).",
       "recoverable": true
     }
   }

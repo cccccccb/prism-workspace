@@ -30,7 +30,7 @@ if(COMMAND prism_add_mcp_provider)
     prism_add_mcp_provider(
         ID wm
         MANIFEST_DIR "${CMAKE_CURRENT_LIST_DIR}/mcp"
-        SOURCES mcp_provider.cpp
-        LINK_LIBRARIES prism_launch_client
+        SOURCES mcp_provider.cpp mcp_provider_theme.cpp
+        LINK_LIBRARIES prism_launch_client prism_theme_compiler
     )
 endif()

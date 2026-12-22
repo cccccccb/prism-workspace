@@ -1,4 +1,5 @@
 #include "prism/sdk/launch_client.hpp"
+#include "prism/theme/compiler.hpp"
 #include <chrono>
 #include <cstdint>
 #include <cstring>
@@ -43,6 +44,59 @@ void to_json(nlohmann::json &json, const ThemeReply &reply)
         {"status", reply.status}, {"generation", reply.generation},     {"id", reply.id},
         {"name", reply.name},     {"color_scheme", reply.color_scheme}, {"detail", reply.detail}};
 }
+
+struct PaletteSummary {
+    std::string id;
+    std::string polarity;
+    std::string contrast;
+};
+
+struct ThemeSummary {
+    std::string id;
+    std::string name;
+    std::string extends_id;
+    std::string motion_id;
+    std::string icon_theme;
+    std::vector<PaletteSummary> palettes;
+    std::string source_root;
+};
+
+void to_json(nlohmann::json &json, const PaletteSummary &p)
+{
+    json = {{"id", p.id}, {"polarity", p.polarity}, {"contrast", p.contrast}};
+}
+
+void to_json(nlohmann::json &json, const ThemeSummary &t)
+{
+    json = {{"id", t.id},
+            {"name", t.name},
+            {"extends", t.extends_id},
+            {"motion", t.motion_id},
+            {"icon_theme", t.icon_theme},
+            {"palettes", t.palettes},
+            {"source_root", t.source_root}};
+}
+
+int HandleListThemes()
+{
+    const auto roots = prism::theme::DefaultThemeSearchRoots();
+    const auto themes = prism::theme::ListThemes(roots);
+    std::vector<ThemeSummary> summaries;
+    summaries.reserve(themes.size());
+    for (const auto &t : themes) {
+        ThemeSummary item{t.id,         t.name, t.extends_id.value_or(""), t.motion_id,
+                          t.icon_theme, {},     t.source_root.string()};
+        item.palettes.reserve(t.palettes.size());
+        for (const auto &p : t.palettes) {
+            item.palettes.push_back(
+                {p.id, p.polarity == prism::contracts::ThemePolarity::Light ? "light" : "dark",
+                 p.contrast == prism::contracts::ThemeContrast::High ? "high" : "normal"});
+        }
+        summaries.push_back(std::move(item));
+    }
+    std::cout << nlohmann::json(summaries).dump() << '\n';
+    return 0;
+}
 } // namespace
 
 static void PrintUsage(const char *prog)
@@ -69,8 +123,11 @@ static void PrintUsage(const char *prog)
         << "  tree, get_tree                  Dump multi-level recursive container tree in JSON "
            "(Swaymsg-like)\n"
         << "  set_theme <id>                 Apply a DSL theme through the unified runtime\n"
-        << "  set_color_scheme <light|dark>   Apply a global color palette, keeping the theme\n"
+        << "  set_color_scheme <palette>      Apply a global color palette (e.g. dark, light, "
+           "high-contrast-dark)\n"
         << "  get_theme                       Query the applied theme and generation\n"
+        << "  list_themes                     List available themes and palettes across XDG and "
+           "system roots\n"
         << "  fold [window_index]             Trigger smooth kinetic fold/unfold on tile "
            "(roll-up)\n"
         << "  fullscreen, monocle [win_index] Toggle kinetic fullscreen expansion / restore\n"
@@ -182,6 +239,10 @@ int main(int argc, char *argv[])
     if (cmd_args.empty()) {
         PrintUsage(argv[0]);
         return 1;
+    }
+
+    if (cmd_args.front() == "list_themes") {
+        return HandleListThemes();
     }
 
     if (cmd_args.front() == "set_theme" || cmd_args.front() == "theme" ||

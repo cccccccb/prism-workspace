@@ -167,6 +167,13 @@ contracts::ThemeApplied WlrServer::InstallTheme(const contracts::ThemeSnapshot &
     surface_geometry_.reset();
 
     theme_ = ThemeGeometry::FromTheme(*next);
+    const auto deco_spec = decoration::TilingDecorationSpec::FromTheme(*next);
+    if (compositor_) {
+        compositor_->SetDecorationSpec(deco_spec);
+    }
+    if (drag_manager_) {
+        drag_manager_->SetSpec(deco_spec);
+    }
     theme_snapshot_ = std::move(next);
     recovery_visible_ = false;
     ArrangeXdgViews();

@@ -1,6 +1,15 @@
 #include "prism/decoration/tiling_decoration_spec.hpp"
+#include "prism/contracts/theme.hpp"
+#include <algorithm>
+#include <cmath>
 
 namespace prism::decoration {
+namespace {
+core::Color ToCoreColor(contracts::Color c) noexcept
+{
+    return core::Color{c.r, c.g, c.b, c.a};
+}
+} // namespace
 
 std::shared_ptr<TilingDecorationSpec> TilingDecorationSpec::CreateDefault()
 {
@@ -15,7 +24,6 @@ std::shared_ptr<TilingDecorationSpec> TilingDecorationSpec::CreateDefault()
     spec->border.top_rim_specular = core::Color{255, 255, 255, 50};
     spec->border.corner_radius = 12.0f;
 
-    // Kinetic Motion defaults
     spec->motion.fold.engine = MotionEngine::Spring;
     spec->motion.fold.damping = 0.82f;
     spec->motion.fold.stiffness = 240.0f;
@@ -46,79 +54,50 @@ std::shared_ptr<TilingDecorationSpec> TilingDecorationSpec::CreateDefault()
     return spec;
 }
 
-std::shared_ptr<TilingDecorationSpec> TilingDecorationSpec::CreateNordicGlass()
+std::shared_ptr<TilingDecorationSpec>
+TilingDecorationSpec::FromTheme(const contracts::ThemeSnapshot &theme)
 {
-    auto spec = std::make_shared<TilingDecorationSpec>();
-    spec->theme_name = "NordicGlass";
-    spec->gaps.inner = 14;
-    spec->gaps.outer = 16;
-    spec->gaps.smart_gaps = true;
-    spec->border.width = 1.5f;
-    spec->border.color_focused = core::Color{136, 192, 208, 240}; // Frost Cyan #88C0D0
-    spec->border.color_unfocused = core::Color{76, 86, 106, 120}; // Polar Night muted #4C566A
-    spec->border.top_rim_specular = core::Color{236, 239, 244, 40};
-    spec->backdrop.bg_focused = core::Color{46, 52, 64, 235}; // Nord Dark #2E3440
-    spec->backdrop.bg_unfocused = core::Color{36, 41, 51, 220};
-    spec->header.bg_focused = core::Color{59, 66, 82, 240};
-    spec->header.bg_unfocused = core::Color{46, 52, 64, 220};
-    spec->header.title_focused = core::Color{236, 239, 244, 255};
-    spec->header.title_unfocused = core::Color{140, 150, 168, 180};
+    auto spec = CreateDefault();
+    spec->theme_name = theme.name.empty() ? theme.id : theme.name;
 
-    // Nordic Glass motion curves
-    spec->motion.fold.engine = MotionEngine::Spring;
-    spec->motion.fold.damping = 0.85f;
-    spec->motion.fold.stiffness = 240.0f;
-    spec->motion.fold.duration_ms = 260.0f;
+    spec->gaps.inner = static_cast<int>(std::round(
+        std::clamp(contracts::ThemeNumberValue(theme, "inner_gap").value_or(10.0), 0.0, 256.0)));
+    spec->gaps.outer = static_cast<int>(std::round(
+        std::clamp(contracts::ThemeNumberValue(theme, "outer_gap").value_or(12.0), 0.0, 256.0)));
 
-    spec->motion.fullscreen.engine = MotionEngine::CubicBezier;
-    spec->motion.fullscreen.duration_ms = 300.0f;
-    spec->motion.fullscreen.bezier_x1 = 0.16f;
-    spec->motion.fullscreen.bezier_y1 = 1.00f;
-    spec->motion.fullscreen.bezier_x2 = 0.30f;
-    spec->motion.fullscreen.bezier_y2 = 1.00f;
+    spec->border.width = static_cast<float>(std::max(0.0, theme.focused.border_width));
+    spec->border.color_focused = ToCoreColor(theme.focused.border);
+    spec->border.color_unfocused = ToCoreColor(theme.normal.border);
+    spec->border.corner_radius = static_cast<float>(std::max(0.0, theme.normal.radius));
+    if (const auto sheen = contracts::ThemeColorValue(theme, "auroraSheen")) {
+        spec->border.top_rim_specular = ToCoreColor(*sheen);
+    }
 
-    spec->motion.split_move.engine = MotionEngine::Spring;
-    spec->motion.split_move.damping = 0.78f;
-    spec->motion.split_move.stiffness = 280.0f;
-    spec->motion.split_move.duration_ms = 220.0f;
-
-    spec->motion.focus.engine = MotionEngine::CubicBezier;
-    spec->motion.focus.duration_ms = 180.0f;
-    return spec;
-}
-
-std::shared_ptr<TilingDecorationSpec> TilingDecorationSpec::CreateMinimalI3()
-{
-    auto spec = std::make_shared<TilingDecorationSpec>();
-    spec->theme_name = "MinimalI3";
-    spec->gaps.inner = 4;
-    spec->gaps.outer = 4;
-    spec->gaps.smart_gaps = true;
-    spec->border.width = 2.0f;
-    spec->border.color_focused = core::Color{40, 85, 142, 255};  // i3 classic focused blue
-    spec->border.color_unfocused = core::Color{51, 51, 51, 255}; // i3 inactive dark gray
-    spec->border.top_rim_specular = core::Color{255, 255, 255, 20};
-    spec->border.corner_radius = 0.0f; // Sharp borders
-    spec->header.height = 24.0f;
-    spec->header.bg_focused = core::Color{40, 85, 142, 255};
-    spec->header.bg_unfocused = core::Color{34, 34, 34, 255};
-
-    // Minimal i3 snappy curves
-    spec->motion.fold.engine = MotionEngine::Spring;
-    spec->motion.fold.damping = 0.95f;
-    spec->motion.fold.stiffness = 450.0f;
-    spec->motion.fold.duration_ms = 100.0f;
-
-    spec->motion.fullscreen.engine = MotionEngine::CubicBezier;
-    spec->motion.fullscreen.duration_ms = 120.0f;
-
-    spec->motion.split_move.engine = MotionEngine::Spring;
-    spec->motion.split_move.damping = 0.95f;
-    spec->motion.split_move.stiffness = 450.0f;
-    spec->motion.split_move.duration_ms = 100.0f;
-
-    spec->motion.focus.engine = MotionEngine::CubicBezier;
-    spec->motion.focus.duration_ms = 80.0f;
+    if (const auto window_tint = contracts::ThemeColorValue(theme, "windowTint")) {
+        spec->backdrop.bg_focused = ToCoreColor(*window_tint);
+        spec->backdrop.bg_unfocused = ToCoreColor(*window_tint);
+    }
+    if (const auto blur = contracts::ThemeNumberValue(theme, "blur_radius")) {
+        spec->backdrop.blur_radius = static_cast<float>(std::clamp(*blur, 0.0, 64.0));
+    }
+    if (const auto panel_tint = contracts::ThemeColorValue(theme, "panelTint")) {
+        spec->header.bg_focused = ToCoreColor(*panel_tint);
+        spec->header.bg_unfocused = ToCoreColor(*panel_tint);
+    }
+    if (const auto text = contracts::ThemeColorValue(theme, "text")) {
+        spec->header.title_focused = ToCoreColor(*text);
+    }
+    if (const auto muted = contracts::ThemeColorValue(theme, "mutedText")) {
+        spec->header.title_unfocused = ToCoreColor(*muted);
+    }
+    if (const auto accent = contracts::ThemeColorValue(theme, "accent")) {
+        spec->drop_zone.border_color = ToCoreColor(*accent);
+        spec->drop_zone.fill_color =
+            core::Color{accent->r, accent->g, accent->b, static_cast<uint8_t>(64)};
+    }
+    if (const auto accent_soft = contracts::ThemeColorValue(theme, "accentSoft")) {
+        spec->drop_zone.fill_color = ToCoreColor(*accent_soft);
+    }
     return spec;
 }
 

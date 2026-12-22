@@ -368,12 +368,12 @@ uint64_t ModuleSession::SelectColorScheme(void *ctx, PrismStringViewV1 scheme) n
     }
     try {
         auto &self = *static_cast<ModuleSession *>(ctx);
-        if (self.closed_ || !Valid(scheme, 5) || !self.schemes_ ||
+        if (self.closed_ || !Valid(scheme, 64) || !self.schemes_ ||
             self.theme_requests_.size() >= 64) {
             return 0;
         }
         const std::string_view name(scheme.data, scheme.size);
-        if (name != "light" && name != "dark") {
+        if (!contracts::IsPaletteIdentifier(name)) {
             return 0;
         }
         const auto request = self.schemes_(name);

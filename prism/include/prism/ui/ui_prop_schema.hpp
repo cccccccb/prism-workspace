@@ -238,7 +238,7 @@ inline constexpr std::array<PropMeta, kPropCount> kPropMetas = {{
                       false, 128),
     detail_props::Str(PropId::FontFamily, "fontFamily", {}, ValueType::String,
                       DirtyFlags::Layout | DirtyFlags::Paint, ImpactFlags::LocalLayout,
-                      detail_props::kScenePatch, true, 128),
+                      detail_props::kSceneThemePatch, true, 128),
     detail_props::Enum(PropId::FontWeight, "fontWeight", EnumDomain::FontWeight,
                        DirtyFlags::Layout | DirtyFlags::Paint, ImpactFlags::LocalLayout,
                        detail_props::kScenePatch),

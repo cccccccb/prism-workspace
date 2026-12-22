@@ -4,6 +4,10 @@
 #include <memory>
 #include <string>
 
+namespace prism::contracts {
+struct ThemeSnapshot;
+}
+
 namespace prism::decoration {
 
 struct GapsSpec {
@@ -80,8 +84,7 @@ public:
     MotionSpec motion;
 
     static std::shared_ptr<TilingDecorationSpec> CreateDefault();
-    static std::shared_ptr<TilingDecorationSpec> CreateNordicGlass();
-    static std::shared_ptr<TilingDecorationSpec> CreateMinimalI3();
+    static std::shared_ptr<TilingDecorationSpec> FromTheme(const contracts::ThemeSnapshot &theme);
 };
 
 } // namespace prism::decoration

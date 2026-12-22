@@ -175,6 +175,10 @@ std::optional<ir::ValueType> FindBuiltinType(std::string_view name) noexcept
 
 std::optional<ir::ValueType> InferThemeTokenType(std::string_view name) noexcept
 {
+    if (name == "font_ui" || name == "font_mono" || name == "font_serif" ||
+        name.starts_with("font_family") || name.ends_with("_family")) {
+        return ValueType::String;
+    }
     if (name.starts_with("font_") || name.starts_with("line_") || name.starts_with("space_") ||
         name.ends_with("_width") || name.ends_with("_height") || name.ends_with("_size") ||
         name.ends_with("_radius") || name.ends_with("_padding") || name.ends_with("_padding_x") ||

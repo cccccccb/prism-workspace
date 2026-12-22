@@ -37,6 +37,7 @@ public:
 
     // Attach drop-zone preview scene nodes to the compositor overlay layer
     void AttachToScene(struct wlr_scene_tree *overlay_tree);
+    void SetSpec(std::shared_ptr<TilingDecorationSpec> spec);
 
     // Lifecycle of a titlebar drag session
     bool BeginDrag(std::shared_ptr<wm::Window> window, float start_x, float start_y);

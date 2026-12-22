@@ -1,3 +1,4 @@
+#include "mcp_provider_theme_p.hpp"
 #include "prism/contracts/app_service.h"
 #include "prism/mcp/ai_presence.hpp"
 #include "prism/mcp/provider_abi.h"
@@ -72,6 +73,7 @@ enum class WindowControlOp {
     GetTheme,
     SetTheme,
     SetColorScheme,
+    ListThemes,
 };
 
 enum class WindowControlCategory {
@@ -111,7 +113,7 @@ struct WindowControlOpSpec {
     bool supports_target;
 };
 
-constexpr std::array<WindowControlOpSpec, 15> kControlOps = {{
+constexpr std::array<WindowControlOpSpec, 16> kControlOps = {{
     {WindowControlOp::Focus, "focus", WindowControlCategory::WmDirect, WmCommand::Focus, true,
      true},
     {WindowControlOp::Swap, "swap", WindowControlCategory::WmDirect, WmCommand::Swap, true, false},
@@ -140,6 +142,8 @@ constexpr std::array<WindowControlOpSpec, 15> kControlOps = {{
      false},
     {WindowControlOp::SetColorScheme, "set_color_scheme", WindowControlCategory::Theme,
      WmCommand::None, true, false},
+    {WindowControlOp::ListThemes, "list_themes", WindowControlCategory::Theme, WmCommand::None,
+     false, false},
 }};
 
 bool ContainsWhitespace(std::string_view text) noexcept
@@ -271,6 +275,7 @@ struct ThemeOverviewDto {
     std::string name;
     std::string color_scheme;
     std::uint64_t generation{0};
+    std::vector<prism::launcher::mcp_detail::ThemeDescriptorDto> available_themes;
 };
 
 struct WindowTreeResultDto {
@@ -302,7 +307,8 @@ struct WmCommandResultDto {
 };
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(WmOverviewDto, connected, outputs, tree, status, error)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(ThemeOverviewDto, connected, id, name, color_scheme, generation)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(ThemeOverviewDto, connected, id, name, color_scheme, generation,
+                                   available_themes)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(WindowTreeResultDto, outputs, tree)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(LaunchAppResultDto, app_id, instance_id, pid, milestone,
                                    launch_ms, detail, window_tree)
@@ -317,6 +323,7 @@ public:
         wm_socket_ = prism::mcp::GetJsonString(config, prism::mcp::kConfigKeyWmSocket).value_or("");
         launch_socket_ =
             prism::mcp::GetJsonString(config, prism::mcp::kConfigKeyLaunchSocket).value_or("");
+        themes_root_ = prism::mcp::GetJsonString(config, "themes_root").value_or("");
     }
 
     prism::mcp::ProviderInvokeReplyDto Invoke(std::string_view tool_name,
@@ -350,7 +357,9 @@ public:
             outputs.ok ? std::string{} : outputs.error,
         };
         const ThemeOverviewDto theme_dto{
-            theme.ok, theme.id, theme.name, theme.color_scheme, theme.generation,
+            theme.ok,         theme.id,
+            theme.name,       theme.color_scheme,
+            theme.generation, prism::launcher::mcp_detail::CollectAvailableThemes(themes_root_),
         };
 
         prism::mcp::ProviderOverviewReplyDto reply;
@@ -659,6 +668,12 @@ private:
         }
 
         if (spec->category == WindowControlCategory::Theme) {
+            if (spec->op == WindowControlOp::ListThemes) {
+                const prism::launcher::mcp_detail::ThemeListResultDto dto{
+                    prism::launcher::mcp_detail::CollectAvailableThemes(themes_root_)};
+                return prism::mcp::MakeProviderOk(nlohmann::json(dto), true,
+                                                  {{"command", std::string(spec->name)}});
+            }
             std::string_view tid;
             std::string_view scheme;
             if (spec->op == WindowControlOp::SetTheme) {
@@ -711,6 +726,7 @@ private:
 
     std::string wm_socket_;
     std::string launch_socket_;
+    std::string themes_root_;
 };
 
 PrismMcpProviderHandle *CreateProvider(const char *config_json)
