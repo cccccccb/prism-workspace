@@ -48,13 +48,8 @@ int main(int argc, char **argv)
         const std::string_view arg(argv[i]);
         if (arg == "--help") {
             std::cout << "Usage: prism-app-host --package DIRECTORY [--wayland SOCKET]\n"
-                         "                      [--request-id ID] [--instance-id ID]\n"
-                         "                      [--allow-no-landlock]\n";
+                         "                      [--request-id ID] [--instance-id ID]\n";
             return 0;
-        }
-        if (arg == "--allow-no-landlock") {
-            config.allow_no_landlock = true;
-            continue;
         }
         if (i + 1 >= argc) {
             std::cerr << "Missing argument\n";

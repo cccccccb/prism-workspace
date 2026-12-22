@@ -38,7 +38,6 @@ struct HostConfig {
     runtime::UiInstallLimits install_limits{};
     ModuleSessionLimits module_limits{};
     bool enforce_sandbox{true};
-    bool allow_no_landlock{false};
 };
 
 // Local observations only; these are not worker/public launch milestones.

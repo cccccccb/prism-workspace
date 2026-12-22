@@ -128,9 +128,6 @@ bool AppHost::Impl::InstallMaster()
         // Load the module before image installation starts render-thread driver work.
         // Keep create/Ready and all callbacks deferred until Master is committed.
         if (!prepared_business) {
-            if (!ApplySandbox(*package, launch::SandboxProfile::App)) {
-                return false;
-            }
             PrepareBusiness();
             if (prepared_business->SupportsOwnerTasks() && !StartSharedPanel(SharedPanel::Task)) {
                 return false;

@@ -79,7 +79,7 @@ private:
     int parent_{-1}, control_{-1}, budget_{-1};
 };
 
-constexpr std::array<std::string_view, 17> kAllowedEnvExact = {{
+constexpr std::array<std::string_view, 16> kAllowedEnvExact = {{
     "XDG_RUNTIME_DIR",
     "PRISM_SVC_SOCKET",
     "PRISM_ASSET_ROOT",
@@ -87,7 +87,6 @@ constexpr std::array<std::string_view, 17> kAllowedEnvExact = {{
     "PRISM_MOTION_ROOT",
     "PRISM_ICON_ROOT",
     "PRISM_APP_ROOT",
-    "PRISM_ALLOW_NO_LANDLOCK",
     "PRISMSOCK",
     "PRISM_CAPTURE_SOCKET",
     "WLR_RENDER_DRM_DEVICE",

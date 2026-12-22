@@ -5,6 +5,7 @@
 #include "prism/svc/transport.hpp"
 
 #include <cstdlib>
+#include <iostream>
 
 namespace prism::sdk {
 using namespace host_detail;
@@ -25,6 +26,16 @@ public:
 private:
     ClientApplication &frontend_;
 };
+
+bool HasNetworkCapability(const launch::AppPackage &pkg) noexcept
+{
+    for (const auto &cap : pkg.manifest.capabilities) {
+        if (cap == "net" || cap.starts_with("net.")) {
+            return true;
+        }
+    }
+    return false;
+}
 } // namespace
 
 AppHost::AppHost(HostConfig config) : impl_(std::make_unique<Impl>(std::move(config)))
@@ -154,13 +165,7 @@ bool AppHost::Impl::ApplySandbox(const launch::AppPackage &pkg,
     sandbox_cfg.font_path = config.font_path;
     sandbox_cfg.prismd_socket = svc::ResolveDefaultSocketPath();
     sandbox_cfg.inspect_dir = lumen::ResolveHostInspectDir();
-    sandbox_cfg.allow_no_landlock = config.allow_no_landlock;
-    if (!sandbox_cfg.allow_no_landlock) {
-        if (const char *env = std::getenv("PRISM_ALLOW_NO_LANDLOCK");
-            env && std::string_view(env) == "1") {
-            sandbox_cfg.allow_no_landlock = true;
-        }
-    }
+    sandbox_cfg.allow_network = HasNetworkCapability(pkg);
 
     const char *runtime_dir = std::getenv("XDG_RUNTIME_DIR");
     const std::string display =
@@ -174,9 +179,19 @@ bool AppHost::Impl::ApplySandbox(const launch::AppPackage &pkg,
             disp_path.is_absolute() ? disp_path : (std::filesystem::path(runtime_dir) / disp_path);
     }
 
+    host::SandboxStatus sandbox_status{};
     std::string diag;
-    if (!host::ApplyProcessSandbox(sandbox_cfg, &diag)) {
+    if (!host::ApplyProcessSandbox(sandbox_cfg, &sandbox_status, &diag)) {
         return Fail(contracts::LaunchError::RuntimeFailed, "Sandbox enforcement failed: " + diag);
+    }
+
+    if (granted_profile == launch::SandboxProfile::App) {
+        std::cout << "sandbox applied app=" << pkg.manifest.app_id
+                  << " ns=" << sandbox_status.namespace_active
+                  << " net_isolated=" << sandbox_status.net_isolated
+                  << " seccomp=" << sandbox_status.seccomp_active
+                  << " landlock=" << sandbox_status.landlock_active
+                  << " landlock_abi=" << sandbox_status.landlock_abi << std::endl;
     }
 
     sandbox_applied = true;
@@ -240,7 +255,7 @@ bool AppHost::Bind(const launch::AppPackage &package, bool deferred_presentation
             self.inspect_server->Start(self.config.instance.value, manifest.app_id);
 
             // Lock process sandbox BEFORE spawning business work threads or dlopen'ing the .so
-            // so even module static constructors and submit_work threads inherit Landlock.
+            // so even module static constructors and submit_work threads inherit the jail.
             if (!self.ApplySandbox(package, granted_sandbox)) {
                 return false;
             }
@@ -265,6 +280,10 @@ bool AppHost::Bind(const launch::AppPackage &package, bool deferred_presentation
             self.master_install_started = true;
             self.Observe();
             return true;
+        }
+
+        if (!self.ApplySandbox(package, granted_sandbox)) {
+            return false;
         }
 
         self.master_loader = std::make_unique<runtime::MasterLoadSession>(self.scheduler);

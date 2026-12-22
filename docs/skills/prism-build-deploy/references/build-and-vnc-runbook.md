@@ -102,5 +102,5 @@ export PRISM_APP_DIR="$PREFIX/share/prism/apps"
 | 桌面黑屏或 Shell 应用没起来 | 未先 `cmake --install` 同步资源，或 `PRISM_APP_DIR` 未指向安装前缀 | 检查 `$PREFIX/share/prism/apps/` 下是否有 `prism_desktop`、`prism_topbar`、`prism_dock` 并看 `session.log` |
 | `prism-mcp` 连不上 `prismd` / `prism-wm` 或全报 `permission_denied` | 环境变量未对齐，或 `prism-mcp` 与 `prismd` 不在同一 `bin/` 目录 | 使用同一 `$PREFIX/bin/prism-mcp`，并确认 `$XDG_RUNTIME_DIR` / `--svc-socket` / `--wm-socket` / `--launch-socket` 指向当前会话目录 |
 | 某应用启动后调 `Settings`/`Fs`/`System` 服务失败 | `prismd` 晚于 `prism-session-runtime` 启动，或应用 `manifest.json` 漏写对应 `capabilities` | 按“先 `prismd` 后 `prism-session-runtime`”顺序重启；补齐应用 `manifest.json` 中的 `capabilities` 与 `"sandbox": "app"` |
-| 老旧内核环境下应用一启动就报沙箱失败 | 当前宿主机内核过旧未开启沙箱支持 | 仅限临时调试时导出 `PRISM_ALLOW_NO_LANDLOCK=1`（或单测启动 `prism-app-host --allow-no-landlock`）排查，正常环境不要设置 |
+| 应用一启动就报沙箱失败 | 宿主机禁用非特权 User Namespace（如 `kernel.unprivileged_userns_clone=0` 或 AppArmor 拦截）或 Seccomp 失败 | 检查 `sysctl kernel.unprivileged_userns_clone` 与主机内核配置，勿关闭沙箱（Landlock 缺失时会自动由 Namespace + Seccomp 兜底，无需额外开关） |
 | 端口 5900 被占用 | 上一次残留 `wayvnc` 进程未关闭 | `pkill -f wayvnc` 清理旧进程或改用其他端口（如 `5901`） |
