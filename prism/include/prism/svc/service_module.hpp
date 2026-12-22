@@ -140,6 +140,7 @@ CreateFsService(const std::filesystem::path &sandbox_root,
 std::unique_ptr<IServiceModule> CreateFileChooserService(std::shared_ptr<SessionGrantStore> grants,
                                                          BrokerPolicyEngine &policy);
 std::unique_ptr<IServiceModule> CreateSystemService();
+std::unique_ptr<IServiceModule> CreateFontsService();
 std::unique_ptr<IServiceModule> CreateAppsService(std::vector<std::filesystem::path> app_roots);
 std::unique_ptr<IServiceModule> CreateNetStubService();
 std::unique_ptr<IServiceModule> CreateAudioStubService();

@@ -155,12 +155,13 @@ target_include_directories(prism_ui_loader PUBLIC "${CMAKE_CURRENT_LIST_DIR}/../
 if(PRISM_SKIA_ROOT)
     pkg_check_modules(PRISM_HARFBUZZ REQUIRED IMPORTED_TARGET harfbuzz)
     pkg_check_modules(PRISM_FREETYPE REQUIRED IMPORTED_TARGET freetype2)
+    pkg_check_modules(PRISM_FONTCONFIG REQUIRED IMPORTED_TARGET fontconfig)
     pkg_check_modules(PRISM_PNG REQUIRED IMPORTED_TARGET libpng)
     add_library(prism_text_shaper STATIC text_shaper.cpp)
     target_include_directories(prism_text_shaper PUBLIC "${CMAKE_CURRENT_LIST_DIR}/../include")
     target_compile_features(prism_text_shaper PUBLIC cxx_std_20)
     target_link_libraries(prism_text_shaper PUBLIC
-        PkgConfig::PRISM_HARFBUZZ PkgConfig::PRISM_FREETYPE)
+        PkgConfig::PRISM_HARFBUZZ PkgConfig::PRISM_FREETYPE PkgConfig::PRISM_FONTCONFIG)
 
     add_library(prism_png_codec STATIC png_codec.cpp)
     target_include_directories(prism_png_codec PUBLIC "${CMAKE_CURRENT_LIST_DIR}/../include")

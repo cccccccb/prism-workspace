@@ -22,7 +22,7 @@ public:
         if (Shape() == shape) {
             return;
         }
-        if (shape.glyphs.empty() && shape.width == 0 && shape.height == 0) {
+        if (shape.Empty() && shape.width == 0 && shape.height == 0) {
             shaped_.reset();
         } else {
             shaped_ = std::make_shared<const ShapedText>(shape);

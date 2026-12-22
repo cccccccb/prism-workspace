@@ -296,6 +296,9 @@ bool PopulateReadOnlyRuntimeRules(int ruleset_fd, const ProcessSandboxConfig &co
                      diagnostic)) {
         return false;
     }
+    if (config.font_path.empty()) {
+        return true;
+    }
     return AddPathRule(ruleset_fd, config.font_path, LANDLOCK_ACCESS_FS_READ_FILE, handled_fs,
                        false, diagnostic);
 }

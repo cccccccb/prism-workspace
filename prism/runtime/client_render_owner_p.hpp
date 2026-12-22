@@ -71,6 +71,7 @@ private:
     void
     ConsumeApprovedPopup(const std::shared_ptr<const runtime::PopupFramePacket> &frame) noexcept;
     void FinishApprovedFrame() noexcept;
+    bool RegisterFont(runtime::RegisterFontCommand command);
     bool RegisterImage(runtime::RegisterImageCommand command);
     bool ReleaseImage(runtime::ReleaseImageCommand command);
     bool AdvanceImageUploads();
@@ -121,6 +122,7 @@ private:
     bool popup_force_pixels_{};
     bool popup_clean_parent_{}, popup_effects_ready_{};
     std::unique_ptr<render_skia::GlesRenderer> renderer_;
+    std::map<std::uint64_t, contracts::RegisteredFontDesc> render_fonts_;
     std::map<std::uint64_t, RenderImage> render_images_;
     std::deque<contracts::ResourceId> upload_queue_;
     std::set<std::uint64_t> queued_uploads_;

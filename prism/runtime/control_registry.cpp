@@ -110,10 +110,7 @@ ShapedText ShapeTextLines(std::string_view text, const Style &style, const Shape
 
         const double height = std::max(style.line_height, shaped.height);
         const double offset = result.height + (height - shaped.height) / 2.0;
-        for (auto glyph : shaped.glyphs) {
-            glyph.origin.y += offset;
-            result.glyphs.push_back(glyph);
-        }
+        result.AppendTranslated(shaped, 0.0, offset);
         result.width = std::max(result.width, shaped.width);
         result.height += height;
 
@@ -441,7 +438,7 @@ void LayoutGridChildren(LayoutContext &ctx, SnapshotNode &node)
 
 void EmitTextVisual(VisualEmitContext &ctx)
 {
-    if (!ctx.node.shaped.glyphs.empty()) {
+    if (!ctx.node.shaped.Empty()) {
         ctx.out.emplace_back(
             TextVisual{ctx.node.shaped, ctx.node.style.font_size, ctx.node.style.foreground});
     }
@@ -458,10 +455,10 @@ void EmitEditorVisuals(VisualEmitContext &ctx)
     if (source.interaction.focused) {
         ctx.out.emplace_back(TextSelectionVisual{{source.text_caret}, source.style.foreground});
     }
-    if (!source.shaped.glyphs.empty()) {
+    if (!source.shaped.Empty()) {
         ctx.out.emplace_back(
             TextVisual{source.shaped, source.style.font_size, source.style.foreground});
-    } else if (source.text.empty() && !source.placeholder_shaped.glyphs.empty()) {
+    } else if (source.text.empty() && !source.placeholder_shaped.Empty()) {
         const contracts::Color fallback_color{
             source.style.foreground.r, source.style.foreground.g, source.style.foreground.b,
             static_cast<std::uint8_t>(source.style.foreground.a / 2)};

@@ -119,6 +119,11 @@ void PrismDaemon::RegisterFileChooserModule()
     RegisterModule(CreateFileChooserService(session_grants_, policy_));
 }
 
+void PrismDaemon::RegisterFontsModule()
+{
+    RegisterModule(CreateFontsService());
+}
+
 bool PrismDaemon::Start()
 {
     std::error_code ec;

@@ -103,6 +103,13 @@ bool ClientRenderOwner::DrainCommands()
             continue;
         }
 
+        if (auto *font = std::get_if<runtime::RegisterFontCommand>(&*command)) {
+            if (!RegisterFont(std::move(*font))) {
+                return false;
+            }
+            continue;
+        }
+
         if (auto *image = std::get_if<runtime::RegisterImageCommand>(&*command)) {
             if (!RegisterImage(std::move(*image))) {
                 return false;
@@ -251,6 +258,27 @@ bool ClientRenderOwner::IssueFrameOpportunity()
     return true;
 }
 
+bool ClientRenderOwner::RegisterFont(runtime::RegisterFontCommand command)
+{
+    if (!command.font.id || command.font.path.empty()) {
+        throw std::runtime_error("Invalid render font registration");
+    }
+    if (render_fonts_.contains(command.font.id.value)) {
+        return true;
+    }
+
+    damage_commands_->RegisterFont(command.font.id, command.font.path, command.font.face_index);
+    if (renderer_) {
+        if (!root_target_.egl.MakeCurrent()) {
+            throw std::runtime_error("Render font registration context unavailable");
+        }
+        renderer_->RegisterFont(command.font.id, command.font.path, command.font.face_index);
+    }
+
+    render_fonts_.emplace(command.font.id.value, std::move(command.font));
+    return true;
+}
+
 bool ClientRenderOwner::RegisterImage(runtime::RegisterImageCommand command)
 {
     if (!command.version.id || !command.version.generation || !command.pixels) {
@@ -365,6 +393,10 @@ bool ClientRenderOwner::EnsureRenderer(int width, int height)
         }
         if (!next->Ready()) {
             return false;
+        }
+        for (const auto &[value, font] : render_fonts_) {
+            (void)value;
+            next->RegisterFont(font.id, font.path, font.face_index);
         }
         for (const auto &[value, image] : render_images_) {
             if (!image.pixels || !next->RegisterImage({value}, image.pixels)) {

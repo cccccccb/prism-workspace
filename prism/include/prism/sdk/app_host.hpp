@@ -20,7 +20,7 @@
 namespace prism::sdk {
 struct HostConfig {
     std::string socket;
-    std::string font_path{"/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"};
+    std::string font_path{}; // Empty auto-resolves via OS font catalog (Fontconfig).
     contracts::RequestId request{1};
     contracts::InstanceId instance{1};
     std::function<void(const contracts::LaunchEvent &)> on_event;

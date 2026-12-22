@@ -56,9 +56,23 @@ contracts::ResourceId ClientApplication::Impl::RequestImage(std::set<std::uint64
     return id;
 }
 
+void ClientApplication::Impl::SyncPendingFonts()
+{
+    auto pending = shaper.TakePendingFonts();
+    for (auto &font : pending) {
+        commands.RegisterFont(font.id, font.path, font.face_index);
+        if (bridge) {
+            runtime::RenderCommand registration(runtime::RegisterFontCommand{std::move(font)});
+            (void)bridge->render_commands.TryPush(std::move(registration));
+        }
+    }
+}
+
 runtime::ShapedText ClientApplication::Impl::ShapeText(std::string_view text, double size)
 {
-    return shaper.Shape(text, size);
+    auto shaped = shaper.Shape(text, size);
+    SyncPendingFonts();
+    return shaped;
 }
 
 bool ClientApplication::Impl::InstallScene(runtime::UiLoadId load,

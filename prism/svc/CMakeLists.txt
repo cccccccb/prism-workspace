@@ -1,4 +1,5 @@
 pkg_check_modules(PRISM_GIO REQUIRED IMPORTED_TARGET gio-2.0)
+pkg_check_modules(PRISM_FONTCONFIG REQUIRED IMPORTED_TARGET fontconfig)
 
 add_library(prism_svc STATIC
     frame_codec.cpp
@@ -13,6 +14,7 @@ add_library(prism_svc STATIC
     settings_service.cpp
     fs_service.cpp
     file_chooser_service.cpp
+    fonts_service.cpp
     system_service.cpp
     apps_service.cpp
     daemon_server.cpp
@@ -29,6 +31,7 @@ target_link_libraries(prism_svc
         ${CMAKE_DL_LIBS}
     PRIVATE
         PkgConfig::PRISM_GIO
+        PkgConfig::PRISM_FONTCONFIG
 )
 
 set_target_properties(prism_svc PROPERTIES

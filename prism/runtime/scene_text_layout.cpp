@@ -46,10 +46,7 @@ void ShapePlaceholder(SnapshotNode &item, double padding, double line_height,
     }
     auto shaped = shaper(item.placeholder, item.style.font_size);
     const double dy = padding + std::max(0.0, (line_height - shaped.height) / 2.0);
-    for (auto &glyph : shaped.glyphs) {
-        glyph.origin.x += padding;
-        glyph.origin.y += dy;
-    }
+    shaped.Translate(padding, dy);
     item.placeholder_shaped = std::move(shaped);
 }
 
@@ -179,11 +176,7 @@ TextEditorProjectionResult ProjectTextEditorVisual(
         const double dy = prepared.line_height > 0.0
                               ? (height - shaped.height) / 2.0
                               : std::max(0.0, (height - shaped.height) / 2.0);
-        for (auto glyph : shaped.glyphs) {
-            glyph.origin.x += bounds->x;
-            glyph.origin.y += bounds->y + dy;
-            item.shaped.glyphs.push_back(glyph);
-        }
+        item.shaped.AppendTranslated(shaped, bounds->x, bounds->y + dy);
     }
 
     caret.x += padding - scroll_x;

@@ -53,19 +53,21 @@ bool Validate(const contracts::DisplayList &list, const detail::ResourceTable &r
 
 RasterRenderer::RasterRenderer(std::string font_path) : impl_(std::make_unique<Impl>())
 {
-    RegisterFont(default_font_, font_path);
+    if (!font_path.empty()) {
+        RegisterFont(default_font_, font_path);
+    }
 }
 
 RasterRenderer::~RasterRenderer() = default;
 
 bool RasterRenderer::Ready() const
 {
-    return impl_->resources.HasFont(default_font_);
+    return impl_->resources.HasAnyFont();
 }
 
-bool RasterRenderer::RegisterFont(contracts::ResourceId id, const std::string &path)
+bool RasterRenderer::RegisterFont(contracts::ResourceId id, const std::string &path, int face_index)
 {
-    return impl_->resources.RegisterFont(id, path);
+    return impl_->resources.RegisterFont(id, path, face_index);
 }
 
 bool RasterRenderer::RegisterImage(contracts::ResourceId id, const runtime::DecodedImage &image)

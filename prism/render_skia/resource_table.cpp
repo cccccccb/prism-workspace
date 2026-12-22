@@ -30,13 +30,13 @@ void ReleaseImageOwner(const void *, void *context)
 }
 } // namespace
 
-bool ResourceTable::RegisterFont(contracts::ResourceId id, const std::string &path)
+bool ResourceTable::RegisterFont(contracts::ResourceId id, const std::string &path, int face_index)
 {
-    if (!id || HasFont(id) || resource_epoch_ == UINT64_MAX) {
+    if (!id || path.empty() || HasFont(id) || resource_epoch_ == UINT64_MAX) {
         return false;
     }
 
-    auto typeface = SkTypeface::MakeFromFile(path.c_str());
+    auto typeface = SkTypeface::MakeFromFile(path.c_str(), face_index);
     if (!typeface) {
         return false;
     }
@@ -99,6 +99,11 @@ void ResourceTable::UnregisterImage(contracts::ResourceId id)
 bool ResourceTable::HasFont(contracts::ResourceId id) const noexcept
 {
     return fonts_.contains(id.value);
+}
+
+bool ResourceTable::HasAnyFont() const noexcept
+{
+    return !fonts_.empty();
 }
 
 bool ResourceTable::HasImage(contracts::ResourceId id) const noexcept

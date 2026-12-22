@@ -14,12 +14,13 @@ namespace prism::render_skia::detail {
 // bytes alive without sharing the table or its mutable generations.
 class ResourceTable {
 public:
-    bool RegisterFont(contracts::ResourceId id, const std::string &path);
+    bool RegisterFont(contracts::ResourceId id, const std::string &path, int face_index = 0);
     bool RegisterImage(contracts::ResourceId id, const runtime::DecodedImage &image);
     bool RegisterImage(contracts::ResourceId id, runtime::ImageLease image);
     void UnregisterImage(contracts::ResourceId id);
 
     bool HasFont(contracts::ResourceId id) const noexcept;
+    bool HasAnyFont() const noexcept;
     bool HasImage(contracts::ResourceId id) const noexcept;
     const sk_sp<SkTypeface> &Font(contracts::ResourceId id) const;
     const SkImage *Image(contracts::ResourceId id) const noexcept;

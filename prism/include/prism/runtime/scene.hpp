@@ -2,6 +2,7 @@
 
 #include "prism/contracts/display_list.hpp"
 #include "prism/contracts/events.hpp"
+#include "prism/contracts/font.hpp"
 #include "prism/contracts/gesture.hpp"
 #include "prism/contracts/surface_effect.hpp"
 #include "prism/contracts/theme.hpp"
@@ -109,11 +110,60 @@ struct Style {
 };
 
 // Text shaping belongs to the client. The renderer only receives glyph IDs.
+struct ShapedGlyphRun {
+    bool operator==(const ShapedGlyphRun &) const = default;
+    contracts::ResourceId font{};
+    std::vector<contracts::GlyphPlacement> glyphs;
+};
+
 struct ShapedText {
     bool operator==(const ShapedText &) const = default;
-    std::vector<contracts::GlyphPlacement> glyphs;
+    std::vector<ShapedGlyphRun> runs;
     double width{0};
     double height{0};
+    double ascent{0};
+
+    bool Empty() const noexcept
+    {
+        for (const auto &run : runs) {
+            if (!run.glyphs.empty()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    void Translate(double dx, double dy) noexcept
+    {
+        for (auto &run : runs) {
+            for (auto &glyph : run.glyphs) {
+                glyph.origin.x += dx;
+                glyph.origin.y += dy;
+            }
+        }
+    }
+
+    void AppendTranslated(const ShapedText &other, double dx, double dy)
+    {
+        for (const auto &src_run : other.runs) {
+            if (src_run.glyphs.empty()) {
+                continue;
+            }
+            ShapedGlyphRun *dst_run = nullptr;
+            if (!runs.empty() && runs.back().font == src_run.font) {
+                dst_run = &runs.back();
+            } else {
+                runs.push_back({src_run.font, {}});
+                dst_run = &runs.back();
+            }
+            dst_run->glyphs.reserve(dst_run->glyphs.size() + src_run.glyphs.size());
+            for (auto glyph : src_run.glyphs) {
+                glyph.origin.x += dx;
+                glyph.origin.y += dy;
+                dst_run->glyphs.push_back(glyph);
+            }
+        }
+    }
 };
 
 // Scene caches shaping results. For a Scene lifetime, equal text/size inputs

@@ -21,7 +21,7 @@ namespace prism::file_picker {
 
 struct PickerWindowConfig {
     std::string wayland_display;
-    std::string font_path{"/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"};
+    std::string font_path{}; // Empty auto-resolves via OS font catalog (Fontconfig).
     contracts::ThemeSnapshot theme;
 };
 

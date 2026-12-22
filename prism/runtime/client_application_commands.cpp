@@ -71,9 +71,14 @@ bool ClientApplication::Impl::OpenRenderWorker(std::string *failure, std::string
     worker_generation = *generation;
 
     try {
-        render_owner = std::make_unique<ClientRenderOwner>(config, bridge->render_commands,
-                                                           bridge->render_events, bridge->terminal,
-                                                           bridge->worker_lifecycle);
+        SyncPendingFonts();
+        ClientConfig render_config = config;
+        if (render_config.font_path.empty()) {
+            render_config.font_path = shaper.DefaultFontPath();
+        }
+        render_owner = std::make_unique<ClientRenderOwner>(
+            std::move(render_config), bridge->render_commands, bridge->render_events,
+            bridge->terminal, bridge->worker_lifecycle);
         if (!render_owner->Start(*generation)) {
             bridge->worker_lifecycle.CompleteOpen(*generation,
                                                   runtime::RenderWorkerOpenOutcome::Failed);
@@ -171,6 +176,15 @@ bool ClientApplication::Impl::ResetRenderBridge() noexcept
 
     try {
         auto replacement = std::make_unique<ClientRenderBridge>();
+
+        for (const auto &font : shaper.RegisteredFonts()) {
+            runtime::RenderCommand registration(runtime::RegisterFontCommand{font});
+            if (replacement->render_commands.TryPush(std::move(registration)) !=
+                runtime::QueuePushResult::Accepted) {
+                throw std::runtime_error("Font replay queue unavailable after failed Open");
+            }
+        }
+        (void)shaper.TakePendingFonts();
 
         // A failed Open can leave preloaded CPU images alive. Replay their
         // exact versions into the new queue before the next InstallUi barrier.

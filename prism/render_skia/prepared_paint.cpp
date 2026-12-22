@@ -27,7 +27,7 @@ sk_sp<SkTextBlob> PrepareText(const contracts::DrawGlyphRun &run, const Resource
 std::unique_ptr<PreparedPaint> PreparePaint(const contracts::DisplayList &list,
                                             const ResourceTable &resources)
 {
-    if (!list.window || !resources.HasFont(contracts::ResourceId{1})) {
+    if (!list.window) {
         return {};
     }
     try {

@@ -24,7 +24,7 @@ struct PickerDaemonConfig {
     std::filesystem::path themes_root;
     std::string theme_id{"glass"};
     std::string color_scheme{"dark"};
-    std::string font_path{"/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"};
+    std::string font_path{}; // Empty auto-resolves via OS font catalog (Fontconfig).
 };
 
 class PickerDaemon {

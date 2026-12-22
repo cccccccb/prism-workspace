@@ -26,7 +26,9 @@ GrGLFuncPtr ResolveGlFunction(void *, const char *name)
 GlesRenderer::GlesRenderer(std::string font_path, GlesRendererOptions options)
     : impl_(std::make_unique<Impl>())
 {
-    impl_->resources.RegisterFont(contracts::ResourceId{1}, font_path);
+    if (!font_path.empty()) {
+        impl_->resources.RegisterFont(contracts::ResourceId{1}, font_path);
+    }
     impl_->egl_display = eglGetCurrentDisplay();
     impl_->egl_context = eglGetCurrentContext();
     impl_->creation_draw_surface = eglGetCurrentSurface(EGL_DRAW);
@@ -64,13 +66,12 @@ GlesRenderer::~GlesRenderer()
 
 bool GlesRenderer::Ready() const
 {
-    return impl_->context && !impl_->context->abandoned() &&
-           impl_->resources.HasFont(contracts::ResourceId{1});
+    return impl_->context && !impl_->context->abandoned() && impl_->resources.HasAnyFont();
 }
 
-bool GlesRenderer::RegisterFont(contracts::ResourceId id, const std::string &path)
+bool GlesRenderer::RegisterFont(contracts::ResourceId id, const std::string &path, int face_index)
 {
-    return impl_->resources.RegisterFont(id, path);
+    return impl_->resources.RegisterFont(id, path, face_index);
 }
 
 bool GlesRenderer::RegisterImage(contracts::ResourceId id, const runtime::DecodedImage &image)

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "prism/contracts/font.hpp"
 #include "prism/runtime/frame_packet.hpp"
 #include "prism/runtime/image_resources.hpp"
 #include "prism/runtime/popup_frame.hpp"
@@ -62,6 +63,10 @@ struct UiEventsProcessedCommand {
     std::uint64_t sequence{};
 };
 
+struct RegisterFontCommand {
+    contracts::RegisteredFontDesc font;
+};
+
 struct RegisterImageCommand {
     ImageVersion version;
     ImageLease pixels;
@@ -77,9 +82,9 @@ struct AcceptCloseCommand {};
 
 using RenderCommand =
     std::variant<InstallUiCommand, InvalidateFrameCommand, RequestRenderCommand,
-                 UiEventsProcessedCommand, RegisterImageCommand, ReleaseImageCommand,
-                 SetAnimationSamplingCommand, PrepareFrameCommand, PreparedFrameCommand,
-                 RejectPopupCommand, AcceptCloseCommand>;
+                 UiEventsProcessedCommand, RegisterFontCommand, RegisterImageCommand,
+                 ReleaseImageCommand, SetAnimationSamplingCommand, PrepareFrameCommand,
+                 PreparedFrameCommand, RejectPopupCommand, AcceptCloseCommand>;
 
 inline bool ReplacePreparedFrameTail(const RenderCommand &older,
                                      const RenderCommand &newer) noexcept

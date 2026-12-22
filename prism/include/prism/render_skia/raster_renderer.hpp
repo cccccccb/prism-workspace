@@ -29,7 +29,7 @@ public:
     RasterRenderer &operator=(const RasterRenderer &) = delete;
 
     bool Ready() const;
-    bool RegisterFont(contracts::ResourceId id, const std::string &path);
+    bool RegisterFont(contracts::ResourceId id, const std::string &path, int face_index = 0);
     bool RegisterImage(contracts::ResourceId id, const runtime::DecodedImage &image);
     // The lease binds immutable RGBA bytes to the Skia raster data lifetime.
     bool RegisterImage(contracts::ResourceId id, runtime::ImageLease image);

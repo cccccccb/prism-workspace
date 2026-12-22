@@ -38,6 +38,7 @@ public:
     void RegisterModule(std::unique_ptr<IServiceModule> module);
     void RegisterDefaultPhaseAModules();
     void RegisterFileChooserModule();
+    void RegisterFontsModule();
 
     bool Start();
     void Run();

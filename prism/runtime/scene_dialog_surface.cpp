@@ -100,13 +100,12 @@ contracts::NodeId Scene::NativeSurfaceRoot() const noexcept
 bool DialogSurfaceNodeHasContent(const SnapshotNode &node) noexcept
 {
     return node.style.background.a || node.style.backdrop_blur > 0 ||
-           (node.style.border_color.a && node.style.border_width > 0) ||
-           !node.shaped.glyphs.empty() || !node.icon.empty() ||
-           (node.kind == Kind::Image && node.image_ready) || node.kind == Kind::InteractionTarget ||
-           node.kind == Kind::TextField || node.kind == Kind::TextArea ||
-           node.kind == Kind::ScrollView || node.kind == Kind::Slider ||
-           node.kind == Kind::Checkbox || node.kind == Kind::Radio || node.kind == Kind::Segment ||
-           node.kind == Kind::Toggle || node.kind == Kind::Progress;
+           (node.style.border_color.a && node.style.border_width > 0) || !node.shaped.Empty() ||
+           !node.icon.empty() || (node.kind == Kind::Image && node.image_ready) ||
+           node.kind == Kind::InteractionTarget || node.kind == Kind::TextField ||
+           node.kind == Kind::TextArea || node.kind == Kind::ScrollView ||
+           node.kind == Kind::Slider || node.kind == Kind::Checkbox || node.kind == Kind::Radio ||
+           node.kind == Kind::Segment || node.kind == Kind::Toggle || node.kind == Kind::Progress;
 }
 
 contracts::LogicalRect DialogSurfaceBounds(const SceneSnapshot &snapshot, contracts::NodeId root)

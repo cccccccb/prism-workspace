@@ -80,7 +80,7 @@ private:
 
 struct ClientApplication::Impl {
     explicit Impl(ClientConfig value)
-        : config(std::move(value)), shaper(config.font_path), commands(config.font_path),
+        : config(std::move(value)), shaper(config.font_path), commands(shaper.DefaultFontPath()),
           resources(runtime::InspectPng, runtime::DecodePngBounded, config.task_scheduler,
                     128 * 1024 * 1024, runtime::InspectPngBytes, runtime::DecodePngBytes)
     {
@@ -89,6 +89,7 @@ struct ClientApplication::Impl {
             config.install_limits.cpu_per_turn.count() <= 0) {
             throw std::invalid_argument("UI installation limits must be positive");
         }
+        SyncPendingFonts();
     }
 
     bool AcceptClose();
@@ -104,6 +105,7 @@ struct ClientApplication::Impl {
     void ClearPreloadedImages();
     void DiscardInstall(runtime::UiInstallState state);
     void DropImage(contracts::ResourceId id);
+    void SyncPendingFonts();
     bool RegisterImage(contracts::ResourceId id);
     bool OpenRenderWorker(std::string *failure, std::string *detail);
     void CloseRenderWorker() noexcept;

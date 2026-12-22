@@ -169,16 +169,21 @@ public:
 
     void operator()(const TextVisual &text)
     {
-        contracts::DrawGlyphRun run;
-        run.font = font_;
-        run.color = text.color;
-        run.font_size = text.font_size;
-        run.glyphs = text.shaped.glyphs;
-        for (auto &glyph : run.glyphs) {
-            glyph.origin.x += node_.bounds.x;
-            glyph.origin.y += node_.bounds.y;
+        for (const auto &shaped_run : text.shaped.runs) {
+            if (shaped_run.glyphs.empty()) {
+                continue;
+            }
+            contracts::DrawGlyphRun run;
+            run.font = shaped_run.font ? shaped_run.font : font_;
+            run.color = text.color;
+            run.font_size = text.font_size;
+            run.glyphs = shaped_run.glyphs;
+            for (auto &glyph : run.glyphs) {
+                glyph.origin.x += node_.bounds.x;
+                glyph.origin.y += node_.bounds.y;
+            }
+            visuals_.commands.emplace_back(std::move(run));
         }
-        visuals_.commands.emplace_back(std::move(run));
     }
 
     PaintBuilderState::PrimitiveCommands Take()
