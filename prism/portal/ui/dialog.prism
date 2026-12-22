@@ -16,7 +16,6 @@ pub struct DialogFieldRow {
     is_checkbox: bool
     checked: bool
     has_error: bool
-    row_height: number
     a11y_label: string
 }
 
@@ -24,7 +23,6 @@ pub struct DialogActionRow {
     action_key: number
     label: string
     variant: number
-    btn_width: number
     enabled: bool
 }
 
@@ -39,9 +37,6 @@ app PrismSystemDialog {
         icon_name: string = ""
         show_icon: bool = false
         has_fields: bool = false
-        header_height: number = 48
-        detail_height: number = 38
-        right_actions_width: number = 80
         fields: list<DialogFieldRow> = []
         left_actions: list<DialogActionRow> = []
         right_actions: list<DialogActionRow> = []
@@ -61,8 +56,8 @@ app PrismSystemDialog {
             VStack(spacing: 0) {
                 // Header & Body Content
                 Card(flex: 1, paddingX: 22, paddingY: 20, background: @surfaceRaised) {
-                    VStack(spacing: 14) {
-                        HStack(height: state.header_height, align: .start, spacing: 14) {
+                    VStack(fitHeight: true, spacing: 14) {
+                        HStack(fitHeight: true, align: .start, spacing: 14) {
                             if (state.show_icon) {
                                 Card(width: 38, height: 38, cornerRadius: @control_radius,
                                      background: state.tone == 3 ? @dangerSurface : (state.tone == 2 ? @warningSurface : (state.tone == 1 ? @infoSurface : @surfaceItem)),
@@ -74,7 +69,7 @@ app PrismSystemDialog {
                                 }
                             }
 
-                            VStack(flex: 1, spacing: 6) {
+                            VStack(flex: 1, fitHeight: true, spacing: 6) {
                                 Text(state.title, font: 16, fontWeight: .semibold, lineHeight: 22,
                                      foreground: @text, wrap: .word, a11y.role: .heading)
                                 if (state.has_message) {
@@ -85,7 +80,7 @@ app PrismSystemDialog {
                         }
 
                         if (state.has_detail) {
-                            Card(height: state.detail_height, paddingX: 12, paddingY: 10,
+                            Card(fitHeight: true, paddingX: 12, paddingY: 10,
                                  background: @surfaceWell, cornerRadius: @control_state_radius,
                                  borderWidth: 1, borderColor: @surfaceWellBorder) {
                                 Text(state.detail, font: 12, lineHeight: 18,
@@ -94,11 +89,11 @@ app PrismSystemDialog {
                         }
 
                         if (state.has_fields) {
-                            VStack(flex: 1, spacing: 10) {
+                            VStack(fitHeight: true, spacing: 10) {
                                 for fld in state.fields key fld.field_key {
-                                    VStack(height: fld.row_height, spacing: 0) {
+                                    VStack(fitHeight: true, spacing: 0) {
                                         if (!fld.is_checkbox) {
-                                            VStack(height: fld.row_height, spacing: 5) {
+                                            VStack(fitHeight: true, spacing: 5) {
                                                 if (fld.has_label) {
                                                     Text(fld.label, height: 18, font: 12,
                                                          fontWeight: .medium, foreground: @mutedText,
@@ -158,14 +153,15 @@ app PrismSystemDialog {
                     HStack(height: 58, align: .center, justify: .spaceBetween, spacing: 10) {
                         HStack(flex: 1, align: .center, spacing: 8) {
                             for act in state.left_actions key act.action_key {
-                                InteractionTarget(width: act.btn_width, height: 34,
+                                InteractionTarget(fitWidth: true, minWidth: 78, maxWidth: 172,
+                                                  height: 34,
                                                   enabled: act.enabled,
                                                   action: actions.click_action(act.action_key),
                                                   a11y.role: .button,
                                                   a11y.label: act.label) {
                                     if (act.variant == 3) {
                                         Visual(preset: DialogDangerSubtleBtn) {
-                                            HStack(height: 34, align: .center, justify: .center) {
+                                            HStack(paddingX: 17, height: 34, align: .center, justify: .center) {
                                                 Text(act.label, font: 13, fontWeight: .medium,
                                                      foreground: @feedbackError)
                                             }
@@ -173,7 +169,7 @@ app PrismSystemDialog {
                                     }
                                     if (act.variant == 4) {
                                         Visual(preset: DialogDisabledBtn) {
-                                            HStack(height: 34, align: .center, justify: .center) {
+                                            HStack(paddingX: 17, height: 34, align: .center, justify: .center) {
                                                 Text(act.label, font: 13, fontWeight: .medium,
                                                      foreground: @controlDisabledText)
                                             }
@@ -183,16 +179,17 @@ app PrismSystemDialog {
                             }
                         }
 
-                        HStack(width: state.right_actions_width, align: .center, spacing: 8) {
+                        HStack(fitWidth: true, align: .center, spacing: 8) {
                             for act in state.right_actions key act.action_key {
-                                InteractionTarget(width: act.btn_width, height: 34,
+                                InteractionTarget(fitWidth: true, minWidth: 78, maxWidth: 172,
+                                                  height: 34,
                                                   enabled: act.enabled,
                                                   action: actions.click_action(act.action_key),
                                                   a11y.role: .button,
                                                   a11y.label: act.label) {
                                     if (act.variant == 0) {
                                         Visual(preset: DialogSecondaryBtn) {
-                                            HStack(height: 34, align: .center, justify: .center) {
+                                            HStack(paddingX: 17, height: 34, align: .center, justify: .center) {
                                                 Text(act.label, font: 13, fontWeight: .medium,
                                                      foreground: @text)
                                             }
@@ -200,7 +197,7 @@ app PrismSystemDialog {
                                     }
                                     if (act.variant == 1) {
                                         Visual(preset: DialogPrimaryBtn) {
-                                            HStack(height: 34, align: .center, justify: .center) {
+                                            HStack(paddingX: 17, height: 34, align: .center, justify: .center) {
                                                 Text(act.label, font: 13, fontWeight: .medium,
                                                      foreground: @controlPrimaryText)
                                             }
@@ -208,7 +205,7 @@ app PrismSystemDialog {
                                     }
                                     if (act.variant == 2) {
                                         Visual(preset: DialogDangerSolidBtn) {
-                                            HStack(height: 34, align: .center, justify: .center) {
+                                            HStack(paddingX: 17, height: 34, align: .center, justify: .center) {
                                                 Text(act.label, font: 13, fontWeight: .medium,
                                                      foreground: @controlDangerText)
                                             }
@@ -216,7 +213,7 @@ app PrismSystemDialog {
                                     }
                                     if (act.variant == 4) {
                                         Visual(preset: DialogDisabledBtn) {
-                                            HStack(height: 34, align: .center, justify: .center) {
+                                            HStack(paddingX: 17, height: 34, align: .center, justify: .center) {
                                                 Text(act.label, font: 13, fontWeight: .medium,
                                                      foreground: @controlDisabledText)
                                             }

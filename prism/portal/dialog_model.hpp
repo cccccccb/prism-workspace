@@ -11,11 +11,6 @@
 
 namespace prism::portal {
 
-struct DialogSize {
-    int width{420};
-    int height{188};
-};
-
 struct DialogFieldItem {
     std::int64_t key{0};
     std::string id;
@@ -27,7 +22,6 @@ struct DialogFieldItem {
     bool required{false};
     bool checked{false};
     bool has_error{false};
-    double row_height{36.0};
 };
 
 enum class DialogButtonVariant : std::uint8_t {
@@ -44,7 +38,6 @@ struct DialogActionItem {
     std::string label;
     proto::dialog::ActionRole role{proto::dialog::ActionRole::Secondary};
     DialogButtonVariant base_variant{DialogButtonVariant::Secondary};
-    double width{88.0};
     bool is_default{false};
     bool is_cancel{false};
 };
@@ -106,12 +99,7 @@ public:
         return right_actions_;
     }
 
-    double HeaderHeight() const noexcept;
-    double DetailHeight() const noexcept;
-    double RightActionsWidth() const noexcept;
-
     bool CanSubmit() const noexcept;
-    DialogSize RecommendedSize() const noexcept;
     DialogButtonVariant EffectiveVariant(const DialogActionItem &item) const noexcept;
     bool IsActionEnabled(const DialogActionItem &item) const noexcept;
 

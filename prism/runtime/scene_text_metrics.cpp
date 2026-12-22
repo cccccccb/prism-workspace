@@ -70,4 +70,14 @@ void Scene::ResolveLayout()
         static_cast<Dirty>(static_cast<unsigned>(dirty_) & ~static_cast<unsigned>(Dirty::Layout)) |
         Dirty::Paint;
 }
+
+contracts::LogicalSize Scene::MeasureContentSize(contracts::LogicalSize min_size,
+                                                 contracts::LogicalSize max_size) const
+{
+    if (!root_) {
+        return {std::max(1.0, min_size.width), std::max(1.0, min_size.height)};
+    }
+    auto snapshot = CaptureSnapshot(SnapshotMode::ForLayout);
+    return LayoutEngine::MeasureContent(snapshot, min_size, max_size, shaper_);
+}
 } // namespace prism::runtime

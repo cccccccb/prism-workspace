@@ -15,15 +15,11 @@ pub struct DesktopNotifyRow {
     has_act0: bool
     act0_label: string
     act0_primary: bool
-    act0_width: number
     has_act1: bool
     act1_label: string
     act1_primary: bool
-    act1_width: number
     show_progress: bool
-    progress_width: number
-    header_height: number
-    card_height: number
+    progress_ratio: number
 }
 
 app PrismNotifyDesktop {
@@ -44,7 +40,7 @@ app PrismNotifyDesktop {
              a11y.role: .status, a11y.label: "Desktop Notifications") {
             VStack(spacing: 12) {
                 for item in state.items key item.nid {
-                    Card(height: item.card_height, background: @surfaceRaised,
+                    Card(fitHeight: true, background: @surfaceRaised,
                          cornerRadius: @panel_radius, borderWidth: 1,
                          borderColor: @subtleBorder,
                          shadowBlur: @panel_shadow_blur, shadowY: @panel_shadow_y,
@@ -52,10 +48,10 @@ app PrismNotifyDesktop {
                          clip: true, inputShape: .bounds,
                          onHover: actions.hover_enter(item.nid),
                          onHoverLeave: actions.hover_leave(item.nid)) {
-                        VStack(spacing: 0) {
-                            Card(flex: 1, paddingX: 16, paddingY: 18, background: @none) {
-                                VStack(spacing: 12) {
-                                    HStack(height: item.header_height, align: .start, spacing: 12) {
+                        VStack(fitHeight: true, spacing: 0) {
+                            Card(fitHeight: true, paddingX: 16, paddingY: 18, background: @none) {
+                                VStack(fitHeight: true, spacing: 12) {
+                                    HStack(fitHeight: true, align: .start, spacing: 12) {
                                         Card(width: 36, height: 36, cornerRadius: @control_radius,
                                              background: item.tone == 3 ? @dangerSurface : (item.tone == 2 ? @warningSurface : (item.tone == 1 ? @successSurface : @infoSurface)),
                                              borderWidth: 1,
@@ -65,7 +61,7 @@ app PrismNotifyDesktop {
                                                  foreground: item.tone == 3 ? @feedbackError : (item.tone == 2 ? @feedbackWarning : (item.tone == 1 ? @feedbackSuccess : @accent)))
                                         }
 
-                                        VStack(flex: 1, spacing: 4) {
+                                        VStack(flex: 1, fitHeight: true, spacing: 4) {
                                             Text(item.title, height: 20, font: 14,
                                                  fontWeight: .semibold, lineHeight: 20,
                                                  foreground: @text, overflow: .clip)
@@ -90,13 +86,14 @@ app PrismNotifyDesktop {
                                     if (item.has_actions) {
                                         HStack(height: 30, align: .center, justify: .end, spacing: 8) {
                                             if (item.has_act0) {
-                                                InteractionTarget(width: item.act0_width, height: 30,
+                                                InteractionTarget(fitWidth: true, minWidth: 72,
+                                                                  maxWidth: 148, height: 30,
                                                                   action: actions.invoke_action0(item.nid),
                                                                   a11y.role: .button,
                                                                   a11y.label: item.act0_label) {
                                                     if (!item.act0_primary) {
                                                         Visual(preset: NotifySecondaryBtn) {
-                                                            HStack(height: 30, align: .center, justify: .center) {
+                                                            HStack(paddingX: 14, height: 30, align: .center, justify: .center) {
                                                                 Text(item.act0_label, font: 12.5,
                                                                      fontWeight: .medium,
                                                                      foreground: @text)
@@ -105,7 +102,7 @@ app PrismNotifyDesktop {
                                                     }
                                                     if (item.act0_primary) {
                                                         Visual(preset: NotifyPrimaryBtn) {
-                                                            HStack(height: 30, align: .center, justify: .center) {
+                                                            HStack(paddingX: 14, height: 30, align: .center, justify: .center) {
                                                                 Text(item.act0_label, font: 12.5,
                                                                      fontWeight: .medium,
                                                                      foreground: @controlPrimaryText)
@@ -115,13 +112,14 @@ app PrismNotifyDesktop {
                                                 }
                                             }
                                             if (item.has_act1) {
-                                                InteractionTarget(width: item.act1_width, height: 30,
+                                                InteractionTarget(fitWidth: true, minWidth: 72,
+                                                                  maxWidth: 148, height: 30,
                                                                   action: actions.invoke_action1(item.nid),
                                                                   a11y.role: .button,
                                                                   a11y.label: item.act1_label) {
                                                     if (!item.act1_primary) {
                                                         Visual(preset: NotifySecondaryBtn) {
-                                                            HStack(height: 30, align: .center, justify: .center) {
+                                                            HStack(paddingX: 14, height: 30, align: .center, justify: .center) {
                                                                 Text(item.act1_label, font: 12.5,
                                                                      fontWeight: .medium,
                                                                      foreground: @text)
@@ -130,7 +128,7 @@ app PrismNotifyDesktop {
                                                     }
                                                     if (item.act1_primary) {
                                                         Visual(preset: NotifyPrimaryBtn) {
-                                                            HStack(height: 30, align: .center, justify: .center) {
+                                                            HStack(paddingX: 14, height: 30, align: .center, justify: .center) {
                                                                 Text(item.act1_label, font: 12.5,
                                                                      fontWeight: .medium,
                                                                      foreground: @controlPrimaryText)
@@ -145,12 +143,9 @@ app PrismNotifyDesktop {
                             }
 
                             if (item.show_progress) {
-                                Card(height: 3, background: @progressTrack) {
-                                    HStack(height: 3, align: .center) {
-                                        Card(width: item.progress_width, height: 3,
-                                             background: item.tone == 3 ? @feedbackError : (item.tone == 2 ? @feedbackWarning : (item.tone == 1 ? @feedbackSuccess : @accent)))
-                                    }
-                                }
+                                Progress(item.progress_ratio, height: 3, cornerRadius: 0,
+                                         background: @progressTrack,
+                                         foreground: item.tone == 3 ? @feedbackError : (item.tone == 2 ? @feedbackWarning : (item.tone == 1 ? @feedbackSuccess : @accent)))
                             }
                         }
                     }

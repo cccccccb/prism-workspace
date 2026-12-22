@@ -58,6 +58,9 @@ namespace prop_groups {
 constexpr PropertyMask SizeProps() noexcept
 {
     return PropertyMask::Bit(PropId::Width) | PropertyMask::Bit(PropId::Height) |
+           PropertyMask::Bit(PropId::FitWidth) | PropertyMask::Bit(PropId::FitHeight) |
+           PropertyMask::Bit(PropId::MinWidth) | PropertyMask::Bit(PropId::MaxWidth) |
+           PropertyMask::Bit(PropId::MinHeight) | PropertyMask::Bit(PropId::MaxHeight) |
            PropertyMask::Bit(PropId::X) | PropertyMask::Bit(PropId::Y) |
            PropertyMask::Bit(PropId::Flex) | PropertyMask::Bit(PropId::Inset) |
            PropertyMask::Bit(PropId::Anchor) | PropertyMask::Bit(PropId::Visible) |

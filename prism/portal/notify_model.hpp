@@ -2,12 +2,10 @@
 
 #include "prism/protocols/notify.hpp"
 
-#include <chrono>
 #include <cstdint>
 #include <deque>
 #include <optional>
 #include <string>
-#include <string_view>
 #include <vector>
 
 namespace prism::portal {
@@ -16,7 +14,6 @@ struct NotifyActionView {
     std::string id;
     std::string label;
     bool is_primary{false};
-    double width{72.0};
 };
 
 struct NotifyEntry {
@@ -30,8 +27,6 @@ struct NotifyEntry {
     std::int64_t remaining_ms{4000};
     bool hovered{false};
     std::vector<NotifyActionView> actions;
-    double header_height{36.0};
-    double card_height{70.0};
 };
 
 struct NotifyReport {
@@ -41,14 +36,8 @@ struct NotifyReport {
     proto::notify::CloseReason close_reason{proto::notify::CloseReason::Dismissed};
 };
 
-struct ToastGeometry {
-    int width{380};
-    int height{60};
-};
-
 NotifyEntry BuildNotifyEntry(const proto::notify::DispatchEvent &event);
-ToastGeometry ComputeToastGeometry(const NotifyEntry &entry) noexcept;
-double ComputeProgressWidth(const NotifyEntry &entry, double full_width) noexcept;
+double ComputeProgressRatio(const NotifyEntry &entry) noexcept;
 
 class DesktopNotifyQueue {
 public:

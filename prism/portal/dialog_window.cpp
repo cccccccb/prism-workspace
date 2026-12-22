@@ -14,6 +14,10 @@ namespace {
 constexpr std::uint32_t kHidKeyEnter = 0x28U;
 constexpr std::uint32_t kHidKeyEscape = 0x29U;
 constexpr std::uint32_t kHidKeyKeypadEnter = 0x58U;
+constexpr int kStandardDialogWidth = 420;
+constexpr int kFormDialogWidth = 440;
+constexpr int kMinDialogHeight = 176;
+constexpr int kMaxDialogHeight = 540;
 
 enum class DialogSlot : std::uint32_t {
     Title = 0,
@@ -25,12 +29,9 @@ enum class DialogSlot : std::uint32_t {
     IconName = 6,
     ShowIcon = 7,
     HasFields = 8,
-    HeaderHeight = 9,
-    DetailHeight = 10,
-    RightActionsWidth = 11,
-    Fields = 12,
-    LeftActions = 13,
-    RightActions = 14,
+    Fields = 9,
+    LeftActions = 10,
+    RightActions = 11,
 };
 
 enum class DialogActionId : std::uint32_t {
@@ -92,7 +93,6 @@ lumen::ListValue BuildFieldsList(const std::vector<DialogFieldItem> &items)
                       item.is_checkbox,
                       item.checked,
                       item.has_error,
-                      item.row_height,
                       a11y};
         list.rows.push_back(std::move(row));
     }
@@ -108,7 +108,7 @@ lumen::ListValue BuildActionsList(const DialogModel &model,
         lumen::StructRow row;
         row.key = item.key;
         row.fields = {static_cast<double>(item.key), item.label,
-                      static_cast<double>(model.EffectiveVariant(item)), item.width,
+                      static_cast<double>(model.EffectiveVariant(item)),
                       model.IsActionEnabled(item)};
         list.rows.push_back(std::move(row));
     }
@@ -144,9 +144,6 @@ void DialogWindow::BindLumenSchema()
             {"icon_name", VT::String, ""},
             {"show_icon", VT::Bool, ""},
             {"has_fields", VT::Bool, ""},
-            {"header_height", VT::Number, ""},
-            {"detail_height", VT::Number, ""},
-            {"right_actions_width", VT::Number, ""},
             {"fields", VT::List, "DialogFieldRow"},
             {"left_actions", VT::List, "DialogActionRow"},
             {"right_actions", VT::List, "DialogActionRow"},
@@ -173,15 +170,17 @@ bool DialogWindow::Open()
     }
 
     SyncModelToSession();
-    const DialogSize size = model_.RecommendedSize();
+    const int target_width = model_.Fields().empty() ? kStandardDialogWidth : kFormDialogWidth;
 
     sdk::ClientConfig cfg{};
     cfg.socket = config_.wayland_display;
     cfg.app_id = "prism.dialog";
     cfg.title = model_.Title();
     cfg.font_path = config_.font_path;
-    cfg.width = size.width;
-    cfg.height = size.height;
+    cfg.width = target_width;
+    cfg.height = kMinDialogHeight;
+    cfg.content_size_bounds = sdk::ClientConfig::ContentSizeBounds{
+        target_width, target_width, kMinDialogHeight, kMaxDialogHeight};
     cfg.dialog_mode = true;
     cfg.dialog_modal = true;
     cfg.foreign_parent_handle = event_.request.parent_window;
@@ -269,9 +268,6 @@ void DialogWindow::SyncModelToSession()
     set_s(DialogSlot::IconName, model_.IconName());
     set_s(DialogSlot::ShowIcon, !model_.IconName().empty());
     set_s(DialogSlot::HasFields, !model_.Fields().empty());
-    set_s(DialogSlot::HeaderHeight, model_.HeaderHeight());
-    set_s(DialogSlot::DetailHeight, model_.DetailHeight());
-    set_s(DialogSlot::RightActionsWidth, model_.RightActionsWidth());
     set_l(DialogSlot::Fields, BuildFieldsList(model_.Fields()));
     set_l(DialogSlot::LeftActions, BuildActionsList(model_, model_.LeftActions()));
     set_l(DialogSlot::RightActions, BuildActionsList(model_, model_.RightActions()));

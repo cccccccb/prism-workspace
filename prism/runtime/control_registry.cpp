@@ -274,19 +274,21 @@ void LayoutBoxChildren(LayoutContext &ctx, SnapshotNode &node)
             ReflowSubtreeForWidth(ctx.snapshot, child_id, reflow_limit, ctx.shaper);
         }
         const auto &child = ctx.snapshot.Get(child_id);
-        const double w = style.x && style.width > 0.0
-                             ? style.width
-                             : std::min(side_limit, style.width > 0.0 ? style.width
-                                                    : IsHorizontalAnchor(style.anchor)
-                                                        ? child.intrinsic_size.width
-                                                        : available_w);
-        const double h = style.y && style.height > 0.0
-                             ? style.height
-                             : std::min(available_h, style.height > 0.0 ? style.height
-                                                     : (child.kind == Kind::Text ||
-                                                        IsVerticalAnchor(style.anchor))
-                                                         ? child.intrinsic_size.height
-                                                         : available_h);
+        const double w =
+            style.x && style.width > 0.0
+                ? style.width
+                : std::min(side_limit, style.width > 0.0 ? style.width
+                                       : (style.fit_width || IsHorizontalAnchor(style.anchor))
+                                           ? child.intrinsic_size.width
+                                           : style.ClampWidth(available_w));
+        const double h =
+            style.y && style.height > 0.0
+                ? style.height
+                : std::min(available_h, style.height > 0.0 ? style.height
+                                        : (style.fit_height || child.kind == Kind::Text ||
+                                           IsVerticalAnchor(style.anchor))
+                                            ? child.intrinsic_size.height
+                                            : style.ClampHeight(available_h));
         const ui::Align horizontal = ResolveBoxHorizontalAlign(style.anchor, node.style.align);
         const ui::Justify vertical = ResolveBoxVerticalAlign(style.anchor, node.style.justify);
         const double place_x = style.x
@@ -303,6 +305,10 @@ double ResolveFlowWeight(const SnapshotNode &child, bool row) noexcept
 {
     if (child.style.flex > 0.0) {
         return child.style.flex;
+    }
+    const bool fit_main = row ? child.style.fit_width : child.style.fit_height;
+    if (fit_main) {
+        return 0.0;
     }
     const double explicit_size = row ? child.style.width : child.style.height;
     if (explicit_size == 0.0 && IsContainerKind(child.kind) && !IsChoiceGroup(child.kind) &&
@@ -376,12 +382,15 @@ void LayoutFlowChildren(LayoutContext &ctx, SnapshotNode &node)
         const double margin = child.style.inset;
         const double explicit_cross = row ? child.style.height : child.style.width;
         const double available_cross = std::max(0.0, cross - 2.0 * margin);
+        const bool fit_cross = row ? child.style.fit_height : child.style.fit_width;
         const double natural_cross = row ? child.intrinsic_size.height : child.intrinsic_size.width;
-        const double other = std::min(available_cross, explicit_cross > 0.0 ? explicit_cross
-                                                       : node.style.align == ui::Align::Stretch &&
-                                                               child.kind != Kind::Image
-                                                           ? available_cross
-                                                           : natural_cross);
+        double raw_other =
+            explicit_cross > 0.0 ? explicit_cross
+            : (!fit_cross && node.style.align == ui::Align::Stretch && child.kind != Kind::Image)
+                ? available_cross
+                : natural_cross;
+        raw_other = row ? child.style.ClampHeight(raw_other) : child.style.ClampWidth(raw_other);
+        const double other = std::min(available_cross, raw_other);
         const double start = (row ? inner.y : inner.x) + margin +
                              AlignOffset(node.style.align, available_cross, other);
         ctx.out.push_back({child_id, row ? Rect{cursor + margin, start, length, other}

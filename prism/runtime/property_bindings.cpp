@@ -182,6 +182,12 @@ struct Scene::PropertyBinder::Impl {
             {PropId::Arrow, &Style::popup_arrow},
             {PropId::DismissPolicy, &Style::dismiss_policy},
             {PropId::Backdrop, &Style::overlay_backdrop},
+            {PropId::FitWidth, &Style::fit_width},
+            {PropId::FitHeight, &Style::fit_height},
+            {PropId::MinWidth, &Style::min_width},
+            {PropId::MaxWidth, &Style::max_width},
+            {PropId::MinHeight, &Style::min_height},
+            {PropId::MaxHeight, &Style::max_height},
         }};
     }
 

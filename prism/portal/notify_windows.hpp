@@ -110,7 +110,6 @@ private:
     void DispatchTypedAction(const lumen::TypedActionEvent &event);
 
     NotifyEntry entry_;
-    ToastGeometry geom_{};
     std::shared_ptr<const ir::CompiledPackageIR> ir_;
     PortalWindowConfig config_;
     NotifyReportCallback on_report_;

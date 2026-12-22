@@ -67,6 +67,12 @@ struct Style {
 
     double width{0};  // automatic: intrinsic leaves, remaining-space containers
     double height{0}; // automatic; Card fills containers and measures text
+    bool fit_width{false};
+    bool fit_height{false};
+    double min_width{0};
+    double max_width{0};
+    double min_height{0};
+    double max_height{0};
     std::optional<double> x;
     std::optional<double> y;
     double padding{0};
@@ -122,6 +128,28 @@ struct Style {
     bool ClipsContent() const noexcept
     {
         return clip || overflow == OverflowMode::Clip;
+    }
+
+    double ClampWidth(double value) const noexcept
+    {
+        if (min_width > 0.0) {
+            value = std::max(value, min_width);
+        }
+        if (max_width > 0.0) {
+            value = std::min(value, max_width);
+        }
+        return value;
+    }
+
+    double ClampHeight(double value) const noexcept
+    {
+        if (min_height > 0.0) {
+            value = std::max(value, min_height);
+        }
+        if (max_height > 0.0) {
+            value = std::min(value, max_height);
+        }
+        return value;
     }
 
     contracts::FontSpec BuildFontSpec() const
@@ -282,6 +310,8 @@ public:
     }
 
     bool SetViewport(contracts::LogicalSize size);
+    contracts::LogicalSize MeasureContentSize(contracts::LogicalSize min_size,
+                                              contracts::LogicalSize max_size) const;
     bool SetBackground(contracts::NodeId id, contracts::Color color);
     bool ApplyNodePatches(std::span<const NodePatch> patches);
     bool ImageReady(contracts::ResourceId image, contracts::LogicalSize intrinsic_size);

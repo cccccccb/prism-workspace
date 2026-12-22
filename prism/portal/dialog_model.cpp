@@ -2,17 +2,11 @@
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <utility>
 
 namespace prism::portal {
 
 namespace {
-
-constexpr int kStandardDialogWidth = 420;
-constexpr int kFormDialogWidth = 440;
-constexpr int kMinDialogHeight = 176;
-constexpr int kMaxDialogHeight = 540;
 
 std::string DefaultIconForTone(proto::dialog::Tone tone)
 {
@@ -29,35 +23,6 @@ std::string DefaultIconForTone(proto::dialog::Tone tone)
         }
     }
     return {};
-}
-
-std::size_t EstimateWrappedLines(std::string_view text, std::size_t chars_per_line) noexcept
-{
-    if (text.empty() || chars_per_line == 0U) {
-        return 0U;
-    }
-
-    std::size_t lines = 0U;
-    std::size_t pos = 0U;
-    while (pos <= text.size()) {
-        const std::size_t nl = text.find('\n', pos);
-        const std::size_t seg_len =
-            (nl == std::string_view::npos) ? (text.size() - pos) : (nl - pos);
-        const std::size_t seg_lines =
-            seg_len == 0U ? 1U : ((seg_len + chars_per_line - 1U) / chars_per_line);
-        lines += seg_lines;
-        if (nl == std::string_view::npos) {
-            break;
-        }
-        pos = nl + 1U;
-    }
-    return lines;
-}
-
-double EstimateButtonWidth(std::string_view label) noexcept
-{
-    const double raw = 34.0 + static_cast<double>(label.size()) * 7.5;
-    return std::clamp(std::ceil(raw), 78.0, 172.0);
 }
 
 bool HasPrimaryAction(const std::vector<proto::dialog::DialogAction> &actions) noexcept
@@ -103,7 +68,6 @@ DialogModel::DialogModel(const proto::dialog::DispatchEvent &event)
         item.value = src.initial_value;
         item.required = src.required;
         item.checked = src.checked;
-        item.row_height = item.is_checkbox ? 30.0 : (item.label.empty() ? 36.0 : 59.0);
         fields_.push_back(std::move(item));
     }
 
@@ -118,7 +82,6 @@ DialogModel::DialogModel(const proto::dialog::DispatchEvent &event)
         item.id = src.id;
         item.label = src.label;
         item.role = static_cast<proto::dialog::ActionRole>(src.role);
-        item.width = EstimateButtonWidth(src.label);
         item.is_default = src.is_default;
         item.is_cancel = src.is_cancel;
 
@@ -152,7 +115,6 @@ DialogModel::DialogModel(const proto::dialog::DispatchEvent &event)
         ok.label = "OK";
         ok.role = proto::dialog::ActionRole::Primary;
         ok.base_variant = DialogButtonVariant::Primary;
-        ok.width = EstimateButtonWidth(ok.label);
         ok.is_default = true;
         ok.is_cancel = true;
         right_actions_.push_back(std::move(ok));
@@ -169,18 +131,6 @@ bool DialogModel::CanSubmit() const noexcept
     return true;
 }
 
-double DialogModel::RightActionsWidth() const noexcept
-{
-    if (right_actions_.empty()) {
-        return 0.0;
-    }
-    double total = 8.0 * static_cast<double>(right_actions_.size() - 1U);
-    for (const auto &item : right_actions_) {
-        total += item.width;
-    }
-    return total;
-}
-
 bool DialogModel::IsActionEnabled(const DialogActionItem &item) const noexcept
 {
     if (item.is_default && !item.is_cancel && !CanSubmit()) {
@@ -195,52 +145,6 @@ DialogButtonVariant DialogModel::EffectiveVariant(const DialogActionItem &item) 
         return DialogButtonVariant::Disabled;
     }
     return item.base_variant;
-}
-
-double DialogModel::HeaderHeight() const noexcept
-{
-    const bool has_icon = !icon_name_.empty();
-    const std::size_t title_cpl = has_icon ? 28U : 36U;
-    const std::size_t msg_cpl = has_icon ? 38U : 48U;
-
-    const int title_h =
-        std::max<int>(22, static_cast<int>(EstimateWrappedLines(title_, title_cpl)) * 22);
-    const int msg_h =
-        message_.empty() ? 0 : (6 + static_cast<int>(EstimateWrappedLines(message_, msg_cpl)) * 20);
-    return static_cast<double>(std::max(has_icon ? 38 : 0, title_h + msg_h));
-}
-
-double DialogModel::DetailHeight() const noexcept
-{
-    if (detail_.empty()) {
-        return 0.0;
-    }
-    const int detail_lines = static_cast<int>(EstimateWrappedLines(detail_, 44U));
-    return static_cast<double>(20 + std::max(1, detail_lines) * 18);
-}
-
-DialogSize DialogModel::RecommendedSize() const noexcept
-{
-    const int width = fields_.empty() ? kStandardDialogWidth : kFormDialogWidth;
-    int body_h = static_cast<int>(HeaderHeight());
-
-    if (!detail_.empty()) {
-        body_h += 14 + static_cast<int>(DetailHeight());
-    }
-
-    if (!fields_.empty()) {
-        body_h += 14;
-        for (std::size_t i = 0; i < fields_.size(); ++i) {
-            if (i > 0U) {
-                body_h += 10;
-            }
-            body_h += static_cast<int>(fields_[i].row_height);
-        }
-    }
-
-    // Body padding (20 top + 20 bottom) + divider (1) + footer (58) + breathing margin (8).
-    const int total_h = std::clamp(body_h + 107, kMinDialogHeight, kMaxDialogHeight);
-    return {width, total_h};
 }
 
 bool DialogModel::EditField(std::int64_t field_key, std::string_view text)

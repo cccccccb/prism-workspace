@@ -275,6 +275,18 @@ inline constexpr std::array<PropMeta, kPropCount> kPropMetas = {{
     detail_props::Enum(PropId::Backdrop, "backdrop", EnumDomain::OverlayBackdrop,
                        DirtyFlags::Paint | DirtyFlags::Composite, ImpactFlags::PaintOnly,
                        detail_props::kScenePatch),
+    detail_props::Bool(PropId::FitWidth, "fitWidth", DirtyFlags::Layout, ImpactFlags::FullLayout,
+                       detail_props::kScenePatch),
+    detail_props::Bool(PropId::FitHeight, "fitHeight", DirtyFlags::Layout, ImpactFlags::FullLayout,
+                       detail_props::kScenePatch),
+    detail_props::Num(PropId::MinWidth, "minWidth", DirtyFlags::Layout, ImpactFlags::FullLayout,
+                      detail_props::kSceneThemePatch),
+    detail_props::Num(PropId::MaxWidth, "maxWidth", DirtyFlags::Layout, ImpactFlags::FullLayout,
+                      detail_props::kSceneThemePatch),
+    detail_props::Num(PropId::MinHeight, "minHeight", DirtyFlags::Layout, ImpactFlags::FullLayout,
+                      detail_props::kSceneThemePatch),
+    detail_props::Num(PropId::MaxHeight, "maxHeight", DirtyFlags::Layout, ImpactFlags::FullLayout,
+                      detail_props::kSceneThemePatch),
 }};
 
 inline constexpr std::array<PropAlias, 1> kLumenPropAliases = {{

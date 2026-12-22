@@ -50,6 +50,16 @@ struct ClientConfig {
     bool dialog_mode{false};
     bool dialog_modal{false};
     std::string foreign_parent_handle;
+
+    // Optional content-driven first-frame window sizing for standalone overlays/dialogs.
+    struct ContentSizeBounds {
+        int min_width{1};
+        int max_width{1920};
+        int min_height{1};
+        int max_height{1080};
+    };
+
+    std::optional<ContentSizeBounds> content_size_bounds{};
 };
 
 // Cumulative observations for this ClientApplication, including UI replacement.

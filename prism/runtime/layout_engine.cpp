@@ -1,4 +1,5 @@
 #include "prism/runtime/layout_engine.hpp"
+#include "layout_reflow_p.hpp"
 #include "prism/contracts/rounded_region.hpp"
 #include "prism/runtime/control_registry.hpp"
 #include "prism/runtime/popup.hpp"
@@ -45,9 +46,13 @@ Size MeasureNode(SceneSnapshot &snapshot, contracts::NodeId id, const ShapeText 
     natural.height += 2 * PadY(node.style);
     if (node.style.width > 0) {
         natural.width = node.style.width;
+    } else {
+        natural.width = node.style.ClampWidth(natural.width);
     }
     if (node.style.height > 0) {
         natural.height = node.style.height;
+    } else {
+        natural.height = node.style.ClampHeight(natural.height);
     }
     node.intrinsic_size = natural;
     return natural;
@@ -493,5 +498,36 @@ void LayoutEngine::ComputeSubtree(SceneSnapshot &snapshot, contracts::NodeId roo
     LayoutWork work(snapshot, root, bounds);
     work.Advance(shaper, std::numeric_limits<std::size_t>::max(),
                  std::chrono::steady_clock::time_point::max());
+}
+
+contracts::LogicalSize LayoutEngine::MeasureContent(SceneSnapshot &snapshot,
+                                                    contracts::LogicalSize min_size,
+                                                    contracts::LogicalSize max_size,
+                                                    const ShapeText &shaper)
+{
+    const double min_w = std::max(1.0, min_size.width);
+    const double max_w = std::max(min_w, max_size.width);
+    const double min_h = std::max(1.0, min_size.height);
+    const double max_h = std::max(min_h, max_size.height);
+    if (!snapshot.root || !shaper) {
+        return {min_w, min_h};
+    }
+
+    snapshot.Get(snapshot.root).has_width_dependent_text = false;
+    std::deque<MeasureFrame> stack;
+    stack.push_back({snapshot.root});
+    while (!stack.empty()) {
+        MeasureStep(snapshot, stack, shaper);
+    }
+
+    const auto &root_initial = snapshot.Get(snapshot.root);
+    const double target_w = std::clamp(std::ceil(root_initial.intrinsic_size.width), min_w, max_w);
+    if (root_initial.has_width_dependent_text) {
+        ReflowSubtreeForWidth(snapshot, snapshot.root, target_w, shaper);
+    }
+
+    const double target_h =
+        std::clamp(std::ceil(snapshot.Get(snapshot.root).intrinsic_size.height), min_h, max_h);
+    return {target_w, target_h};
 }
 } // namespace prism::runtime

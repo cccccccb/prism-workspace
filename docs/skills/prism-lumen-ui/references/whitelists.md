@@ -19,7 +19,7 @@
 
 ## 2. 合法属性白名单（区分大小写）
 
-- **尺寸与布局**：`width`、`height`、`x`、`y`、`flex`、`spacing`、`padding`、`paddingX`、`paddingY`、`inset`、`columns`、`rowHeight`、`align`、`justify`、`anchor`、`overflow`、`clip`、`visible`
+- **尺寸与布局**：`width`、`height`、`fitWidth`、`fitHeight`、`minWidth`、`maxWidth`、`minHeight`、`maxHeight`、`x`、`y`、`flex`、`spacing`、`padding`、`paddingX`、`paddingY`、`inset`、`columns`、`rowHeight`、`align`、`justify`、`anchor`、`overflow`、`clip`、`visible`
 - **外观与材质**：`material`（`"window"` / `"card"` / `"panel"` / `"control"`）、`background`、`foreground`、`cornerRadius`、`borderWidth`、`borderColor`、`shadowBlur`、`shadowX`、`shadowY`、`shadowSpread`、`shadowStyle`（`.normal` / `.outer`）、`shadowColor`、`innerShadowBlur`、`innerShadowY`、`innerShadowColor`、`backdropBlur`、`opacity`
 - **变换（放 `Visual` 上）**：`translateX`、`translateY`、`scaleX`、`scaleY`、`scale`（简写，自动展开为 `scaleX`+`scaleY`）、`originX`、`originY`
 - **文本与媒体**：`text`、`placeholder`、`placeholderColor`、`font`（数字字号）、`lineHeight`、`fontFamily`（字符串，如 `"sans"` / `"serif"` / `"mono"` / `"cjk"` / `"emoji"` 或具体字体族名）、`fontWeight`、`fontStyle`、`letterSpacing`、`textAlign`、`wrap`、`maxLines`、`ellipsis`、`icon`、`src`（`asset("...")`）、`stream`、`fit`
@@ -28,7 +28,7 @@
 - **浮层与提示**：`for`、`placement`、`anchorAlign`、`gap`、`arrow`、`dismissPolicy`、`backdrop`、`tooltip`、`tooltipDelayMs`
 - **无障碍语义**：`a11y.role`、`a11y.label`、`a11y.value`、`a11y.selected`、`a11y.expose`
 
-> ❌ 不存在的属性（严禁使用）：`borderRadius`、`fontSize`、`color`、`backgroundColor`、`gap`、`margin`、`marginTop`、`boxShadow`、`maxWidth`、`minWidth`、`zIndex`、`cursor`、`onPress`、`onTap`。
+> ❌ 不存在的属性（严禁使用）：`borderRadius`、`fontSize`、`color`、`backgroundColor`、`margin`、`marginTop`、`boxShadow`、`zIndex`、`cursor`、`onPress`、`onTap`（注意：容器间距用 `spacing`，`gap` 仅用于 `Popup`/`Menu`/`Tooltip` 浮层与锚点的间距）。
 
 ---
 

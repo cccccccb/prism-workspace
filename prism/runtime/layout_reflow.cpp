@@ -113,19 +113,74 @@ double ReflowGridForWidth(SceneSnapshot &snapshot, const SnapshotNode &node, dou
     return total_h;
 }
 
+double ResolveRowReflowWeight(const SnapshotNode &child) noexcept
+{
+    if (child.style.flex > 0.0) {
+        return child.style.flex;
+    }
+    if (child.style.fit_width || child.style.width > 0.0) {
+        return 0.0;
+    }
+    if (ui::MetaOf(child.kind).layout_role != ui::LayoutRole::Leaf && !IsChoiceGroup(child.kind) &&
+        child.kind != Kind::Slider) {
+        return 1.0;
+    }
+    return 0.0;
+}
+
 double ReflowRowForWidth(SceneSnapshot &snapshot, const SnapshotNode &node, double inner_w,
                          const ShapeText &shaper)
 {
-    double max_h = 0.0;
+    struct RowSlot {
+        contracts::NodeId id;
+        double weight{0.0};
+    };
+
+    std::vector<RowSlot> slots;
+    slots.reserve(node.children.size());
+    double fixed_w = 0.0;
+    double total_weight = 0.0;
+
     for (const auto child_id : node.children) {
-        auto &child = snapshot.Get(child_id);
+        const auto &child = snapshot.Get(child_id);
         if (!child.style.visible || IsFloatingKind(child.kind)) {
             continue;
         }
-        if (child.has_width_dependent_text && child.style.width > 0.0) {
-            ReflowSubtreeForWidth(snapshot, child_id, std::min(inner_w, child.style.width), shaper);
+        const double weight = ResolveRowReflowWeight(child);
+        if (weight > 0.0) {
+            total_weight += weight;
+        } else {
+            fixed_w += child.intrinsic_size.width;
         }
-        max_h = std::max(max_h, child.intrinsic_size.height + 2.0 * child.style.inset);
+        fixed_w += 2.0 * child.style.inset;
+        slots.push_back({child_id, weight});
+    }
+
+    if (slots.size() > 1U) {
+        fixed_w += node.style.spacing * static_cast<double>(slots.size() - 1U);
+    }
+
+    const double remaining_w = std::max(0.0, inner_w - fixed_w);
+    const double flex_unit = total_weight > 0.0 ? remaining_w / total_weight : 0.0;
+    double max_h = 0.0;
+
+    for (const auto &slot : slots) {
+        auto &child = snapshot.Get(slot.id);
+        if (child.has_width_dependent_text) {
+            double child_w = 0.0;
+            if (slot.weight > 0.0) {
+                child_w = flex_unit * slot.weight;
+            } else if (child.style.width > 0.0) {
+                child_w = std::min(inner_w, child.style.width);
+            } else {
+                child_w = std::min(inner_w, child.intrinsic_size.width);
+            }
+            if (child_w > 0.0) {
+                ReflowSubtreeForWidth(snapshot, slot.id, child_w, shaper);
+            }
+        }
+        max_h = std::max(max_h, snapshot.Get(slot.id).intrinsic_size.height +
+                                    2.0 * snapshot.Get(slot.id).style.inset);
     }
     return max_h;
 }
@@ -160,16 +215,21 @@ void ReflowSubtreeForWidth(SceneSnapshot &snapshot, contracts::NodeId id, double
         return;
     }
 
-    const double outer_w =
-        node.style.width > 0.0 ? std::min(avail_width, node.style.width) : avail_width;
+    double outer_w = node.style.width > 0.0 ? std::min(avail_width, node.style.width) : avail_width;
+    if (node.style.width <= 0.0 && node.style.max_width > 0.0) {
+        outer_w = std::min(outer_w, node.style.max_width);
+    }
     const auto &behavior = ControlRegistry::Global().BehaviorFor(node.kind);
     if (behavior.measure_for_width) {
         MeasureContext mctx{snapshot, shaper, {}, 0};
         const Size measured = behavior.measure_for_width(mctx, node, outer_w);
         node.intrinsic_size.width =
-            node.style.width > 0.0 ? node.style.width : measured.width + 2.0 * PadX(node.style);
+            node.style.width > 0.0 ? node.style.width
+                                   : node.style.ClampWidth(measured.width + 2.0 * PadX(node.style));
         node.intrinsic_size.height =
-            node.style.height > 0.0 ? node.style.height : measured.height + 2.0 * PadY(node.style);
+            node.style.height > 0.0
+                ? node.style.height
+                : node.style.ClampHeight(measured.height + 2.0 * PadY(node.style));
         return;
     }
 
@@ -194,7 +254,7 @@ void ReflowSubtreeForWidth(SceneSnapshot &snapshot, contracts::NodeId id, double
     }
 
     if (node.style.height <= 0.0) {
-        node.intrinsic_size.height = content_h + 2.0 * PadY(node.style);
+        node.intrinsic_size.height = node.style.ClampHeight(content_h + 2.0 * PadY(node.style));
     }
 }
 

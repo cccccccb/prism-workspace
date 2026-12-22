@@ -15,6 +15,10 @@ constexpr int kNotifyShadowPad = 24;
 constexpr int kDesktopCardWidth = 360;
 constexpr int kDesktopStackWidth = kDesktopCardWidth + 2 * kNotifyShadowPad;
 constexpr int kDesktopStackHeight = 568;
+constexpr int kToastMinSurfaceWidth = 340 + 2 * kNotifyShadowPad;
+constexpr int kToastMaxSurfaceWidth = 520 + 2 * kNotifyShadowPad;
+constexpr int kToastMinSurfaceHeight = 60 + 2 * kNotifyShadowPad;
+constexpr int kToastMaxSurfaceHeight = 96 + 2 * kNotifyShadowPad;
 constexpr std::int64_t kProgressRefreshMs = 100;
 
 enum class DesktopNotifyAction : std::uint32_t {
@@ -34,11 +38,9 @@ enum class ToastSlot : std::uint32_t {
     HasAct0 = 5,
     Act0Label = 6,
     Act0Primary = 7,
-    Act0Width = 8,
-    HasAct1 = 9,
-    Act1Label = 10,
-    Act1Primary = 11,
-    Act1Width = 12,
+    HasAct1 = 8,
+    Act1Label = 9,
+    Act1Primary = 10,
 };
 
 enum class ToastAction : std::uint32_t {
@@ -108,15 +110,11 @@ lumen::ListValue BuildDesktopNotifyList(const std::vector<NotifyEntry> &items)
             has_act0,
             has_act0 ? item.actions[0].label : std::string{},
             has_act0 ? item.actions[0].is_primary : false,
-            has_act0 ? item.actions[0].width : 64.0,
             has_act1,
             has_act1 ? item.actions[1].label : std::string{},
             has_act1 ? item.actions[1].is_primary : false,
-            has_act1 ? item.actions[1].width : 64.0,
             item.timeout_ms > 0U,
-            ComputeProgressWidth(item, static_cast<double>(kDesktopCardWidth)),
-            item.header_height,
-            item.card_height,
+            ComputeProgressRatio(item),
         };
         list.rows.push_back(std::move(row));
     }
@@ -407,8 +405,8 @@ NotifyToastWindow::NotifyToastWindow(NotifyEntry entry,
                                      std::shared_ptr<const ir::CompiledPackageIR> ir,
                                      const PortalWindowConfig &config,
                                      NotifyReportCallback on_report)
-    : entry_(std::move(entry)), geom_(ComputeToastGeometry(entry_)), ir_(std::move(ir)),
-      config_(config), on_report_(std::move(on_report))
+    : entry_(std::move(entry)), ir_(std::move(ir)), config_(config),
+      on_report_(std::move(on_report))
 {
 }
 
@@ -430,11 +428,9 @@ void NotifyToastWindow::BindLumenSchema()
             {"has_act0", VT::Bool, ""},
             {"act0_label", VT::String, ""},
             {"act0_primary", VT::Bool, ""},
-            {"act0_width", VT::Number, ""},
             {"has_act1", VT::Bool, ""},
             {"act1_label", VT::String, ""},
             {"act1_primary", VT::Bool, ""},
-            {"act1_width", VT::Number, ""},
         },
         {
             {"dismiss", 0},
@@ -465,8 +461,11 @@ bool NotifyToastWindow::Open()
     cfg.app_id = "prism.notify.toast";
     cfg.title = entry_.title;
     cfg.font_path = config_.font_path;
-    cfg.width = geom_.width + 2 * kNotifyShadowPad;
-    cfg.height = geom_.height + 2 * kNotifyShadowPad;
+    cfg.width = kToastMinSurfaceWidth;
+    cfg.height = kToastMinSurfaceHeight;
+    cfg.content_size_bounds =
+        sdk::ClientConfig::ContentSizeBounds{kToastMinSurfaceWidth, kToastMaxSurfaceWidth,
+                                             kToastMinSurfaceHeight, kToastMaxSurfaceHeight};
     cfg.dialog_mode = true;
     cfg.dialog_modal = false;
     cfg.foreign_parent_handle = entry_.parent_window;
@@ -563,11 +562,9 @@ void NotifyToastWindow::SyncEntryToSession()
     set_s(ToastSlot::HasAct0, has_act0);
     set_s(ToastSlot::Act0Label, has_act0 ? entry_.actions[0].label : std::string{});
     set_s(ToastSlot::Act0Primary, has_act0 ? entry_.actions[0].is_primary : false);
-    set_s(ToastSlot::Act0Width, has_act0 ? entry_.actions[0].width : 64.0);
     set_s(ToastSlot::HasAct1, has_act1);
     set_s(ToastSlot::Act1Label, has_act1 ? entry_.actions[1].label : std::string{});
     set_s(ToastSlot::Act1Primary, has_act1 ? entry_.actions[1].is_primary : false);
-    set_s(ToastSlot::Act1Width, has_act1 ? entry_.actions[1].width : 72.0);
 
     const auto delta = session_.CommitStateBatch();
     MergeDelta(pending_delta_, delta, ui_dirty_);

@@ -1,5 +1,7 @@
 #include "client_application_p.hpp"
 
+#include <cmath>
+
 namespace prism::sdk {
 contracts::ResourceId ClientApplication::Impl::RequestImage(std::set<std::uint64_t> &images,
                                                             const runtime::PreparedImage &image)
@@ -233,6 +235,18 @@ bool ClientApplication::Impl::InstallBlueprint(runtime::UiLoadId load, runtime::
         std::string failure;
         if (!next->PrepareDetached(bindings, &failure)) {
             throw std::runtime_error(failure);
+        }
+
+        if (!app.opened_once && app.config.content_size_bounds) {
+            const auto &bounds = *app.config.content_size_bounds;
+            const auto measured = next->MeasureContentSize(
+                {static_cast<double>(bounds.min_width), static_cast<double>(bounds.min_height)},
+                {static_cast<double>(bounds.max_width), static_cast<double>(bounds.max_height)});
+            const int next_w = std::max(1, static_cast<int>(std::ceil(measured.width)));
+            const int next_h = std::max(1, static_cast<int>(std::ceil(measured.height)));
+            app.config.width = next_w;
+            app.config.height = next_h;
+            next->SetViewport({static_cast<double>(next_w), static_cast<double>(next_h)});
         }
 
         const std::string preserved_popup = app.scene ? app.scene->ActivePopupFor() : std::string{};

@@ -158,6 +158,12 @@ enum class PropId : std::uint16_t {
     Arrow,
     DismissPolicy,
     Backdrop,
+    FitWidth,
+    FitHeight,
+    MinWidth,
+    MaxWidth,
+    MinHeight,
+    MaxHeight,
     Count,
 };
 

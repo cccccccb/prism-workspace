@@ -30,5 +30,9 @@ public:
                         const ShapeText &shaper);
     static void ComputeSubtree(SceneSnapshot &snapshot, contracts::NodeId root,
                                contracts::LogicalRect bounds, const ShapeText &shaper);
+    static contracts::LogicalSize MeasureContent(SceneSnapshot &snapshot,
+                                                 contracts::LogicalSize min_size,
+                                                 contracts::LogicalSize max_size,
+                                                 const ShapeText &shaper);
 };
 } // namespace prism::runtime
