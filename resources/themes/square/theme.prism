@@ -140,7 +140,11 @@ export document Default {
         D.Number("control_height", value: 36)
         D.Number("control_hit_height", value: 44)
         D.Number("control_focus_inset", value: 3)
+        D.Number("control_focus_width", value: 2)
         D.Number("control_state_radius", value: 0)
+        D.Number("toggle_inset", value: 2)
+        D.Number("toggle_knob_radius", value: 0)
+        D.Number("toggle_track_radius", value: 0)
         D.Color("controlPrimary", value: #83B9FFFF)
         D.Color("controlPrimaryHover", value: #9CC8FFFF)
         D.Color("controlPrimaryPressed", value: #6398D5FF)
@@ -272,8 +276,6 @@ export document Default {
         D.Material("album", tint: "@albumTint", radius: "@card_radius", blur: 0,
                  borderWidth: 1, border: "@border", shadowBlur: "@album_shadow_blur", shadowY: "@local_shadow_y", shadow: "@shadow",
                  innerShadowBlur: "@local_inner_shadow_blur", innerShadowY: "@inner_shadow_y", innerShadow: "@innerShadow", inputShape: "bounds")
-        D.Layout(topbarSurfaceHeight: "@shell_top_height", dockSurfaceHeight: "@shell_bottom_height",
-               dockMaxWidth: "@dock_width", outerGap: "@outer_gap", innerGap: "@inner_gap")
         D.Decoration("normal", shape: "window", enabled: true,
                    borderWidth: "@window_border_width", border: "@border",
                    shadowBlur: "@shadow_radius", shadowY: "@shadow_offset_y", shadow: "@shadow")
@@ -282,8 +284,5 @@ export document Default {
                    shadowBlur: "@shadow_radius", shadowY: "@shadow_offset_y", shadow: "@shadow")
         D.Decoration("fullscreen", shape: "window", enabled: false,
                    borderWidth: 0, border: "@none", shadowBlur: 0, shadowY: 0, shadow: "@none")
-        D.Controls(hover: "@hover", focus: "@focus", toggleKnob: "@toggleKnob",
-                 focusWidth: 2, toggleInset: 2, toggleKnobRadius: 0,
-                 toggleTrackRadius: 0, innerShadowY: "@inner_shadow_y")
     }
 }

@@ -166,7 +166,7 @@ contracts::ThemeApplied WlrServer::InstallTheme(const contracts::ThemeSnapshot &
     group_geometry_.reset();
     surface_geometry_.reset();
 
-    theme_.layout = next->layout;
+    theme_ = ThemeGeometry::FromTheme(*next);
     theme_snapshot_ = std::move(next);
     recovery_visible_ = false;
     ArrangeXdgViews();

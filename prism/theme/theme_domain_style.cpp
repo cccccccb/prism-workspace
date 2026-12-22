@@ -9,138 +9,389 @@ namespace {
 using Role = DomainFieldRole;
 using Strategy = DomainStrategy;
 
-contracts::ThemeMaterial Material(const BoundDomain &node, ThemeTokenResolver &tokens)
+struct FieldBinding {
+    const BoundDomainField *field{};
+    SourceOrigin origin;
+};
+
+struct MaterialAccumulator {
+    std::string name;
+    std::optional<std::string> extends_name;
+    std::map<Role, FieldBinding> fields;
+    SourceSpan span{};
+    SourceOrigin origin;
+};
+
+struct DecorationAccumulator {
+    bool present{false};
+    std::map<Role, FieldBinding> fields;
+    SourceSpan span{};
+    SourceOrigin origin;
+};
+
+void MergeMaterialFields(MaterialAccumulator &target, const BoundDomain &node,
+                         const SourceOrigin &origin, bool allow_extends)
 {
+    if (const auto parent = OptionalThemeText(node, Role::Extends)) {
+        if (!allow_extends) {
+            ThemeError(origin, node.span,
+                       "Palette material override cannot declare extends: " + target.name);
+        }
+        if (!ThemeIdentifier(*parent) || *parent == target.name) {
+            ThemeError(origin, node.span, "Invalid material extends target: " + *parent);
+        }
+        target.extends_name = *parent;
+    }
+
+    for (const auto &[role, field] : node.fields) {
+        if (role == Role::Name || role == Role::Extends) {
+            continue;
+        }
+        target.fields.insert_or_assign(role, FieldBinding{&field, origin});
+    }
+    target.span = node.span;
+    target.origin = origin;
+}
+
+std::map<Role, FieldBinding>
+ResolveMaterialFields(const std::string &name,
+                      const std::map<std::string, MaterialAccumulator, std::less<>> &materials,
+                      std::set<std::string> &visiting, std::size_t depth)
+{
+    const auto &acc = materials.at(name);
+    if (depth > 8) {
+        ThemeError(acc.origin, acc.span, "Material inheritance depth exceeded: " + name);
+    }
+    if (!visiting.insert(name).second) {
+        ThemeError(acc.origin, acc.span, "Material inheritance cycle: " + name);
+    }
+
+    std::map<Role, FieldBinding> resolved;
+    if (acc.extends_name) {
+        const auto parent_it = materials.find(*acc.extends_name);
+        if (parent_it == materials.end()) {
+            ThemeError(acc.origin, acc.span,
+                       "Unknown base material '" + *acc.extends_name + "' extended by '" + name +
+                           "'");
+        }
+        resolved = ResolveMaterialFields(*acc.extends_name, materials, visiting, depth + 1);
+    }
+    for (const auto &[role, binding] : acc.fields) {
+        resolved.insert_or_assign(role, binding);
+    }
+    visiting.erase(name);
+    return resolved;
+}
+
+const FieldBinding &RequireField(const std::map<Role, FieldBinding> &fields, Role role,
+                                 const SourceOrigin &origin, SourceSpan span,
+                                 const char *field_name, const std::string &owner)
+{
+    const auto it = fields.find(role);
+    if (it == fields.end() || !it->second.field) {
+        ThemeError(origin, span,
+                   "Missing required field '" + std::string(field_name) + "' in " + owner);
+    }
+    return it->second;
+}
+
+double OptionalNum(const std::map<Role, FieldBinding> &fields, Role role,
+                   ThemeTokenResolver &tokens, double fallback)
+{
+    const auto it = fields.find(role);
+    if (it == fields.end() || !it->second.field) {
+        return fallback;
+    }
+    return tokens.NumberField(*it->second.field, it->second.origin);
+}
+
+contracts::Color OptionalCol(const std::map<Role, FieldBinding> &fields, Role role,
+                             ThemeTokenResolver &tokens, contracts::Color fallback)
+{
+    const auto it = fields.find(role);
+    if (it == fields.end() || !it->second.field) {
+        return fallback;
+    }
+    return tokens.ColorField(*it->second.field, it->second.origin);
+}
+
+unsigned OptionalCode(const std::map<Role, FieldBinding> &fields, Role role, unsigned fallback)
+{
+    const auto it = fields.find(role);
+    if (it == fields.end() || !it->second.field || !it->second.field->code) {
+        return fallback;
+    }
+    return *it->second.field->code;
+}
+
+contracts::ThemeMaterial BuildMaterial(const MaterialAccumulator &acc,
+                                       const std::map<Role, FieldBinding> &fields,
+                                       ThemeTokenResolver &tokens)
+{
+    const auto owner = "material '" + acc.name + "'";
+    const auto req_num = [&](Role r, const char *n) {
+        const auto &b = RequireField(fields, r, acc.origin, acc.span, n, owner);
+        return tokens.NumberField(*b.field, b.origin);
+    };
+    const auto req_col = [&](Role r, const char *n) {
+        const auto &b = RequireField(fields, r, acc.origin, acc.span, n, owner);
+        return tokens.ColorField(*b.field, b.origin);
+    };
+    const auto &input_shape =
+        RequireField(fields, Role::InputShape, acc.origin, acc.span, "inputShape", owner);
+
     contracts::ThemeMaterial out;
-    out.name = ThemeText(node, Role::Name);
-    out.tint = tokens.Color(node, Role::Tint);
-    out.radius = tokens.Number(node, Role::Radius);
-    out.backdrop_blur = tokens.Number(node, Role::Blur);
-    out.border_width = tokens.Number(node, Role::BorderWidth);
-    out.border = tokens.Color(node, Role::Border);
-    out.shadow_blur = tokens.Number(node, Role::ShadowBlur);
-    out.shadow_y = tokens.Number(node, Role::ShadowY);
-    out.shadow = tokens.Color(node, Role::Shadow);
-    out.shadow_spread = tokens.OptionalNumber(node, Role::ShadowSpread, 0.0);
+    out.name = acc.name;
+    out.tint = req_col(Role::Tint, "tint");
+    out.radius = req_num(Role::Radius, "radius");
+    out.backdrop_blur = req_num(Role::Blur, "blur");
+    out.border_width = req_num(Role::BorderWidth, "borderWidth");
+    out.border = req_col(Role::Border, "border");
+    out.shadow_blur = req_num(Role::ShadowBlur, "shadowBlur");
+    out.shadow_y = req_num(Role::ShadowY, "shadowY");
+    out.shadow = req_col(Role::Shadow, "shadow");
+    out.shadow_spread = OptionalNum(fields, Role::ShadowSpread, tokens, 0.0);
     out.shadow_style =
-        static_cast<contracts::ShadowStyle>(OptionalThemeCode(node, Role::ShadowStyle).value_or(0));
-    out.ambient_shadow_blur = tokens.OptionalNumber(node, Role::AmbientShadowBlur, 0.0);
-    out.ambient_shadow_y = tokens.OptionalNumber(node, Role::AmbientShadowY, 0.0);
-    out.ambient_shadow_spread = tokens.OptionalNumber(node, Role::AmbientShadowSpread, 0.0);
-    out.ambient_shadow = tokens.OptionalColor(node, Role::AmbientShadow, contracts::Color{});
-    out.inner_shadow_blur = tokens.Number(node, Role::InnerShadowBlur);
-    out.inner_shadow_y = tokens.Number(node, Role::InnerShadowY);
-    out.inner_shadow = tokens.Color(node, Role::InnerShadow);
-    out.input_shape = static_cast<contracts::ThemeInputShape>(ThemeCode(node, Role::InputShape));
+        static_cast<contracts::ShadowStyle>(OptionalCode(fields, Role::ShadowStyle, 0));
+    out.ambient_shadow_blur = OptionalNum(fields, Role::AmbientShadowBlur, tokens, 0.0);
+    out.ambient_shadow_y = OptionalNum(fields, Role::AmbientShadowY, tokens, 0.0);
+    out.ambient_shadow_spread = OptionalNum(fields, Role::AmbientShadowSpread, tokens, 0.0);
+    out.ambient_shadow = OptionalCol(fields, Role::AmbientShadow, tokens, contracts::Color{});
+    out.inner_shadow_blur = req_num(Role::InnerShadowBlur, "innerShadowBlur");
+    out.inner_shadow_y = req_num(Role::InnerShadowY, "innerShadowY");
+    out.inner_shadow = req_col(Role::InnerShadow, "innerShadow");
+    out.input_shape = static_cast<contracts::ThemeInputShape>(input_shape.field->code.value());
     return out;
 }
 
-contracts::ThemeLayout Layout(const BoundDomain &node, ThemeTokenResolver &tokens)
+contracts::ThemeDecoration BuildDecoration(const DecorationAccumulator &acc, const char *state_name,
+                                           ThemeTokenResolver &tokens,
+                                           const contracts::ThemeMaterial &window)
 {
-    return {tokens.Number(node, Role::TopbarSurfaceHeight),
-            tokens.Number(node, Role::DockSurfaceHeight), tokens.Number(node, Role::DockMaxWidth),
-            tokens.Number(node, Role::OuterGap), tokens.Number(node, Role::InnerGap)};
-}
+    const auto owner = std::string("decoration '") + state_name + "'";
+    const auto &shape = RequireField(acc.fields, Role::Shape, acc.origin, acc.span, "shape", owner);
+    if (!shape.field->code || *shape.field->code != 0) {
+        ThemeError(acc.origin, acc.span, "Unsupported decoration shape in " + owner);
+    }
+    const auto &enabled =
+        RequireField(acc.fields, Role::Enabled, acc.origin, acc.span, "enabled", owner);
+    const auto &bw =
+        RequireField(acc.fields, Role::BorderWidth, acc.origin, acc.span, "borderWidth", owner);
+    const auto &border =
+        RequireField(acc.fields, Role::Border, acc.origin, acc.span, "border", owner);
+    const auto &sblur =
+        RequireField(acc.fields, Role::ShadowBlur, acc.origin, acc.span, "shadowBlur", owner);
+    const auto &sy =
+        RequireField(acc.fields, Role::ShadowY, acc.origin, acc.span, "shadowY", owner);
+    const auto &shadow =
+        RequireField(acc.fields, Role::Shadow, acc.origin, acc.span, "shadow", owner);
 
-contracts::ThemeControls Controls(const BoundDomain &node, ThemeTokenResolver &tokens)
-{
-    return {tokens.Color(node, Role::Hover),
-            tokens.Color(node, Role::Focus),
-            tokens.Color(node, Role::ToggleKnob),
-            tokens.Number(node, Role::FocusWidth),
-            tokens.Number(node, Role::ToggleInset),
-            tokens.Number(node, Role::ToggleKnobRadius),
-            tokens.Number(node, Role::ToggleTrackRadius),
-            tokens.Number(node, Role::InnerShadowY)};
-}
-
-contracts::ThemeDecoration Decoration(const BoundDomain &node, ThemeTokenResolver &tokens,
-                                      const contracts::ThemeMaterial &window)
-{
-    return {std::get<bool>(std::get<PropertyValue>(ThemeField(node, Role::Enabled).value)),
+    return {std::get<bool>(std::get<PropertyValue>(enabled.field->value)),
             window.radius,
-            tokens.Number(node, Role::BorderWidth),
-            tokens.Color(node, Role::Border),
-            tokens.Number(node, Role::ShadowBlur),
-            tokens.Number(node, Role::ShadowY),
-            tokens.Color(node, Role::Shadow)};
+            tokens.NumberField(*bw.field, bw.origin),
+            tokens.ColorField(*border.field, border.origin),
+            tokens.NumberField(*sblur.field, sblur.origin),
+            tokens.NumberField(*sy.field, sy.origin),
+            tokens.ColorField(*shadow.field, shadow.origin)};
+}
+
+ThemeTokens ApplyPaletteTokenOverrides(const ThemeTokens &base_tokens,
+                                       const MergedThemePalette &palette)
+{
+    ThemeTokens tokens = base_tokens;
+    for (const auto &entry : palette.token_overrides) {
+        const auto name = ThemeText(*entry.node, Role::Name);
+        const auto found = tokens.find(name);
+        if (found == tokens.end() || found->second.node->strategy != entry.node->strategy) {
+            ThemeError(entry.origin, entry.node->span,
+                       "Invalid palette token override (missing or type mismatch): " + name);
+        }
+        found->second = entry;
+    }
+    return tokens;
 }
 } // namespace
 
-contracts::ThemeSnapshot ThemeAppearance(const BoundDomain &root, CatalogLease catalog,
-                                         SourceOrigin origin, ThemeTokens declarations,
-                                         unsigned scheme)
+std::map<std::string, MergedThemePalette, std::less<>>
+CollectMergedPalettes(std::span<const ThemeLayerView> chain)
 {
-    ThemeTokenResolver tokens(std::move(catalog), origin, std::move(declarations));
+    std::map<std::string, MergedThemePalette, std::less<>> palettes;
+    palettes.emplace("dark", MergedThemePalette{"dark",
+                                                contracts::ThemePolarity::Dark,
+                                                contracts::ThemeContrast::Normal,
+                                                true,
+                                                true,
+                                                {},
+                                                {}});
+
+    for (const auto &layer : chain) {
+        for (const auto &node : layer.root->children) {
+            if (node.strategy != Strategy::ThemePalette) {
+                continue;
+            }
+            const auto scheme = ThemeText(node, Role::Scheme);
+            if (!contracts::IsPaletteIdentifier(scheme)) {
+                ThemeError(layer.origin, node.span, "Invalid palette identifier: " + scheme);
+            }
+            auto &target = palettes[scheme];
+            if (target.id.empty()) {
+                target.id = scheme;
+            }
+            if (const auto pol = OptionalThemeCode(node, Role::Polarity)) {
+                target.polarity = static_cast<contracts::ThemePolarity>(*pol);
+                target.has_polarity = true;
+            } else if (!target.has_polarity) {
+                target.polarity = scheme == "light" ? contracts::ThemePolarity::Light
+                                                    : contracts::ThemePolarity::Dark;
+            }
+            if (const auto con = OptionalThemeCode(node, Role::Contrast)) {
+                target.contrast = static_cast<contracts::ThemeContrast>(*con);
+                target.has_contrast = true;
+            }
+            for (const auto &child : node.children) {
+                if (IsThemeTokenNode(child)) {
+                    target.token_overrides.push_back({&child, layer.origin});
+                } else if (child.strategy == Strategy::ThemeMaterial) {
+                    target.material_overrides.push_back({&child, layer.origin});
+                }
+            }
+        }
+    }
+    return palettes;
+}
+
+void ValidateMergedPalettes(std::span<const ThemeLayerView> chain, const ThemeTokens &base_tokens,
+                            const std::map<std::string, MergedThemePalette, std::less<>> &palettes)
+{
+    std::set<std::string, std::less<>> base_materials;
+    for (const auto &layer : chain) {
+        for (const auto &node : layer.root->children) {
+            if (node.strategy == Strategy::ThemeMaterial) {
+                base_materials.insert(ThemeText(node, Role::Name));
+            }
+        }
+    }
+
+    for (const auto &[scheme, palette] : palettes) {
+        for (const auto &entry : palette.token_overrides) {
+            const auto name = ThemeText(*entry.node, Role::Name);
+            const auto found = base_tokens.find(name);
+            if (found == base_tokens.end() ||
+                found->second.node->strategy != entry.node->strategy) {
+                ThemeError(entry.origin, entry.node->span,
+                           "Invalid palette token override (missing or type mismatch): " + name);
+            }
+        }
+        for (const auto &entry : palette.material_overrides) {
+            const auto name = ThemeText(*entry.node, Role::Name);
+            if (!base_materials.contains(name)) {
+                ThemeError(entry.origin, entry.node->span,
+                           "Palette material override references unknown material: " + name);
+            }
+            if (OptionalThemeText(*entry.node, Role::Extends)) {
+                ThemeError(entry.origin, entry.node->span,
+                           "Palette material override cannot declare extends: " + name);
+            }
+        }
+    }
+}
+
+contracts::ThemeSnapshot BuildThemeAppearance(std::span<const ThemeLayerView> chain,
+                                              const ThemeTokens &base_tokens,
+                                              const MergedThemePalette &palette)
+{
+    const auto &leaf = chain.back();
+    ThemeTokens resolved_tokens = ApplyPaletteTokenOverrides(base_tokens, palette);
+    ThemeTokenResolver tokens(leaf.catalog, leaf.origin, std::move(resolved_tokens));
+
     contracts::ThemeSnapshot out;
     out.schema_version = 5;
-    out.id = ThemeText(root, Role::Id);
-    out.name = ThemeText(root, Role::Name);
-    out.color_scheme = scheme == 0 ? "dark" : "light";
-    out.icon_theme = OptionalThemeText(root, Role::IconTheme).value_or("prism-default");
+    out.id = leaf.id;
+    out.name = leaf.name;
+    out.color_scheme = palette.id;
+    out.polarity = palette.polarity;
+    out.contrast = palette.contrast;
+    out.icon_theme = "prism-default";
+    for (const auto &layer : chain) {
+        if (!layer.icon_theme.empty()) {
+            out.icon_theme = layer.icon_theme;
+        }
+    }
     if (!ThemeIdentifier(out.icon_theme)) {
-        ThemeError(origin, root.span, "Invalid icon theme ID: " + out.icon_theme);
+        ThemeError(leaf.origin, leaf.root->span, "Invalid icon theme ID: " + out.icon_theme);
     }
     tokens.Append(out);
 
-    std::set<std::string> materials;
-    bool layout = false, controls = false;
-    for (const auto &node : root.children) {
-        switch (node.strategy) {
-        case Strategy::ThemeMaterial: {
-            const auto name = ThemeText(node, Role::Name);
-            if (!ThemeIdentifier(name) || !materials.insert(name).second) {
-                ThemeError(origin, node.span, "Invalid or duplicate theme material: " + name);
+    std::map<std::string, MaterialAccumulator, std::less<>> materials;
+    std::array<DecorationAccumulator, 3> decorations{};
+    for (const auto &layer : chain) {
+        for (const auto &node : layer.root->children) {
+            if (node.strategy == Strategy::ThemeMaterial) {
+                const auto name = ThemeText(node, Role::Name);
+                auto &acc = materials[name];
+                if (acc.name.empty()) {
+                    acc.name = name;
+                }
+                MergeMaterialFields(acc, node, layer.origin, true);
+            } else if (node.strategy == Strategy::ThemeDecoration) {
+                const auto state = ThemeCode(node, Role::State);
+                if (state >= decorations.size()) {
+                    ThemeError(layer.origin, node.span, "Invalid theme decoration state");
+                }
+                auto &acc = decorations[state];
+                acc.present = true;
+                acc.span = node.span;
+                acc.origin = layer.origin;
+                for (const auto &[role, field] : node.fields) {
+                    if (role == Role::State) {
+                        continue;
+                    }
+                    acc.fields.insert_or_assign(role, FieldBinding{&field, layer.origin});
+                }
             }
-            out.materials.push_back(Material(node, tokens));
-            break;
-        }
-        case Strategy::ThemeLayout:
-            if (layout) {
-                ThemeError(origin, node.span, "Duplicate theme layout");
-            }
-            layout = true;
-            out.layout = Layout(node, tokens);
-            break;
-        case Strategy::ThemeControls:
-            if (controls) {
-                ThemeError(origin, node.span, "Duplicate theme controls");
-            }
-            controls = true;
-            out.controls = Controls(node, tokens);
-            break;
-        default:
-            break;
-        }
-    }
-    for (const auto *name : {"window", "panel", "card", "control"}) {
-        if (!materials.contains(name)) {
-            ThemeError(origin, root.span, "Missing semantic material: " + std::string(name));
         }
     }
 
-    const auto *window = contracts::FindThemeMaterial(out, "window");
-    std::set<unsigned> states;
-    const std::array targets{&out.normal, &out.focused, &out.fullscreen};
-    for (const auto &node : root.children) {
-        if (node.strategy != Strategy::ThemeDecoration) {
-            continue;
+    for (const auto &entry : palette.material_overrides) {
+        const auto name = ThemeText(*entry.node, Role::Name);
+        const auto it = materials.find(name);
+        if (it == materials.end()) {
+            ThemeError(entry.origin, entry.node->span,
+                       "Palette material override references unknown material: " + name);
         }
-        const auto state = ThemeCode(node, Role::State);
-        if (state >= targets.size() || !states.insert(state).second ||
-            ThemeCode(node, Role::Shape) != 0) {
-            ThemeError(origin, node.span, "Invalid or duplicate theme decoration");
-        }
-        *targets[state] = Decoration(node, tokens, *window);
+        MergeMaterialFields(it->second, *entry.node, entry.origin, false);
     }
-    if (!layout || !controls || states.size() != targets.size()) {
-        ThemeError(origin, root.span, "Theme needs layout, controls and all decoration states");
+
+    for (const auto *required : {"window", "panel", "card", "control"}) {
+        if (!materials.contains(required)) {
+            ThemeError(leaf.origin, leaf.root->span,
+                       "Missing semantic material: " + std::string(required));
+        }
+    }
+
+    out.materials.reserve(materials.size());
+    for (const auto &[name, acc] : materials) {
+        std::set<std::string> visiting;
+        const auto resolved_fields = ResolveMaterialFields(name, materials, visiting, 0);
+        out.materials.push_back(BuildMaterial(acc, resolved_fields, tokens));
+    }
+
+    const auto *window = contracts::FindThemeMaterial(out, "window");
+    constexpr std::array<const char *, 3> kStateNames = {"normal", "focused", "fullscreen"};
+    const std::array<contracts::ThemeDecoration *, 3> targets = {&out.normal, &out.focused,
+                                                                 &out.fullscreen};
+    for (std::size_t i = 0; i < decorations.size(); ++i) {
+        if (!decorations[i].present) {
+            ThemeError(leaf.origin, leaf.root->span,
+                       std::string("Theme missing decoration state: ") + kStateNames[i]);
+        }
+        *targets[i] = BuildDecoration(decorations[i], kStateNames[i], tokens, *window);
     }
 
     try {
         contracts::ValidateThemeAppearance(out);
     } catch (const std::invalid_argument &error) {
-        ThemeError(origin, root.span, error.what());
+        ThemeError(leaf.origin, leaf.root->span, error.what());
     }
     return out;
 }

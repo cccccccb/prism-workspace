@@ -104,7 +104,7 @@ bool PreparedRegionTransaction::AdvanceLayout(const Scene &owner, std::size_t ma
                 } else {
                     layout.snapshot.root = candidate_->root_->id;
                     if (candidate_->theme_) {
-                        layout.snapshot.controls = candidate_->theme_->controls;
+                        layout.snapshot.controls = ResolveControlStyle(*candidate_->theme_);
                     }
                     layout.snapshot.nodes.reserve(candidate_->nodes_.size());
                     layout.phase = Phase::Capture;

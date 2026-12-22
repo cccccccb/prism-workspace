@@ -447,7 +447,7 @@ SceneSnapshot Scene::CaptureSnapshot(SnapshotMode mode) const
 {
     SceneSnapshot snapshot;
     if (theme_) {
-        snapshot.controls = theme_->controls;
+        snapshot.controls = ResolveControlStyle(*theme_);
         snapshot.icon_theme = theme_->icon_theme;
         if (const auto accent = contracts::ThemeColorValue(*theme_, "accent")) {
             snapshot.icon_palette.accent = *accent;

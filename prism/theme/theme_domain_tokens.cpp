@@ -51,6 +51,14 @@ bool ThemeIdentifier(std::string_view text)
     });
 }
 
+bool IsThemeTokenNode(const BoundDomain &node)
+{
+    return node.strategy == DomainStrategy::ThemeNumber ||
+           node.strategy == DomainStrategy::ThemeColor ||
+           node.strategy == DomainStrategy::ThemeString ||
+           node.strategy == DomainStrategy::ThemeGradient;
+}
+
 [[noreturn]] void ThemeError(const SourceOrigin &origin, SourceSpan span, std::string message)
 {
     throw DomainBindingError(origin, span, std::move(message));
@@ -63,23 +71,24 @@ ThemeTokenResolver::ThemeTokenResolver(CatalogLease catalog, SourceOrigin origin
 }
 
 PropertyValue ThemeTokenResolver::Value(const BoundDomainField &field, StoredValueType storage,
-                                        std::size_t depth)
+                                        const SourceOrigin &field_origin, std::size_t depth)
 {
     if (const auto *value = std::get_if<PropertyValue>(&field.value)) {
         if ((storage == StoredValueType::Number && std::holds_alternative<double>(*value)) ||
             (storage == StoredValueType::Color &&
-             std::holds_alternative<contracts::Color>(*value))) {
+             std::holds_alternative<contracts::Color>(*value)) ||
+            (storage == StoredValueType::String && std::holds_alternative<std::string>(*value))) {
             return *value;
         }
-        ThemeError(origin_, field.span, "Theme token has the wrong storage type");
+        ThemeError(field_origin, field.span, "Theme token has the wrong storage type");
     }
     const auto *reference = std::get_if<DomainTokenReference>(&field.value);
     if (!reference || reference->contract.stored_type != storage) {
-        ThemeError(origin_, field.span, "Invalid theme token reference");
+        ThemeError(field_origin, field.span, "Invalid theme token reference");
     }
     auto value = Resolve(reference->name, field.span, depth + 1);
     if (!ValidPropertyValue(reference->contract, value)) {
-        ThemeError(origin_, field.span,
+        ThemeError(field_origin, field.span,
                    "Resolved theme token exceeds its field contract: " + reference->name);
     }
     if (reference->value_type) {
@@ -88,7 +97,8 @@ PropertyValue ThemeTokenResolver::Value(const BoundDomainField &field, StoredVal
             (!type->members.empty() &&
              std::none_of(type->members.begin(), type->members.end(),
                           [&value](const auto &member) { return member.value == value; }))) {
-            ThemeError(origin_, field.span, "Resolved theme token exceeds its registered type");
+            ThemeError(field_origin, field.span,
+                       "Resolved theme token exceeds its registered type");
         }
     }
     return value;
@@ -99,11 +109,11 @@ PropertyValue ThemeTokenResolver::Resolve(std::string_view name, SourceSpan span
     if (depth > 64) {
         ThemeError(origin_, span, "Theme token reference depth exceeded");
     }
-    const auto token = tokens_.find(std::string(name));
+    const auto token = tokens_.find(name);
     if (token == tokens_.end()) {
         ThemeError(origin_, span, "Unknown theme token: " + std::string(name));
     }
-    if (token->second->strategy == DomainStrategy::ThemeGradient) {
+    if (token->second.node->strategy == DomainStrategy::ThemeGradient) {
         ThemeError(origin_, span,
                    "Gradient token cannot be used where scalar is required: " + std::string(name));
     }
@@ -111,56 +121,49 @@ PropertyValue ThemeTokenResolver::Resolve(std::string_view name, SourceSpan span
         return cached->second;
     }
     if (!visiting_.insert(token->first).second) {
-        ThemeError(origin_, span, "Theme token reference cycle: " + token->first);
+        ThemeError(token->second.origin, span, "Theme token reference cycle: " + token->first);
     }
 
-    const auto storage = token->second->strategy == DomainStrategy::ThemeNumber
-                             ? StoredValueType::Number
-                             : StoredValueType::Color;
-    auto value = Value(ThemeField(*token->second, DomainFieldRole::Value), storage, depth);
+    StoredValueType storage = StoredValueType::Color;
+    if (token->second.node->strategy == DomainStrategy::ThemeNumber) {
+        storage = StoredValueType::Number;
+    } else if (token->second.node->strategy == DomainStrategy::ThemeString) {
+        storage = StoredValueType::String;
+    }
+    auto value = Value(ThemeField(*token->second.node, DomainFieldRole::Value), storage,
+                       token->second.origin, depth);
     visiting_.erase(token->first);
     values_.emplace(token->first, value);
     return value;
 }
 
-double ThemeTokenResolver::Number(const BoundDomain &node, DomainFieldRole role)
+double ThemeTokenResolver::NumberField(const BoundDomainField &field,
+                                       const SourceOrigin &field_origin)
 {
-    return std::get<double>(Value(ThemeField(node, role), StoredValueType::Number));
+    return std::get<double>(Value(field, StoredValueType::Number, field_origin));
 }
 
-double ThemeTokenResolver::OptionalNumber(const BoundDomain &node, DomainFieldRole role,
-                                          double fallback)
+contracts::Color ThemeTokenResolver::ColorField(const BoundDomainField &field,
+                                                const SourceOrigin &field_origin)
 {
-    const auto *field = FindThemeField(node, role);
-    if (!field) {
-        return fallback;
-    }
-    return std::get<double>(Value(*field, StoredValueType::Number));
+    return std::get<contracts::Color>(Value(field, StoredValueType::Color, field_origin));
 }
 
-contracts::Color ThemeTokenResolver::Color(const BoundDomain &node, DomainFieldRole role)
+std::string ThemeTokenResolver::StringField(const BoundDomainField &field,
+                                            const SourceOrigin &field_origin)
 {
-    return std::get<contracts::Color>(Value(ThemeField(node, role), StoredValueType::Color));
+    return std::get<std::string>(Value(field, StoredValueType::String, field_origin));
 }
 
-contracts::Color ThemeTokenResolver::OptionalColor(const BoundDomain &node, DomainFieldRole role,
-                                                   contracts::Color fallback)
+contracts::Gradient ThemeTokenResolver::ResolveGradient(const ThemeTokenEntry &entry)
 {
-    const auto *field = FindThemeField(node, role);
-    if (!field) {
-        return fallback;
-    }
-    return std::get<contracts::Color>(Value(*field, StoredValueType::Color));
-}
-
-contracts::Gradient ThemeTokenResolver::ResolveGradient(const BoundDomain &node)
-{
+    const auto &node = *entry.node;
     const auto spec = ThemeText(node, DomainFieldRole::Value);
     const auto parsed = contracts::ParseGradientSpec(
         spec,
         [this, span = node.span](std::string_view token_name) -> std::optional<contracts::Color> {
-            const auto it = tokens_.find(std::string(token_name));
-            if (it == tokens_.end() || it->second->strategy != DomainStrategy::ThemeColor) {
+            const auto it = tokens_.find(token_name);
+            if (it == tokens_.end() || it->second.node->strategy != DomainStrategy::ThemeColor) {
                 return std::nullopt;
             }
             const auto resolved = Resolve(token_name, span);
@@ -170,7 +173,7 @@ contracts::Gradient ThemeTokenResolver::ResolveGradient(const BoundDomain &node)
             return std::nullopt;
         });
     if (!parsed) {
-        ThemeError(origin_, node.span,
+        ThemeError(entry.origin, node.span,
                    "Invalid theme gradient '" + ThemeText(node, DomainFieldRole::Name) +
                        "': " + spec);
     }
@@ -179,20 +182,22 @@ contracts::Gradient ThemeTokenResolver::ResolveGradient(const BoundDomain &node)
 
 void ThemeTokenResolver::Append(contracts::ThemeSnapshot &out)
 {
-    for (const auto &[name, token] : tokens_) {
-        if (token->strategy == DomainStrategy::ThemeGradient) {
+    for (const auto &[name, entry] : tokens_) {
+        if (entry.node->strategy == DomainStrategy::ThemeGradient) {
             continue;
         }
-        const auto value = Resolve(name, token->span);
-        if (token->strategy == DomainStrategy::ThemeNumber) {
+        const auto value = Resolve(name, entry.node->span);
+        if (entry.node->strategy == DomainStrategy::ThemeNumber) {
             out.numbers.push_back({name, std::get<double>(value)});
+        } else if (entry.node->strategy == DomainStrategy::ThemeString) {
+            out.strings.push_back({name, std::get<std::string>(value)});
         } else {
             out.colors.push_back({name, std::get<contracts::Color>(value)});
         }
     }
-    for (const auto &[name, token] : tokens_) {
-        if (token->strategy == DomainStrategy::ThemeGradient) {
-            out.gradients.push_back({name, ResolveGradient(*token)});
+    for (const auto &[name, entry] : tokens_) {
+        if (entry.node->strategy == DomainStrategy::ThemeGradient) {
+            out.gradients.push_back({name, ResolveGradient(entry)});
         }
     }
 }

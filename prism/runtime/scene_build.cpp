@@ -49,7 +49,7 @@ static bool CanFitPopupInline(const SceneSnapshot &snapshot, contracts::NodeId p
 
 static void PopulateSnapshotTheme(SceneSnapshot &snapshot, const contracts::ThemeSnapshot &theme)
 {
-    snapshot.controls = theme.controls;
+    snapshot.controls = ResolveControlStyle(theme);
     snapshot.icon_theme = theme.icon_theme;
     if (const auto accent = contracts::ThemeColorValue(theme, "accent")) {
         snapshot.icon_palette.accent = *accent;

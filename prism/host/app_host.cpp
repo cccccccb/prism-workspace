@@ -217,7 +217,8 @@ bool AppHost::Bind(const launch::AppPackage &package, bool deferred_presentation
     self.startup_deadline = MonotonicNs() + 10000000000ULL;
     try {
         if (!self.config.initial_theme) {
-            const auto initial = theme::LoadTheme(theme::DefaultThemeRoot(), "glass", 1);
+            const auto initial =
+                theme::LoadThemeFromRoots(theme::DefaultThemeSearchRoots(), "glass", 1);
             std::string diagnostic;
             if (!ApplyTheme(initial, &diagnostic)) {
                 return self.Fail(contracts::LaunchError::RuntimeFailed, std::move(diagnostic));

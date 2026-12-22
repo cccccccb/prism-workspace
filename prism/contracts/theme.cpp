@@ -1,4 +1,5 @@
 #include "prism/contracts/theme.hpp"
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <set>
@@ -6,7 +7,7 @@
 
 namespace prism::contracts {
 namespace {
-constexpr std::size_t kMaxThemeTokens = 384; // Combined number, color and gradient tokens.
+constexpr std::uint32_t kCurrentThemeSchemaVersion = 5;
 
 void Check(bool ok, const char *message)
 {
@@ -15,12 +16,7 @@ void Check(bool ok, const char *message)
     }
 }
 
-bool ColorScheme(std::string_view s)
-{
-    return s == "dark" || s == "light";
-}
-
-bool Identifier(std::string_view s)
+bool Identifier(std::string_view s) noexcept
 {
     if (s.empty() || s.size() > 64) {
         return false;
@@ -34,7 +30,7 @@ bool Identifier(std::string_view s)
     return true;
 }
 
-bool Utf8(std::string_view s)
+bool Utf8(std::string_view s) noexcept
 {
     for (std::size_t at = 0; at < s.size();) {
         auto c = static_cast<unsigned char>(s[at++]);
@@ -89,6 +85,26 @@ void Decoration(const ThemeDecoration &d)
     Range(d.border_width, 0, 32);
     Range(d.shadow_blur, 0, 128);
     Range(d.shadow_y, -128, 128);
+}
+
+template <typename Entry>
+const Entry *FindSortedEntry(const std::vector<Entry> &entries, std::string_view name) noexcept
+{
+    const auto it =
+        std::lower_bound(entries.begin(), entries.end(), name,
+                         [](const Entry &entry, std::string_view key) { return entry.name < key; });
+    if (it != entries.end() && it->name == name) {
+        return &(*it);
+    }
+    return nullptr;
+}
+
+template <typename Entry>
+void CheckSortedOrder(const std::vector<Entry> &entries, const char *message)
+{
+    for (std::size_t i = 1; i < entries.size(); ++i) {
+        Check(entries[i - 1].name < entries[i].name, message);
+    }
 }
 
 struct Writer {
@@ -169,15 +185,6 @@ struct Reader {
         return s;
     }
 
-    std::string Scheme()
-    {
-        auto n = U(2);
-        Check(n <= 5 && n <= bytes.size() - at, "Invalid color scheme size");
-        std::string s(reinterpret_cast<const char *>(bytes.data() + at), n);
-        at += n;
-        return s;
-    }
-
     Color ColorValue()
     {
         Color c;
@@ -210,14 +217,15 @@ struct Reader {
 void CheckRequest(const ThemeRequest &r)
 {
     Check(r.request && (r.id.empty() || Identifier(r.id)) &&
-              (r.color_scheme.empty() || ColorScheme(r.color_scheme)),
+              (r.color_scheme.empty() || IsPaletteIdentifier(r.color_scheme)),
           "Invalid theme request");
 }
 
 void CheckEvent(const ThemeEvent &e)
 {
     Check(e.generation && Identifier(e.id) && !e.name.empty() && e.name.size() <= 256 &&
-              Utf8(e.name) && static_cast<unsigned>(e.status) <= 2 && ColorScheme(e.color_scheme),
+              Utf8(e.name) && static_cast<unsigned>(e.status) <= 2 &&
+              IsPaletteIdentifier(e.color_scheme),
           "Invalid theme event");
     Check(e.detail.size() <= 2048 && Utf8(e.detail), "Invalid theme detail");
 }
@@ -231,77 +239,224 @@ void SchemeExtension(Writer &w, std::string_view scheme)
 std::string SchemeExtension(Reader &r)
 {
     Check(r.U(1) == 1, "Unsupported theme selector extension");
-    return r.Scheme();
+    return r.Text();
+}
+
+void EncodeMaterial(Writer &w, const ThemeMaterial &m)
+{
+    w.Text(m.name);
+    w.ColorValue(m.tint);
+    w.Number(m.radius);
+    w.Number(m.backdrop_blur);
+    w.Number(m.border_width);
+    w.ColorValue(m.border);
+    w.Number(m.shadow_blur);
+    w.Number(m.shadow_y);
+    w.ColorValue(m.shadow);
+    w.Number(m.inner_shadow_blur);
+    w.Number(m.inner_shadow_y);
+    w.ColorValue(m.inner_shadow);
+    w.U(static_cast<unsigned>(m.input_shape), 1);
+    w.Number(m.shadow_spread);
+    w.U(static_cast<unsigned>(m.shadow_style), 1);
+    w.Number(m.ambient_shadow_blur);
+    w.Number(m.ambient_shadow_y);
+    w.Number(m.ambient_shadow_spread);
+    w.ColorValue(m.ambient_shadow);
+}
+
+ThemeMaterial DecodeMaterial(Reader &r)
+{
+    ThemeMaterial m;
+    m.name = r.Text();
+    m.tint = r.ColorValue();
+    m.radius = r.Number();
+    m.backdrop_blur = r.Number();
+    m.border_width = r.Number();
+    m.border = r.ColorValue();
+    m.shadow_blur = r.Number();
+    m.shadow_y = r.Number();
+    m.shadow = r.ColorValue();
+    m.inner_shadow_blur = r.Number();
+    m.inner_shadow_y = r.Number();
+    m.inner_shadow = r.ColorValue();
+    m.input_shape = static_cast<ThemeInputShape>(r.U(1));
+    m.shadow_spread = r.Number();
+    m.shadow_style = static_cast<ShadowStyle>(r.U(1));
+    m.ambient_shadow_blur = r.Number();
+    m.ambient_shadow_y = r.Number();
+    m.ambient_shadow_spread = r.Number();
+    m.ambient_shadow = r.ColorValue();
+    return m;
+}
+
+void EncodeMotion(Writer &w, const MotionSet &motion)
+{
+    w.Text(motion.id);
+    w.U(motion.transitions.size(), 2);
+    for (const auto &entry : motion.transitions) {
+        w.Text(entry.name);
+        w.U(entry.duration_ms, 4);
+        w.U(static_cast<unsigned>(entry.easing), 1);
+    }
+
+    w.U(motion.task_geometry.has_value(), 1);
+    if (motion.task_geometry) {
+        for (const auto *pose :
+             {&motion.task_geometry->panel_hidden, &motion.task_geometry->owner_open}) {
+            w.Number(pose->translate_x);
+            w.Number(pose->translate_y);
+            w.Number(pose->scale);
+            w.Number(pose->origin_x);
+            w.Number(pose->origin_y);
+            w.Number(pose->opacity);
+        }
+    }
+
+    const auto projection =
+        motion.task_geometry ? motion.task_geometry->panel_projection : std::nullopt;
+    w.U(projection.has_value(), 1);
+    if (projection) {
+        w.Number(projection->rotate_x_degrees);
+        w.Number(projection->distance);
+    }
+}
+
+MotionSet DecodeMotion(Reader &r)
+{
+    MotionSet motion;
+    motion.id = r.Text();
+    auto count = r.U(2);
+    Check(count <= 64, "Too many motion transitions");
+    while (count--) {
+        motion.transitions.push_back(
+            {r.Text(), static_cast<std::uint32_t>(r.U(4)), static_cast<MotionEasing>(r.U(1))});
+    }
+
+    const auto has_geometry = r.U(1);
+    Check(has_geometry <= 1, "Invalid task geometry presence");
+    if (has_geometry) {
+        TaskMotionGeometry geometry;
+        for (auto *pose : {&geometry.panel_hidden, &geometry.owner_open}) {
+            pose->translate_x = r.Number();
+            pose->translate_y = r.Number();
+            pose->scale = r.Number();
+            pose->origin_x = r.Number();
+            pose->origin_y = r.Number();
+            pose->opacity = r.Number();
+        }
+        motion.task_geometry = geometry;
+    }
+
+    const auto has_projection = r.U(1);
+    Check(has_projection <= 1 && (!has_projection || motion.task_geometry),
+          "Invalid panel projection presence or missing geometry");
+    if (has_projection) {
+        motion.task_geometry->panel_projection =
+            TaskMotionGeometry::PanelProjection{r.Number(), r.Number()};
+    }
+    return motion;
 }
 } // namespace
 
-std::optional<double> ThemeNumberValue(const ThemeSnapshot &t, std::string_view n)
+bool IsPaletteIdentifier(std::string_view s) noexcept
 {
-    for (auto &v : t.numbers) {
-        if (v.name == n) {
-            return v.value;
+    if (s.empty() || s.size() > 64) {
+        return false;
+    }
+    const char first = s.front();
+    if (!((first >= 'a' && first <= 'z') || (first >= '0' && first <= '9'))) {
+        return false;
+    }
+    for (const char c : s) {
+        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-')) {
+            return false;
         }
     }
-    return {};
+    return true;
+}
+
+std::optional<double> ThemeNumberValue(const ThemeSnapshot &t, std::string_view n)
+{
+    if (const auto *entry = FindSortedEntry(t.numbers, n)) {
+        return entry->value;
+    }
+    return std::nullopt;
 }
 
 std::optional<Color> ThemeColorValue(const ThemeSnapshot &t, std::string_view n)
 {
-    for (auto &v : t.colors) {
-        if (v.name == n) {
-            return v.value;
-        }
+    if (const auto *entry = FindSortedEntry(t.colors, n)) {
+        return entry->value;
     }
-    return {};
+    return std::nullopt;
+}
+
+std::optional<std::string_view> ThemeStringValue(const ThemeSnapshot &t, std::string_view n)
+{
+    if (const auto *entry = FindSortedEntry(t.strings, n)) {
+        return entry->value;
+    }
+    return std::nullopt;
 }
 
 std::optional<Gradient> ThemeGradientValue(const ThemeSnapshot &t, std::string_view n)
 {
-    for (auto &v : t.gradients) {
-        if (v.name == n) {
-            return v.value;
-        }
+    if (const auto *entry = FindSortedEntry(t.gradients, n)) {
+        return entry->value;
     }
-    return {};
+    return std::nullopt;
 }
 
 const ThemeMaterial *FindThemeMaterial(const ThemeSnapshot &t, std::string_view n)
 {
-    for (auto &v : t.materials) {
-        if (v.name == n) {
-            return &v;
-        }
-    }
-    return nullptr;
+    return FindSortedEntry(t.materials, n);
 }
 
 void ValidateThemeAppearance(const ThemeSnapshot &t)
 {
     Check(Identifier(t.id) && !t.name.empty() && t.name.size() <= 256 && Utf8(t.name),
           "Invalid theme identity");
-    Check(ColorScheme(t.color_scheme), "Unsupported theme color scheme");
+    Check(IsPaletteIdentifier(t.color_scheme), "Invalid theme color scheme identifier");
+    Check(t.polarity <= ThemePolarity::Light, "Invalid theme polarity");
+    Check(t.contrast <= ThemeContrast::High, "Invalid theme contrast");
     Check(Identifier(t.icon_theme), "Invalid icon theme identifier");
-    Check(t.numbers.size() + t.colors.size() + t.gradients.size() <= kMaxThemeTokens &&
-              t.materials.size() <= 32,
+
+    const std::size_t token_count =
+        t.numbers.size() + t.colors.size() + t.strings.size() + t.gradients.size();
+    Check(token_count <= kMaxThemeTokens && t.materials.size() <= kMaxThemeMaterials,
           "Theme exceeds item limits");
-    std::set<std::string> names;
-    for (auto &v : t.numbers) {
+
+    CheckSortedOrder(t.numbers, "Theme numbers must be sorted and unique");
+    CheckSortedOrder(t.colors, "Theme colors must be sorted and unique");
+    CheckSortedOrder(t.strings, "Theme strings must be sorted and unique");
+    CheckSortedOrder(t.gradients, "Theme gradients must be sorted and unique");
+    CheckSortedOrder(t.materials, "Theme materials must be sorted and unique");
+
+    std::set<std::string_view> names;
+    for (const auto &v : t.numbers) {
         Check(Identifier(v.name) && names.insert(v.name).second,
               "Duplicate or invalid theme token");
         Range(v.value, -16384, 16384);
     }
-    for (auto &v : t.colors) {
+    for (const auto &v : t.colors) {
         Check(Identifier(v.name) && names.insert(v.name).second,
               "Duplicate or invalid theme token");
     }
-    for (auto &v : t.gradients) {
+    for (const auto &v : t.strings) {
+        Check(Identifier(v.name) && names.insert(v.name).second,
+              "Duplicate or invalid theme string token");
+        Check(!v.value.empty() && v.value.size() <= 256 && Utf8(v.value),
+              "Invalid theme string value");
+    }
+    for (const auto &v : t.gradients) {
         Check(Identifier(v.name) && names.insert(v.name).second,
               "Duplicate or invalid theme gradient token");
         ValidateGradient(v.value);
     }
-    names.clear();
-    for (auto &m : t.materials) {
-        Check(Identifier(m.name) && names.insert(m.name).second, "Duplicate or invalid material");
+
+    for (const auto &m : t.materials) {
+        Check(Identifier(m.name), "Invalid material identifier");
         Range(m.radius, 0, 256);
         Range(m.backdrop_blur, 0, 48);
         Range(m.border_width, 0, 32);
@@ -316,37 +471,16 @@ void ValidateThemeAppearance(const ThemeSnapshot &t)
         Range(m.ambient_shadow_y, -128, 128);
         Range(m.ambient_shadow_spread, -64, 64);
     }
-    Range(t.layout.topbar_surface_height, 0, 4096);
-    Range(t.layout.dock_surface_height, 0, 4096);
-    Range(t.layout.dock_max_width, 1, 8192);
-    Range(t.layout.outer_gap, 0, 256);
-    Range(t.layout.inner_gap, 0, 256);
+
     Decoration(t.normal);
     Decoration(t.focused);
     Decoration(t.fullscreen);
-    const auto &c = t.controls;
-    Range(c.focus_width, 0, 32);
-    Range(c.toggle_inset, 0, 64);
-    Range(c.toggle_knob_radius, 0, 256);
-    Range(c.toggle_track_radius, 0, 256);
-    Range(c.inner_shadow_y, -128, 128);
 }
 
 void ValidateTheme(const ThemeSnapshot &t)
 {
-    Check((t.schema_version >= 1 && t.schema_version <= 5), "Invalid theme identity or schema");
-    Check(ColorScheme(t.color_scheme) && (t.schema_version != 1 || t.color_scheme == "dark"),
-          "Unsupported theme color scheme or schema");
-    if (t.schema_version >= 3) {
-        ValidateMotion(t.motion);
-        Check(t.schema_version >= 4 || !t.motion.task_geometry,
-              "Task geometry requires theme schema 4");
-        Check(t.schema_version >= 5 || !t.motion.task_geometry ||
-                  !t.motion.task_geometry->panel_projection,
-              "Panel projection requires theme schema 5");
-    } else {
-        Check(t.motion == MotionSet{}, "Legacy themes cannot carry motion");
-    }
+    Check(t.schema_version == kCurrentThemeSchemaVersion, "Unsupported theme schema version");
+    ValidateMotion(t.motion);
     ValidateThemeAppearance(t);
 }
 
@@ -358,103 +492,47 @@ std::vector<std::uint8_t> EncodeTheme(const ThemeSnapshot &t)
     w.U(t.generation, 8);
     w.Text(t.id);
     w.Text(t.name);
+    w.Text(t.color_scheme);
+    w.U(static_cast<unsigned>(t.polarity), 1);
+    w.U(static_cast<unsigned>(t.contrast), 1);
+    w.Text(t.icon_theme);
+
     w.U(t.numbers.size(), 2);
-    for (auto &v : t.numbers) {
+    for (const auto &v : t.numbers) {
         w.Text(v.name);
         w.Number(v.value);
     }
     w.U(t.colors.size(), 2);
-    for (auto &v : t.colors) {
+    for (const auto &v : t.colors) {
         w.Text(v.name);
         w.ColorValue(v.value);
     }
-    w.U(t.materials.size(), 2);
-    for (auto &m : t.materials) {
-        w.Text(m.name);
-        w.ColorValue(m.tint);
-        w.Number(m.radius);
-        w.Number(m.backdrop_blur);
-        w.Number(m.border_width);
-        w.ColorValue(m.border);
-        w.Number(m.shadow_blur);
-        w.Number(m.shadow_y);
-        w.ColorValue(m.shadow);
-        w.Number(m.inner_shadow_blur);
-        w.Number(m.inner_shadow_y);
-        w.ColorValue(m.inner_shadow);
-        w.U(static_cast<unsigned>(m.input_shape), 1);
-        w.Number(m.shadow_spread);
-        w.U(static_cast<unsigned>(m.shadow_style), 1);
-        w.Number(m.ambient_shadow_blur);
-        w.Number(m.ambient_shadow_y);
-        w.Number(m.ambient_shadow_spread);
-        w.ColorValue(m.ambient_shadow);
+    w.U(t.strings.size(), 2);
+    for (const auto &v : t.strings) {
+        w.Text(v.name);
+        w.Text(v.value);
     }
-    const auto &l = t.layout;
-    w.Number(l.topbar_surface_height);
-    w.Number(l.dock_surface_height);
-    w.Number(l.dock_max_width);
-    w.Number(l.outer_gap);
-    w.Number(l.inner_gap);
+    w.U(t.gradients.size(), 2);
+    for (const auto &g : t.gradients) {
+        w.Text(g.name);
+        w.U(static_cast<unsigned>(g.value.kind), 1);
+        w.Number(g.value.angle_deg);
+        w.U(g.value.stops.size(), 1);
+        for (const auto &stop : g.value.stops) {
+            w.Number(stop.offset);
+            w.ColorValue({stop.r, stop.g, stop.b, stop.a});
+        }
+    }
+    w.U(t.materials.size(), 2);
+    for (const auto &m : t.materials) {
+        EncodeMaterial(w, m);
+    }
+
     w.Deco(t.normal);
     w.Deco(t.focused);
     w.Deco(t.fullscreen);
-    const auto &c = t.controls;
-    w.ColorValue(c.hover);
-    w.ColorValue(c.focus);
-    w.ColorValue(c.toggle_knob);
-    w.Number(c.focus_width);
-    w.Number(c.toggle_inset);
-    w.Number(c.toggle_knob_radius);
-    w.Number(c.toggle_track_radius);
-    w.Number(c.inner_shadow_y);
-    if (t.schema_version >= 2) {
-        w.Text(t.color_scheme);
-    }
-    if (t.schema_version >= 3) {
-        w.Text(t.motion.id);
-        w.U(t.motion.transitions.size(), 2);
-        for (const auto &entry : t.motion.transitions) {
-            w.Text(entry.name);
-            w.U(entry.duration_ms, 4);
-            w.U(static_cast<unsigned>(entry.easing), 1);
-        }
-    }
-    if (t.schema_version >= 4) {
-        w.U(t.motion.task_geometry.has_value(), 1);
-        if (t.motion.task_geometry) {
-            for (const auto *pose :
-                 {&t.motion.task_geometry->panel_hidden, &t.motion.task_geometry->owner_open}) {
-                w.Number(pose->translate_x);
-                w.Number(pose->translate_y);
-                w.Number(pose->scale);
-                w.Number(pose->origin_x);
-                w.Number(pose->origin_y);
-                w.Number(pose->opacity);
-            }
-        }
-    }
-    if (t.schema_version >= 5) {
-        const auto projection =
-            t.motion.task_geometry ? t.motion.task_geometry->panel_projection : std::nullopt;
-        w.U(projection.has_value(), 1);
-        if (projection) {
-            w.Number(projection->rotate_x_degrees);
-            w.Number(projection->distance);
-        }
-        w.Text(t.icon_theme);
-        w.U(t.gradients.size(), 2);
-        for (const auto &g : t.gradients) {
-            w.Text(g.name);
-            w.U(static_cast<unsigned>(g.value.kind), 1);
-            w.Number(g.value.angle_deg);
-            w.U(g.value.stops.size(), 1);
-            for (const auto &stop : g.value.stops) {
-                w.Number(stop.offset);
-                w.ColorValue({stop.r, stop.g, stop.b, stop.a});
-            }
-        }
-    }
+    EncodeMotion(w, t.motion);
+
     Check(w.bytes.size() <= kMaxThemePayload, "Theme payload too large");
     return w.bytes;
 }
@@ -465,117 +543,75 @@ ThemeSnapshot DecodeTheme(std::span<const std::uint8_t> bytes)
     Reader r{bytes};
     ThemeSnapshot t;
     t.schema_version = r.U(4);
+    Check(t.schema_version == kCurrentThemeSchemaVersion, "Unsupported theme schema version");
     t.generation = r.U(8);
     t.id = r.Text();
     t.name = r.Text();
+    t.color_scheme = r.Text();
+    t.polarity = static_cast<ThemePolarity>(r.U(1));
+    t.contrast = static_cast<ThemeContrast>(r.U(1));
+    t.icon_theme = r.Text();
+
+    std::size_t remaining_tokens = kMaxThemeTokens;
     auto n = r.U(2);
-    Check(n <= kMaxThemeTokens, "Too many theme numbers");
+    Check(n <= remaining_tokens, "Too many theme numbers");
+    remaining_tokens -= n;
+    t.numbers.reserve(n);
     while (n--) {
-        t.numbers.push_back({r.Text(), r.Number()});
+        auto name = r.Text();
+        t.numbers.push_back({std::move(name), r.Number()});
     }
+
     n = r.U(2);
-    Check(n <= kMaxThemeTokens - t.numbers.size(), "Too many theme colors");
+    Check(n <= remaining_tokens, "Too many theme colors");
+    remaining_tokens -= n;
+    t.colors.reserve(n);
     while (n--) {
         auto name = r.Text();
         t.colors.push_back({std::move(name), r.ColorValue()});
     }
+
     n = r.U(2);
-    Check(n <= 32, "Too many theme materials");
+    Check(n <= remaining_tokens, "Too many theme strings");
+    remaining_tokens -= n;
+    t.strings.reserve(n);
     while (n--) {
-        ThemeMaterial m;
-        m.name = r.Text();
-        m.tint = r.ColorValue();
-        m.radius = r.Number();
-        m.backdrop_blur = r.Number();
-        m.border_width = r.Number();
-        m.border = r.ColorValue();
-        m.shadow_blur = r.Number();
-        m.shadow_y = r.Number();
-        m.shadow = r.ColorValue();
-        m.inner_shadow_blur = r.Number();
-        m.inner_shadow_y = r.Number();
-        m.inner_shadow = r.ColorValue();
-        m.input_shape = static_cast<ThemeInputShape>(r.U(1));
-        m.shadow_spread = r.Number();
-        m.shadow_style = static_cast<ShadowStyle>(r.U(1));
-        m.ambient_shadow_blur = r.Number();
-        m.ambient_shadow_y = r.Number();
-        m.ambient_shadow_spread = r.Number();
-        m.ambient_shadow = r.ColorValue();
-        t.materials.push_back(std::move(m));
+        auto name = r.Text();
+        auto val = r.Text();
+        t.strings.push_back({std::move(name), std::move(val)});
     }
-    auto &l = t.layout;
-    l.topbar_surface_height = r.Number();
-    l.dock_surface_height = r.Number();
-    l.dock_max_width = r.Number();
-    l.outer_gap = r.Number();
-    l.inner_gap = r.Number();
+
+    n = r.U(2);
+    Check(n <= remaining_tokens, "Too many theme gradients");
+    t.gradients.reserve(n);
+    while (n--) {
+        ThemeGradient g;
+        g.name = r.Text();
+        g.value.kind = static_cast<GradientKind>(r.U(1));
+        g.value.angle_deg = r.Number();
+        auto scount = r.U(1);
+        Check(scount <= 8, "Too many gradient stops");
+        g.value.stops.reserve(scount);
+        while (scount--) {
+            const double off = r.Number();
+            const auto col = r.ColorValue();
+            g.value.stops.push_back({off, col.r, col.g, col.b, col.a});
+        }
+        t.gradients.push_back(std::move(g));
+    }
+
+    n = r.U(2);
+    Check(n <= kMaxThemeMaterials, "Too many theme materials");
+    t.materials.reserve(n);
+    while (n--) {
+        t.materials.push_back(DecodeMaterial(r));
+    }
+
     t.normal = r.Deco();
     t.focused = r.Deco();
     t.fullscreen = r.Deco();
-    auto &c = t.controls;
-    c.hover = r.ColorValue();
-    c.focus = r.ColorValue();
-    c.toggle_knob = r.ColorValue();
-    c.focus_width = r.Number();
-    c.toggle_inset = r.Number();
-    c.toggle_knob_radius = r.Number();
-    c.toggle_track_radius = r.Number();
-    c.inner_shadow_y = r.Number();
-    if (t.schema_version >= 2) {
-        t.color_scheme = r.Scheme();
-    }
-    if (t.schema_version >= 3) {
-        t.motion.id = r.Text();
-        auto count = r.U(2);
-        Check(count <= 64, "Too many motion transitions");
-        while (count--) {
-            t.motion.transitions.push_back(
-                {r.Text(), static_cast<std::uint32_t>(r.U(4)), static_cast<MotionEasing>(r.U(1))});
-        }
-    }
-    if (t.schema_version >= 4) {
-        const auto present = r.U(1);
-        Check(present <= 1, "Invalid task geometry presence");
-        if (present) {
-            TaskMotionGeometry geometry;
-            for (auto *pose : {&geometry.panel_hidden, &geometry.owner_open}) {
-                pose->translate_x = r.Number();
-                pose->translate_y = r.Number();
-                pose->scale = r.Number();
-                pose->origin_x = r.Number();
-                pose->origin_y = r.Number();
-                pose->opacity = r.Number();
-            }
-            t.motion.task_geometry = geometry;
-        }
-    }
-    if (t.schema_version >= 5) {
-        const auto present = r.U(1);
-        Check(present <= 1 && (!present || t.motion.task_geometry),
-              "Invalid panel projection presence or missing geometry");
-        if (present) {
-            t.motion.task_geometry->panel_projection =
-                TaskMotionGeometry::PanelProjection{r.Number(), r.Number()};
-        }
-        t.icon_theme = r.Text();
-        auto gcount = r.U(2);
-        Check(gcount <= kMaxThemeTokens, "Too many theme gradients");
-        while (gcount--) {
-            ThemeGradient g;
-            g.name = r.Text();
-            g.value.kind = static_cast<GradientKind>(r.U(1));
-            g.value.angle_deg = r.Number();
-            auto scount = r.U(1);
-            Check(scount <= 8, "Too many gradient stops");
-            while (scount--) {
-                const double off = r.Number();
-                const auto col = r.ColorValue();
-                g.value.stops.push_back({off, col.r, col.g, col.b, col.a});
-            }
-            t.gradients.push_back(std::move(g));
-        }
-    }
+    t.motion = DecodeMotion(r);
+
     r.Done();
     ValidateTheme(t);
     return t;

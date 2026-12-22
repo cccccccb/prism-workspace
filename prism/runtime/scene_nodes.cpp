@@ -153,7 +153,8 @@ Scene::Node *Scene::MakeShallowNode(Blueprint blueprint, std::size_t depth,
     }
     descriptor->allowed_properties = blueprint.allowed_properties;
     if (theme_) {
-        node->EditContent().style.inner_shadow_y = theme_->controls.inner_shadow_y;
+        node->EditContent().style.inner_shadow_y =
+            contracts::ThemeNumberValue(*theme_, "inner_shadow_y").value_or(1.0);
     }
     for (const auto &property : blueprint.properties) {
         if (property.id == DslProperty::Material) {

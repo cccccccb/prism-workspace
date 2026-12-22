@@ -1,5 +1,6 @@
 #include "prism/theme/compiler.hpp"
 #include "service_p.hpp"
+#include <array>
 #include <iostream>
 #include <stdexcept>
 #include <utility>
@@ -7,6 +8,30 @@
 namespace prism::launcher {
 using detail::Now;
 using detail::Require;
+
+namespace {
+bool SameShellGeometry(const ThemeSnapshot &a, const ThemeSnapshot &b) noexcept
+{
+    constexpr std::array<std::string_view, 5> kGeometryTokens = {
+        "shell_top_height", "shell_bottom_height", "dock_width", "outer_gap", "inner_gap"};
+    for (const auto token : kGeometryTokens) {
+        if (contracts::ThemeNumberValue(a, token).value_or(0.0) !=
+            contracts::ThemeNumberValue(b, token).value_or(0.0)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool SameThemeAppearance(const ThemeSnapshot &a, const ThemeSnapshot &b) noexcept
+{
+    return a.id == b.id && a.color_scheme == b.color_scheme && a.polarity == b.polarity &&
+           a.contrast == b.contrast && a.icon_theme == b.icon_theme && a.numbers == b.numbers &&
+           a.colors == b.colors && a.strings == b.strings && a.gradients == b.gradients &&
+           a.materials == b.materials && a.normal == b.normal && a.focused == b.focused &&
+           a.fullscreen == b.fullscreen;
+}
+} // namespace
 
 ThemeEvent Service::Impl::ThemeResult(std::uint64_t request, ThemeStatus status,
                                       std::string detail) const
@@ -183,16 +208,16 @@ void Service::Impl::SelectTheme(Owner owner, const ThemeRequest &request)
 
     ThemeSnapshot candidate;
     try {
-        candidate = prism::theme::LoadTheme(
-            config.themes_root, request.id.empty() ? committed_theme.id : request.id,
-            theme.generation + 1,
+        const auto roots = prism::theme::DefaultThemeSearchRoots(config.themes_root);
+        candidate = prism::theme::LoadThemeFromRoots(
+            roots, request.id.empty() ? committed_theme.id : request.id, theme.generation + 1,
             request.color_scheme.empty() ? committed_theme.color_scheme : request.color_scheme);
     } catch (const std::exception &e) {
         DeliverTheme(owner, ThemeResult(request.request, ThemeStatus::Rejected, e.what()));
         return;
     }
 
-    if (candidate.layout != committed_theme.layout) {
+    if (!SameShellGeometry(candidate, committed_theme)) {
         DeliverTheme(
             owner,
             ThemeResult(
@@ -200,15 +225,7 @@ void Service::Impl::SelectTheme(Owner owner, const ThemeRequest &request)
                 "Live Shell/BSP geometry changes require a configure-aware theme transaction"));
         return;
     }
-    if (candidate.id == committed_theme.id &&
-        candidate.color_scheme == committed_theme.color_scheme &&
-        candidate.numbers == committed_theme.numbers &&
-        candidate.colors == committed_theme.colors &&
-        candidate.materials == committed_theme.materials &&
-        candidate.layout == committed_theme.layout && candidate.normal == committed_theme.normal &&
-        candidate.focused == committed_theme.focused &&
-        candidate.fullscreen == committed_theme.fullscreen &&
-        candidate.controls == committed_theme.controls) {
+    if (SameThemeAppearance(candidate, committed_theme)) {
         DeliverTheme(owner, ThemeResult(request.request, ThemeStatus::Applied));
         return;
     }

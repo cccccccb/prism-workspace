@@ -248,9 +248,11 @@ contracts::ThemeSnapshot PortalDaemon::ResolveActiveTheme() const
     }
 
     try {
-        return theme::LoadTheme(config_.themes_root, id, generation, scheme);
+        const auto roots = theme::DefaultThemeSearchRoots(config_.themes_root);
+        return theme::LoadThemeFromRoots(roots, id, generation, scheme);
     } catch (...) {
-        return theme::LoadTheme(theme::DefaultThemeRoot(), "glass", 1, "dark");
+        return theme::LoadThemeFromRoots(theme::DefaultThemeSearchRoots(config_.themes_root),
+                                         "glass", 1, "dark");
     }
 }
 

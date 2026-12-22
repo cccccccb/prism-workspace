@@ -62,7 +62,8 @@ void Service::Impl::Open()
         config.themes_root = prism::theme::DefaultThemeRoot();
     }
 
-    theme = prism::theme::LoadTheme(config.themes_root, config.theme_id, 1, config.color_scheme);
+    const auto roots = prism::theme::DefaultThemeSearchRoots(config.themes_root);
+    theme = prism::theme::LoadThemeFromRoots(roots, config.theme_id, 1, config.color_scheme);
     committed_theme = theme;
     theme_ready = config.wm_fd < 0;
     if (config.wm_fd >= 0) {

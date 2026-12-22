@@ -10,7 +10,27 @@ namespace prism::wm {
 // Resolved values only. Theme parsing and named token lookup belong to the
 // launcher and SDK; bootstrap geometry has no reserved bands or decoration.
 struct ThemeGeometry {
-    contracts::ThemeLayout layout{};
+    double topbar_surface_height{};
+    double dock_surface_height{};
+    double dock_max_width{1};
+    double outer_gap{};
+    double inner_gap{};
+
+    static ThemeGeometry FromTheme(const contracts::ThemeSnapshot &theme) noexcept
+    {
+        ThemeGeometry out;
+        out.topbar_surface_height = std::clamp(
+            contracts::ThemeNumberValue(theme, "shell_top_height").value_or(0.0), 0.0, 4096.0);
+        out.dock_surface_height = std::clamp(
+            contracts::ThemeNumberValue(theme, "shell_bottom_height").value_or(0.0), 0.0, 4096.0);
+        out.dock_max_width =
+            std::clamp(contracts::ThemeNumberValue(theme, "dock_width").value_or(1.0), 1.0, 8192.0);
+        out.outer_gap =
+            std::clamp(contracts::ThemeNumberValue(theme, "outer_gap").value_or(0.0), 0.0, 256.0);
+        out.inner_gap =
+            std::clamp(contracts::ThemeNumberValue(theme, "inner_gap").value_or(0.0), 0.0, 256.0);
+        return out;
+    }
 
     core::Rect ShellRect(int role, int width, int height) const
     {
@@ -19,25 +39,25 @@ struct ThemeGeometry {
         }
         if (role == 2) {
             return {0, 0, float(width),
-                    float(std::clamp(int(std::round(layout.topbar_surface_height)), 1, height))};
+                    float(std::clamp(int(std::round(topbar_surface_height)), 1, height))};
         }
-        const int w = std::clamp(int(std::round(layout.dock_max_width)), 1, width);
-        const int h = std::clamp(int(std::round(layout.dock_surface_height)), 1, height);
+        const int w = std::clamp(int(std::round(dock_max_width)), 1, width);
+        const int h = std::clamp(int(std::round(dock_surface_height)), 1, height);
         return {float((width - w) / 2), float(height - h), float(w), float(h)};
     }
 
     core::Rect WorkArea(int width, int height) const
     {
         const int top =
-            std::clamp(int(std::round(layout.topbar_surface_height)), 0, std::max(0, height - 1));
-        const int bottom = std::clamp(int(std::round(layout.dock_surface_height)), 0,
-                                      std::max(0, height - top - 1));
+            std::clamp(int(std::round(topbar_surface_height)), 0, std::max(0, height - 1));
+        const int bottom =
+            std::clamp(int(std::round(dock_surface_height)), 0, std::max(0, height - top - 1));
         return {0, float(top), float(width), float(height - top - bottom)};
     }
 
     tree::TreeLayoutConfig TreeLayout() const
     {
-        return {int(std::round(layout.inner_gap)), int(std::round(layout.outer_gap)), false, 0};
+        return {int(std::round(inner_gap)), int(std::round(outer_gap)), false, 0};
     }
 };
 

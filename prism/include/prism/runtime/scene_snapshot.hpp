@@ -48,10 +48,24 @@ struct SnapshotNode {
     bool has_width_dependent_text{false};
 };
 
+struct ControlStyle {
+    contracts::Color hover{};
+    contracts::Color focus{};
+    contracts::Color toggle_knob{};
+    double focus_width{2.0};
+    double toggle_inset{2.0};
+    double toggle_knob_radius{9.0};
+    double toggle_track_radius{11.0};
+    double inner_shadow_y{1.0};
+    bool operator==(const ControlStyle &) const = default;
+};
+
+ControlStyle ResolveControlStyle(const contracts::ThemeSnapshot &theme) noexcept;
+
 struct SceneSnapshot {
     contracts::NodeId root{};
     std::vector<SnapshotNode> nodes;
-    contracts::ThemeControls controls{{0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}};
+    ControlStyle controls{};
     std::string icon_theme{"prism-default"};
     contracts::IconPalette icon_palette{};
     const SnapshotNode &Get(contracts::NodeId id) const;

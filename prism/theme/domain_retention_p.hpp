@@ -16,12 +16,16 @@ inline std::uint64_t Appearance(const contracts::ThemeSnapshot &theme) noexcept
 {
     auto bytes = Text(theme.id) + Text(theme.name) + Text(theme.color_scheme) +
                  Text(theme.icon_theme) + Storage(theme.numbers) + Storage(theme.colors) +
-                 Storage(theme.gradients) + Storage(theme.materials) + Motion(theme.motion);
+                 Storage(theme.strings) + Storage(theme.gradients) + Storage(theme.materials) +
+                 Motion(theme.motion);
     for (const auto &number : theme.numbers) {
         bytes += Text(number.name);
     }
     for (const auto &color : theme.colors) {
         bytes += Text(color.name);
+    }
+    for (const auto &str : theme.strings) {
+        bytes += Text(str.name) + Text(str.value);
     }
     for (const auto &gradient : theme.gradients) {
         bytes += Text(gradient.name) + Storage(gradient.value.stops);

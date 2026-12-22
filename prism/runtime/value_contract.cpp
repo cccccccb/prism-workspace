@@ -67,7 +67,9 @@ bool ValidValueContract(const ValueContract &contract)
         !std::isfinite(contract.max_value) || contract.min_value > contract.max_value ||
         !contract.sources || (contract.sources & ~7U) ||
         ((contract.sources & SourceBit(ValueSource::Theme)) &&
-         contract.type != DslValueType::Number && contract.type != DslValueType::Color)) {
+         contract.type != DslValueType::Number && contract.type != DslValueType::Color &&
+         !(contract.type == DslValueType::String &&
+           contract.stored_type == StoredValueType::String))) {
         return false;
     }
     if (contract.stored_type != StoredValueType::String &&

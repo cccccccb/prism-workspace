@@ -1,3 +1,4 @@
+#include "prism/runtime/scene_snapshot.hpp"
 #include "scene_p.hpp"
 #include <stdexcept>
 
@@ -21,9 +22,10 @@ bool Scene::ApplyTheme(const contracts::ThemeSnapshot &theme, std::string *diagn
         std::vector<std::pair<Node *, Node *>> pairs;
         CollectPairs(*root_, candidate, *candidate.root_, pairs);
         Dirty affected = Dirty::None;
-        const bool controls_changed = !theme_ || theme_->controls != theme.controls ||
-                                      theme_->icon_theme != theme.icon_theme ||
-                                      theme_->gradients != theme.gradients;
+        const bool controls_changed =
+            !theme_ || ResolveControlStyle(*theme_) != ResolveControlStyle(theme) ||
+            theme_->icon_theme != theme.icon_theme || theme_->gradients != theme.gradients ||
+            theme_->strings != theme.strings;
         for (const auto &[live, prepared] : pairs) {
             if (!IsVisible(*live)) {
                 continue;

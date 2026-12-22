@@ -8,7 +8,12 @@
 #include <vector>
 
 namespace prism::contracts {
-inline constexpr std::size_t kMaxThemePayload = 131072;
+inline constexpr std::size_t kMaxThemePayload = 262144;
+inline constexpr std::size_t kMaxThemeTokens = 2048;
+inline constexpr std::size_t kMaxThemeMaterials = 64;
+
+enum class ThemePolarity : std::uint8_t { Dark = 0, Light = 1 };
+enum class ThemeContrast : std::uint8_t { Normal = 0, High = 1 };
 
 struct ThemeNumber {
     std::string name;
@@ -20,6 +25,12 @@ struct ThemeColor {
     std::string name;
     Color value{};
     bool operator==(const ThemeColor &) const = default;
+};
+
+struct ThemeString {
+    std::string name;
+    std::string value;
+    bool operator==(const ThemeString &) const = default;
 };
 
 struct ThemeGradient {
@@ -56,39 +67,30 @@ struct ThemeDecoration {
     bool operator==(const ThemeDecoration &) const = default;
 };
 
-struct ThemeLayout {
-    double topbar_surface_height{}, dock_surface_height{}, dock_max_width{1}, outer_gap{},
-        inner_gap{};
-    bool operator==(const ThemeLayout &) const = default;
-};
-
-struct ThemeControls {
-    Color hover{}, focus{}, toggle_knob{};
-    double focus_width{}, toggle_inset{}, toggle_knob_radius{}, toggle_track_radius{},
-        inner_shadow_y{};
-    bool operator==(const ThemeControls &) const = default;
-};
-
 // A resolved value object. It contains no DSL syntax, widget tree or backend handles.
+// Token and material vectors are strictly sorted by name for O(log N) lookup.
 struct ThemeSnapshot {
-    std::uint32_t schema_version{1};
+    std::uint32_t schema_version{5};
     std::uint64_t generation{};
     std::string id, name;
     std::vector<ThemeNumber> numbers;
     std::vector<ThemeColor> colors;
+    std::vector<ThemeString> strings;
     std::vector<ThemeGradient> gradients;
     std::vector<ThemeMaterial> materials;
-    ThemeLayout layout;
     ThemeDecoration normal, focused, fullscreen;
-    ThemeControls controls;
     std::string color_scheme{"dark"};
+    ThemePolarity polarity{ThemePolarity::Dark};
+    ThemeContrast contrast{ThemeContrast::Normal};
     std::string icon_theme{"prism-default"};
     MotionSet motion;
     bool operator==(const ThemeSnapshot &) const = default;
 };
 
+bool IsPaletteIdentifier(std::string_view) noexcept;
 std::optional<double> ThemeNumberValue(const ThemeSnapshot &, std::string_view);
 std::optional<Color> ThemeColorValue(const ThemeSnapshot &, std::string_view);
+std::optional<std::string_view> ThemeStringValue(const ThemeSnapshot &, std::string_view);
 std::optional<Gradient> ThemeGradientValue(const ThemeSnapshot &, std::string_view);
 const ThemeMaterial *FindThemeMaterial(const ThemeSnapshot &, std::string_view);
 // Throws invalid_argument before any state mutation on an invalid or oversized snapshot.

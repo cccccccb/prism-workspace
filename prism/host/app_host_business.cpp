@@ -234,8 +234,9 @@ void AppHost::Impl::DrainLaunches()
     for (const auto &event : launches->TakeThemeEvents()) {
         if (event.status != contracts::ThemeStatus::Rejected) {
             std::string diagnostic;
-            if (!owner->ApplyTheme(theme::LoadTheme(theme::DefaultThemeRoot(), event.id,
-                                                    event.generation, event.color_scheme),
+            if (!owner->ApplyTheme(theme::LoadThemeFromRoots(theme::DefaultThemeSearchRoots(),
+                                                             event.id, event.generation,
+                                                             event.color_scheme),
                                    &diagnostic)) {
                 business->Deliver(contracts::ThemeEvent{
                     event.request, owner->ThemeGeneration(), contracts::ThemeStatus::Rejected,
