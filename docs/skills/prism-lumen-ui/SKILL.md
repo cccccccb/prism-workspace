@@ -27,7 +27,7 @@ Lumen **不是** CSS、不是 SwiftUI、不是 Flutter、不是 QML、也不是 
 | ❌ 绝对禁止（自作聪明瞎编） | ✅ 唯一正确写法 |
 | :--- | :--- |
 | 编造控件：`Button`、`Row`、`Column`、`Div`、`Box`、`Spacer`、`Input`、`List` | 用合法控件：`InteractionTarget` + `Visual`、`HStack`、`VStack`、`Card`、`TextField`/`TextArea`、`ScrollView` + `for` |
-| 编造属性：`borderRadius`、`fontSize`、`color`、`backgroundColor`、`gap`、`margin`、`fontWeight`/`textAlign`/`boxShadow` | 精确属性：`cornerRadius`、`font`、`foreground`、`background`、`spacing`、`padding`、`shadowBlur`/`shadowY`/`shadowColor`（无 `margin`/`fontWeight`/`textAlign`） |
+| 编造属性：`borderRadius`、`fontSize`、`color`、`backgroundColor`、`gap`、`margin`、`boxShadow` | 精确属性：`cornerRadius`、`font`、`foreground`、`background`、`spacing`、`padding`、`shadowBlur`/`shadowY`/`shadowColor`（排版属性为 `fontFamily`、`fontWeight`、`fontStyle`、`letterSpacing`、`textAlign`、`wrap`、`maxLines`、`ellipsis`） |
 | 写旧版 DSL 语法：`import Prism.Controls as U;` / `export document Default` | Lumen 内置全部控件无需 `import`；跨文件模块统一用 `use ./ui/presets { ... }` |
 | 在 `app` 里写 `body { ... }` 或 `view { ... }` | `app` 里的主界面块关键字固定叫 **`layout { ... }`** |
 | 把类型写成 `int`、`float`、`double`、`boolean`、`List<T>` | 合法基础类型只有：`string`、`number`、`bool`、`color`、`icon`、`asset`、`ActionRef`、`list<T>` |
@@ -54,7 +54,7 @@ Lumen **不是** CSS、不是 SwiftUI、不是 Flutter、不是 QML、也不是 
 3. **写交互与样式**：
    - 把可复用按钮样式放到 `ui/presets.prism`（`pub preset` + `pub component`），主文件用 `use ./ui/presets { ... }` 引入。
    - 点击区域放 `InteractionTarget(action: actions.xxx(), a11y.label: "...")`，缩放/变色动画放里面的 `Visual(preset: ...)`（避免按下缩放导致点击区抖动）。
-4. **做 BSP 流式自适应**：客户端**不能**读取窗口尺寸（无 `@viewport.*`），全部窗口尺寸由 Wayland 合成器 BSP 平铺计算。确保文字标题用 `flex: 1` + `overflow: .clip`、固定顶栏/底栏放在 `ScrollView(flex: 1)` 外面、操作按钮保持紧凑尺寸（如 `32×32` 图标按钮），必要时用 `local` 布尔开关切换精简显示。
+4. **做 BSP 流式自适应**：客户端**不能**读取窗口尺寸（无 `@viewport.*`），全部窗口尺寸由 Wayland 合成器 BSP 平铺计算。单行标题用 `flex: 1` + `maxLines: 1` + `ellipsis: true`（或 `overflow: .clip`），多行长文本用 `wrap: .word`，固定顶栏/底栏放在 `ScrollView(flex: 1)` 外面，操作按钮保持紧凑尺寸（如 `32×32` 图标按钮），必要时用 `local` 布尔开关切换精简显示。
 5. **跑校验闭环**：
    - 终端校验：`prismc compile <entry.prism> -o /tmp/check.pir`
    - 或通过 MCP：`prism_lumen_validate(file_path="/abs/path/to/app.prism")`

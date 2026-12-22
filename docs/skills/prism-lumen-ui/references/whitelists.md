@@ -22,13 +22,13 @@
 - **尺寸与布局**：`width`、`height`、`x`、`y`、`flex`、`spacing`、`padding`、`paddingX`、`paddingY`、`inset`、`columns`、`rowHeight`、`align`、`justify`、`anchor`、`overflow`、`clip`、`visible`
 - **外观与材质**：`material`（`"window"` / `"card"` / `"panel"` / `"control"`）、`background`、`foreground`、`cornerRadius`、`borderWidth`、`borderColor`、`shadowBlur`、`shadowX`、`shadowY`、`shadowSpread`、`shadowStyle`（`.normal` / `.outer`）、`shadowColor`、`innerShadowBlur`、`innerShadowY`、`innerShadowColor`、`backdropBlur`、`opacity`
 - **变换（放 `Visual` 上）**：`translateX`、`translateY`、`scaleX`、`scaleY`、`scale`（简写，自动展开为 `scaleX`+`scaleY`）、`originX`、`originY`
-- **文本与媒体**：`text`、`placeholder`、`placeholderColor`、`font`（数字字号）、`lineHeight`、`icon`、`src`（`asset("...")`）、`stream`、`fit`
+- **文本与媒体**：`text`、`placeholder`、`placeholderColor`、`font`（数字字号）、`lineHeight`、`fontFamily`（字符串，如 `"sans"` / `"serif"` / `"mono"` / `"cjk"` / `"emoji"` 或具体字体族名）、`fontWeight`、`fontStyle`、`letterSpacing`、`textAlign`、`wrap`、`maxLines`、`ellipsis`、`icon`、`src`（`asset("...")`）、`stream`、`fit`
 - **表单与滑块/滚动**：`value`、`checked`、`enabled`、`selectedKey`、`optionKey`、`minimum`、`maximum`、`step`、`sliderPart`、`scrollSpeed`、`scrollPart`、`inputShape`
 - **事件与动作**：`action`（点击激活）、`onEdit`（文本实时编辑）、`onChange`（连续值预览，如滑块拖动中）、`onCommit`（值提交 / `TextField` 回车确认）、`onHover`（别名 `onHoverEnter`，指针进入）、`onHoverLeave`（指针离开）、`gestureAction`、`gestureThreshold`
 - **浮层与提示**：`for`、`tooltip`、`tooltipDelayMs`
 - **无障碍语义**：`a11y.role`、`a11y.label`、`a11y.value`、`a11y.selected`、`a11y.expose`
 
-> ❌ 不存在的属性（严禁使用）：`borderRadius`、`fontSize`、`fontWeight`、`fontFamily`、`color`、`backgroundColor`、`gap`、`margin`、`marginTop`、`textAlign`、`boxShadow`、`maxWidth`、`minWidth`、`zIndex`、`cursor`、`onPress`、`onTap`。
+> ❌ 不存在的属性（严禁使用）：`borderRadius`、`fontSize`、`color`、`backgroundColor`、`gap`、`margin`、`marginTop`、`boxShadow`、`maxWidth`、`minWidth`、`zIndex`、`cursor`、`onPress`、`onTap`。
 
 ---
 
@@ -64,6 +64,10 @@
 - **`justify`**：`.start` | `.center` | `.end` | `.spaceBetween`
 - **`anchor`**：`.fill` | `.center` | `.left` | `.right` | `.top` | `.bottom`
 - **`overflow`**：`.visible` | `.clip`
+- **`fontWeight`**：`.thin` | `.light` | `.regular` | `.medium` | `.semibold` | `.bold` | `.black`
+- **`fontStyle`**：`.normal` | `.italic` | `.oblique`
+- **`textAlign`**：`.start` | `.center` | `.end`
+- **`wrap`**：`.none` | `.word` | `.anywhere`
 - **`fit`**：`.fill` | `.contain` | `.cover`
 - **`sliderPart`**：`.track` | `.fill` | `.thumb`
 - **`scrollPart`**：`.track` | `.thumb`

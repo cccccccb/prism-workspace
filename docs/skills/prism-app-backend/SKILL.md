@@ -63,6 +63,7 @@ description: Implement C++20 business modules (.so), integrate prism_app_ipc (Me
      - 让用户选择宿主机文件/目录打开或保存 → `#include "prism/protocols/file_chooser.hpp"` + `fs.hpp`，填 `req.parent_window = bus_.ExportParentWindow();` 后发 `proto::file_chooser::Open` 拿到 `grant_id`，再发 `proto::fs::ReadGrantedText` / `WriteGrantedAtomic` / `OpenGrantedFd` / `ListGrantedDir` 读写 + 权限 `file_chooser.use`、`fs.read`（保存加 `fs.write`）。
      - 读 CPU、内存、温度、主机名 → `#include "prism/protocols/system.hpp"`，发 `proto::system::GetInfo` / `GetTelemetry` / `GetClock` + 权限 `system.info`。
      - 查已装应用 / 拉起其他应用 → `#include "prism/protocols/apps.hpp"`，发 `proto::apps::ListInstalled` / `Launch` + 权限 `apps.read`/`apps.launch`。
+     - 查系统默认字体 / 已安装字体族 / 刷新字体目录 → `#include "prism/protocols/fonts.hpp"`，发 `proto::fonts::GetDefaults` / `ListFamilies` / `Resolve` / `Refresh`，或订阅 `proto::fonts::SubscribeChanged`（无需额外 `capabilities`）。
    - `CMakeLists.txt`：调用 `prism_add_lumen_app(...)`，把全部 `ui/*.prism` 列进 `UI_FILES`，全部静态图片列进 `ASSETS`。
 6. **跑规范与编译双门禁**：先格式化并检查代码风格，再在 WSL 本机（及 ARM64 交叉编译）编过 0 错 0 告警。
 

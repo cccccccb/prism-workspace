@@ -202,3 +202,15 @@ void MyApp::OnChooserReply(prism::app::ServiceResult<prism::proto::file_chooser:
 | `ListServices{}` | 无 | `ListServicesReply`：`std::vector<ServiceSummary> services`（含 `service_id` 哈希、`name`、`summary`、`implemented`、`method_count`） |
 | `Describe` | `service_id`（`static_cast<std::uint32_t>(svc::ServiceIdFromName("prism.xxx"))`） | `DescribeReply`：`service_id`、`name`、`summary`、`implemented`、`methods` |
 | `GetAuditLog{}` | 无 | `AuditLogReply`：`std::vector<AuditEntry> entries` |
+
+### 2.7 `prism.fonts`（`#include "prism/protocols/fonts.hpp"`，无需额外权限）
+
+命名空间：`prism::proto::fonts`
+
+| 请求 / 订阅结构体 | 请求字段 | 回执 / 事件类型及精确字段 |
+| :--- | :--- | :--- |
+| `GetDefaults{}` | 无 | `DefaultsReply`：`ui_family`、`mono_family`、`serif_family`、`fallback_families[]`、`scale`、`generation` |
+| `ListFamilies{}` | 无 | `ListFamiliesReply`：`std::vector<FamilyInfo> families`（含 `family`、`weights[]`、`has_italic`、`monospace`、`cjk`）、`generation` |
+| `Resolve` | `family`（如 `"sans"`/`"mono"`/`"serif"`/`"cjk"`/`"emoji"` 或字体族名）、`weight`（默认 `400`）、`slant`（`0/1/2`）、`codepoint` | `ResolveReply`：`matched_family`、`path`、`face_index`、`weight`、`slant`、`monospace`、`user_owned`（用户字体同时附带只读 FD） |
+| `Refresh{}` | 无 | `RefreshReply`：`generation`、`family_count`（并广播 `fonts.changed`） |
+| `SubscribeChanged{}` | 无 | 事件 `ChangedEvent`：`generation`、`ui_family`、`mono_family`、`serif_family`、`scale` |
