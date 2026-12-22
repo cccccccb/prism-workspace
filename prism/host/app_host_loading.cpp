@@ -1,6 +1,4 @@
 #include "app_host_p.hpp"
-#include "prism/runtime/owner_feedback_panel.hpp"
-#include "prism/runtime/owner_task_panel.hpp"
 
 namespace prism::sdk {
 using namespace host_detail;
@@ -24,7 +22,7 @@ bool AppHost::Impl::StartMasterPreparation()
             return MasterPreparationFailed(contracts::LaunchError::RuntimeFailed,
                                            "Cannot queue Master preparation");
         }
-        return StartSharedPanel(SharedPanel::Feedback);
+        return true;
     } catch (const runtime::LoadFailure &error) {
         return MasterPreparationFailed(contracts::LaunchError::RuntimeFailed,
                                        UiFailureDetail(error.Diagnostic()));
@@ -46,7 +44,6 @@ bool AppHost::Impl::MasterPreparationFailed(contracts::LaunchError error, std::s
                 master_loader->Cancel(ui.master_load);
             }
             master_completion.reset();
-            StopSharedPanels();
         }
         return true;
     }
@@ -129,33 +126,13 @@ bool AppHost::Impl::InstallMaster()
         // Keep create/Ready and all callbacks deferred until Master is committed.
         if (!prepared_business) {
             PrepareBusiness();
-            if (prepared_business->SupportsOwnerTasks() && !StartSharedPanel(SharedPanel::Task)) {
-                return false;
-            }
-        }
-        if (!InstallSharedPanels()) {
-            return !failed;
         }
 
         ui.master_image_count = completion.prepared->Images().size();
         bindings.clear();
         if (completion.plan) {
             for (const auto &binding : completion.plan->bindings) {
-                if (runtime::IsOwnerTaskReservedName(binding.name) ||
-                    runtime::IsOwnerFeedbackReservedName(binding.name)) {
-                    return Fail(contracts::LaunchError::InvalidPackage,
-                                "Reserved framework binding in application Interface");
-                }
                 bindings.emplace(binding.name, binding.initial);
-            }
-        }
-        if (completion.plan) {
-            for (const auto &component : completion.plan->components) {
-                if (runtime::IsOwnerTaskReservedName(component.id) ||
-                    runtime::IsOwnerFeedbackReservedName(component.id)) {
-                    return Fail(contracts::LaunchError::InvalidPackage,
-                                "Reserved framework component in application Interface");
-                }
             }
         }
         if (!frontend->StartPreparedInstall(completion.load, *completion.prepared, &diagnostic)) {

@@ -18,8 +18,6 @@ namespace prism::settings {
 
 namespace {
 
-constexpr std::uint32_t kResetMonitoringChoice = 1;
-
 static std::string_view View(PrismStringViewV1 value) noexcept
 {
     return value.data ? std::string_view(value.data, value.size) : std::string_view{};
@@ -101,28 +99,6 @@ public:
                                : std::string("dark");
         theme_status_.clear();
         PublishStatic();
-    }
-
-    void TaskComplete(const PrismTaskResultV1 &result)
-    {
-        if (!reset_request_ || result.request_id != reset_request_ ||
-            result.outcome > PRISM_TASK_FAILED_V1 ||
-            (result.outcome == PRISM_TASK_SUCCEEDED_V1 &&
-             result.choice_id != kResetMonitoringChoice)) {
-            return;
-        }
-
-        reset_request_ = 0;
-        if (result.outcome == PRISM_TASK_SUCCEEDED_V1) {
-            monitoring_ = true;
-            interval_ms_ = 1000;
-            theme_status_.clear();
-            PublishStatic();
-            RequestMetrics();
-            Schedule();
-        } else if (result.outcome == PRISM_TASK_FAILED_V1) {
-            SetError("Monitoring reset could not open. Please try again");
-        }
     }
 
     void OnServiceReply(const PrismServiceReplyV1 &reply)
@@ -233,36 +209,12 @@ private:
 
     void HandleResetMonitoring(std::span<const PrismValueV1>)
     {
-        if (reset_request_) {
-            return;
-        }
-
-        if (!host_ ||
-            host_->struct_size <
-                offsetof(PrismHostApiV1, cancel_task) + sizeof(host_->cancel_task) ||
-            !host_->task_capabilities || !host_->request_task ||
-            !(host_->task_capabilities(host_->context) & PRISM_TASK_CAP_CONFIRMATION_V1)) {
-            SetError("Confirmation is unavailable in this session");
-            return;
-        }
-
-        const PrismTaskChoiceV1 choice{sizeof(choice),
-                                       kResetMonitoringChoice,
-                                       {"Reset", sizeof("Reset") - 1},
-                                       PRISM_TASK_CHOICE_PRIMARY_V1};
-        const PrismTaskRequestV1 request{
-            sizeof(request),
-            PRISM_TASK_CONFIRMATION_V1,
-            {"Reset monitoring?", sizeof("Reset monitoring?") - 1},
-            {"Turn monitoring on and restore a 1-second sampling interval.",
-             sizeof("Turn monitoring on and restore a 1-second sampling interval.") - 1},
-            &choice,
-            1,
-            nullptr};
-        reset_request_ = host_->request_task(host_->context, &request);
-        if (!reset_request_) {
-            SetError("Unable to open confirmation. Please try again");
-        }
+        monitoring_ = true;
+        interval_ms_ = 1000;
+        theme_status_.clear();
+        PublishStatic();
+        RequestMetrics();
+        Schedule();
     }
 
     void HandleSetInterval(std::span<const PrismValueV1> args)
@@ -379,7 +331,6 @@ private:
     std::uint64_t theme_request_{0};
     std::uint64_t theme_generation_{0};
     std::uint64_t interval_ms_{1000};
-    std::uint64_t reset_request_{0};
     bool monitoring_{true};
     std::string selected_theme_{"glass"};
     std::string selected_scheme_{"dark"};

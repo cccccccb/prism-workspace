@@ -1,5 +1,4 @@
 #include "client_application_p.hpp"
-#include "prism/runtime/owner_task_panel.hpp"
 #include <algorithm>
 #include <chrono>
 
@@ -213,13 +212,6 @@ runtime::UiInstallState ClientApplication::AdvanceUiInstall(const runtime::Bindi
     app.install_advanced_since_pump = true;
     auto &stage = *app.install;
     try {
-        for (const auto &[name, value] : bindings) {
-            if (runtime::IsOwnerTaskReservedName(name) ||
-                runtime::IsOwnerFeedbackReservedName(name)) {
-                throw std::invalid_argument(
-                    "Reserved owner task binding in application projection");
-            }
-        }
         app.PollResources();
         if (app.failed || !app.install) {
             Reject(diagnostic, {}, "Live resource failure cancelled UI staging",
@@ -300,13 +292,6 @@ runtime::UiInstallState ClientApplication::AdvanceUiInstall(const runtime::Bindi
                 for (const auto &unit : stage.units) {
                     auto content = runtime::LinkComponent(
                         unit.prepared, std::bind_front(&StagedUiInstall::Resolve, &stage));
-                    runtime::ValidateOwnerTaskApplication(content);
-                    runtime::ValidateOwnerFeedbackApplication(content);
-                    if ((runtime::IsOwnerTaskReservedName(unit.region) ||
-                         runtime::IsOwnerFeedbackReservedName(unit.region))) {
-                        throw std::invalid_argument(
-                            "Cannot install an application region in the task namespace");
-                    }
                     stage.updates.push_back({unit.region, std::move(content)});
                 }
             }
@@ -321,9 +306,6 @@ runtime::UiInstallState ClientApplication::AdvanceUiInstall(const runtime::Bindi
                 stage.region_preparation = app.scene->PrepareRegions(stage.updates, initial_models);
             } else {
                 auto blueprint = std::move(stage.updates.front().content);
-                if (app.owner_task_panel_template || app.owner_feedback_panel_template) {
-                    blueprint = app.ComposeOwnerPanels(std::move(blueprint));
-                }
                 CollectImageIds(blueprint, stage.result_images);
                 stage.construction = std::make_unique<runtime::SceneConstruction>(
                     std::move(blueprint), std::bind_front(&Impl::ShapeText, &app),
@@ -369,14 +351,6 @@ runtime::UiInstallState ClientApplication::AdvanceUiInstall(const runtime::Bindi
             }
             stage.scene = stage.construction->TakeScene();
             stage.construction.reset();
-            if (!stage.regions &&
-                (app.owner_task_panel_template || app.owner_feedback_panel_template) &&
-                (runtime::HasOwnerTaskPanel(*stage.scene) ||
-                 runtime::HasOwnerFeedbackPanel(*stage.scene))) {
-                for (const auto &[key, value] : app.OwnerPanelDefaults()) {
-                    stage.scene->SetBinding(key, value);
-                }
-            }
             for (auto value : stage.result_images) {
                 stage.candidate_images.push_back({value});
             }

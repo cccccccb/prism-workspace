@@ -22,7 +22,6 @@ void Notepad::OnFileChooserReply(prism::app::ServiceResult<proto::file_chooser::
         message_ = result.diagnostic.empty() ? "File chooser failed; document retained"
                                              : result.diagnostic;
         AbortClosing();
-        ShowFeedback(PRISM_FEEDBACK_ERROR_V1, "File chooser failed", message_);
         Publish();
         return;
     }
@@ -30,7 +29,6 @@ void Notepad::OnFileChooserReply(prism::app::ServiceResult<proto::file_chooser::
     if (!result.value.accepted || result.value.items.empty()) {
         message_ = "Cancelled; document retained";
         AbortClosing();
-        ShowFeedback(PRISM_FEEDBACK_INFO_V1, "Cancelled", message_);
         Publish();
         return;
     }
@@ -39,7 +37,6 @@ void Notepad::OnFileChooserReply(prism::app::ServiceResult<proto::file_chooser::
     if (item.grant_id.empty() || item.is_directory) {
         message_ = "Invalid file selection; document retained";
         AbortClosing();
-        ShowFeedback(PRISM_FEEDBACK_ERROR_V1, "Invalid selection", message_);
         Publish();
         return;
     }
@@ -54,7 +51,6 @@ void Notepad::OnFileChooserReply(prism::app::ServiceResult<proto::file_chooser::
 
 bool Notepad::StartGrantedOpen(const proto::file_chooser::GrantedFileItem &item)
 {
-    ClearFeedback();
     if (busy_ || item.grant_id.empty()) {
         return false;
     }
@@ -76,7 +72,6 @@ bool Notepad::StartGrantedOpen(const proto::file_chooser::GrantedFileItem &item)
     }
     if (target == NoDocument) {
         message_ = "Close a document before opening another (maximum eight)";
-        ShowFeedback(PRISM_FEEDBACK_ERROR_V1, "Document limit reached", message_);
         return false;
     }
 
@@ -84,7 +79,6 @@ bool Notepad::StartGrantedOpen(const proto::file_chooser::GrantedFileItem &item)
                          std::bind_front(&Notepad::OnGrantedReadReply, this));
     if (!fs_call_) {
         message_ = "File read request could not start; document retained";
-        ShowFileFailure(false, message_, item.grant_id, item.display_name);
         return false;
     }
 
@@ -101,7 +95,6 @@ bool Notepad::StartGrantedOpen(const proto::file_chooser::GrantedFileItem &item)
 
 bool Notepad::StartGrantedSave(std::size_t index, std::string grant_id, std::string display_name)
 {
-    ClearFeedback();
     if (busy_ || index >= documents_.size() || !documents_[index].used || grant_id.empty()) {
         return false;
     }
@@ -110,7 +103,6 @@ bool Notepad::StartGrantedSave(std::size_t index, std::string grant_id, std::str
         if (i != index && documents_[i].used && documents_[i].grant_id == grant_id) {
             message_ = "That file is open in another document";
             AbortClosing();
-            ShowFileFailure(true, message_, grant_id, display_name);
             return false;
         }
     }
@@ -121,7 +113,6 @@ bool Notepad::StartGrantedSave(std::size_t index, std::string grant_id, std::str
     if (!fs_call_) {
         message_ = "File write request could not start; document retained";
         AbortClosing();
-        ShowFileFailure(true, message_, grant_id, display_name);
         return false;
     }
 
@@ -147,21 +138,18 @@ void Notepad::OnGrantedReadReply(prism::app::ServiceResult<proto::fs::ReadTextRe
     if (!result.Ok()) {
         message_ = result.diagnostic.empty() ? "Could not read file; document retained"
                                              : result.diagnostic;
-        ShowFileFailure(false, message_, submitted_grant_, submitted_name_);
         Publish();
         return;
     }
 
     if (!runtime::TextBuffer::Valid(result.value.content)) {
         message_ = "File is not valid UTF-8 text; document retained";
-        ShowFileFailure(false, message_, submitted_grant_, submitted_name_);
         Publish();
         return;
     }
 
     if (document_id_ == std::numeric_limits<std::uint64_t>::max()) {
         message_ = "Document identity exhausted; existing documents retained";
-        ShowFileFailure(false, message_, submitted_grant_, submitted_name_);
         Publish();
         return;
     }
@@ -192,7 +180,6 @@ void Notepad::OnGrantedWriteReply(prism::app::ServiceResult<proto::fs::WriteAtom
         message_ = result.diagnostic.empty() ? "Could not save file; document retained"
                                              : result.diagnostic;
         AbortClosing();
-        ShowFileFailure(true, message_, submitted_grant_, submitted_name_);
         Publish();
         return;
     }
@@ -206,11 +193,7 @@ void Notepad::OnGrantedWriteReply(prism::app::ServiceResult<proto::fs::WriteAtom
     message_ = document.text != document.saved ? "Saved snapshot; newer edits are still unsaved"
                                                : "Saved successfully";
 
-    const bool closing = close_id_ || closing_ != NoDocument;
     FinishSavedDocument(pending_document_);
-    if (!closing) {
-        ShowSavedFeedback();
-    }
     Publish();
 }
 

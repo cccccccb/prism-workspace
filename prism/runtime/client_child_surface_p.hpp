@@ -28,7 +28,7 @@ public:
                                 int(request.desired_geometry.height));
         }
         return popup_.Open(parent, {request.anchor, request.desired_geometry, request.gap,
-                                    request.horizontal_alignment, request.vertical_preference});
+                                    request.anchor_alignment, request.placement_preference});
     }
 
     void Close() noexcept

@@ -1,7 +1,5 @@
 #include "prism/sdk/module_session.hpp"
-#include "module_feedback_p.hpp"
 #include "module_service_p.hpp"
-#include "module_task_p.hpp"
 #include "module_work_p.hpp"
 #include "prism/host/event_wait.hpp"
 #include <algorithm>
@@ -32,11 +30,7 @@ ModuleSession::ModuleSession(const std::filesystem::path &module, std::string ap
                              SubscribeSink subscribe, ThemeSink themes, ColorSchemeSink schemes,
                              std::shared_ptr<runtime::TaskScheduler> scheduler,
                              ModuleSessionLimits limits, std::filesystem::path assets_root,
-                             LayoutSubscribeSink layout_subscribe, ControlSink control,
-                             TaskSink tasks, TaskCancelSink cancel_tasks,
-                             TaskCapabilitySink task_capabilities, FeedbackSink feedback,
-                             FeedbackDismissSink dismiss_feedback,
-                             FeedbackCapabilitySink feedback_capabilities)
+                             LayoutSubscribeSink layout_subscribe, ControlSink control)
     : module_(module), app_id_(std::move(app_id)), assets_root_(assets_root.string()),
       instance_id_(instance), bindings_(std::move(bindings)), launch_(std::move(launch)),
       subscribe_(std::move(subscribe)), themes_(std::move(themes)), schemes_(std::move(schemes)),
@@ -55,13 +49,7 @@ ModuleSession::ModuleSession(const std::filesystem::path &module, std::string ap
             CancelWork,
             SubscribeLayout,
             ControlGesture,
-            TaskCapabilities,
-            RequestTask,
-            CancelTask,
             CompleteClose,
-            FeedbackCapabilities,
-            ShowFeedback,
-            DismissFeedback,
             BindContract,
             BeginStateBatch,
             CommitStateBatch,
@@ -72,12 +60,9 @@ ModuleSession::ModuleSession(const std::filesystem::path &module, std::string ap
             SubscribeService,
             UnsubscribeService,
             TogglePopup,
+            OpenPopupAt,
             ExportParentWindow},
       limits_(limits), work_(std::make_unique<ModuleWorkState>()),
-      tasks_(std::make_unique<ModuleTaskState>(std::move(tasks), std::move(cancel_tasks),
-                                               std::move(task_capabilities))),
-      feedback_(std::make_unique<ModuleFeedbackState>(
-          std::move(feedback), std::move(dismiss_feedback), std::move(feedback_capabilities))),
       service_(std::make_unique<ModuleServiceState>())
 {
     if (!limits_.outstanding || limits_.outstanding > 128 || !limits_.input_bytes ||
@@ -105,6 +90,11 @@ ModuleSession::~ModuleSession()
 void ModuleSession::SetPopupToggleSink(PopupToggleSink sink)
 {
     popup_toggle_sink_ = std::move(sink);
+}
+
+void ModuleSession::SetPopupOpenAtSink(PopupOpenAtSink sink)
+{
+    popup_open_at_sink_ = std::move(sink);
 }
 
 void ModuleSession::SetParentWindowExportSink(ParentWindowExportSink sink)
@@ -148,6 +138,23 @@ int32_t ModuleSession::TogglePopup(void *raw, PrismStringViewV1 popup_for) noexc
                                           ? std::string_view(popup_for.data, popup_for.size)
                                           : std::string_view{};
         return self->popup_toggle_sink_(name) ? 0 : 1;
+    } catch (...) {
+        return -1;
+    }
+}
+
+int32_t ModuleSession::OpenPopupAt(void *raw, PrismStringViewV1 popup_for, double x,
+                                   double y) noexcept
+{
+    auto *self = static_cast<ModuleSession *>(raw);
+    if (!self || !self->OnOwnerThread() || self->closed_ || !self->popup_open_at_sink_ ||
+        !popup_for.data || popup_for.size == 0) {
+        return -1;
+    }
+
+    try {
+        const std::string_view name(popup_for.data, popup_for.size);
+        return self->popup_open_at_sink_(name, x, y) ? 0 : 1;
     } catch (...) {
         return -1;
     }

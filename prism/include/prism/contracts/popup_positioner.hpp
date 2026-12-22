@@ -7,15 +7,21 @@
 
 namespace prism::contracts {
 
-enum class PopupHorizontalAlignment { Start, Center, End };
-enum class PopupVerticalPreference { Below, Above };
+enum class PopupAnchorAlignment : std::uint8_t { Start = 0, Center = 1, End = 2 };
+enum class PopupPlacementPreference : std::uint8_t {
+    Below = 0,
+    Above = 1,
+    Left = 2,
+    Right = 3,
+    Center = 4,
+};
 
 struct PopupPositionerRequest {
     LogicalRect anchor;  // Parent surface logical coordinates, before window geometry subtraction.
     LogicalSize desired; // Entire popup window geometry, including any functional attachment.
-    double gap{8};
-    PopupHorizontalAlignment horizontal_alignment{PopupHorizontalAlignment::Center};
-    PopupVerticalPreference vertical_preference{PopupVerticalPreference::Below};
+    double gap{6};
+    PopupAnchorAlignment anchor_alignment{PopupAnchorAlignment::Start};
+    PopupPlacementPreference placement_preference{PopupPlacementPreference::Below};
 };
 
 struct PopupPositionerRect {
@@ -26,8 +32,8 @@ struct PopupPositionerRect {
 struct PopupPositioner {
     PopupPositionerRect anchor; // Parent window geometry coordinates, ready for the wire boundary.
     std::int32_t width{}, height{}, gap{};
-    PopupHorizontalAlignment horizontal_alignment{PopupHorizontalAlignment::Center};
-    PopupVerticalPreference vertical_preference{PopupVerticalPreference::Below};
+    PopupAnchorAlignment anchor_alignment{PopupAnchorAlignment::Start};
+    PopupPlacementPreference placement_preference{PopupPlacementPreference::Below};
     bool operator==(const PopupPositioner &) const noexcept = default;
 };
 

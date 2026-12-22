@@ -13,6 +13,7 @@ struct SnapshotNode {
     contracts::NodeId id{};
     Kind kind{Kind::Card};
     contracts::NodeId popup_anchor;
+    std::optional<contracts::LogicalRect> popup_anchor_rect;
     contracts::NodeId tooltip_anchor;
     contracts::NodeId parent;
     Style style{};

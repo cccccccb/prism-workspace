@@ -4,8 +4,6 @@
 #include "prism/runtime/control_value_delivery.hpp"
 #include "prism/runtime/dsl_frontend.hpp"
 #include "prism/runtime/frame_packet.hpp"
-#include "prism/runtime/owner_feedback_panel.hpp"
-#include "prism/runtime/owner_feedback_session.hpp"
 #include "prism/runtime/png_codec.hpp"
 #include "prism/runtime/pollable_queue.hpp"
 #include "prism/runtime/render_command.hpp"
@@ -163,48 +161,11 @@ struct ClientApplication::Impl {
     void ResetPopupSurface();
     void CompleteInteractionResult(const runtime::InteractionResult &result,
                                    runtime::UiLoadId input_ui);
-    void ReconcileOwnerTask();
-    void CancelCurrentOwnerTask(runtime::TaskCancelReason reason);
-    void RevokeOwnerTaskScope();
-    void CaptureOwnerTaskPresentation(runtime::FramePacket &packet);
-    void AdoptOwnerTaskPresentation(const runtime::FramePacket &packet);
-    void InterruptOwnerTaskPresentation(runtime::TaskPresentationInterruptReason reason);
-    void InvalidateOwnerTaskPresentation(runtime::TaskPresentationInterruptReason reason);
     bool HasActiveAnimations() const noexcept;
     bool AdvanceAnimations(std::uint64_t now);
     std::optional<std::uint64_t> NextAnimationDeadlineNs(std::uint64_t now) const noexcept;
-    void AdoptOwnerTaskInput(const std::shared_ptr<const runtime::InputSnapshot> &input,
-                             runtime::UiLoadId ui);
-    void RetireOwnerTasks(runtime::TaskCancelReason reason);
-    void PublishOwnerTaskChange();
-    struct PendingOwnerTask;
-    std::optional<runtime::TaskIdentity> QueueOwnerTask(runtime::BindingValues);
-    void UpdateOwnerTaskProjection(bool refresh_scope = true);
-    void AdvanceOwnerTask();
-    bool AdvanceTaskProjection(PendingOwnerTask &);
-    bool OpenOwnerTaskScope(runtime::TaskIdentity, std::string_view, std::uint64_t seat = 0);
-    bool RefreshOwnerTaskScope(runtime::TaskIdentity);
-    void ProjectOwnerConfirmation(PendingOwnerTask &);
-    void ClearOwnerConfirmation();
-    struct PendingFeedback;
-    void PrepareOwnerFeedback(PendingFeedback &);
-    bool CommitOwnerFeedback(PendingFeedback &);
-    bool AdvanceFeedbackProjection(PendingFeedback &);
-    void AdvanceOwnerFeedback();
-    void ClearOwnerFeedback(bool clear_pending = false);
-    void RetireOwnerFeedback();
-    void UpdateOwnerFeedbackText();
-    void ReconcileOwnerFeedback();
-    void AdoptOwnerFeedbackInput(const std::shared_ptr<const runtime::InputSnapshot> &input,
-                                 runtime::UiLoadId ui);
-    void ObserveOwnerFeedbackEvent(const contracts::WindowEvent &event);
-    bool HandleOwnerFeedbackAction(const runtime::Activation &activation);
-    bool OwnerFeedbackPaused() const;
-    int FeedbackTimeoutMs(int timeout_ms) const noexcept;
     void ReconcileTooltip();
     int TooltipTimeoutMs(int timeout_ms) const noexcept;
-    runtime::Blueprint ComposeOwnerPanels(runtime::Blueprint blueprint) const;
-    runtime::BindingValues OwnerPanelDefaults() const;
     std::shared_ptr<const std::vector<runtime::ImageVersion>>
     CollectImageUses(const contracts::DisplayList &list) const;
     void PublishFramePacket();
@@ -236,88 +197,6 @@ struct ClientApplication::Impl {
         owner_turn_image_ready{};
     runtime::UiLoadState ui_load;
     runtime::UiLoadId installed_ui{};
-
-    struct OwnerTaskScope {
-        runtime::TaskIdentity identity;
-        runtime::UiLoadId ui;
-        std::uint64_t token{};
-        contracts::NodeId root{};
-        runtime::TaskPresentationIdentity presentation;
-    };
-
-    std::unique_ptr<runtime::TaskSession> owner_tasks;
-    std::optional<OwnerTaskScope> owner_task_scope;
-    runtime::TaskPresentationSession owner_task_presentation;
-    bool owner_tasks_retired{};
-    std::optional<runtime::PreparedComponent> owner_task_panel_template;
-    std::optional<contracts::OwnerTaskRequest> owner_confirmation;
-    runtime::BindingValues owner_task_bindings;
-    runtime::UiLoadId owner_confirmation_ui{};
-
-    struct PendingOwnerTask {
-        runtime::TaskIdentity identity;
-        runtime::UiLoadId ui;
-        enum class Phase {
-            Construct,
-            InitialStart,
-            InitialLayout,
-            Text,
-            FinalStart,
-            FinalLayout,
-            ValidationStart,
-            Validation,
-            Ready
-        };
-        Phase phase{Phase::Construct};
-        bool refresh_scope{true};
-        runtime::BindingValues bindings, values;
-        std::unique_ptr<runtime::PreparedRegionTransaction> preparation;
-    };
-
-    std::optional<PendingOwnerTask> pending_owner_task;
-    std::optional<runtime::PreparedComponent> owner_feedback_panel_template;
-
-    struct PendingFeedback {
-        PendingFeedback(const contracts::OwnerFeedbackRequest &value, runtime::UiLoadId identity)
-            : request(value), ui(identity)
-        {
-        }
-
-        contracts::OwnerFeedbackRequest request;
-        runtime::UiLoadId ui;
-        std::uint64_t generation{};
-        runtime::BindingValues values, feedback;
-        enum class ProjectionPhase {
-            InitialStart,
-            InitialLayout,
-            Text,
-            FinalStart,
-            FinalLayout,
-            Input,
-            Controls,
-            ValidationStart,
-            Validation,
-            Ready
-        };
-        ProjectionPhase projection_phase{ProjectionPhase::InitialStart};
-        std::size_t projection_cursor{};
-        std::shared_ptr<const runtime::InputSnapshot> projection_input;
-        std::unique_ptr<runtime::PreparedRegionTransaction> preparation;
-    };
-
-    std::optional<PendingFeedback> pending_feedback;
-    std::optional<contracts::OwnerFeedbackResult> owner_feedback_result;
-    std::optional<contracts::OwnerFeedbackRequest> owner_feedback;
-    runtime::BindingValues owner_feedback_bindings;
-    runtime::UiLoadId owner_feedback_ui{};
-    std::uint64_t owner_feedback_generation{};
-    runtime::OwnerFeedbackSession owner_feedback_session;
-    std::optional<contracts::OwnerFeedbackAction> owner_feedback_action;
-    bool owner_feedback_retired{}, owner_feedback_hidden{}, owner_feedback_wait_adoption{};
-    bool owner_feedback_focus_known{}, owner_feedback_window_focused{true};
-    std::set<std::uint64_t> owner_feedback_focused_seats;
-    std::map<std::tuple<std::uint64_t, std::uint64_t, std::uint64_t>, contracts::LogicalPoint>
-        owner_feedback_pointers;
     UiPresentationTracker ui_presentation;
     ClientConfig config;
     runtime::TextShaper shaper;

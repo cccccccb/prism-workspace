@@ -259,6 +259,22 @@ inline constexpr std::array<PropMeta, kPropCount> kPropMetas = {{
     detail_props::Bool(PropId::Ellipsis, "ellipsis", DirtyFlags::Layout | DirtyFlags::Paint,
                        ImpactFlags::LocalLayout,
                        detail_props::kScenePatch | PropFlags::ModifierDefault),
+    detail_props::Enum(PropId::Placement, "placement", EnumDomain::PopupPlacement,
+                       DirtyFlags::Layout | DirtyFlags::Composite, ImpactFlags::FullLayout,
+                       detail_props::kScenePatch),
+    detail_props::Enum(PropId::AnchorAlign, "anchorAlign", EnumDomain::PopupAnchorAlign,
+                       DirtyFlags::Layout | DirtyFlags::Composite, ImpactFlags::FullLayout,
+                       detail_props::kScenePatch),
+    detail_props::Num(PropId::Gap, "gap", DirtyFlags::Layout | DirtyFlags::Composite,
+                      ImpactFlags::FullLayout, detail_props::kSceneThemePatch, 0.0, 256.0),
+    detail_props::Enum(PropId::Arrow, "arrow", EnumDomain::PopupArrow,
+                       DirtyFlags::Layout | DirtyFlags::Paint | DirtyFlags::Composite,
+                       ImpactFlags::FullLayout, detail_props::kSceneDsl | PropFlags::LiteralOnly),
+    detail_props::Enum(PropId::DismissPolicy, "dismissPolicy", EnumDomain::DismissPolicy,
+                       DirtyFlags::None, ImpactFlags::InputGeometry, detail_props::kScenePatch),
+    detail_props::Enum(PropId::Backdrop, "backdrop", EnumDomain::OverlayBackdrop,
+                       DirtyFlags::Paint | DirtyFlags::Composite, ImpactFlags::PaintOnly,
+                       detail_props::kScenePatch),
 }};
 
 inline constexpr std::array<PropAlias, 1> kLumenPropAliases = {{

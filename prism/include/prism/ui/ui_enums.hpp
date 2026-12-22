@@ -152,6 +152,12 @@ enum class PropId : std::uint16_t {
     TextWrap,
     MaxLines,
     Ellipsis,
+    Placement,
+    AnchorAlign,
+    Gap,
+    Arrow,
+    DismissPolicy,
+    Backdrop,
     Count,
 };
 
@@ -351,6 +357,39 @@ enum class Anchor : std::uint8_t {
     Bottom = 5,
 };
 
+enum class PopupPlacement : std::uint8_t {
+    Auto = 0,
+    Below = 1,
+    Above = 2,
+    Left = 3,
+    Right = 4,
+    Center = 5,
+    AtCursor = 6,
+};
+
+enum class PopupAnchorAlign : std::uint8_t {
+    Start = 0,
+    Center = 1,
+    End = 2,
+};
+
+enum class PopupArrow : std::uint8_t {
+    None = 0,
+    Notch = 1,
+};
+
+enum class DismissPolicy : std::uint8_t {
+    LightDismiss = 0,
+    EscapeOnly = 1,
+    Manual = 2,
+};
+
+enum class OverlayBackdrop : std::uint8_t {
+    None = 0,
+    Dim = 1,
+    Blur = 2,
+};
+
 enum class EnumDomain : std::uint8_t {
     None = 0,
     Align,
@@ -368,6 +407,11 @@ enum class EnumDomain : std::uint8_t {
     FontStyle,
     TextAlign,
     TextWrap,
+    PopupPlacement,
+    PopupAnchorAlign,
+    PopupArrow,
+    DismissPolicy,
+    OverlayBackdrop,
 };
 
 struct EnumEntry {
@@ -376,7 +420,7 @@ struct EnumEntry {
     std::uint32_t value;
 };
 
-inline constexpr std::array<EnumEntry, 60> kEnumEntries = {{
+inline constexpr std::array<EnumEntry, 78> kEnumEntries = {{
     {EnumDomain::Align, "start", static_cast<std::uint32_t>(Align::Start)},
     {EnumDomain::Align, "center", static_cast<std::uint32_t>(Align::Center)},
     {EnumDomain::Align, "end", static_cast<std::uint32_t>(Align::End)},
@@ -437,6 +481,26 @@ inline constexpr std::array<EnumEntry, 60> kEnumEntries = {{
     {EnumDomain::TextWrap, "none", 0},
     {EnumDomain::TextWrap, "word", 1},
     {EnumDomain::TextWrap, "anywhere", 2},
+    {EnumDomain::PopupPlacement, "auto", static_cast<std::uint32_t>(PopupPlacement::Auto)},
+    {EnumDomain::PopupPlacement, "below", static_cast<std::uint32_t>(PopupPlacement::Below)},
+    {EnumDomain::PopupPlacement, "above", static_cast<std::uint32_t>(PopupPlacement::Above)},
+    {EnumDomain::PopupPlacement, "left", static_cast<std::uint32_t>(PopupPlacement::Left)},
+    {EnumDomain::PopupPlacement, "right", static_cast<std::uint32_t>(PopupPlacement::Right)},
+    {EnumDomain::PopupPlacement, "center", static_cast<std::uint32_t>(PopupPlacement::Center)},
+    {EnumDomain::PopupPlacement, "atCursor", static_cast<std::uint32_t>(PopupPlacement::AtCursor)},
+    {EnumDomain::PopupAnchorAlign, "start", static_cast<std::uint32_t>(PopupAnchorAlign::Start)},
+    {EnumDomain::PopupAnchorAlign, "center", static_cast<std::uint32_t>(PopupAnchorAlign::Center)},
+    {EnumDomain::PopupAnchorAlign, "end", static_cast<std::uint32_t>(PopupAnchorAlign::End)},
+    {EnumDomain::PopupArrow, "none", static_cast<std::uint32_t>(PopupArrow::None)},
+    {EnumDomain::PopupArrow, "notch", static_cast<std::uint32_t>(PopupArrow::Notch)},
+    {EnumDomain::DismissPolicy, "lightDismiss",
+     static_cast<std::uint32_t>(DismissPolicy::LightDismiss)},
+    {EnumDomain::DismissPolicy, "escapeOnly",
+     static_cast<std::uint32_t>(DismissPolicy::EscapeOnly)},
+    {EnumDomain::DismissPolicy, "manual", static_cast<std::uint32_t>(DismissPolicy::Manual)},
+    {EnumDomain::OverlayBackdrop, "none", static_cast<std::uint32_t>(OverlayBackdrop::None)},
+    {EnumDomain::OverlayBackdrop, "dim", static_cast<std::uint32_t>(OverlayBackdrop::Dim)},
+    {EnumDomain::OverlayBackdrop, "blur", static_cast<std::uint32_t>(OverlayBackdrop::Blur)},
 }};
 
 constexpr std::optional<std::uint32_t> ResolveEnumValue(EnumDomain domain,

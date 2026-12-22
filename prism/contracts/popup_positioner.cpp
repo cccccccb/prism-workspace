@@ -38,21 +38,28 @@ bool IsAnchor(const LogicalRect &anchor) noexcept
            std::isfinite(anchor.x + anchor.width) && std::isfinite(anchor.y + anchor.height);
 }
 
-bool IsAlignment(PopupHorizontalAlignment alignment) noexcept
+bool IsAlignment(PopupAnchorAlignment alignment) noexcept
 {
     switch (alignment) {
-    case PopupHorizontalAlignment::Start:
-    case PopupHorizontalAlignment::Center:
-    case PopupHorizontalAlignment::End:
+    case PopupAnchorAlignment::Start:
+    case PopupAnchorAlignment::Center:
+    case PopupAnchorAlignment::End:
         return true;
     }
     return false;
 }
 
-bool IsPreference(PopupVerticalPreference preference) noexcept
+bool IsPreference(PopupPlacementPreference preference) noexcept
 {
-    return preference == PopupVerticalPreference::Below ||
-           preference == PopupVerticalPreference::Above;
+    switch (preference) {
+    case PopupPlacementPreference::Below:
+    case PopupPlacementPreference::Above:
+    case PopupPlacementPreference::Left:
+    case PopupPlacementPreference::Right:
+    case PopupPlacementPreference::Center:
+        return true;
+    }
+    return false;
 }
 
 } // namespace
@@ -63,8 +70,8 @@ std::optional<PopupPositioner> PreparePopupPositioner(const PopupPositionerReque
     if (!IsParentGeometry(parent_geometry) || !IsAnchor(request.anchor) ||
         !IsPositiveDimension(request.desired.width) ||
         !IsPositiveDimension(request.desired.height) || !std::isfinite(request.gap) ||
-        request.gap < 0 || request.gap > MaximumGap || !IsAlignment(request.horizontal_alignment) ||
-        !IsPreference(request.vertical_preference)) {
+        request.gap < 0 || request.gap > MaximumGap || !IsAlignment(request.anchor_alignment) ||
+        !IsPreference(request.placement_preference)) {
         return std::nullopt;
     }
 
@@ -91,8 +98,8 @@ std::optional<PopupPositioner> PreparePopupPositioner(const PopupPositionerReque
                            static_cast<std::int32_t>(std::ceil(request.desired.width)),
                            static_cast<std::int32_t>(std::ceil(request.desired.height)),
                            static_cast<std::int32_t>(std::ceil(request.gap)),
-                           request.horizontal_alignment,
-                           request.vertical_preference};
+                           request.anchor_alignment,
+                           request.placement_preference};
 }
 
 } // namespace prism::contracts

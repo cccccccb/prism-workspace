@@ -4,6 +4,7 @@
 #include "xdg-shell-client-protocol.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <utility>
@@ -38,47 +39,82 @@ bool ValidBufferLayout(const WaylandPopupBufferLayout &layout,
            geometry.y + geometry.height <= buffer.height;
 }
 
-std::uint32_t Anchor(const contracts::PopupPositioner &position)
-{
-    using Horizontal = contracts::PopupHorizontalAlignment;
-    const bool below = position.vertical_preference == contracts::PopupVerticalPreference::Below;
-    if (position.horizontal_alignment == Horizontal::Start) {
-        return below ? XDG_POSITIONER_ANCHOR_BOTTOM_LEFT : XDG_POSITIONER_ANCHOR_TOP_LEFT;
-    }
-    if (position.horizontal_alignment == Horizontal::End) {
-        return below ? XDG_POSITIONER_ANCHOR_BOTTOM_RIGHT : XDG_POSITIONER_ANCHOR_TOP_RIGHT;
-    }
-    return below ? XDG_POSITIONER_ANCHOR_BOTTOM : XDG_POSITIONER_ANCHOR_TOP;
-}
+struct XdgPositionSpec {
+    std::uint32_t anchor;
+    std::uint32_t gravity;
+    std::int32_t dx_sign;
+    std::int32_t dy_sign;
+    std::uint32_t constraint;
+};
 
-std::uint32_t Gravity(const contracts::PopupPositioner &position)
+constexpr std::uint32_t kSlideResizeAll =
+    XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_X | XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_Y |
+    XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_RESIZE_X | XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_RESIZE_Y;
+
+constexpr XdgPositionSpec ResolveXdgPositionSpec(contracts::PopupPlacementPreference placement,
+                                                 contracts::PopupAnchorAlignment align) noexcept
 {
-    using Horizontal = contracts::PopupHorizontalAlignment;
-    const bool below = position.vertical_preference == contracts::PopupVerticalPreference::Below;
-    if (position.horizontal_alignment == Horizontal::Start) {
-        return below ? XDG_POSITIONER_GRAVITY_BOTTOM_RIGHT : XDG_POSITIONER_GRAVITY_TOP_RIGHT;
-    }
-    if (position.horizontal_alignment == Horizontal::End) {
-        return below ? XDG_POSITIONER_GRAVITY_BOTTOM_LEFT : XDG_POSITIONER_GRAVITY_TOP_LEFT;
-    }
-    return below ? XDG_POSITIONER_GRAVITY_BOTTOM : XDG_POSITIONER_GRAVITY_TOP;
+    constexpr std::array<std::array<XdgPositionSpec, 3>, 5> kTable = {{
+        // Below (Start, Center, End)
+        {{
+            {XDG_POSITIONER_ANCHOR_BOTTOM_LEFT, XDG_POSITIONER_GRAVITY_BOTTOM_RIGHT, 0, 1,
+             XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_Y | kSlideResizeAll},
+            {XDG_POSITIONER_ANCHOR_BOTTOM, XDG_POSITIONER_GRAVITY_BOTTOM, 0, 1,
+             XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_Y | kSlideResizeAll},
+            {XDG_POSITIONER_ANCHOR_BOTTOM_RIGHT, XDG_POSITIONER_GRAVITY_BOTTOM_LEFT, 0, 1,
+             XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_Y | kSlideResizeAll},
+        }},
+        // Above (Start, Center, End)
+        {{
+            {XDG_POSITIONER_ANCHOR_TOP_LEFT, XDG_POSITIONER_GRAVITY_TOP_RIGHT, 0, -1,
+             XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_Y | kSlideResizeAll},
+            {XDG_POSITIONER_ANCHOR_TOP, XDG_POSITIONER_GRAVITY_TOP, 0, -1,
+             XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_Y | kSlideResizeAll},
+            {XDG_POSITIONER_ANCHOR_TOP_RIGHT, XDG_POSITIONER_GRAVITY_TOP_LEFT, 0, -1,
+             XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_Y | kSlideResizeAll},
+        }},
+        // Left (Start=top, Center=middle, End=bottom)
+        {{
+            {XDG_POSITIONER_ANCHOR_TOP_LEFT, XDG_POSITIONER_GRAVITY_BOTTOM_LEFT, -1, 0,
+             XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_X | kSlideResizeAll},
+            {XDG_POSITIONER_ANCHOR_LEFT, XDG_POSITIONER_GRAVITY_LEFT, -1, 0,
+             XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_X | kSlideResizeAll},
+            {XDG_POSITIONER_ANCHOR_BOTTOM_LEFT, XDG_POSITIONER_GRAVITY_TOP_LEFT, -1, 0,
+             XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_X | kSlideResizeAll},
+        }},
+        // Right (Start=top, Center=middle, End=bottom)
+        {{
+            {XDG_POSITIONER_ANCHOR_TOP_RIGHT, XDG_POSITIONER_GRAVITY_BOTTOM_RIGHT, 1, 0,
+             XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_X | kSlideResizeAll},
+            {XDG_POSITIONER_ANCHOR_RIGHT, XDG_POSITIONER_GRAVITY_RIGHT, 1, 0,
+             XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_X | kSlideResizeAll},
+            {XDG_POSITIONER_ANCHOR_BOTTOM_RIGHT, XDG_POSITIONER_GRAVITY_TOP_RIGHT, 1, 0,
+             XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_X | kSlideResizeAll},
+        }},
+        // Center
+        {{
+            {XDG_POSITIONER_ANCHOR_NONE, XDG_POSITIONER_GRAVITY_NONE, 0, 0, kSlideResizeAll},
+            {XDG_POSITIONER_ANCHOR_NONE, XDG_POSITIONER_GRAVITY_NONE, 0, 0, kSlideResizeAll},
+            {XDG_POSITIONER_ANCHOR_NONE, XDG_POSITIONER_GRAVITY_NONE, 0, 0, kSlideResizeAll},
+        }},
+    }};
+
+    const auto p_idx = static_cast<std::size_t>(placement);
+    const auto a_idx = static_cast<std::size_t>(align);
+    return kTable[p_idx < kTable.size() ? p_idx : 0][a_idx < 3 ? a_idx : 0];
 }
 
 void Position(xdg_positioner *positioner, const contracts::PopupPositioner &position)
 {
+    const auto spec =
+        ResolveXdgPositionSpec(position.placement_preference, position.anchor_alignment);
     xdg_positioner_set_size(positioner, position.width, position.height);
     const auto &anchor = position.anchor;
     xdg_positioner_set_anchor_rect(positioner, anchor.x, anchor.y, anchor.width, anchor.height);
-    xdg_positioner_set_anchor(positioner, Anchor(position));
-    xdg_positioner_set_gravity(positioner, Gravity(position));
-    const bool below = position.vertical_preference == contracts::PopupVerticalPreference::Below;
-    xdg_positioner_set_offset(positioner, 0, below ? position.gap : -position.gap);
-    xdg_positioner_set_constraint_adjustment(positioner,
-                                             XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_Y |
-                                                 XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_X |
-                                                 XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_Y |
-                                                 XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_RESIZE_X |
-                                                 XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_RESIZE_Y);
+    xdg_positioner_set_anchor(positioner, spec.anchor);
+    xdg_positioner_set_gravity(positioner, spec.gravity);
+    xdg_positioner_set_offset(positioner, spec.dx_sign * position.gap, spec.dy_sign * position.gap);
+    xdg_positioner_set_constraint_adjustment(positioner, spec.constraint);
 }
 } // namespace
 

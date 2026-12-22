@@ -132,12 +132,7 @@ void ClientApplication::Impl::HandlePopupClosed(const runtime::PopupClosedEvent 
     if (event.reason == platform::WaylandPopupCloseReason::CompositorDismissed && event.request &&
         CurrentRequest(*scene, *event.request, ui_configure_count, ui_metrics.logical_size)) {
         if (event.request->kind == runtime::ChildSurfaceKind::Dialog) {
-            if (owner_task_scope && owner_task_scope->root == event.request->active_node &&
-                owner_task_scope->token == scene->OwnerModalToken()) {
-                CancelCurrentOwnerTask(runtime::TaskCancelReason::User);
-            } else {
-                scene->EndOwnerModal(scene->OwnerModalToken());
-            }
+            scene->EndOwnerModal(scene->OwnerModalToken());
         } else {
             scene->ClosePopup(runtime::PopupCloseReason::Unavailable);
         }

@@ -245,12 +245,12 @@ static runtime::AttachedPanelRecipe CanonicalOptionCPanelRecipe()
             {0.0, 48.0, true}};
 }
 
-static bool HasMaterialProperty(const runtime::Blueprint &bp, std::string_view expected) noexcept
+static bool HasArrowNotch(const runtime::Blueprint &bp) noexcept
 {
     for (const auto &prop : bp.properties) {
-        if (prop.id == runtime::DslProperty::Material) {
+        if (prop.id == runtime::DslProperty::Arrow) {
             const auto *val = std::get_if<std::string>(&prop.value);
-            return val && *val == expected;
+            return val && *val == "notch";
         }
     }
     return false;
@@ -305,7 +305,7 @@ public:
             }
         }
 
-        if (node.kind == ir::ControlKind::Popup && HasMaterialProperty(bp, "panel")) {
+        if (ui::IsPopupKind(node.kind) && HasArrowNotch(bp)) {
             bp.contour_recipe = CanonicalOptionCPanelRecipe();
         }
 

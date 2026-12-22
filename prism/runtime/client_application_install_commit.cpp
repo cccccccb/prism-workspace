@@ -1,5 +1,4 @@
 #include "client_application_p.hpp"
-#include "prism/runtime/owner_task_panel.hpp"
 
 namespace prism::sdk {
 void ClientApplication::Impl::CommitScene(runtime::UiLoadId load,
@@ -10,8 +9,6 @@ void ClientApplication::Impl::CommitScene(runtime::UiLoadId load,
     next->EnableAnimations();
     QueueRenderInstallUi(load);
 
-    CancelCurrentOwnerTask(runtime::TaskCancelReason::UiReplaced);
-    ClearOwnerFeedback(true);
     frame_coordinator.Cancel(*this);
     if (scene) {
         scene->CancelInput();
@@ -79,27 +76,6 @@ bool ClientApplication::Impl::CommitInstall(const runtime::BindingValues &bindin
     for (const auto &[key, value] : bindings) {
         current.insert_or_assign(key, value);
     }
-    if (!stage.regions && (owner_task_panel_template || owner_feedback_panel_template) &&
-        (runtime::HasOwnerTaskPanel(*stage.scene) ||
-         runtime::HasOwnerFeedbackPanel(*stage.scene))) {
-        for (const auto &[key, value] : OwnerPanelDefaults()) {
-            current.insert_or_assign(key, value);
-        }
-    }
-
-    if (stage.regions && (owner_task_panel_template || owner_feedback_panel_template) &&
-        (stage.region_preparation->RegionMounted(runtime::kOwnerTaskPanelRegion) ||
-         stage.region_preparation->RegionMounted(runtime::kOwnerFeedbackPanelRegion))) {
-        for (const auto &[key, value] : OwnerPanelDefaults()) {
-            current.insert_or_assign(key, value);
-        }
-        for (const auto &[key, value] : owner_task_bindings) {
-            current.insert_or_assign(key, value);
-        }
-        for (const auto &[key, value] : owner_feedback_bindings) {
-            current.insert_or_assign(key, value);
-        }
-    }
 
     if (stage.regions) {
         auto &prepared = *stage.region_preparation;
@@ -134,7 +110,6 @@ bool ClientApplication::Impl::CommitInstall(const runtime::BindingValues &bindin
             }
             return false;
         }
-        ReconcileOwnerTask();
 
         // Retired CPU metadata is destruction-only and never renders again.
         // Image lifetime follows active/render owners, not deferred Scene metadata.
@@ -164,10 +139,6 @@ bool ClientApplication::Impl::CommitInstall(const runtime::BindingValues &bindin
     PublishFramePacket();
     SyncAnimationSampling();
     QueueRenderUpdate(true);
-    std::erase_if(current, [](const auto &entry) {
-        return runtime::IsOwnerTaskReservedName(entry.first) ||
-               runtime::IsOwnerFeedbackReservedName(entry.first);
-    });
     binding_values.swap(current);
     install.reset();
     install_state = runtime::UiInstallState::Committed;

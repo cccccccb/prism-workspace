@@ -49,10 +49,7 @@ AppModule::AppModule(const std::filesystem::path &file)
         COPY_FIELD(on_text_edit);
         COPY_FIELD(on_close_requested);
         COPY_FIELD(on_control_value);
-        COPY_FIELD(on_task_completed);
         COPY_FIELD(on_close_request);
-        COPY_FIELD(on_feedback_action);
-        COPY_FIELD(on_feedback_result);
         COPY_FIELD(on_typed_action);
         COPY_FIELD(on_service_reply);
         COPY_FIELD(on_service_event);

@@ -51,9 +51,6 @@ template <typename T>
 concept HasOnWorkCompleted = requires(T &obj, const PrismWorkCompletionV1 &c) { obj.Complete(c); };
 
 template <typename T>
-concept HasOnTaskCompleted = requires(T &obj, const PrismTaskResultV1 &r) { obj.TaskComplete(r); };
-
-template <typename T>
 concept HasOnCloseRequest = requires(T &obj, const PrismCloseRequestV1 &r) {
     { obj.RequestClose(r) } -> std::convertible_to<std::int32_t>;
 };
@@ -62,14 +59,6 @@ template <typename T>
 concept HasOnLegacyClose = requires(T &obj) {
     { obj.RequestLegacyClose() } -> std::convertible_to<bool>;
 };
-
-template <typename T>
-concept HasOnFeedbackAction =
-    requires(T &obj, const PrismFeedbackActionEventV1 &e) { obj.FeedbackAction(e); };
-
-template <typename T>
-concept HasOnFeedbackResult =
-    requires(T &obj, const PrismFeedbackResultV1 &r) { obj.FeedbackResult(r); };
 
 template <typename T>
 concept HasOnThemeEvent = requires(T &obj, const PrismThemeEventV1 &e) { obj.ThemeEvent(e); };
@@ -298,21 +287,6 @@ public:
         }
     }
 
-    static void OnTaskCompleted(void *raw, const PrismTaskResultV1 *result) noexcept
-    {
-        if constexpr (HasOnTaskCompleted<ModuleT>) {
-            auto *self = static_cast<ModuleT *>(raw);
-            try {
-                if (result && result->struct_size >= offsetof(PrismTaskResultV1, diagnostic) +
-                                                         sizeof(result->diagnostic)) {
-                    self->TaskComplete(*result);
-                }
-            } catch (...) {
-                RecoverIfSupported(self);
-            }
-        }
-    }
-
     static std::int32_t OnLegacyClose(void *raw) noexcept
     {
         if constexpr (HasOnLegacyClose<ModuleT>) {
@@ -339,29 +313,6 @@ public:
             }
         }
         return PRISM_CLOSE_ACCEPT_V1;
-    }
-
-    static void OnFeedbackAction(void *raw, const PrismFeedbackActionEventV1 *event) noexcept
-    {
-        if constexpr (HasOnFeedbackAction<ModuleT>) {
-            auto *self = static_cast<ModuleT *>(raw);
-            try {
-                if (event && event->struct_size >= sizeof(*event)) {
-                    self->FeedbackAction(*event);
-                }
-            } catch (...) {
-                RecoverIfSupported(self);
-            }
-        }
-    }
-
-    static void OnFeedbackResult(void *raw, const PrismFeedbackResultV1 *result) noexcept
-    {
-        if constexpr (HasOnFeedbackResult<ModuleT>) {
-            if (result && result->struct_size >= sizeof(*result)) {
-                static_cast<ModuleT *>(raw)->FeedbackResult(*result);
-            }
-        }
     }
 
     static void OnThemeEvent(void *raw, const PrismThemeEventV1 *event) noexcept
@@ -440,10 +391,7 @@ public:
             .on_text_edit = HasOnTextEdit<ModuleT> ? &OnTextEdit : nullptr,
             .on_close_requested = HasOnLegacyClose<ModuleT> ? &OnLegacyClose : nullptr,
             .on_control_value = HasOnControlValue<ModuleT> ? &OnControlValue : nullptr,
-            .on_task_completed = HasOnTaskCompleted<ModuleT> ? &OnTaskCompleted : nullptr,
             .on_close_request = HasOnCloseRequest<ModuleT> ? &OnCloseRequest : nullptr,
-            .on_feedback_action = HasOnFeedbackAction<ModuleT> ? &OnFeedbackAction : nullptr,
-            .on_feedback_result = HasOnFeedbackResult<ModuleT> ? &OnFeedbackResult : nullptr,
             .on_typed_action = HasOnTypedAction<ModuleT> ? &OnTypedAction : nullptr,
             .on_service_reply = HasOnServiceReply<ModuleT> ? &OnServiceReply : nullptr,
             .on_service_event = HasOnServiceEvent<ModuleT> ? &OnServiceEvent : nullptr,

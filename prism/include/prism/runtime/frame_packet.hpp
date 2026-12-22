@@ -6,7 +6,6 @@
 #include "prism/runtime/input_snapshot.hpp"
 #include "prism/runtime/popup_surface.hpp"
 #include "prism/runtime/render_resource.hpp"
-#include "prism/runtime/task_presentation.hpp"
 #include "prism/runtime/ui_load.hpp"
 #include <cstdint>
 #include <memory>
@@ -38,9 +37,6 @@ struct FramePacket {
     std::vector<contracts::SurfaceEffectRegion> surface_effects;
     std::vector<contracts::SurfaceInputRegion> input_regions;
     std::shared_ptr<const InputSnapshot> input_snapshot;
-    // Owner-local lifecycle association. Only matching actual metadata adoption
-    // advances its endpoint; this is neither business readiness nor permission.
-    std::optional<TaskPresentationStamp> task_presentation;
     // Optional Host export intent from the same UI sample. It neither creates
     // a native child nor authorizes input/submission to an existing target.
     // Eligible Popup/Menu leave the root display list while native creation

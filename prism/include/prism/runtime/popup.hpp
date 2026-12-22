@@ -1,6 +1,7 @@
 #pragma once
 
 #include "prism/contracts/types.hpp"
+#include "prism/ui/ui_enums.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -9,18 +10,18 @@
 
 namespace prism::runtime {
 
-enum class PopupSide { Below, Above, EdgePanel };
-enum class PopupHorizontalAlignment { Start, Center };
+enum class PopupSide : std::uint8_t { Below, Above, Left, Right, Center, EdgePanel };
 
 struct PopupPlacementRequest {
     contracts::LogicalRect available;
     contracts::LogicalRect anchor;
     contracts::LogicalSize desired;
-    double minimum_width{160};
-    double minimum_height{80};
+    double minimum_width{0};  // 0 = no artificial minimum clamp beyond available space.
+    double minimum_height{0}; // 0 = no artificial minimum clamp beyond available space.
     double margin{8};
-    double gap{8};
-    PopupHorizontalAlignment horizontal_alignment{PopupHorizontalAlignment::Start};
+    double gap{6};
+    ui::PopupPlacement preferred_placement{ui::PopupPlacement::Auto};
+    ui::PopupAnchorAlign anchor_align{ui::PopupAnchorAlign::Start};
 };
 
 struct PopupPlacement {

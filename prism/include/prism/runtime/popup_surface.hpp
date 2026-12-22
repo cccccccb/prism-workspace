@@ -40,11 +40,10 @@ struct PopupSurfaceRequest {
     contracts::LogicalRect anchor{}; // Parent surface coordinates.
     contracts::LogicalSize desired_body{};
     contracts::LogicalSize desired_geometry{}; // Body plus functional attachment; excludes shadow.
-    double gap{8};
-    contracts::PopupHorizontalAlignment horizontal_alignment{
-        contracts::PopupHorizontalAlignment::Center};
-    contracts::PopupVerticalPreference vertical_preference{
-        contracts::PopupVerticalPreference::Below};
+    double gap{6};
+    contracts::PopupAnchorAlignment anchor_alignment{contracts::PopupAnchorAlignment::Start};
+    contracts::PopupPlacementPreference placement_preference{
+        contracts::PopupPlacementPreference::Below};
     std::shared_ptr<const PopupSurfaceSource> source;
 
     bool operator==(const PopupSurfaceRequest &) const = default;
@@ -92,7 +91,7 @@ inline bool SameChildSurfaceIntent(const PopupSurfaceRequest &a,
         return true;
     }
     return a.parent_configure_generation == b.parent_configure_generation && a.anchor == b.anchor &&
-           a.gap == b.gap && a.horizontal_alignment == b.horizontal_alignment &&
-           a.vertical_preference == b.vertical_preference;
+           a.gap == b.gap && a.anchor_alignment == b.anchor_alignment &&
+           a.placement_preference == b.placement_preference;
 }
 } // namespace prism::runtime

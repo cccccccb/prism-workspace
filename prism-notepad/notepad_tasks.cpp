@@ -4,23 +4,6 @@
 #include <functional>
 
 namespace prism::notepad {
-namespace {
-
-PrismTaskStringViewV1 View(std::string_view text)
-{
-    return {text.data(), text.size()};
-}
-
-} // namespace
-
-bool Notepad::SupportsTasks(std::uint32_t capability) const
-{
-    return host_ &&
-           host_->struct_size >=
-               offsetof(PrismHostApiV1, cancel_task) + sizeof(host_->cancel_task) &&
-           host_->task_capabilities && host_->request_task && host_->cancel_task &&
-           (host_->task_capabilities(host_->context) & capability);
-}
 
 bool Notepad::SupportsCloseContinuation() const
 {
@@ -32,11 +15,9 @@ bool Notepad::SupportsCloseContinuation() const
 
 bool Notepad::RequestFile(bool save, std::string_view suggested_name)
 {
-    ClearFeedback();
     if (!bus_.Available()) {
         message_ = "File chooser service is unavailable; document retained";
         AbortClosing();
-        ShowFeedback(PRISM_FEEDBACK_ERROR_V1, "File chooser unavailable", message_);
         return false;
     }
 
@@ -71,7 +52,6 @@ bool Notepad::RequestFile(bool save, std::string_view suggested_name)
     if (!chooser_call_) {
         message_ = "File selection could not start; document retained";
         AbortClosing();
-        ShowFeedback(PRISM_FEEDBACK_ERROR_V1, "File selection failed", message_);
         return false;
     }
 
@@ -84,106 +64,20 @@ bool Notepad::RequestFile(bool save, std::string_view suggested_name)
 
 bool Notepad::RequestConfirmation(std::size_t index)
 {
-    ClearFeedback();
-    if (!SupportsTasks(PRISM_TASK_CAP_CONFIRMATION_V1)) {
-        message_ = "Unsaved confirmation is unavailable; document retained";
-        AbortClosing();
-        ShowFeedback(PRISM_FEEDBACK_ERROR_V1, "Confirmation unavailable", message_);
-        return false;
-    }
-
     Select(index);
-    closing_ = index;
-    const auto message = "Save changes to “" + documents_[index].title + "”?";
-    const PrismTaskChoiceV1 choices[] = {
-        {sizeof(PrismTaskChoiceV1), 1, View("Save"), PRISM_TASK_CHOICE_PRIMARY_V1},
-        {sizeof(PrismTaskChoiceV1), 2, View("Discard"), PRISM_TASK_CHOICE_DESTRUCTIVE_V1}};
-    const PrismTaskRequestV1 request{sizeof(request),
-                                     PRISM_TASK_CONFIRMATION_V1,
-                                     View("Unsaved changes"),
-                                     View(message),
-                                     choices,
-                                     2,
-                                     nullptr};
-    const auto id = host_->request_task(host_->context, &request);
-    if (!id) {
-        message_ = "Unsaved confirmation could not start; document retained";
-        AbortClosing();
-        ShowFeedback(PRISM_FEEDBACK_ERROR_V1, "Confirmation failed", message_);
-        return false;
-    }
-
-    request_id_ = id;
-    task_purpose_ = TaskPurpose::Confirm;
-    message_ = "Choose Save, Discard or Cancel";
-    return true;
-}
-
-void Notepad::TaskComplete(const PrismTaskResultV1 &result)
-{
-    if (!request_id_ || result.request_id != request_id_) {
-        return;
-    }
-
-    const auto purpose = task_purpose_;
-    request_id_ = 0;
-    task_purpose_ = TaskPurpose::None;
-    if (purpose == TaskPurpose::Abandoned) {
-        Publish();
-        return;
-    }
-    if (result.struct_size < offsetof(PrismTaskResultV1, diagnostic) + sizeof(result.diagnostic) ||
-        result.outcome != PRISM_TASK_SUCCEEDED_V1) {
-        message_ = result.outcome == PRISM_TASK_CANCELLED_V1
-                       ? "Cancelled; document retained"
-                       : "Confirmation failed; document retained";
-        AbortClosing();
-        ShowFeedback(result.outcome == PRISM_TASK_CANCELLED_V1 ? PRISM_FEEDBACK_INFO_V1
-                                                               : PRISM_FEEDBACK_ERROR_V1,
-                     result.outcome == PRISM_TASK_CANCELLED_V1 ? "Cancelled"
-                                                               : "Confirmation failed",
-                     message_);
-        Publish();
-        return;
-    }
-
-    if (purpose == TaskPurpose::Confirm) {
-        if (result.choice_id == 1 && closing_ < documents_.size()) {
-            Select(closing_);
-            const auto &doc = documents_[closing_];
-            if (doc.grant_id.empty() || !doc.writable) {
-                RequestFile(true);
-            } else {
-                StartGrantedSave(closing_, doc.grant_id, doc.title);
-            }
-        } else if (result.choice_id == 2 && closing_ < documents_.size()) {
-            const auto index = closing_;
-            closing_ = NoDocument;
-            if (close_id_) {
-                discard_approved_[index] = true;
-                discard_snapshots_[index] = documents_[index].text;
-                ContinueOwnerClose();
-            } else {
-                Remove(index);
-                message_ = "Document closed";
-            }
-        } else {
-            message_ = "Invalid confirmation result; document retained";
-            AbortClosing();
-        }
-    }
-    Publish();
+    message_ = "Unsaved changes in \"" + documents_[index].title + "\"; save before closing";
+    AbortClosing();
+    return false;
 }
 
 bool Notepad::RequestLegacyClose()
 {
-    ClearFeedback();
     if (HasPendingOperation()) {
         return false;
     }
     for (const auto &document : documents_) {
         if (document.used && document.Dirty()) {
-            message_ = "This Host cannot continue asynchronous closing; save documents first";
+            message_ = "Save unsaved documents before closing";
             Publish();
             return false;
         }
@@ -193,8 +87,7 @@ bool Notepad::RequestLegacyClose()
 
 int32_t Notepad::RequestClose(const PrismCloseRequestV1 &request)
 {
-    ClearFeedback();
-    if (request.struct_size < sizeof(request) || !request.request_id || request_id_ ||
+    if (request.struct_size < sizeof(request) || !request.request_id ||
         static_cast<bool>(chooser_call_) || close_id_ || closing_ != NoDocument) {
         return PRISM_CLOSE_REJECT_V1;
     }
@@ -208,7 +101,6 @@ int32_t Notepad::RequestClose(const PrismCloseRequestV1 &request)
     }
     if (!SupportsCloseContinuation()) {
         message_ = "Asynchronous closing is unavailable; documents retained";
-        ShowFeedback(PRISM_FEEDBACK_ERROR_V1, "Could not close", message_);
         Publish();
         return PRISM_CLOSE_REJECT_V1;
     }
@@ -230,7 +122,7 @@ int32_t Notepad::RequestClose(const PrismCloseRequestV1 &request)
 
 void Notepad::ContinueOwnerClose()
 {
-    if (!close_id_ || busy_ || request_id_ || static_cast<bool>(chooser_call_)) {
+    if (!close_id_ || busy_ || static_cast<bool>(chooser_call_)) {
         return;
     }
 
@@ -267,7 +159,6 @@ void Notepad::FinishOwnerClose(bool accept)
 
 void Notepad::Recover() noexcept
 {
-    ClearFeedback();
     const auto close = close_id_;
     close_id_ = 0;
     closing_ = NoDocument;
@@ -281,17 +172,6 @@ void Notepad::Recover() noexcept
     fs_call_.Cancel();
     busy_ = false;
 
-    if (request_id_) {
-        task_purpose_ = TaskPurpose::Abandoned;
-        try {
-            if (host_->struct_size >=
-                    offsetof(PrismHostApiV1, cancel_task) + sizeof(host_->cancel_task) &&
-                host_->cancel_task) {
-                host_->cancel_task(host_->context, request_id_);
-            }
-        } catch (...) {
-        }
-    }
     if (close && SupportsCloseContinuation()) {
         try {
             host_->complete_close(host_->context, close, PRISM_CLOSE_REJECT_V1);
@@ -300,7 +180,7 @@ void Notepad::Recover() noexcept
     }
 
     try {
-        message_ = "Task failed";
+        message_ = "Operation cancelled";
         Publish();
     } catch (...) {
     }

@@ -71,7 +71,8 @@ bool Scene::HandlePopupInput(const contracts::WindowEvent &event,
     }
     if (const auto *key = std::get_if<contracts::KeyEvent>(&event)) {
         if (key->physical_key == 0x29) {
-            if (key->state == contracts::ButtonState::Pressed && !key->repeat) {
+            if (key->state == contracts::ButtonState::Pressed && !key->repeat &&
+                popup->Content().style.dismiss_policy != ui::DismissPolicy::Manual) {
                 popup_escape_ = key->source;
                 BackPopup();
             }
@@ -100,7 +101,9 @@ bool Scene::HandlePopupInput(const contracts::WindowEvent &event,
                                               : target && DescendantOf(target, *popup));
             if (!inside) {
                 popup_releases_.push_back({button->source, button->button});
-                ClosePopup(PopupCloseReason::OutsidePress);
+                if (popup->Content().style.dismiss_policy == ui::DismissPolicy::LightDismiss) {
+                    ClosePopup(PopupCloseReason::OutsidePress);
+                }
                 return true;
             }
         }

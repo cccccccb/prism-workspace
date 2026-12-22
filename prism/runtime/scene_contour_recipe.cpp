@@ -77,7 +77,8 @@ contracts::PanelContourRequest Request(const SceneSnapshot &snapshot, const Snap
     contracts::PanelContourRequest request{{node.bounds.width, node.bounds.height},
                                            *node.contour_spec};
     const auto &placement = node.popup_placement;
-    if (!placement || placement->side == PopupSide::EdgePanel) {
+    if (!placement ||
+        (placement->side != PopupSide::Below && placement->side != PopupSide::Above)) {
         return request;
     }
     const auto &anchor = placement->effective_anchor;
@@ -85,8 +86,9 @@ contracts::PanelContourRequest Request(const SceneSnapshot &snapshot, const Snap
     const auto center =
         contracts::PanelAttachmentCenter(request.body, request.spec, anchor_left + anchor.width / 2,
                                          anchor_left, anchor_left + anchor.width);
-    if (!center || !VisibleAnchorPoint(snapshot, node.popup_anchor,
-                                       {node.bounds.x + *center, anchor.y + anchor.height / 2})) {
+    if (!center || !node.popup_anchor ||
+        !VisibleAnchorPoint(snapshot, node.popup_anchor,
+                            {node.bounds.x + *center, anchor.y + anchor.height / 2})) {
         return request;
     }
 

@@ -85,6 +85,7 @@ struct Scene::NodeValues {
 struct NodeRuntimeState {
     std::uint64_t popup_token{};
     contracts::NodeId popup_anchor;
+    std::optional<contracts::LogicalRect> popup_anchor_rect;
     TextBuffer editor;
     // Derived immutable memo, local to this node view. No callback or owner
     // pointer is retained; it is never part of the published interaction state.

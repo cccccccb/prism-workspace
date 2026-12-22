@@ -183,16 +183,7 @@ void ClientApplication::Impl::HandleWindowEvent(
         frame_coordinator.Cancel(*this);
         ui_metrics = configure->metrics;
         ui_configure_count = configure->configure_count;
-        InvalidateOwnerTaskPresentation(runtime::TaskPresentationInterruptReason::GeometryChanged);
-        if (owner_task_scope && owner_task_scope->ui == installed_ui) {
-            scene->SetOwnerModalInputReady(owner_task_scope->token, false);
-        }
         scene->SetViewport(configure->metrics.logical_size);
-        ReconcileOwnerTask();
-        if (runtime::Has(scene->PendingDirty(), runtime::Dirty::Layout)) {
-            UpdateOwnerTaskProjection();
-        }
-        UpdateOwnerFeedbackText();
         queued_frame.reset();
         return;
     }
@@ -203,7 +194,6 @@ void ClientApplication::Impl::HandleWindowEvent(
         }
         return;
     }
-    ObserveOwnerFeedbackEvent(event);
     if (const auto *key = std::get_if<contracts::KeyEvent>(&event);
         key && on_key && !closed && !failed) {
         if (on_key(*key)) {
@@ -232,8 +222,6 @@ void ClientApplication::Impl::HandleWindowEvent(
 void ClientApplication::Impl::CompleteInteractionResult(const runtime::InteractionResult &result,
                                                         runtime::UiLoadId input_ui)
 {
-    ReconcileOwnerTask();
-    ReconcileOwnerFeedback();
     ReconcileTooltip();
     if (result.changed) {
         queued_frame.reset();
@@ -262,7 +250,7 @@ void ClientApplication::Impl::CompleteInteractionResult(const runtime::Interacti
     if (result.activation && input_ui == installed_ui && !closed && !failed) {
         // The Scene has finished the input sequence before business code may
         // replace a region, install a new UI, or close this application.
-        if (!HandleOwnerFeedbackAction(*result.activation) && on_action) {
+        if (on_action) {
             on_action(*result.activation);
         }
     }
@@ -303,10 +291,6 @@ void ClientApplication::Impl::HandleSubmitted(const runtime::SubmittedFrameEvent
 
     if (event.metadata_prepared && scene && event.ui == installed_ui) {
         const bool changed = scene->ApplyInputSnapshot(event.frame->input_snapshot);
-        // Adoption may be valid without changing pixels. The task readiness
-        // gate checks the accepted identity rather than the visual-change result.
-        AdoptOwnerTaskInput(event.frame->input_snapshot, event.ui);
-        AdoptOwnerTaskPresentation(*event.frame);
         if (changed) {
             // A stationary pointer is rehit only after the worker adopted geometry.
             InvalidateQueuedFrame();
@@ -319,7 +303,6 @@ void ClientApplication::Impl::HandleSubmitted(const runtime::SubmittedFrameEvent
 
     if (event.metadata_prepared && event.ui == installed_ui) {
         ui_root_metadata_frame = event.frame;
-        AdoptOwnerFeedbackInput(event.frame->input_snapshot, event.ui);
         ReconcileTooltip();
     }
 

@@ -12,9 +12,7 @@ prism_add_lumen_app(
         notepad_tasks.cpp
         notepad_files.cpp
         notepad_publish.cpp
-        notepad_feedback.cpp
     LIBS
-        prism_owner_task_contract
         prism_text_buffer
     UI_FILES
         ui/presets.prism

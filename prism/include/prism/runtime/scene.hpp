@@ -112,6 +112,12 @@ struct Style {
     contracts::ImageFit image_fit{contracts::ImageFit::Fill};
     std::string material;
     InputShapeMode input_shape{InputShapeMode::Visible};
+    ui::PopupPlacement popup_placement{ui::PopupPlacement::Auto};
+    ui::PopupAnchorAlign popup_anchor_align{ui::PopupAnchorAlign::Start};
+    double popup_gap{6.0};
+    ui::PopupArrow popup_arrow{ui::PopupArrow::None};
+    ui::DismissPolicy dismiss_policy{ui::DismissPolicy::LightDismiss};
+    ui::OverlayBackdrop overlay_backdrop{ui::OverlayBackdrop::None};
 
     bool ClipsContent() const noexcept
     {
@@ -363,6 +369,8 @@ public:
     bool ClosePopup(PopupCloseReason reason = PopupCloseReason::Escape);
     std::string ActivePopupFor() const;
     bool OpenPopupByFor(std::string_view popup_for, std::uint64_t seat = 0);
+    bool OpenPopupAt(std::string_view popup_for, contracts::LogicalPoint point,
+                     std::uint64_t seat = 0);
     bool TogglePopupByFor(std::string_view popup_for, std::uint64_t seat = 0);
 
     struct FocusedTextState {

@@ -51,13 +51,6 @@ void ClientApplication::Impl::PublishFramePacket()
     if (!scene || !ui_configure_count) {
         return;
     }
-    ReconcileOwnerFeedback();
-    if (owner_confirmation && runtime::Has(scene->PendingDirty(), runtime::Dirty::Layout)) {
-        UpdateOwnerTaskProjection(false);
-    }
-    if (pending_owner_task) {
-        return;
-    }
 
     const auto metrics = ui_metrics;
     const auto size = metrics.buffer_size;

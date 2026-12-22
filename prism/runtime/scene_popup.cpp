@@ -29,16 +29,23 @@ void Scene::ValidatePopupNode(const Node &value, GlobalValidation &state) const
             throw std::invalid_argument("Popup anchor identity cannot be themed");
         }
     }
+    const auto placement = node->Content().style.popup_placement;
+    const bool programmatic_anchor =
+        placement == ui::PopupPlacement::AtCursor || placement == ui::PopupPlacement::Center;
     const auto found = state.actions.find(node->Content().popup_for);
-    if (found == state.actions.end() || found->second.count != 1) {
+    if (found == state.actions.end()) {
+        if (programmatic_anchor) {
+            return;
+        }
+        throw std::invalid_argument("Popup trigger action must resolve exactly once");
+    }
+    if (found->second.count != 1) {
         throw std::invalid_argument("Popup trigger action must resolve exactly once");
     }
     const auto *anchor = Find(found->second.node);
     for (auto *parent = anchor; parent; parent = Parent(*parent)) {
-        if (parent->Content().kind == Kind::Visual ||
-            (IsPopupKind(parent->Content().kind) &&
-             (parent->Content().kind != Kind::Menu || node->Content().kind != Kind::Menu))) {
-            throw std::invalid_argument("Nested popup anchors are not supported yet");
+        if (parent->Content().kind == Kind::Visual) {
+            throw std::invalid_argument("Popup anchor cannot be inside a decorative Visual");
         }
     }
     if (IsControlTarget(anchor->Content().kind)) {
@@ -60,8 +67,12 @@ bool Scene::InPopupScope(const Node &node) const
 
 bool Scene::OpenPopup(contracts::NodeId anchor_id, std::uint64_t seat)
 {
+    constexpr std::size_t kMaxOverlayStackDepth = 4;
     auto *anchor = Find(anchor_id);
-    if (OwnerModalToken() || !anchor || !IsInteractive(anchor_id) || Has(dirty_, Dirty::Layout)) {
+    if (!anchor || !IsInteractive(anchor_id) || Has(dirty_, Dirty::Layout)) {
+        return false;
+    }
+    if (OwnerModalToken() && !InOwnerModalScope(*anchor)) {
         return false;
     }
     Node *popup = nullptr;
@@ -77,26 +88,31 @@ bool Scene::OpenPopup(contracts::NodeId anchor_id, std::uint64_t seat)
         return false;
     }
     auto *parent_popup = EditNode(active_popup_);
-    const bool submenu = parent_popup && InPopupScope(*anchor) &&
-                         parent_popup->Content().kind == Kind::Menu &&
-                         popup->Content().kind == Kind::Menu;
-    if (submenu &&
-        std::any_of(popup_stack_.begin(), popup_stack_.end(),
-                    [popup](const PopupFrame &frame) { return frame.node == popup->id; })) {
-        return false;
+    const bool nested = parent_popup && InPopupScope(*anchor);
+    if (nested) {
+        if (popup_stack_.size() >= kMaxOverlayStackDepth ||
+            std::any_of(popup_stack_.begin(), popup_stack_.end(),
+                        [popup](const PopupFrame &frame) { return frame.node == popup->id; })) {
+            return false;
+        }
     }
-    const auto placement_anchor = submenu ? Find(popup_stack_.front().trigger) : anchor;
+    const auto placement_anchor =
+        (nested && popup_stack_.front().trigger) ? Find(popup_stack_.front().trigger) : anchor;
     if (!placement_anchor) {
         return false;
     }
+    const auto &style = popup->Content().style;
     PopupPlacementRequest request{root_->layout.bounds,
                                   placement_anchor->layout.bounds,
-                                  {popup->Content().style.width, popup->Content().style.height},
-                                  std::min(160.0, popup->Content().style.width),
-                                  std::min(80.0, popup->Content().style.height)};
+                                  {style.width, style.height},
+                                  0.0,
+                                  0.0,
+                                  8.0,
+                                  style.popup_gap,
+                                  style.popup_placement,
+                                  style.popup_anchor_align};
     if (popup->Content().contour_spec) {
-        request.gap = 6.0 + contracts::PanelNeckHeight(*popup->Content().contour_spec);
-        request.horizontal_alignment = PopupHorizontalAlignment::Center;
+        request.gap += contracts::PanelNeckHeight(*popup->Content().contour_spec);
     }
     if (!PlacePopup(request)) {
         return false;
@@ -106,8 +122,8 @@ bool Scene::OpenPopup(contracts::NodeId anchor_id, std::uint64_t seat)
     }
 
     popup_stack_.reserve(popup_stack_.size() + 1);
-    const auto parent_token = submenu ? parent_popup->runtime.popup_token : 0;
-    if (!submenu) {
+    const auto parent_token = nested ? parent_popup->runtime.popup_token : 0;
+    if (!nested) {
         ClosePopup(PopupCloseReason::Replaced);
     }
     auto token = popup_session_->Open({input_scene_id_, input_scene_id_, anchor_id}, anchor_id,
@@ -117,7 +133,7 @@ bool Scene::OpenPopup(contracts::NodeId anchor_id, std::uint64_t seat)
     }
     DropPopupSurfaceAdoption();
     CancelInput();
-    if (submenu) {
+    if (nested) {
         parent_popup->runtime.popup_token = 0;
         ++parent_popup->revision;
     }
@@ -127,6 +143,68 @@ bool Scene::OpenPopup(contracts::NodeId anchor_id, std::uint64_t seat)
     popup_seat_ = seat;
     popup->runtime.popup_token = *token;
     popup->runtime.popup_anchor = popup_stack_.front().trigger;
+    popup->runtime.popup_anchor_rect.reset();
+    ++popup->revision;
+    ++transaction_revision_;
+    Invalidate(Dirty::Layout | Dirty::Paint | Dirty::Composite);
+    MoveInputFocus(seat, false);
+    return true;
+}
+
+bool Scene::OpenPopupAt(std::string_view popup_for, contracts::LogicalPoint point,
+                        std::uint64_t seat)
+{
+    if (!root_ || popup_for.empty() || Has(dirty_, Dirty::Layout) || !std::isfinite(point.x) ||
+        !std::isfinite(point.y)) {
+        return false;
+    }
+    Node *popup = nullptr;
+    for (auto *child : Children(*root_)) {
+        if (IsPopupKind(child->Content().kind) && child->Content().popup_for == popup_for &&
+            child->Content().style.visible && child->Content().style.FitsViewport(viewport_) &&
+            IsEnabled(*child)) {
+            popup = EditNode(child->id);
+            break;
+        }
+    }
+    if (!popup) {
+        return false;
+    }
+
+    const auto &avail = root_->layout.bounds;
+    const double clamped_x =
+        std::clamp(point.x, avail.x, std::max(avail.x, avail.x + avail.width - 1.0));
+    const double clamped_y =
+        std::clamp(point.y, avail.y, std::max(avail.y, avail.y + avail.height - 1.0));
+    const contracts::LogicalRect anchor_rect{clamped_x, clamped_y, 1.0, 1.0};
+    const auto &style = popup->Content().style;
+    const auto placement_mode = style.popup_placement == ui::PopupPlacement::Auto
+                                    ? ui::PopupPlacement::AtCursor
+                                    : style.popup_placement;
+    PopupPlacementRequest request{
+        avail,           anchor_rect,    {style.width, style.height}, 0.0, 0.0, 8.0,
+        style.popup_gap, placement_mode, style.popup_anchor_align};
+    if (!PlacePopup(request)) {
+        return false;
+    }
+    if (!popup_session_) {
+        popup_session_ = std::make_unique<PopupSession>(input_scene_id_);
+    }
+
+    ClosePopup(PopupCloseReason::Replaced);
+    auto token = popup_session_->Open({input_scene_id_, input_scene_id_, popup->id}, {}, 0);
+    if (!token) {
+        return false;
+    }
+    DropPopupSurfaceAdoption();
+    CancelInput();
+    popup_stack_.push_back({popup->id, {}, *token});
+    ++popup_epoch_;
+    active_popup_ = popup->id;
+    popup_seat_ = seat;
+    popup->runtime.popup_token = *token;
+    popup->runtime.popup_anchor = {};
+    popup->runtime.popup_anchor_rect = anchor_rect;
     ++popup->revision;
     ++transaction_revision_;
     Invalidate(Dirty::Layout | Dirty::Paint | Dirty::Composite);
@@ -145,6 +223,7 @@ bool Scene::ClosePopup(PopupCloseReason reason)
     if (popup) {
         CancelScrolledInput(*popup);
         popup->runtime.popup_token = 0;
+        popup->runtime.popup_anchor_rect.reset();
         ++popup->revision;
     }
     if (popup_session_) {
@@ -172,12 +251,21 @@ void Scene::ReconcilePopup()
     }
     for (const auto &frame : popup_stack_) {
         const auto *popup = Find(frame.node);
-        const auto *anchor = Find(frame.trigger);
-        if (!popup || !anchor || anchor->Content().action != popup->Content().popup_for) {
+        if (!popup) {
+            ClosePopup(PopupCloseReason::Unavailable);
+            return;
+        }
+        const auto *anchor = frame.trigger ? Find(frame.trigger) : nullptr;
+        const bool coord_anchored = !frame.trigger && popup->runtime.popup_anchor_rect.has_value();
+        if (!coord_anchored &&
+            (!anchor || anchor->Content().action != popup->Content().popup_for)) {
             ClosePopup(PopupCloseReason::Unavailable);
             return;
         }
         for (const auto *node : {popup, anchor}) {
+            if (!node) {
+                continue;
+            }
             for (auto *parent = node; parent; parent = Parent(*parent)) {
                 // Suspended ancestor menus are hidden only by their frontend token.
                 if (!parent->Content().enabled || !parent->Content().style.visible ||
@@ -232,7 +320,9 @@ bool Scene::OpenPopupByFor(std::string_view popup_for, std::uint64_t seat)
             return OpenPopup(node->id, seat);
         }
     }
-    return false;
+    const auto &avail = root_->layout.bounds;
+    return OpenPopupAt(popup_for, {avail.x + avail.width / 2.0, avail.y + avail.height / 2.0},
+                       seat);
 }
 
 bool Scene::TogglePopupByFor(std::string_view popup_for, std::uint64_t seat)

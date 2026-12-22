@@ -1,7 +1,5 @@
 #pragma once
 #include "prism/contracts/launch.hpp"
-#include "prism/contracts/owner_feedback.hpp"
-#include "prism/contracts/owner_task.hpp"
 #include "prism/contracts/theme.hpp"
 #include "prism/launch/module.hpp"
 #include "prism/runtime/control_value.hpp"
@@ -38,8 +36,6 @@ struct ModuleSessionLimits {
 };
 
 struct ModuleWorkState;
-struct ModuleTaskState;
-struct ModuleFeedbackState;
 struct ModuleServiceState;
 
 // Owner-thread lifecycle adapter. CPU work shares the Host scheduler and never
@@ -53,27 +49,15 @@ public:
     using LayoutSubscribeSink = std::function<std::uint64_t(bool)>;
     using ControlSink = LayoutControlBridge::Send;
     using ThemeSink = std::function<std::uint64_t(std::string_view)>;
-    // Sinks receive owning typed data. TaskSink stages without delivering a
-    // terminal callback; Host binds correlation to its actual frontend owner.
-    using TaskSink = std::function<bool(const contracts::OwnerTaskRequest &)>;
-    using TaskCancelSink = std::function<bool(std::uint64_t)>;
-    using TaskCapabilitySink = std::function<std::uint32_t()>;
-    using FeedbackSink =
-        std::function<contracts::FeedbackAdmission(const contracts::OwnerFeedbackRequest &)>;
-    using FeedbackDismissSink = std::function<bool(std::uint64_t)>;
-    using FeedbackCapabilitySink = std::function<std::uint32_t()>;
     using PopupToggleSink = std::function<bool(std::string_view)>;
+    using PopupOpenAtSink = std::function<bool(std::string_view, double, double)>;
     using ParentWindowExportSink = std::function<std::string()>;
     ModuleSession(const std::filesystem::path &module, std::string app_id, std::uint64_t instance,
                   BindingSink bindings, LaunchSink launch = {}, SubscribeSink subscribe = {},
                   ThemeSink themes = {}, ColorSchemeSink schemes = {},
                   std::shared_ptr<runtime::TaskScheduler> scheduler = {},
                   ModuleSessionLimits limits = {}, std::filesystem::path assets_root = {},
-                  LayoutSubscribeSink layout_subscribe = {}, ControlSink control = {},
-                  TaskSink tasks = {}, TaskCancelSink cancel_tasks = {},
-                  TaskCapabilitySink task_capabilities = {}, FeedbackSink feedback = {},
-                  FeedbackDismissSink dismiss_feedback = {},
-                  FeedbackCapabilitySink feedback_capabilities = {});
+                  LayoutSubscribeSink layout_subscribe = {}, ControlSink control = {});
     ~ModuleSession();
     ModuleSession(const ModuleSession &) = delete;
     ModuleSession &operator=(const ModuleSession &) = delete;
@@ -82,6 +66,7 @@ public:
     void AttachLumenSession(lumen::LumenSession *session,
                             std::function<void(const lumen::BatchDelta &)> on_batch = {});
     void SetPopupToggleSink(PopupToggleSink sink);
+    void SetPopupOpenAtSink(PopupOpenAtSink sink);
     void SetParentWindowExportSink(ParentWindowExportSink sink);
     void DeliverTypedAction(const lumen::TypedActionEvent &event);
     bool ConnectServiceBus(std::vector<std::string> capabilities, bool privileged = false,
@@ -105,13 +90,6 @@ public:
     void Gesture(const contracts::GestureEvent &event);
     void Deliver(const contracts::LayoutStateEvent &event);
     void Deliver(const contracts::LayoutControlResult &event);
-    bool SupportsOwnerTasks() const noexcept;
-    // Rejects invalid, duplicate, stale results and delivery during submission.
-    // Removes the matching pending request before invoking the business module.
-    bool DeliverTaskResult(const contracts::OwnerTaskResult &result);
-    bool SupportsFeedback() const noexcept;
-    bool DeliverFeedbackResult(const contracts::OwnerFeedbackResult &);
-    bool DeliverFeedbackAction(const contracts::OwnerFeedbackAction &action);
     void Disconnected();
     int WorkCompletionFd() const noexcept;
     // Checks the cooperative budget between indivisible module callbacks.
@@ -141,14 +119,9 @@ private:
     static uint64_t SubscribeLayout(void *, uint32_t enabled) noexcept;
     static int32_t ControlGesture(void *, const PrismLayoutCommandV1 *) noexcept;
     static int32_t TogglePopup(void *, PrismStringViewV1) noexcept;
+    static int32_t OpenPopupAt(void *, PrismStringViewV1, double, double) noexcept;
     static size_t ExportParentWindow(void *, char *, size_t) noexcept;
-    static uint32_t TaskCapabilities(void *) noexcept;
-    static uint64_t RequestTask(void *, const PrismTaskRequestV1 *) noexcept;
-    static int32_t CancelTask(void *, uint64_t request_id) noexcept;
     static int32_t CompleteClose(void *, uint64_t request_id, uint32_t decision) noexcept;
-    static uint32_t FeedbackCapabilities(void *) noexcept;
-    static PrismFeedbackAdmissionV1 ShowFeedback(void *, const PrismFeedbackRequestV1 *) noexcept;
-    static int32_t DismissFeedback(void *, uint64_t request_id) noexcept;
     static int32_t BindContract(void *, const PrismContractSchemaV1 *) noexcept;
     static int32_t BeginStateBatch(void *) noexcept;
     static int32_t CommitStateBatch(void *) noexcept;
@@ -202,14 +175,13 @@ private:
     bool close_accepted_{};
     ModuleSessionLimits limits_;
     std::unique_ptr<ModuleWorkState> work_;
-    std::unique_ptr<ModuleTaskState> tasks_;
-    std::unique_ptr<ModuleFeedbackState> feedback_;
     std::unique_ptr<ModuleServiceState> service_;
     std::string start_diagnostic_;
     std::uint64_t create_duration_ns_{};
     lumen::LumenSession *lumen_session_{};
     std::function<void(const lumen::BatchDelta &)> lumen_batch_sink_;
     PopupToggleSink popup_toggle_sink_;
+    PopupOpenAtSink popup_open_at_sink_;
     ParentWindowExportSink parent_window_export_sink_;
 };
 

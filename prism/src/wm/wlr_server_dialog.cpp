@@ -33,6 +33,18 @@ bool IsForeignParentLink(const wlr_xdg_foreign_v2 *foreign, const WlrXdgView *pa
     return false;
 }
 
+constexpr std::size_t kMaxDialogDepth = 4;
+
+std::size_t DialogChainDepth(const WlrXdgView *view) noexcept
+{
+    std::size_t depth = 0;
+    for (const WlrXdgView *cur = view; cur && cur->dialog_parent && depth <= kMaxDialogDepth;
+         cur = cur->dialog_parent) {
+        ++depth;
+    }
+    return depth;
+}
+
 bool HasParentCycle(const wlr_xdg_toplevel *toplevel, std::size_t max_depth)
 {
     auto *ancestor = toplevel->parent;
@@ -61,8 +73,11 @@ WlrXdgView *WlrServer::FindXdgViewByToplevel(const wlr_xdg_toplevel *toplevel) c
 
 bool WlrServer::ValidateDialogParent(const WlrXdgView *view, const WlrXdgView *parent) const
 {
-    if (!parent || parent == view || !parent->mapped || parent->shell_role || parent->dialog ||
-        !parent->toplevel || parent->toplevel->parent) {
+    if (!parent || parent == view || !parent->mapped || parent->shell_role ||
+        parent->dialog_orphaned || !parent->toplevel) {
+        return false;
+    }
+    if (DialogChainDepth(parent) + 1 >= kMaxDialogDepth) {
         return false;
     }
 
@@ -102,13 +117,24 @@ wlr_box WlrServer::DialogWorkArea(wlr_output *target) const
 
 WlrXdgView *WlrServer::ActiveModalDialog(WlrXdgView *parent) const
 {
-    for (const auto &view : xdg_views_) {
-        if (view->dialog_parent == parent && view->modal && view->mapped &&
-            !view->dialog_orphaned) {
-            return view.get();
+    WlrXdgView *current = parent;
+    WlrXdgView *topmost = nullptr;
+    for (std::size_t depth = 0; current && depth < kMaxDialogDepth; ++depth) {
+        WlrXdgView *child_modal = nullptr;
+        for (const auto &view : xdg_views_) {
+            if (view->dialog_parent == current && view->modal && view->mapped &&
+                !view->dialog_orphaned) {
+                child_modal = view.get();
+                break;
+            }
         }
+        if (!child_modal) {
+            break;
+        }
+        topmost = child_modal;
+        current = child_modal;
     }
-    return nullptr;
+    return topmost;
 }
 
 WlrXdgView *WlrServer::DialogFocusTarget(WlrXdgView *view) const

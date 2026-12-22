@@ -179,15 +179,3 @@ configure_file(cmake/PrismPackaging.cmake.in
 set(CPACK_PROJECT_CONFIG_FILE "${CMAKE_BINARY_DIR}/PrismPackaging.cmake")
 
 include(CPack)
-
-# Shared provider UI is framework content, separate from application assets.
-file(GLOB_RECURSE PRISM_SHARED_UI_FILES CONFIGURE_DEPENDS LIST_DIRECTORIES false
-    "${CMAKE_SOURCE_DIR}/resources/ui/*")
-foreach(PRISM_SHARED_UI_SOURCE IN LISTS PRISM_SHARED_UI_FILES)
-    file(RELATIVE_PATH PRISM_SHARED_UI_PATH "${CMAKE_SOURCE_DIR}/resources/ui" "${PRISM_SHARED_UI_SOURCE}")
-    get_filename_component(PRISM_SHARED_UI_DIRECTORY "${PRISM_SHARED_UI_PATH}" DIRECTORY)
-    configure_file("${PRISM_SHARED_UI_SOURCE}"
-        "${CMAKE_BINARY_DIR}/share/prism/ui/${PRISM_SHARED_UI_PATH}" COPYONLY)
-    install(FILES "${PRISM_SHARED_UI_SOURCE}"
-        DESTINATION "${CMAKE_INSTALL_DATADIR}/prism/ui/${PRISM_SHARED_UI_DIRECTORY}")
-endforeach()

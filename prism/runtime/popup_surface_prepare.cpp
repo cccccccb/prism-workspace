@@ -90,9 +90,6 @@ void ValidateSubtree(const SceneSnapshot &snapshot, contracts::NodeId id, bool d
     if (!node.style.visible) {
         return;
     }
-    if (!dialog && node.kind == Kind::TextArea) {
-        throw std::invalid_argument("Popup surface export does not yet prepare multiline editors");
-    }
     const auto &p = node.presentation;
     if ((dialog || node.kind != Kind::Visual) &&
         (p.translate_x != 0 || p.translate_y != 0 || p.scale_x != 1 || p.scale_y != 1 ||

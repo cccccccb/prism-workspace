@@ -301,16 +301,22 @@ struct LayoutWork::Impl {
         auto &node = snapshot.Get(current);
         const bool tooltip = node.kind == Kind::Tooltip;
         const auto size = node.intrinsic_size;
+        const auto anchor_rect =
+            (!tooltip && node.popup_anchor_rect)
+                ? *node.popup_anchor_rect
+                : ClippedAnchor(snapshot, tooltip ? node.tooltip_anchor : node.popup_anchor);
         PopupPlacementRequest request{
             snapshot.Get(root).bounds,
-            ClippedAnchor(snapshot, tooltip ? node.tooltip_anchor : node.popup_anchor), size,
-            tooltip ? size.width : std::min(160.0, size.width),
-            tooltip ? size.height : std::min(80.0, size.height)};
-        if (tooltip) {
-            request.horizontal_alignment = PopupHorizontalAlignment::Center;
-        } else if (node.contour_spec) {
+            anchor_rect,
+            size,
+            tooltip ? size.width : 0.0,
+            tooltip ? size.height : 0.0,
+            8.0,
+            tooltip ? 8.0 : node.style.popup_gap,
+            tooltip ? ui::PopupPlacement::Auto : node.style.popup_placement,
+            tooltip ? ui::PopupAnchorAlign::Center : node.style.popup_anchor_align};
+        if (!tooltip && node.contour_spec) {
             request.gap += contracts::PanelNeckHeight(*node.contour_spec);
-            request.horizontal_alignment = PopupHorizontalAlignment::Center;
         }
         const auto placement = PlacePopup(request);
         if (tooltip && (!placement || placement->side == PopupSide::EdgePanel ||

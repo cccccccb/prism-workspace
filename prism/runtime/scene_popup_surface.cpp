@@ -157,26 +157,42 @@ bool PopupSurfaceController::PopulatePopupGeometry(const SceneSnapshot &snapshot
     const double neck =
         prepared.contour_spec ? contracts::PanelNeckHeight(*prepared.contour_spec) : 0;
     request.desired_geometry = {request.desired_body.width, request.desired_body.height + neck};
-    if (prepared.contour_spec) {
-        request.gap = 6.0;
+    request.gap = prepared.style.popup_gap;
+
+    auto align = static_cast<contracts::PopupAnchorAlignment>(prepared.style.popup_anchor_align);
+    if (prepared.contour_spec && align == contracts::PopupAnchorAlignment::Center) {
         const double anchor_center = request.anchor.x + request.anchor.width / 2.0;
         const double half_desired = request.desired_geometry.width / 2.0;
         if (anchor_center < half_desired + 14.0) {
-            request.horizontal_alignment = contracts::PopupHorizontalAlignment::Start;
+            align = contracts::PopupAnchorAlignment::Start;
         } else if (parent_window_geometry.width - anchor_center < half_desired + 14.0) {
-            request.horizontal_alignment = contracts::PopupHorizontalAlignment::End;
-        } else {
-            request.horizontal_alignment = contracts::PopupHorizontalAlignment::Center;
+            align = contracts::PopupAnchorAlignment::End;
         }
-    } else {
-        request.horizontal_alignment = contracts::PopupHorizontalAlignment::Start;
     }
-    request.vertical_preference = prepared.popup_placement->side == PopupSide::Above
-                                      ? contracts::PopupVerticalPreference::Above
-                                      : contracts::PopupVerticalPreference::Below;
+    request.anchor_alignment = align;
+
+    switch (prepared.popup_placement->side) {
+    case PopupSide::Above:
+        request.placement_preference = contracts::PopupPlacementPreference::Above;
+        break;
+    case PopupSide::Left:
+        request.placement_preference = contracts::PopupPlacementPreference::Left;
+        break;
+    case PopupSide::Right:
+        request.placement_preference = contracts::PopupPlacementPreference::Right;
+        break;
+    case PopupSide::Center:
+        request.placement_preference = contracts::PopupPlacementPreference::Center;
+        break;
+    case PopupSide::Below:
+    case PopupSide::EdgePanel:
+        request.placement_preference = contracts::PopupPlacementPreference::Below;
+        break;
+    }
+
     return contracts::PreparePopupPositioner({request.anchor, request.desired_geometry, request.gap,
-                                              request.horizontal_alignment,
-                                              request.vertical_preference},
+                                              request.anchor_alignment,
+                                              request.placement_preference},
                                              parent_window_geometry)
         .has_value();
 }
@@ -464,6 +480,7 @@ SnapshotNode Scene::CaptureSnapshotNode(std::size_t index, SnapshotMode mode) co
     item.id = node->id;
     item.kind = node->Content().kind;
     item.popup_anchor = node->runtime.popup_anchor;
+    item.popup_anchor_rect = node->runtime.popup_anchor_rect;
     item.tooltip_anchor = node->id == active_tooltip_ ? tooltip_anchor_ : contracts::NodeId{};
     item.parent = node->topology.Parent();
     item.style = node->Content().style;

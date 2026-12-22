@@ -138,8 +138,9 @@ app PrismTopBar {
                 }
             }
 
-            // Top-Left Layout Blueprint Popover (opaque window surface + Option C upward neck).
+            // Top-Left Layout Blueprint Popover (opaque window surface + explicit Option C upward neck).
             Popup(for: "open_blueprint", width: 332, height: 362, material: "panel",
+                  placement: .below, anchorAlign: .center, arrow: .notch,
                   background: @surfaceRaised, backdropBlur: 0, borderColor: @border,
                   shadowBlur: 18, padding: 14, onHover: actions.clear_hover(),
                   onHoverLeave: actions.clear_hover(),
@@ -327,7 +328,8 @@ app PrismTopBar {
 
             // Top-Center Prism AI & Command Lens Popover (opaque window surface, 6px below Aurora).
             Popup(for: "open_ai_lens", width: 464, height: state.has_lens_query ? 318 : 196,
-                  material: "panel", background: @surfaceRaised, backdropBlur: 0,
+                  material: "panel", placement: .below, anchorAlign: .center, arrow: .notch,
+                  background: @surfaceRaised, backdropBlur: 0,
                   borderColor: @border, shadowBlur: 18, padding: 14,
                   a11y.role: .dialog, a11y.label: "Prism AI and Command Lens") {
                 VStack(spacing: 10) {

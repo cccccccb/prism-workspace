@@ -112,6 +112,14 @@ constexpr PropertyMask ScrollViewProps() noexcept
     return (ContainerProps() - excluded) | PropertyMask::Bit(PropId::ScrollSpeed);
 }
 
+constexpr PropertyMask OverlayProps() noexcept
+{
+    return PropertyMask::Bit(PropId::PopupFor) | PropertyMask::Bit(PropId::Placement) |
+           PropertyMask::Bit(PropId::AnchorAlign) | PropertyMask::Bit(PropId::Gap) |
+           PropertyMask::Bit(PropId::Arrow) | PropertyMask::Bit(PropId::DismissPolicy) |
+           PropertyMask::Bit(PropId::Backdrop);
+}
+
 constexpr PropertyMask TypographyProps() noexcept
 {
     return PropertyMask::Bit(PropId::Font) | PropertyMask::Bit(PropId::LineHeight) |
@@ -254,12 +262,12 @@ inline constexpr std::array<ControlMeta, kControlCount> kControlMetas = {{
      CachePolicy::Pure,
      ctrl_flags::kContainer | ControlFlags::Popup | ControlFlags::Floating |
          ControlFlags::SupportsContour,
-     0.0, 2, 105, prop_groups::ContainerProps() | PropertyMask::Bit(PropId::PopupFor)},
+     0.0, 2, 105, prop_groups::ContainerProps() | prop_groups::OverlayProps()},
     {ControlKind::Menu, "Menu", PropId::PopupFor, A11yRole::Menu, LayoutRole::Box,
      CachePolicy::Pure,
      ctrl_flags::kContainer | ControlFlags::Popup | ControlFlags::Floating |
          ControlFlags::SupportsContour,
-     0.0, 2, 102, prop_groups::ContainerProps() | PropertyMask::Bit(PropId::PopupFor)},
+     0.0, 2, 102, prop_groups::ContainerProps() | prop_groups::OverlayProps()},
     {ControlKind::MenuItem, "MenuItem", PropId::Text, A11yRole::MenuItem, LayoutRole::Box,
      CachePolicy::Pure,
      ctrl_flags::kMenuRow | ControlFlags::Interactive | ControlFlags::SupportsContour, 0.0, 2, 103,

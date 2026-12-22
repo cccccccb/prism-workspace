@@ -20,6 +20,7 @@ Scene::Node Scene::Node::Project(NodeRecords &records) const
     result.runtime.interaction = runtime.interaction;
     result.runtime.popup_token = runtime.popup_token;
     result.runtime.popup_anchor = runtime.popup_anchor;
+    result.runtime.popup_anchor_rect = runtime.popup_anchor_rect;
     result.runtime.control_revision = runtime.control_revision;
     return result;
 }

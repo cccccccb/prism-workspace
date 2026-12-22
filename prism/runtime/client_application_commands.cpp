@@ -33,8 +33,6 @@ bool ClientApplication::Impl::AcceptClose()
         return true;
     }
 
-    RetireOwnerTasks(runtime::TaskCancelReason::OwnerClosed);
-    RetireOwnerFeedback();
     if (scene) {
         scene->HideTooltip();
     }

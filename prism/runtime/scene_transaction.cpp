@@ -129,6 +129,7 @@ void Scene::CopyResources(const Node &live, Scene &target, Node &candidate) cons
     candidate.EditContent().popup_placement = live.Content().popup_placement;
     candidate.runtime.popup_token = live.runtime.popup_token;
     candidate.runtime.popup_anchor = live.runtime.popup_anchor;
+    candidate.runtime.popup_anchor_rect = live.runtime.popup_anchor_rect;
     candidate.layout.scroll_offset = live.layout.scroll_offset;
     if (live.Content().image == candidate.Content().image) {
         candidate.EditContent().intrinsic_size = live.Content().intrinsic_size;
@@ -230,6 +231,7 @@ void Scene::CommitValues(const std::vector<std::pair<Node *, Node *>> &pairs) no
         }
         live->runtime.popup_token = candidate->runtime.popup_token;
         live->runtime.popup_anchor = candidate->runtime.popup_anchor;
+        live->runtime.popup_anchor_rect = candidate->runtime.popup_anchor_rect;
         if (&before != &after) {
             live->SwapContent(*candidate);
         }

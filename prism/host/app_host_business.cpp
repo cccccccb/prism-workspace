@@ -1,16 +1,10 @@
 #include "app_host_p.hpp"
-#include "prism/runtime/owner_feedback_panel.hpp"
-#include "prism/runtime/owner_task_panel.hpp"
 
 namespace prism::sdk {
 using namespace host_detail;
 
 bool AppHost::Impl::SetBinding(std::string_view key, runtime::PropertyValue value)
 {
-    if (runtime::IsOwnerTaskReservedName(key) || runtime::IsOwnerFeedbackReservedName(key)) {
-        return false;
-    }
-
     if (installed_plan && !installed_plan->legacy) {
         const auto declaration =
             std::find_if(installed_plan->bindings.begin(), installed_plan->bindings.end(),
@@ -106,11 +100,6 @@ void AppHost::Impl::HandleControlValue(const runtime::ControlEdit &edit)
 
 void AppHost::Impl::HandleTextEdit(const runtime::TextEdit &edit)
 {
-    if (runtime::IsOwnerTaskReservedName(edit.action) ||
-        runtime::IsOwnerFeedbackReservedName(edit.action)) {
-        return;
-    }
-
     if (lumen && lumen->HandleTextEdit(edit, business.get())) {
         return;
     }
@@ -122,11 +111,6 @@ void AppHost::Impl::HandleTextEdit(const runtime::TextEdit &edit)
 
 void AppHost::Impl::HandleAction(const runtime::Activation &activation)
 {
-    if (HandleOwnerTaskAction(activation.action) ||
-        runtime::IsOwnerFeedbackReservedName(activation.action)) {
-        return;
-    }
-
     if (lumen && lumen->HandleEvent(activation.event, business.get())) {
         return;
     }
@@ -156,6 +140,14 @@ bool AppHost::Impl::TogglePopup(std::string_view popup_for)
     return frontend->TogglePopup(popup_for);
 }
 
+bool AppHost::Impl::OpenPopupAt(std::string_view popup_for, double x, double y)
+{
+    if (!frontend || popup_for.empty()) {
+        return false;
+    }
+    return frontend->OpenPopupAt(popup_for, x, y);
+}
+
 std::string AppHost::Impl::ExportParentWindow() const
 {
     if (!frontend) {
@@ -182,14 +174,9 @@ void AppHost::Impl::PrepareBusiness()
         std::bind_front(&Impl::SetBinding, this), std::bind_front(&Impl::LaunchApplication, this),
         std::bind_front(&Impl::SubscribeInstances, this), std::bind_front(&Impl::SelectTheme, this),
         std::bind_front(&Impl::SelectColorScheme, this), business_scheduler, config.module_limits,
-        package->assets, config.subscribe_layout, config.submit_layout_control,
-        std::bind_front(&Impl::RequestOwnerTask, this),
-        std::bind_front(&Impl::CancelOwnerTaskRequest, this),
-        std::bind_front(&Impl::OwnerTaskCapabilities, this),
-        std::bind_front(&Impl::SubmitOwnerFeedback, this),
-        std::bind_front(&Impl::DismissOwnerFeedback, this),
-        std::bind_front(&Impl::OwnerFeedbackCapabilities, this));
+        package->assets, config.subscribe_layout, config.submit_layout_control);
     prepared_business->SetPopupToggleSink(std::bind_front(&Impl::TogglePopup, this));
+    prepared_business->SetPopupOpenAtSink(std::bind_front(&Impl::OpenPopupAt, this));
     prepared_business->SetParentWindowExportSink(std::bind_front(&Impl::ExportParentWindow, this));
 }
 

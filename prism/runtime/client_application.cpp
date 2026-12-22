@@ -1,5 +1,4 @@
 #include "client_application_p.hpp"
-#include "prism/runtime/owner_task_panel.hpp"
 #include <cerrno>
 #include <poll.h>
 #include <system_error>
@@ -233,8 +232,6 @@ bool ClientApplication::OpenPrepared(runtime::UiLoadId load,
 void ClientApplication::Impl::FailFrontend()
 {
     failed = true;
-    RetireOwnerTasks(runtime::TaskCancelReason::FrontendFailed);
-    RetireOwnerFeedback();
     if (scene) {
         scene->HideTooltip();
         scene->CancelInput();
@@ -334,16 +331,11 @@ bool ClientApplication::Pump(int timeout_ms, std::span<pollfd> wake_fds)
             return false;
         }
         app.AdvanceAnimationDeadline();
-        app.AdvanceOwnerTask();
-        app.AdvanceOwnerFeedback();
-        app.ReconcileOwnerFeedback();
         app.ReconcileTooltip();
         app.frame_coordinator.Advance(app);
         app.PublishFramePacket();
         app.AdvanceSceneRetirement();
-        if (app.ui_work_turn_started || app.pending_owner_task || app.pending_feedback ||
-            app.frame_coordinator.Active() || app.owner_feedback_result ||
-            app.owner_feedback_action) {
+        if (app.ui_work_turn_started || app.frame_coordinator.Active()) {
             timeout_ms = 0;
         }
 
@@ -359,8 +351,7 @@ bool ClientApplication::Pump(int timeout_ms, std::span<pollfd> wake_fds)
         sources.insert(sources.end(), wake_fds.begin(), wake_fds.end());
 
         const int ready = runtime::PollWithStats(
-            sources,
-            app.TooltipTimeoutMs(app.FeedbackTimeoutMs(app.AnimationTimeoutMs(timeout_ms))),
+            sources, app.TooltipTimeoutMs(app.AnimationTimeoutMs(timeout_ms)),
             app.owner_wait_stats);
         if (ready < 0 && errno != EINTR) {
             throw std::system_error(errno, std::generic_category(), "Client event poll");
@@ -393,9 +384,6 @@ bool ClientApplication::Pump(int timeout_ms, std::span<pollfd> wake_fds)
             return false;
         }
         app.AdvanceAnimationDeadline();
-        app.AdvanceOwnerTask();
-        app.AdvanceOwnerFeedback();
-        app.ReconcileOwnerFeedback();
         app.ReconcileTooltip();
         app.frame_coordinator.Advance(app);
         app.PublishFramePacket();
@@ -416,13 +404,11 @@ bool ClientApplication::SetSlot(std::string_view name, std::string value)
 bool ClientApplication::SetBinding(std::string_view name, runtime::PropertyValue value)
 {
     auto &app = *impl_;
-    if (!app.scene || runtime::IsOwnerTaskReservedName(name) ||
-        runtime::IsOwnerFeedbackReservedName(name) || !app.scene->AcceptsBinding(name, value)) {
+    if (!app.scene || !app.scene->AcceptsBinding(name, value)) {
         return false;
     }
     app.binding_values.insert_or_assign(std::string(name), value);
     const bool changed = app.scene->SetBinding(name, std::move(value));
-    app.ReconcileOwnerTask();
     if (changed &&
         (app.scene->PendingDirty() != runtime::Dirty::None || app.HasActiveAnimations())) {
         app.InvalidateQueuedFrame();
@@ -443,19 +429,11 @@ bool ClientApplication::ApplyTheme(const contracts::ThemeSnapshot &theme, std::s
     try {
         contracts::ValidateTheme(theme);
         std::optional<contracts::ThemeSnapshot> prepared(theme);
-        const bool identity_changed = app.theme != prepared;
         if (app.scene && !app.scene->ApplyTheme(theme, diagnostic)) {
             return false;
         }
         app.theme.swap(prepared);
-        if (identity_changed) {
-            app.InvalidateOwnerTaskPresentation(
-                runtime::TaskPresentationInterruptReason::ThemeChanged);
-        }
         if (app.scene) {
-            app.ReconcileOwnerTask();
-            app.UpdateOwnerTaskProjection();
-            app.UpdateOwnerFeedbackText();
             // A resolved no-op can still change the accepted theme identity
             // while an older visual candidate is waiting for submission.
             app.InvalidateQueuedFrame();
@@ -560,6 +538,21 @@ bool ClientApplication::TogglePopup(std::string_view popup_for)
     return changed;
 }
 
+bool ClientApplication::OpenPopupAt(std::string_view popup_for, double x, double y)
+{
+    if (!impl_->scene || impl_->closed || impl_->failed) {
+        return false;
+    }
+
+    const bool changed = impl_->scene->OpenPopupAt(popup_for, {x, y});
+    if (changed) {
+        impl_->InvalidateQueuedFrame();
+        impl_->force_frame_capture = true;
+        impl_->QueueRenderUpdate(true);
+    }
+    return changed;
+}
+
 bool ClientApplication::ClosePopup()
 {
     if (!impl_->scene || impl_->closed || impl_->failed) {
@@ -596,8 +589,6 @@ void ClientApplication::Close()
     }
 
     impl_->closed = true;
-    impl_->RetireOwnerTasks(runtime::TaskCancelReason::OwnerClosed);
-    impl_->RetireOwnerFeedback();
     if (impl_->scene) {
         impl_->scene->CancelInput();
         impl_->CollectGestureEvents();

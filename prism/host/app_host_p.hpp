@@ -11,7 +11,6 @@
 #include "prism/sdk/launch_client.hpp"
 #include "prism/sdk/module_session.hpp"
 #include "prism/sdk/package_frontend.hpp"
-#include "prism/sdk/shared_frontend.hpp"
 #include "prism/theme/compiler.hpp"
 #include <array>
 #include <cerrno>
@@ -94,26 +93,6 @@ struct AppHost::Impl {
     };
 
     std::optional<MasterPreparationFailure> master_preparation_failure;
-
-    struct SharedPanelState {
-        std::unique_ptr<runtime::MasterLoadSession> loader;
-        std::optional<runtime::PreparedComponent> prepared;
-        std::optional<runtime::LoadDiagnostic> diagnostic;
-        bool required{}, installed{};
-    };
-
-    std::array<SharedPanelState, 2> shared_panels;
-
-    struct OwnerTaskBinding {
-        contracts::OwnerTaskRequest request;
-        std::optional<runtime::TaskIdentity> identity;
-        std::uint32_t choice{};
-        bool cancel_requested{};
-    };
-
-    std::optional<OwnerTaskBinding> owner_task;
-    bool owner_task_delivered{};
-    bool owner_feedback_delivered{};
     std::shared_ptr<const runtime::LoadPlan> installed_plan;
     runtime::BindingValues bindings;
     std::set<std::string, std::less<>> mounted_bindings;
@@ -143,33 +122,18 @@ struct AppHost::Impl {
     std::uint64_t SelectColorScheme(std::string_view scheme);
     bool HandleCloseRequested();
     void AdvanceCloseDecision();
-    std::uint32_t OwnerFeedbackCapabilities() const;
-    contracts::FeedbackAdmission
-    SubmitOwnerFeedback(const contracts::OwnerFeedbackRequest &request);
-    bool DismissOwnerFeedback(std::uint64_t request_id);
-    void AdvanceOwnerFeedback();
     void HandleControlValue(const runtime::ControlEdit &edit);
     void HandleTextEdit(const runtime::TextEdit &edit);
     void HandleAction(const runtime::Activation &activation);
     void HandleHover(const runtime::EventBinding &binding);
     bool TogglePopup(std::string_view popup_for);
+    bool OpenPopupAt(std::string_view popup_for, double x, double y);
     std::string ExportParentWindow() const;
     void HandleGesture(const contracts::GestureEvent &event);
     bool ApplySandbox(const launch::AppPackage &pkg, launch::SandboxProfile granted_profile);
     void PrepareBusiness();
-    bool StartSharedPanel(SharedPanel);
-    void TakeSharedPanels();
-    bool InstallSharedPanels();
-    void StopSharedPanels();
     bool StartBusiness();
     void DispatchBusinessWork();
-    std::uint32_t OwnerTaskCapabilities() const;
-    bool RequestOwnerTask(const contracts::OwnerTaskRequest &request);
-    bool CancelOwnerTaskRequest(std::uint64_t request_id);
-    bool HandleOwnerTaskAction(std::string_view action);
-    void AdvanceOwnerTask();
-    bool OwnerTaskNeedsWork() const;
-    void RetireOwnerTaskController();
     bool StartMasterPreparation();
     bool MasterPreparationFailed(contracts::LaunchError, std::string);
     void UiSubmitted(runtime::UiLoadId load);

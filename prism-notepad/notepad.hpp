@@ -4,8 +4,6 @@
 
 #include "prism/app/message_bus.hpp"
 #include "prism/contracts/app_close.h"
-#include "prism/contracts/app_feedback.h"
-#include "prism/contracts/app_task.h"
 #include "prism/protocols/file_chooser.hpp"
 #include "prism/protocols/fs.hpp"
 
@@ -41,28 +39,14 @@ public:
     void OnServiceEvent(const PrismServiceEventV1 &event);
     void Action(std::string_view);
     void Edit(std::string_view, std::string_view);
-    void TaskComplete(const PrismTaskResultV1 &);
     void Publish();
     int32_t RequestClose(const PrismCloseRequestV1 &);
     bool RequestLegacyClose();
     void Recover() noexcept;
-    void FeedbackResult(const PrismFeedbackResultV1 &);
-    void FeedbackAction(const PrismFeedbackActionEventV1 &);
 
 private:
-    enum class TaskPurpose { None, Confirm, Abandoned };
     enum class ChooserPurpose { None, Open, SaveAs };
     static constexpr std::size_t NoDocument = 8;
-    enum class FeedbackPurpose { None, SaveFailure, OpenFailure };
-
-    struct FeedbackState {
-        std::uint64_t id{}, generation{};
-        std::size_t document{NoDocument};
-        FeedbackPurpose purpose{FeedbackPurpose::None};
-        std::string document_grant;
-        std::string operation_grant;
-        std::string operation_name;
-    };
 
     bool HasPendingOperation() const noexcept;
     void New();
@@ -83,7 +67,6 @@ private:
 
     bool RequestFile(bool save, std::string_view suggested_name = {});
     bool RequestConfirmation(std::size_t);
-    bool SupportsTasks(std::uint32_t capability) const;
     bool SupportsCloseContinuation() const;
 
     bool StartGrantedOpen(const proto::file_chooser::GrantedFileItem &item);
@@ -99,15 +82,6 @@ private:
     void String(std::string_view, std::string_view);
     void Number(std::string_view, double);
     void Boolean(std::string_view, bool);
-    bool SupportsFeedback() const noexcept;
-    void ClearFeedback() noexcept;
-    void ShowFeedback(std::uint32_t kind, std::string_view title, std::string_view message,
-                      FeedbackPurpose purpose = FeedbackPurpose::None,
-                      std::string_view operation_grant = {},
-                      std::string_view operation_name = {}) noexcept;
-    void ShowFileFailure(bool save, std::string_view reason, std::string_view grant_id,
-                         std::string_view name) noexcept;
-    void ShowSavedFeedback() noexcept;
 
     const PrismHostApiV1 *host_;
     Contract::Writer writer_;
@@ -120,10 +94,7 @@ private:
     std::array<std::string, 8> discard_snapshots_;
     std::size_t active_{}, pending_document_{}, closing_{NoDocument}, tab_page_{};
     unsigned untitled_{};
-    std::uint64_t request_id_{}, close_id_{}, document_id_{};
-    FeedbackState feedback_;
-    FeedbackState pending_feedback_;
-    TaskPurpose task_purpose_{TaskPurpose::None};
+    std::uint64_t close_id_{}, document_id_{};
     ChooserPurpose chooser_purpose_{ChooserPurpose::None};
     bool busy_{}, saving_{}, list_{};
     std::string message_;

@@ -1,7 +1,5 @@
 #pragma once
 #include "prism/contracts/gesture.hpp"
-#include "prism/contracts/owner_feedback.hpp"
-#include "prism/contracts/owner_task.hpp"
 #include "prism/contracts/theme.hpp"
 #include "prism/contracts/types.hpp"
 #include "prism/runtime/control_value.hpp"
@@ -10,8 +8,6 @@
 #include "prism/runtime/prepared_component.hpp"
 #include "prism/runtime/prepared_regions.hpp"
 #include "prism/runtime/property.hpp"
-#include "prism/runtime/task_presentation.hpp"
-#include "prism/runtime/task_session.hpp"
 #include "prism/runtime/ui_install.hpp"
 #include "prism/runtime/ui_load.hpp"
 #include "prism/sdk/ui_presentation.hpp"
@@ -159,37 +155,6 @@ public:
     bool ApplyNodePatches(std::span<const runtime::NodePatch> patches);
     bool ApplyTheme(const contracts::ThemeSnapshot &, std::string *diagnostic = nullptr);
     std::uint64_t ThemeGeneration() const;
-    // Host/provider C++ interface. The named region must already be mounted,
-    // visible and enabled. Preparing becomes Ready only after input adoption.
-    std::optional<runtime::TaskIdentity> BeginOwnerTask(std::string_view region,
-                                                        std::uint64_t seat = 0);
-    std::optional<runtime::TaskEntry> ActiveOwnerTask() const noexcept;
-    // Diagnostic lifecycle state; never authorizes input or delivers a result.
-    std::optional<runtime::TaskPresentationState> OwnerTaskPresentation() const noexcept;
-    bool SetOwnerTaskWorking(runtime::TaskIdentity identity);
-    bool ResumeOwnerTask(runtime::TaskIdentity identity);
-    bool RefreshOwnerTask(runtime::TaskIdentity identity);
-    bool CompleteOwnerTask(runtime::TaskIdentity identity);
-    bool CancelOwnerTask(runtime::TaskIdentity identity,
-                         runtime::TaskCancelReason reason = runtime::TaskCancelReason::User);
-    bool FailOwnerTask(runtime::TaskIdentity identity, const runtime::TaskFailure &failure);
-    std::optional<runtime::TaskTerminal> TakeOwnerTaskTerminal();
-    // Permanent owner shutdown; revoke before stopping work/destroying business.
-    void RetireOwnerTasks();
-
-    // Trusted Host provider template, configured after Preview and before Master installation.
-    bool ConfigureOwnerTaskPanel(const runtime::PreparedComponent &prepared);
-    bool SupportsOwnerConfirmation() const noexcept;
-    std::optional<runtime::TaskIdentity>
-    BeginOwnerConfirmation(const contracts::OwnerTaskRequest &request);
-    bool ConfigureOwnerFeedbackPanel(const runtime::PreparedComponent &prepared);
-    bool SupportsOwnerFeedback() const noexcept;
-    contracts::FeedbackAdmission
-    SubmitOwnerFeedback(const contracts::OwnerFeedbackRequest &request);
-    std::optional<contracts::OwnerFeedbackResult> TakeOwnerFeedbackResult();
-    bool DismissOwnerFeedback(std::uint64_t request_id);
-    std::optional<contracts::OwnerFeedbackAction> TakeOwnerFeedbackAction();
-    void RetireOwnerFeedback();
     void OnCloseRequested(std::function<bool()> callback);
     // Complete an accepted asynchronous close on the owner thread. Revokes
     // task input before queuing the worker command; repeated calls are harmless.
@@ -201,6 +166,7 @@ public:
     void OnKey(std::function<bool(const contracts::KeyEvent &)> callback);
     void CollectWakeFds(std::vector<pollfd> &out) const;
     bool TogglePopup(std::string_view popup_for);
+    bool OpenPopupAt(std::string_view popup_for, double x, double y);
     bool ClosePopup();
     std::string ExportParentWindow() const;
     // Owner-thread continuous gestures; cancellation values survive UI replacement.

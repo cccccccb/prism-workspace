@@ -160,11 +160,9 @@ ClientFrameCoordinator::AssembleFramePacket(ClientApplication::Impl &app,
     packet.input_regions = app.scene->InputRegions();
     packet.input_snapshot =
         published.input_snapshot ? published.input_snapshot : app.scene->CaptureInputSnapshot();
-    app.ReconcileOwnerTask();
     packet.scene_revision = app.scene->TransactionRevision();
     packet.pixels_revision = app.scene->PixelsRevision();
     packet.animation_sample = app.scene->AnimationSample();
-    app.CaptureOwnerTaskPresentation(packet);
     return std::make_shared<const runtime::FramePacket>(std::move(packet));
 }
 
@@ -181,19 +179,7 @@ void ClientFrameCoordinator::RestartPending(ClientApplication::Impl &app)
 
 bool ClientFrameCoordinator::StartSceneBuild(ClientApplication::Impl &app)
 {
-    app.ReconcileOwnerFeedback();
-    if (app.owner_confirmation && runtime::Has(app.scene->PendingDirty(), runtime::Dirty::Layout)) {
-        app.UpdateOwnerTaskProjection(false);
-    }
-    if (app.pending_owner_task) {
-        return false;
-    }
-
     app.scene->ReconcileForBuild();
-    app.ReconcileOwnerTask();
-    if (app.pending_owner_task) {
-        return false;
-    }
 
     RefreshTargetFromApp(app, *pending_);
     const auto dirty = app.scene->PendingDirty();
@@ -286,14 +272,6 @@ void ClientFrameCoordinator::Advance(ClientApplication::Impl &app)
     }
 
     if (!pending_->started) {
-        app.ReconcileOwnerFeedback();
-        if (app.owner_confirmation &&
-            runtime::Has(app.scene->PendingDirty(), runtime::Dirty::Layout)) {
-            app.UpdateOwnerTaskProjection(false);
-        }
-        if (app.pending_owner_task) {
-            return;
-        }
         RefreshTargetFromApp(app, *pending_);
         if (!NeedsCapture(app, *pending_)) {
             auto settled = std::move(*pending_);
