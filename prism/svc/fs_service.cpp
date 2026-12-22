@@ -356,7 +356,7 @@ public:
     void HandleCall(const ServiceCallContext &ctx) override
     {
         using Method = proto::fs::Method;
-        static constexpr std::array<std::pair<Method, MethodHandler>, 10> kHandlers = {{
+        static constexpr std::array<std::pair<Method, MethodHandler>, 11> kHandlers = {{
             {Method::ReadText, &FsService::HandleReadText},
             {Method::WriteAtomic, &FsService::HandleWriteAtomic},
             {Method::Stat, &FsService::HandleStat},
@@ -367,6 +367,7 @@ public:
             {Method::WriteGrantedAtomic, &FsService::HandleWriteGrantedAtomic},
             {Method::OpenGrantedFd, &FsService::HandleOpenGrantedFd},
             {Method::ListGrantedDir, &FsService::HandleListGrantedDir},
+            {Method::MintGrant, &FsService::HandleMintGrant},
         }};
 
         const auto method = static_cast<Method>(ctx.method_id);
@@ -678,6 +679,40 @@ private:
         if (!ctx.responder->Workers().Submit(FsListDirRunner{state}, FsListDirCompletion{state})) {
             ctx.ReplyError(Status::Busy, "Worker queue full");
         }
+    }
+
+    void HandleMintGrant(const ServiceCallContext &ctx)
+    {
+        proto::fs::MintGrant req;
+        if (!proto::DecodeDto(ctx.payload, req) || req.owner_client_id == 0U ||
+            req.owner_pid <= 1U || req.absolute_path.empty()) {
+            ctx.ReplyError(Status::InvalidArgument, "Invalid mint_grant request");
+            return;
+        }
+
+        const std::filesystem::path target(req.absolute_path);
+        if (!target.is_absolute()) {
+            ctx.ReplyError(Status::InvalidArgument, "absolute_path must be absolute");
+            return;
+        }
+
+        const auto granted =
+            grants_->IssueGrant(req.owner_client_id, req.owner_app_id, req.owner_pid, target,
+                                req.expect_directory, req.writable, req.allow_create);
+        if (!granted) {
+            ctx.ReplyDto(proto::fs::MintGrantReply{false, {}});
+            return;
+        }
+
+        proto::fs::MintedGrant item;
+        item.grant_id = granted->grant_id;
+        item.display_name = granted->display_name;
+        item.mime_type = granted->mime_type;
+        item.size_bytes = granted->size_bytes;
+        item.mtime_ms = granted->mtime_ms;
+        item.is_directory = granted->is_directory;
+        item.writable = granted->writable;
+        ctx.ReplyDto(proto::fs::MintGrantReply{true, std::move(item)});
     }
 
     SandboxPathGuard guard_;

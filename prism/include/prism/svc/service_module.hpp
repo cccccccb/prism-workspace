@@ -104,49 +104,19 @@ public:
     }
 };
 
-class StubServiceModule final : public IServiceModule {
-public:
-    StubServiceModule(ServiceDescriptor descriptor, std::string unavailable_reason)
-        : descriptor_(descriptor), reason_(std::move(unavailable_reason))
-    {
-    }
-
-    ServiceDescriptor Descriptor() const noexcept override
-    {
-        return descriptor_;
-    }
-
-    void HandleCall(const ServiceCallContext &ctx) override
-    {
-        ctx.ReplyError(Status::Unavailable, reason_);
-    }
-
-    Status HandleSubscribe(const ServiceSubscribeContext &) override
-    {
-        return Status::Unavailable;
-    }
-
-private:
-    ServiceDescriptor descriptor_;
-    std::string reason_;
-};
-
 class BrokerPolicyEngine;
 class SessionGrantStore;
+
+using InternalForwarder = std::function<bool(const ServiceCallContext &, ServiceId, std::uint32_t,
+                                             std::span<const std::uint8_t>)>;
 
 std::unique_ptr<IServiceModule> CreateSettingsService(const std::filesystem::path &db_path);
 std::unique_ptr<IServiceModule>
 CreateFsService(const std::filesystem::path &sandbox_root,
                 std::shared_ptr<SessionGrantStore> grants = nullptr);
-std::unique_ptr<IServiceModule> CreateFileChooserService(std::shared_ptr<SessionGrantStore> grants,
-                                                         BrokerPolicyEngine &policy);
-std::unique_ptr<IServiceModule> CreateDialogService(BrokerPolicyEngine &policy);
-std::unique_ptr<IServiceModule> CreateNotifyService(BrokerPolicyEngine &policy);
 std::unique_ptr<IServiceModule> CreateSystemService();
 std::unique_ptr<IServiceModule> CreateFontsService();
-std::unique_ptr<IServiceModule> CreateAppsService(std::vector<std::filesystem::path> app_roots);
-std::unique_ptr<IServiceModule> CreateNetStubService();
-std::unique_ptr<IServiceModule> CreateAudioStubService();
-std::unique_ptr<IServiceModule> CreateMediaStubService();
+std::unique_ptr<IServiceModule> CreateAppsService(std::vector<std::filesystem::path> app_roots,
+                                                  InternalForwarder forwarder = {});
 
 } // namespace prism::svc

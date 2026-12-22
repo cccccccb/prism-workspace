@@ -11,21 +11,21 @@
 
 namespace prism::portal {
 
-FileChooserModel::FileChooserModel(const proto::file_chooser::DispatchEvent &event,
-                                   SidebarRegistry &sidebar)
-    : sidebar_(sidebar), mode_(event.request.mode),
-      title_(event.request.title.empty() ? DefaultTitleForMode(mode_) : event.request.title),
-      accept_label_(event.request.accept_label.empty() ? DefaultAcceptLabel(mode_)
-                                                       : event.request.accept_label),
+FileChooserModel::FileChooserModel(const proto::file_chooser::Open &request,
+                                   std::string_view resolved_initial_dir, SidebarRegistry &sidebar)
+    : sidebar_(sidebar), mode_(request.mode),
+      title_(request.title.empty() ? DefaultTitleForMode(mode_) : request.title),
+      accept_label_(request.accept_label.empty() ? DefaultAcceptLabel(mode_)
+                                                 : request.accept_label),
       max_items_(mode_ == proto::file_chooser::Mode::OpenFiles
-                     ? std::clamp<std::uint32_t>(event.request.max_items, 1U, 64U)
+                     ? std::clamp<std::uint32_t>(request.max_items, 1U, 64U)
                      : 1U),
-      home_dir_(ResolveHomeDirectory()), save_filename_(event.request.suggested_name)
+      home_dir_(ResolveHomeDirectory()), save_filename_(request.suggested_name)
 {
     SyncSidebarSections();
-    InitFilters(event.request.filters);
-    current_dir_ = sidebar_.ResolveInitialDirectory(event.request.initial_dir_token,
-                                                    event.resolved_initial_dir, home_dir_);
+    InitFilters(request.filters);
+    current_dir_ = sidebar_.ResolveInitialDirectory(request.initial_dir_token, resolved_initial_dir,
+                                                    home_dir_);
     ReloadDirectory();
     RebuildBreadcrumbs();
     UpdateActivePlaceHighlight();

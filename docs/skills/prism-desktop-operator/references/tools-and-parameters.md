@@ -53,8 +53,8 @@
   - `running_apps`：当前运行中且支持自省的 Lumen 实例摘要数组（含 `instance_id`、`app_id`、`app_name`、`pid`、`ir_generation`、`state_revision`、`slot_count`、`action_count`、`semantic_node_count`）
 
 ### 2.3 `prism_list_services`
-- **入参**：`{ "include_methods": true }`（可选，默认 `true`，返回每个服务的全部 `method_id` 与字段说明）
-- **返回 `result`**：`{ "services": [ { "service_id": 2495241237, "name": "prism.broker", "methods": [...] }, ... ] }`（`service_id` 为服务名稳定哈希值，直接取本接口返回值或传 `service_name`）
+- **入参**：`{ "include_methods": true }`（可选，默认 `true`，返回每个服务的全部 `method_id` 与自动生成的标准 JSON Schema）
+- **返回 `result`**：`{ "services": [ { "service_id": 2495241237, "name": "prism.broker", "methods": [...] }, ... ] }`（`service_id` 为服务名稳定哈希值；所有通过 UDS 动态注册的系统服务如 `prism.file_chooser`/`prism.dialog`/`prism.notify`/`prism.launcher` 及第三方应用扩展服务 `app.<app_id>.*` 都会实时出现在列表中，可立刻用 `prism_call_service(service_name=..., method_id=..., payload={...})` 免重编直调）
 
 ### 2.4 `prism_get_window_tree`
 - **入参**：`{}`

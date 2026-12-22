@@ -39,6 +39,8 @@ public:
         return descriptor_;
     }
 
+    bool ForwardCall(const ServiceCallContext &caller_ctx, std::uint32_t target_method_id,
+                     std::span<const std::uint8_t> target_payload);
     bool OnProviderReply(const Frame &frame);
     bool OnProviderEvent(const Frame &frame);
     void FailAllPending(std::string_view reason);
@@ -47,7 +49,9 @@ private:
     struct PendingCall {
         ClientId caller_client_id{0};
         std::uint64_t caller_req_id{0};
-        std::uint32_t method_id{0};
+        ServiceId reply_service_id{kInvalidServiceId};
+        std::uint32_t reply_method_id{0};
+        std::uint32_t target_method_id{0};
     };
 
     struct ActiveSubscription {

@@ -41,7 +41,8 @@ struct FilterOptionItem {
 
 class FileChooserModel {
 public:
-    FileChooserModel(const proto::file_chooser::DispatchEvent &event, SidebarRegistry &sidebar);
+    FileChooserModel(const proto::file_chooser::Open &request,
+                     std::string_view resolved_initial_dir, SidebarRegistry &sidebar);
 
     void RefreshSidebar();
     void NavigateTo(const std::filesystem::path &dir);

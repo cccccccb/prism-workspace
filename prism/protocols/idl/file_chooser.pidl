@@ -1,4 +1,4 @@
-/// System-level sandboxed file chooser dialog broker.
+/// System-level sandboxed file chooser dialog service.
 service prism.file_chooser {
     domain system;
 
@@ -34,22 +34,6 @@ service prism.file_chooser {
         cancelled: bool = false;
     }
 
-    struct RegisterProviderReply {
-        registered: bool = false;
-    }
-
-    struct DispatchEvent {
-        kind: string;
-        dispatch_id: u64 = 0;
-        caller_app_id: string;
-        resolved_initial_dir: string;
-        request: Open;
-    }
-
-    struct CompleteReply {
-        recorded: bool = false;
-    }
-
     /// Open the system file chooser modal and return scoped session grant IDs.
     method Open(1) {
         mode: Mode = Mode.OpenFile;
@@ -74,32 +58,5 @@ service prism.file_chooser {
         wire: "file_chooser.cancel";
         cap: "file_chooser.use";
         risk: low;
-    }
-
-    /// Register the trusted resident prism-portal UI daemon as active provider.
-    method RegisterProvider(3) {
-        provider_name: string;
-        version: string;
-    } -> RegisterProviderReply {
-        wire: "file_chooser.register_provider";
-        cap: "file_chooser.provider";
-        risk: low;
-    }
-
-    /// Complete a dispatched file chooser request and mint scoped session grants.
-    method Complete(4) {
-        dispatch_id: u64 = 0;
-        accepted: bool = false;
-        selected_paths: list<string>;
-    } -> CompleteReply {
-        wire: "file_chooser.complete";
-        cap: "file_chooser.provider";
-        risk: low;
-    }
-
-    /// Receive open/cancel dispatch events for the trusted system file picker.
-    topic Requests(1) as WatchRequests () -> DispatchEvent {
-        wire: "file_chooser.requests";
-        cap: "file_chooser.provider";
     }
 }

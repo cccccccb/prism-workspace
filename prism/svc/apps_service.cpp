@@ -1,7 +1,5 @@
 #include "prism/protocols/apps_descriptor.hpp"
-#include "prism/protocols/audio_descriptor.hpp"
-#include "prism/protocols/media_descriptor.hpp"
-#include "prism/protocols/net_descriptor.hpp"
+#include "prism/protocols/launcher.hpp"
 #include "prism/svc/service_module.hpp"
 
 #include <nlohmann/json.hpp>
@@ -18,8 +16,6 @@ namespace prism::svc {
 namespace {
 
 #define PRISM_APP_MANIFEST_FILENAME "manifest.json"
-#define PRISM_STAGE_2_5_UNAVAILABLE_MSG                                                            \
-    "Contract frozen in Stage 2.3.5; runtime engine scheduled for Stage 2.5"
 
 struct ManifestSummaryDto {
     std::string app_id;
@@ -63,8 +59,8 @@ static bool TryParseManifest(const std::filesystem::path &manifest_path,
 
 class AppsService final : public IServiceModule {
 public:
-    explicit AppsService(std::vector<std::filesystem::path> app_roots)
-        : app_roots_(std::move(app_roots))
+    AppsService(std::vector<std::filesystem::path> app_roots, InternalForwarder forwarder)
+        : app_roots_(std::move(app_roots)), forwarder_(std::move(forwarder))
     {
     }
 
@@ -94,6 +90,27 @@ public:
 
 private:
     using MethodHandler = void (AppsService::*)(const ServiceCallContext &);
+
+    bool IsInstalled(std::string_view app_id) const
+    {
+        for (const auto &root : app_roots_) {
+            std::error_code ec;
+            if (!std::filesystem::is_directory(root, ec)) {
+                continue;
+            }
+            for (const auto &entry : std::filesystem::directory_iterator(root, ec)) {
+                if (!entry.is_directory(ec)) {
+                    continue;
+                }
+                proto::apps::InstalledApp app;
+                if (TryParseManifest(entry.path() / PRISM_APP_MANIFEST_FILENAME, app) &&
+                    app.app_id == app_id) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
 
     void HandleListInstalled(const ServiceCallContext &ctx)
     {
@@ -131,36 +148,30 @@ private:
             return;
         }
 
-        ctx.ReplyError(Status::Unavailable,
-                       "Direct daemon launch bridge delegates to prism-launcher session");
+        if (!IsInstalled(req.app_id)) {
+            ctx.ReplyError(Status::NotFound, "Application '" + req.app_id + "' is not installed");
+            return;
+        }
+
+        const proto::launcher::LaunchApp forwarded{req.app_id};
+        const auto encoded = proto::EncodeDto(forwarded);
+        if (!forwarder_ ||
+            !forwarder_(ctx, proto::launcher::kServiceId,
+                        static_cast<std::uint32_t>(proto::launcher::Method::LaunchApp), encoded)) {
+            ctx.ReplyError(Status::Unavailable, "prism-launcher dynamic service is not online");
+        }
     }
 
     std::vector<std::filesystem::path> app_roots_;
+    InternalForwarder forwarder_;
 };
 
 } // namespace
 
-std::unique_ptr<IServiceModule> CreateAppsService(std::vector<std::filesystem::path> app_roots)
+std::unique_ptr<IServiceModule> CreateAppsService(std::vector<std::filesystem::path> app_roots,
+                                                  InternalForwarder forwarder)
 {
-    return std::make_unique<AppsService>(std::move(app_roots));
-}
-
-std::unique_ptr<IServiceModule> CreateNetStubService()
-{
-    return std::make_unique<StubServiceModule>(proto::net::MakeServiceDescriptor(false),
-                                               PRISM_STAGE_2_5_UNAVAILABLE_MSG);
-}
-
-std::unique_ptr<IServiceModule> CreateAudioStubService()
-{
-    return std::make_unique<StubServiceModule>(proto::audio::MakeServiceDescriptor(false),
-                                               PRISM_STAGE_2_5_UNAVAILABLE_MSG);
-}
-
-std::unique_ptr<IServiceModule> CreateMediaStubService()
-{
-    return std::make_unique<StubServiceModule>(proto::media::MakeServiceDescriptor(false),
-                                               PRISM_STAGE_2_5_UNAVAILABLE_MSG);
+    return std::make_unique<AppsService>(std::move(app_roots), std::move(forwarder));
 }
 
 } // namespace prism::svc

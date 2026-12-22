@@ -108,40 +108,7 @@ void PrismDaemon::RegisterCoreModules()
     RegisterModule(CreateSettingsService(config_.data_dir / "settings.db"));
     RegisterModule(CreateFsService(config_.data_dir / "sandbox", session_grants_));
     RegisterModule(CreateSystemService());
-    RegisterModule(CreateAppsService(config_.app_roots));
-    RegisterModule(CreateFontsService());
-}
-
-void PrismDaemon::RegisterDefaultPhaseAModules()
-{
-    RegisterModule(CreateSettingsService(config_.data_dir / "settings.db"));
-    RegisterModule(CreateFsService(config_.data_dir / "sandbox", session_grants_));
-    RegisterModule(CreateSystemService());
-    RegisterModule(CreateAppsService(config_.app_roots));
-
-    // Frozen Stage 2.5 service schemas retained for legacy unit-test compatibility.
-    RegisterModule(CreateNetStubService());
-    RegisterModule(CreateAudioStubService());
-    RegisterModule(CreateMediaStubService());
-}
-
-void PrismDaemon::RegisterFileChooserModule()
-{
-    RegisterModule(CreateFileChooserService(session_grants_, policy_));
-}
-
-void PrismDaemon::RegisterDialogModule()
-{
-    RegisterModule(CreateDialogService(policy_));
-}
-
-void PrismDaemon::RegisterNotifyModule()
-{
-    RegisterModule(CreateNotifyService(policy_));
-}
-
-void PrismDaemon::RegisterFontsModule()
-{
+    RegisterModule(CreateAppsService(config_.app_roots, DynamicForwardAdapter{this}));
     RegisterModule(CreateFontsService());
 }
 
@@ -333,9 +300,8 @@ void PrismDaemon::AcceptClients()
         BindAuthoritativeWorker(*session);
         if (!session->authoritative && session->trust_tier == PeerTrustTier::TrustedPortal) {
             session->peer.app_id = "prism.portal";
-            session->peer.capabilities = {
-                PRISM_SVC_CAP_FILE_CHOOSER_PROVIDER, PRISM_SVC_CAP_DIALOG_PROVIDER,
-                PRISM_SVC_CAP_NOTIFY_PROVIDER, PRISM_SVC_CAP_SERVICE_REGISTER_SYSTEM};
+            session->peer.capabilities = {PRISM_SVC_CAP_SERVICE_REGISTER_SYSTEM,
+                                          PRISM_SVC_CAP_FS_GRANT_MINT};
             session->peer.privileged = false;
             session->authoritative = true;
             session->context_locked = true;
@@ -619,9 +585,7 @@ bool PrismDaemon::ApplyClientContext(ClientId id, const proto::broker::RegisterC
     }
 
     std::vector<std::string> sanitized_caps = req.capabilities;
-    std::erase(sanitized_caps, std::string(PRISM_SVC_CAP_FILE_CHOOSER_PROVIDER));
-    std::erase(sanitized_caps, std::string(PRISM_SVC_CAP_DIALOG_PROVIDER));
-    std::erase(sanitized_caps, std::string(PRISM_SVC_CAP_NOTIFY_PROVIDER));
+    std::erase(sanitized_caps, std::string(PRISM_SVC_CAP_FS_GRANT_MINT));
     std::erase(sanitized_caps, std::string(PRISM_SVC_CAP_SERVICE_REGISTER_SYSTEM));
     if (session.trust_tier == PeerTrustTier::TrustedAuthority) {
         sanitized_caps.emplace_back(PRISM_SVC_CAP_SERVICE_REGISTER_SYSTEM);
@@ -653,9 +617,7 @@ Status PrismDaemon::RegisterWorkerIdentity(ClientId id, const proto::broker::Reg
     }
 
     proto::broker::RegisterWorker sanitized = req;
-    std::erase(sanitized.capabilities, std::string(PRISM_SVC_CAP_FILE_CHOOSER_PROVIDER));
-    std::erase(sanitized.capabilities, std::string(PRISM_SVC_CAP_DIALOG_PROVIDER));
-    std::erase(sanitized.capabilities, std::string(PRISM_SVC_CAP_NOTIFY_PROVIDER));
+    std::erase(sanitized.capabilities, std::string(PRISM_SVC_CAP_FS_GRANT_MINT));
     std::erase(sanitized.capabilities, std::string(PRISM_SVC_CAP_SERVICE_REGISTER_SYSTEM));
     if (!worker_registry_.Register(sanitized)) {
         return Status::InvalidArgument;

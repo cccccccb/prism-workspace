@@ -22,16 +22,21 @@
 
 ---
 
-## 清单 B：在 `prismd`（`prism/svc`）新增一个服务或方法
+## 清单 B：新增一个 `prismd` 协议或跨进程动态服务（`.pidl` + `ServiceProviderHost`）
 
-1. **独立协议头与强类型消息契约**（`ServiceId` 由 `ServiceIdFromName(kServiceName)` 编译期稳定哈希自动生成）：
-   - 在 [prism/include/prism/protocols/](../../../../prism/include/prism/protocols/) 下修改对应 `<service>.hpp`（新增服务则新建独立 `<service>.hpp`，严禁堆积到单个总文件）：定义 `kServiceName`、`kServiceId = svc::ServiceIdFromName(kServiceName)`、`Method`/`Topic` 枚举、请求/回执/事件结构体（每个请求结构体含 `kServiceName`/`kServiceId`/`kMethodName`/`kMethodId`/`using Reply`，每个订阅结构体含 `kServiceName`/`kServiceId`/`kTopicName`/`kTopicId`/`using Event`）及 `NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT`。
-   - 如需新能力权限，在 [prism/include/prism/protocols/common.hpp](../../../../prism/include/prism/protocols/common.hpp) 定义 `PRISM_SVC_CAP_*` 宏。
-2. **服务端实现与 Broker 描述**：
-   - `prism/svc/<service>_service.cpp`：校验请求 DTO、核对调用方 Capability、执行处理并返回强类型回执；同时更新 `Describe()` 返回的方法 Schema 描述（供 `prism_list_services` 自省）。`BrokerPolicyEngine::RegisterService()` 会自动校验不同服务名是否存在哈希碰撞。
-3. **应用侧零新增封装（无需改 `prism_app_ipc`）**：
-   - 任何满足 `ServiceRequestMessage` / `ServiceSubscriptionMessage` 约束的协议结构体均可直接通过应用侧 `prism::app::MessageBus::Send` / `Subscribe` 收发，无需为单个服务额外编写门面类。
-4. **文档与 Skill 同步**：
+1. **编写强语法 `.pidl` 协议单一真源**：
+   - 系统服务放 [prism/protocols/idl/](../../../../prism/protocols/idl/)（`domain system;`，服务名必须以 `prism.` 开头），三方/应用扩展服务放对应模块目录（`domain app;`，服务名必须为 `app.<app_id>.*`）。
+   - 每个 `service`/`method`/`topic` 必须带 `///` 文档摘要、显式数字 ID（≥ 1）、必填 `wire: "...";` 与 `cap: "...";`（无权限显式写 `cap: none;`）；业务枚举直接作字段类型。
+   - 如需新能力权限，在 [prism/include/prism/contracts/app_service.h](../../../../prism/include/prism/contracts/app_service.h) 定义 `PRISM_SVC_CAP_*` 宏。
+2. **CMake 自动生成双头（无需手写 DTO 或 `MethodDescriptor`）**：
+   - 平台核心 `.pidl` 放入 `prism/protocols/idl/` 后自动由 `prism_generate_protocols(TARGET prism_protocols ...)` 生成 `<stem>.hpp`（强类型 DTO + JSON 编解码）与 `<stem>_descriptor.hpp`（真实 JSON Schema + `kServiceDescriptor` + `BuildRegisterServiceRequest()`）；外部模块直接调用 `prism_generate_protocols(...)`（参见 [PrismProtocolIdl.cmake](../../../../cmake/PrismProtocolIdl.cmake)）。
+3. **优先作为独立进程动态注册接入（不向 `prismd` 塞外围业务代码）**：
+   - 在独立守护进程中引入 [service_provider.hpp](../../../../prism/include/prism/svc/service_provider.hpp) 与 `<stem>_descriptor.hpp`，继承 `svc::IServiceProviderHandler` 实现 `HandleCall` / `HandleSubscribe` / `HandleCancel` / `OnCallerDisconnected`，建连后一行调用 `provider_host.RegisterService(proto::<svc>::BuildRegisterServiceRequest(), &handler)` 即可上线。
+   - 仅当确属操作系统底座核心服务（如 `broker`/`settings`/`fs`/`system`/`apps`/`fonts`）时才内置于 `prism/svc/` 并直接返回 `proto::<svc>::kServiceDescriptor`。
+   - 严禁向 `prismd` 添加任何“未实现死桩”或中转代理服务。
+4. **应用侧与 MCP 零改动自动可用**：
+   - 应用侧通过 `prism::app::MessageBus::Send` / `Subscribe` 直接收发生成的请求/订阅结构体；`prism-mcp` 通过 `prism_list_services` / `prism_call_service` 自动发现并直调所有动态服务，无需重新编译 `prism-mcp`。
+5. **文档与 Skill 同步**：
    - [docs/BACKEND_SDK_AND_SERVICE_SPEC.md](../../../BACKEND_SDK_AND_SERVICE_SPEC.md)
    - [docs/skills/prism-app-backend/references/dto-and-contract-cookbook.md](../../prism-app-backend/references/dto-and-contract-cookbook.md)
 

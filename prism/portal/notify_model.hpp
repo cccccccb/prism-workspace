@@ -36,7 +36,7 @@ struct NotifyReport {
     proto::notify::CloseReason close_reason{proto::notify::CloseReason::Dismissed};
 };
 
-NotifyEntry BuildNotifyEntry(const proto::notify::DispatchEvent &event);
+NotifyEntry BuildNotifyEntry(std::uint64_t notification_id, const proto::notify::Send &request);
 double ComputeProgressRatio(const NotifyEntry &entry) noexcept;
 
 class DesktopNotifyQueue {

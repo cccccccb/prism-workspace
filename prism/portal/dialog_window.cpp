@@ -117,11 +117,11 @@ lumen::ListValue BuildActionsList(const DialogModel &model,
 
 } // namespace
 
-DialogWindow::DialogWindow(std::uint64_t dispatch_id, const proto::dialog::DispatchEvent &event,
+DialogWindow::DialogWindow(std::uint64_t dispatch_id, const proto::dialog::Show &request,
                            std::shared_ptr<const ir::CompiledPackageIR> ir,
                            const PortalWindowConfig &config, CompletionCallback on_complete)
-    : dispatch_id_(dispatch_id), event_(event), ir_(std::move(ir)), config_(config),
-      on_complete_(std::move(on_complete)), model_(event)
+    : dispatch_id_(dispatch_id), request_(request), ir_(std::move(ir)), config_(config),
+      on_complete_(std::move(on_complete)), model_(request)
 {
 }
 
@@ -183,7 +183,7 @@ bool DialogWindow::Open()
         target_width, target_width, kMinDialogHeight, kMaxDialogHeight};
     cfg.dialog_mode = true;
     cfg.dialog_modal = true;
-    cfg.foreign_parent_handle = event_.request.parent_window;
+    cfg.foreign_parent_handle = request_.parent_window;
 
     app_ = std::make_unique<sdk::ClientApplication>(std::move(cfg));
     if (!app_->FrontendReady()) {

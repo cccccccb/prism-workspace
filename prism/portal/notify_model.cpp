@@ -30,24 +30,22 @@ std::string DefaultIconForTone(proto::notify::Tone tone)
 
 } // namespace
 
-NotifyEntry BuildNotifyEntry(const proto::notify::DispatchEvent &event)
+NotifyEntry BuildNotifyEntry(std::uint64_t notification_id, const proto::notify::Send &request)
 {
     NotifyEntry entry;
-    entry.id = event.notification_id;
-    entry.tone = event.request.tone;
-    entry.icon_name =
-        event.request.icon.empty() ? DefaultIconForTone(entry.tone) : event.request.icon;
-    entry.title = event.request.title;
-    entry.message = event.request.message;
-    entry.parent_window = event.request.parent_window;
-    entry.timeout_ms = event.request.timeout_ms;
-    entry.remaining_ms = static_cast<std::int64_t>(event.request.timeout_ms);
+    entry.id = notification_id;
+    entry.tone = request.tone;
+    entry.icon_name = request.icon.empty() ? DefaultIconForTone(entry.tone) : request.icon;
+    entry.title = request.title;
+    entry.message = request.message;
+    entry.parent_window = request.parent_window;
+    entry.timeout_ms = request.timeout_ms;
+    entry.remaining_ms = static_cast<std::int64_t>(request.timeout_ms);
 
-    const std::size_t action_count =
-        std::min<std::size_t>(event.request.actions.size(), kMaxActions);
+    const std::size_t action_count = std::min<std::size_t>(request.actions.size(), kMaxActions);
     entry.actions.reserve(action_count);
     for (std::size_t i = 0; i < action_count; ++i) {
-        const auto &src = event.request.actions[i];
+        const auto &src = request.actions[i];
         entry.actions.push_back({src.id, src.label, src.is_primary});
     }
     return entry;

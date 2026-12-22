@@ -141,6 +141,8 @@ struct Service::Impl {
     void RevokeWorkerLayout(Worker &worker);
     void DisconnectLayout();
     void Request(Owner owner, LaunchRequest source);
+    bool QueueBusLaunch(std::string_view app_id, std::uint64_t &out_job_id, svc::Status &out_status,
+                        std::string &out_error);
     void Cancel(Owner owner, LaunchCancel cancel);
     void Accept();
     void ReadClient(std::uint64_t id, Endpoint &endpoint);

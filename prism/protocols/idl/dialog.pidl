@@ -1,4 +1,4 @@
-/// System-level modal confirmation, alert, and form dialog broker.
+/// System-level modal confirmation, alert, and form dialog service.
 service prism.dialog {
     domain system;
 
@@ -50,21 +50,6 @@ service prism.dialog {
         cancelled: bool = false;
     }
 
-    struct RegisterProviderReply {
-        registered: bool = false;
-    }
-
-    struct DispatchEvent {
-        kind: string;
-        dispatch_id: u64 = 0;
-        caller_app_id: string;
-        request: Show;
-    }
-
-    struct CompleteReply {
-        recorded: bool = false;
-    }
-
     /// Present a system modal dialog and return the chosen action and field values.
     method Show(1) {
         parent_window: string;
@@ -89,34 +74,5 @@ service prism.dialog {
         wire: "dialog.cancel";
         cap: "dialog.show";
         risk: low;
-    }
-
-    /// Register the trusted resident prism-portal UI daemon as active dialog provider.
-    method RegisterProvider(3) {
-        provider_name: string;
-        version: string;
-    } -> RegisterProviderReply {
-        wire: "dialog.register_provider";
-        cap: "dialog.provider";
-        risk: low;
-    }
-
-    /// Complete a dispatched system modal dialog request.
-    method Complete(4) {
-        dispatch_id: u64 = 0;
-        dismissed: bool = true;
-        action_id: string;
-        field_values: map<string, string>;
-        checkbox_values: map<string, bool>;
-    } -> CompleteReply {
-        wire: "dialog.complete";
-        cap: "dialog.provider";
-        risk: low;
-    }
-
-    /// Receive show/cancel dispatch events for the trusted system dialog portal.
-    topic Requests(1) as WatchRequests () -> DispatchEvent {
-        wire: "dialog.requests";
-        cap: "dialog.provider";
     }
 }

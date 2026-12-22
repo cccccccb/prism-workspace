@@ -1,0 +1,18 @@
+/// System application launcher runtime execution bridge.
+service prism.launcher {
+    domain system;
+
+    struct LaunchAppReply {
+        queued: bool = false;
+        launch_request_id: u64 = 0;
+    }
+
+    /// Queue launching or activating an installed application in prism-launcher.
+    method LaunchApp(1) {
+        app_id: string;
+    } -> LaunchAppReply {
+        wire: "launcher.launch_app";
+        cap: "apps.launch";
+        risk: medium;
+    }
+}

@@ -40,6 +40,21 @@ service prism.fs {
         granted: bool = false;
     }
 
+    struct MintedGrant {
+        grant_id: string;
+        display_name: string;
+        mime_type: string;
+        size_bytes: u64 = 0;
+        mtime_ms: u64 = 0;
+        is_directory: bool = false;
+        writable: bool = false;
+    }
+
+    struct MintGrantReply {
+        granted: bool = false;
+        item: MintedGrant;
+    }
+
     /// Read UTF-8 text from sandboxed app directory or granted path.
     method ReadText(1) {
         path: string;
@@ -147,5 +162,20 @@ service prism.fs {
         wire: "fs.list_granted_dir";
         cap: "fs.read";
         risk: low;
+    }
+
+    /// Mint a scoped session file grant for a target client (trusted portal only).
+    method MintGrant(11) {
+        owner_client_id: u64 = 0;
+        owner_app_id: string;
+        owner_pid: u32 = 0;
+        absolute_path: string;
+        expect_directory: bool = false;
+        writable: bool = false;
+        allow_create: bool = false;
+    } -> MintGrantReply {
+        wire: "fs.mint_grant";
+        cap: "fs.grant.mint";
+        risk: medium;
     }
 }

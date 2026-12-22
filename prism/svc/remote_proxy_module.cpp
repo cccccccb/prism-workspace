@@ -34,32 +34,43 @@ void RemoteProxyModule::TrackCaller(ClientId client_id, const CallerContext &cal
 
 void RemoteProxyModule::HandleCall(const ServiceCallContext &ctx)
 {
-    if (!ctx.peer) {
-        ctx.ReplyError(Status::InternalError, "Missing peer identity");
-        return;
+    if (!ForwardCall(ctx, ctx.method_id, ctx.payload)) {
+        ctx.ReplyError(Status::Unavailable, "Service provider transport unavailable");
+    }
+}
+
+bool RemoteProxyModule::ForwardCall(const ServiceCallContext &caller_ctx,
+                                    std::uint32_t target_method_id,
+                                    std::span<const std::uint8_t> target_payload)
+{
+    if (!caller_ctx.peer) {
+        return false;
     }
 
-    const CallerContext caller = BuildCallerContext(ctx.client_id, *ctx.peer);
-    TrackCaller(ctx.client_id, caller);
+    const CallerContext caller = BuildCallerContext(caller_ctx.client_id, *caller_ctx.peer);
+    TrackCaller(caller_ctx.client_id, caller);
 
     const std::uint64_t proxy_req_id = next_proxy_id_++;
     Frame forward;
     forward.header.msg_type = static_cast<std::uint8_t>(MsgType::Call);
-    forward.header.flags =
-        static_cast<std::uint8_t>(static_cast<FrameFlags>(ctx.flags) | FrameFlags::ProxyEnvelope);
+    forward.header.flags = static_cast<std::uint8_t>(static_cast<FrameFlags>(caller_ctx.flags) |
+                                                     FrameFlags::ProxyEnvelope);
     forward.header.req_id = proxy_req_id;
     forward.header.service_id = static_cast<std::uint32_t>(descriptor_.id);
-    forward.header.method_id = ctx.method_id;
-    forward.payload = EncodeProxyEnvelope(caller, ctx.payload);
-    forward.attached_fd = ctx.attached_fd;
+    forward.header.method_id = target_method_id;
+    forward.payload = EncodeProxyEnvelope(caller, target_payload);
+    forward.attached_fd = caller_ctx.attached_fd;
 
     if (!transport_.SendFrameToClient(provider_client_id_, forward)) {
-        ctx.ReplyError(Status::Unavailable, "Service provider transport unavailable");
-        return;
+        return false;
     }
 
-    in_flight_.emplace(proxy_req_id, PendingCall{ctx.client_id, ctx.req_id, ctx.method_id});
-    caller_call_to_proxy_.insert_or_assign(ClientReqKey{ctx.client_id, ctx.req_id}, proxy_req_id);
+    in_flight_.emplace(proxy_req_id,
+                       PendingCall{caller_ctx.client_id, caller_ctx.req_id, caller_ctx.service_id,
+                                   caller_ctx.method_id, target_method_id});
+    caller_call_to_proxy_.insert_or_assign(ClientReqKey{caller_ctx.client_id, caller_ctx.req_id},
+                                           proxy_req_id);
+    return true;
 }
 
 Status RemoteProxyModule::HandleSubscribe(const ServiceSubscribeContext &ctx)
@@ -133,7 +144,7 @@ void RemoteProxyModule::HandleCancel(ClientId client_id, std::uint64_t req_id)
     std::uint32_t method_id = 0U;
     const auto call_it = in_flight_.find(proxy_req_id);
     if (call_it != in_flight_.end()) {
-        method_id = call_it->second.method_id;
+        method_id = call_it->second.target_method_id;
         in_flight_.erase(call_it);
     }
 
@@ -155,7 +166,7 @@ void RemoteProxyModule::OnClientDisconnected(ClientId client_id)
     for (auto it = in_flight_.begin(); it != in_flight_.end();) {
         if (it->second.caller_client_id == client_id) {
             caller_call_to_proxy_.erase(ClientReqKey{client_id, it->second.caller_req_id});
-            orphaned_calls.emplace_back(it->first, it->second.method_id);
+            orphaned_calls.emplace_back(it->first, it->second.target_method_id);
             it = in_flight_.erase(it);
         } else {
             ++it;
@@ -221,8 +232,8 @@ bool RemoteProxyModule::OnProviderReply(const Frame &frame)
         const std::uint8_t clean_flags =
             frame.header.flags &
             ~static_cast<std::uint8_t>(FrameFlags::ProxyEnvelope | FrameFlags::PeerDisconnected);
-        responder_.Reply(pending.caller_client_id, pending.caller_req_id, descriptor_.id,
-                         pending.method_id, static_cast<Status>(frame.header.status_code),
+        responder_.Reply(pending.caller_client_id, pending.caller_req_id, pending.reply_service_id,
+                         pending.reply_method_id, static_cast<Status>(frame.header.status_code),
                          frame.payload, clean_flags, frame.attached_fd);
         return true;
     }
@@ -303,8 +314,8 @@ void RemoteProxyModule::FailAllPending(std::string_view reason)
 
     for (const auto &[proxy_req_id, call] : stale_calls) {
         (void)proxy_req_id;
-        responder_.Reply(call.caller_client_id, call.caller_req_id, descriptor_.id, call.method_id,
-                         Status::Unavailable, encoded,
+        responder_.Reply(call.caller_client_id, call.caller_req_id, call.reply_service_id,
+                         call.reply_method_id, Status::Unavailable, encoded,
                          static_cast<std::uint8_t>(FrameFlags::JsonDto), -1);
     }
 

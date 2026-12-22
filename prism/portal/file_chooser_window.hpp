@@ -30,8 +30,9 @@ class FileChooserWindow {
 public:
     using CompletionCallback = std::function<void(FileChooserCompletion)>;
 
-    FileChooserWindow(std::uint64_t dispatch_id, const proto::file_chooser::DispatchEvent &event,
-                      SidebarRegistry &sidebar, std::shared_ptr<const ir::CompiledPackageIR> ir,
+    FileChooserWindow(std::uint64_t dispatch_id, const proto::file_chooser::Open &request,
+                      std::string_view resolved_initial_dir, SidebarRegistry &sidebar,
+                      std::shared_ptr<const ir::CompiledPackageIR> ir,
                       const PortalWindowConfig &config, CompletionCallback on_complete);
     ~FileChooserWindow();
 
@@ -67,7 +68,7 @@ private:
     void DispatchTypedAction(const lumen::TypedActionEvent &event);
 
     std::uint64_t dispatch_id_{0};
-    proto::file_chooser::DispatchEvent event_;
+    proto::file_chooser::Open request_;
     std::shared_ptr<const ir::CompiledPackageIR> ir_;
     PortalWindowConfig config_;
     CompletionCallback on_complete_;

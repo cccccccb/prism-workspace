@@ -38,11 +38,6 @@ public:
 
     void RegisterModule(std::unique_ptr<IServiceModule> module);
     void RegisterCoreModules();
-    void RegisterDefaultPhaseAModules();
-    void RegisterFileChooserModule();
-    void RegisterDialogModule();
-    void RegisterNotifyModule();
-    void RegisterFontsModule();
 
     bool Start();
     void Run();
@@ -109,6 +104,9 @@ private:
                                                  const proto::broker::RegisterService &req);
     Status UnregisterDynamicService(ClientId id, ServiceId service_id, bool &out_unregistered);
     void UnregisterDynamicServicesForClient(ClientId id);
+    bool ForwardToDynamicService(const ServiceCallContext &caller_ctx, ServiceId target_service,
+                                 std::uint32_t target_method,
+                                 std::span<const std::uint8_t> target_payload);
 
     struct ContextBinder {
         PrismDaemon *daemon{nullptr};
@@ -155,6 +153,18 @@ private:
         Status operator()(ClientId id, ServiceId service_id, bool &out_unregistered) const
         {
             return daemon->UnregisterDynamicService(id, service_id, out_unregistered);
+        }
+    };
+
+    struct DynamicForwardAdapter {
+        PrismDaemon *daemon{nullptr};
+
+        bool operator()(const ServiceCallContext &caller_ctx, ServiceId target_service,
+                        std::uint32_t target_method,
+                        std::span<const std::uint8_t> target_payload) const
+        {
+            return daemon->ForwardToDynamicService(caller_ctx, target_service, target_method,
+                                                   target_payload);
         }
     };
 

@@ -1,13 +1,11 @@
 #pragma once
 
-#include "dialog_window.hpp"
-#include "file_chooser_window.hpp"
-#include "notify_windows.hpp"
+#include "chooser_provider.hpp"
+#include "dialog_provider.hpp"
+#include "notify_provider.hpp"
 #include "sidebar_provider.hpp"
 
-#include "prism/protocols/dialog.hpp"
-#include "prism/protocols/file_chooser.hpp"
-#include "prism/protocols/notify.hpp"
+#include "prism/svc/service_provider.hpp"
 #include "prism/svc/transport.hpp"
 
 #include <atomic>
@@ -15,7 +13,6 @@
 #include <filesystem>
 #include <memory>
 #include <string>
-#include <unordered_map>
 
 namespace prism::portal {
 
@@ -53,23 +50,11 @@ private:
     bool LoadCompiledUi();
     bool ConnectAndRegister();
     contracts::ThemeSnapshot ResolveActiveTheme() const;
+    PortalWindowConfig BuildWindowConfig() const;
 
     void OnServiceReply(const svc::Frame &frame);
     void OnServiceEvent(const svc::Frame &frame);
-    void HandleFileChooserEvent(const svc::Frame &frame);
-    void HandleDialogEvent(const svc::Frame &frame);
-    void HandleNotifyEvent(const svc::Frame &frame);
-    void HandleChooserOpenRequest(const proto::file_chooser::DispatchEvent &event);
-    void HandleChooserCancelRequest(std::uint64_t dispatch_id);
-    void HandleChooserCompletion(FileChooserCompletion completion);
-    void HandleDialogShowRequest(const proto::dialog::DispatchEvent &event);
-    void HandleDialogCancelRequest(std::uint64_t dispatch_id);
-    void HandleDialogCompletion(DialogCompletion completion);
-    void HandleNotifySendRequest(const proto::notify::DispatchEvent &event);
-    void HandleNotifyCloseRequest(std::uint64_t notification_id);
-    void HandleNotifyReport(NotifyReport report);
-    void PumpActiveWindows();
-    void ReapFinishedWindows();
+    void ClearAllProviders();
 
     PortalDaemonConfig config_;
     SidebarRegistry sidebar_registry_;
@@ -77,19 +62,17 @@ private:
     std::shared_ptr<const ir::CompiledPackageIR> dialog_ir_;
     std::shared_ptr<const ir::CompiledPackageIR> notify_desktop_ir_;
     std::shared_ptr<const ir::CompiledPackageIR> notify_toast_ir_;
-    svc::ServiceClientConnection client_;
-    std::uint64_t chooser_register_req_id_{0};
-    std::uint64_t chooser_subscribe_req_id_{0};
-    std::uint64_t dialog_register_req_id_{0};
-    std::uint64_t dialog_subscribe_req_id_{0};
-    std::uint64_t notify_register_req_id_{0};
-    std::uint64_t notify_subscribe_req_id_{0};
-    std::atomic<bool> running_{false};
 
-    std::unordered_map<std::uint64_t, std::unique_ptr<FileChooserWindow>> active_choosers_;
-    std::unordered_map<std::uint64_t, std::unique_ptr<DialogWindow>> active_dialogs_;
-    std::unique_ptr<NotifyDesktopWindow> desktop_notify_;
-    std::unordered_map<std::uint64_t, std::unique_ptr<NotifyToastWindow>> active_toasts_;
+    svc::ServiceClientConnection client_;
+    svc::ServiceProviderHost provider_host_;
+    std::unique_ptr<FileChooserProvider> chooser_provider_;
+    std::unique_ptr<DialogProvider> dialog_provider_;
+    std::unique_ptr<NotifyProvider> notify_provider_;
+
+    std::uint64_t chooser_register_req_id_{0};
+    std::uint64_t dialog_register_req_id_{0};
+    std::uint64_t notify_register_req_id_{0};
+    std::atomic<bool> running_{false};
 };
 
 } // namespace prism::portal

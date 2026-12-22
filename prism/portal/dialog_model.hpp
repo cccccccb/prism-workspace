@@ -52,7 +52,7 @@ struct DialogCompletion {
 
 class DialogModel {
 public:
-    explicit DialogModel(const proto::dialog::DispatchEvent &event);
+    explicit DialogModel(const proto::dialog::Show &request);
 
     const std::string &Title() const noexcept
     {

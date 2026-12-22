@@ -67,10 +67,13 @@ if(PRISM_BUILD_COMPOSITOR AND TARGET prism_client_app)
         sidebar_mounts.cpp
         file_chooser_model.cpp
         file_chooser_window.cpp
+        chooser_provider.cpp
         dialog_model.cpp
         dialog_window.cpp
+        dialog_provider.cpp
         notify_model.cpp
         notify_windows.cpp
+        notify_provider.cpp
         portal_daemon.cpp
         main.cpp
     )

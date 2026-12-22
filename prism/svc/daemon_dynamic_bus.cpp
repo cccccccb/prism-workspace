@@ -338,4 +338,15 @@ void PrismDaemon::UnregisterDynamicServicesForClient(ClientId id)
     }
 }
 
+bool PrismDaemon::ForwardToDynamicService(const ServiceCallContext &caller_ctx,
+                                          ServiceId target_service, std::uint32_t target_method,
+                                          std::span<const std::uint8_t> target_payload)
+{
+    const auto it = dynamic_proxies_.find(static_cast<std::uint32_t>(target_service));
+    if (it == dynamic_proxies_.end() || !it->second) {
+        return false;
+    }
+    return it->second->ForwardCall(caller_ctx, target_method, target_payload);
+}
+
 } // namespace prism::svc

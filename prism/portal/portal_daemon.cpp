@@ -5,8 +5,12 @@
 #include "sidebar_providers.hpp"
 
 #include "prism/lumen/compiler.hpp"
+#include "prism/protocols/dialog_descriptor.hpp"
+#include "prism/protocols/file_chooser_descriptor.hpp"
+#include "prism/protocols/notify_descriptor.hpp"
 #include "prism/theme/compiler.hpp"
 
+#include <array>
 #include <cerrno>
 #include <cstdlib>
 #include <cstring>
@@ -159,7 +163,8 @@ LoadIrAsset(const std::filesystem::path &pir_path, const std::filesystem::path &
 
 } // namespace
 
-PortalDaemon::PortalDaemon(PortalDaemonConfig config) : config_(std::move(config))
+PortalDaemon::PortalDaemon(PortalDaemonConfig config)
+    : config_(std::move(config)), provider_host_(client_)
 {
     if (config_.themes_root.empty()) {
         config_.themes_root = theme::DefaultThemeRoot();
@@ -169,12 +174,7 @@ PortalDaemon::PortalDaemon(PortalDaemonConfig config) : config_(std::move(config
 PortalDaemon::~PortalDaemon()
 {
     Stop();
-    active_choosers_.clear();
-    active_dialogs_.clear();
-    active_toasts_.clear();
-    if (desktop_notify_) {
-        desktop_notify_->CloseAll();
-    }
+    ClearAllProviders();
     client_.Disconnect();
 }
 
@@ -186,8 +186,13 @@ bool PortalDaemon::Initialize()
     if (!LoadCompiledUi()) {
         return false;
     }
-    desktop_notify_ = std::make_unique<NotifyDesktopWindow>(
-        notify_desktop_ir_, std::bind_front(&PortalDaemon::HandleNotifyReport, this));
+
+    auto win_cfg_fn = std::bind_front(&PortalDaemon::BuildWindowConfig, this);
+    chooser_provider_ =
+        std::make_unique<FileChooserProvider>(client_, sidebar_registry_, chooser_ir_, win_cfg_fn);
+    dialog_provider_ = std::make_unique<DialogProvider>(client_, dialog_ir_, win_cfg_fn);
+    notify_provider_ = std::make_unique<NotifyProvider>(provider_host_, notify_desktop_ir_,
+                                                        notify_toast_ir_, win_cfg_fn);
     return true;
 }
 
@@ -206,11 +211,8 @@ bool PortalDaemon::LoadCompiledUi()
 bool PortalDaemon::ConnectAndRegister()
 {
     chooser_register_req_id_ = 0;
-    chooser_subscribe_req_id_ = 0;
     dialog_register_req_id_ = 0;
-    dialog_subscribe_req_id_ = 0;
     notify_register_req_id_ = 0;
-    notify_subscribe_req_id_ = 0;
 
     client_.SetHandlers(std::bind_front(&PortalDaemon::OnServiceReply, this),
                         std::bind_front(&PortalDaemon::OnServiceEvent, this));
@@ -219,38 +221,15 @@ bool PortalDaemon::ConnectAndRegister()
         return false;
     }
 
-    const auto json_flag = static_cast<std::uint8_t>(svc::FrameFlags::JsonDto);
+    chooser_register_req_id_ = provider_host_.RegisterService(
+        proto::file_chooser::BuildRegisterServiceRequest(), chooser_provider_.get());
+    dialog_register_req_id_ = provider_host_.RegisterService(
+        proto::dialog::BuildRegisterServiceRequest(), dialog_provider_.get());
+    notify_register_req_id_ = provider_host_.RegisterService(
+        proto::notify::BuildRegisterServiceRequest(), notify_provider_.get());
 
-    const proto::file_chooser::RegisterProvider chooser_reg{"prism-portal", "1.0"};
-    chooser_register_req_id_ =
-        client_.SendCall(proto::file_chooser::kServiceId,
-                         static_cast<std::uint32_t>(proto::file_chooser::Method::RegisterProvider),
-                         proto::EncodeDto(chooser_reg), json_flag);
-    chooser_subscribe_req_id_ = client_.SendSubscribe(
-        proto::file_chooser::kServiceId,
-        static_cast<std::uint32_t>(proto::file_chooser::Topic::Requests), {}, json_flag);
-
-    const proto::dialog::RegisterProvider dialog_reg{"prism-portal", "1.0"};
-    dialog_register_req_id_ =
-        client_.SendCall(proto::dialog::kServiceId,
-                         static_cast<std::uint32_t>(proto::dialog::Method::RegisterProvider),
-                         proto::EncodeDto(dialog_reg), json_flag);
-    dialog_subscribe_req_id_ = client_.SendSubscribe(
-        proto::dialog::kServiceId, static_cast<std::uint32_t>(proto::dialog::Topic::Requests), {},
-        json_flag);
-
-    const proto::notify::RegisterProvider notify_reg{"prism-portal", "1.0"};
-    notify_register_req_id_ =
-        client_.SendCall(proto::notify::kServiceId,
-                         static_cast<std::uint32_t>(proto::notify::Method::RegisterProvider),
-                         proto::EncodeDto(notify_reg), json_flag);
-    notify_subscribe_req_id_ = client_.SendSubscribe(
-        proto::notify::kServiceId, static_cast<std::uint32_t>(proto::notify::Topic::Requests), {},
-        json_flag);
-
-    return chooser_register_req_id_ != 0U && chooser_subscribe_req_id_ != 0U &&
-           dialog_register_req_id_ != 0U && dialog_subscribe_req_id_ != 0U &&
-           notify_register_req_id_ != 0U && notify_subscribe_req_id_ != 0U && client_.Flush();
+    return chooser_register_req_id_ != 0U && dialog_register_req_id_ != 0U &&
+           notify_register_req_id_ != 0U && client_.Flush();
 }
 
 contracts::ThemeSnapshot PortalDaemon::ResolveActiveTheme() const
@@ -275,337 +254,47 @@ contracts::ThemeSnapshot PortalDaemon::ResolveActiveTheme() const
     }
 }
 
+PortalWindowConfig PortalDaemon::BuildWindowConfig() const
+{
+    PortalWindowConfig cfg;
+    cfg.wayland_display = config_.wayland_display;
+    cfg.font_path = config_.font_path;
+    cfg.theme = ResolveActiveTheme();
+    return cfg;
+}
+
 void PortalDaemon::OnServiceReply(const svc::Frame &frame)
 {
+    if (chooser_provider_ && chooser_provider_->HandleServiceReply(frame)) {
+        return;
+    }
+
     if (frame.header.status_code == static_cast<std::uint32_t>(svc::Status::Ok)) {
         return;
     }
 
     const std::uint64_t req = frame.header.req_id;
-    if (req == chooser_register_req_id_ || req == chooser_subscribe_req_id_ ||
-        req == dialog_register_req_id_ || req == dialog_subscribe_req_id_ ||
-        req == notify_register_req_id_ || req == notify_subscribe_req_id_) {
-        std::cerr << "prism-portal: portal registration/subscription rejected (req=" << req
+    if (req == chooser_register_req_id_ || req == dialog_register_req_id_ ||
+        req == notify_register_req_id_) {
+        std::cerr << "prism-portal: dynamic service registration rejected (req=" << req
                   << ", status=" << frame.header.status_code << ")\n";
     }
 }
 
-void PortalDaemon::OnServiceEvent(const svc::Frame &frame)
+void PortalDaemon::OnServiceEvent(const svc::Frame &)
 {
-    if (frame.header.service_id == static_cast<std::uint32_t>(proto::file_chooser::kServiceId)) {
-        HandleFileChooserEvent(frame);
-        return;
-    }
-
-    if (frame.header.service_id == static_cast<std::uint32_t>(proto::dialog::kServiceId)) {
-        HandleDialogEvent(frame);
-        return;
-    }
-
-    if (frame.header.service_id == static_cast<std::uint32_t>(proto::notify::kServiceId)) {
-        HandleNotifyEvent(frame);
-    }
 }
 
-void PortalDaemon::HandleFileChooserEvent(const svc::Frame &frame)
+void PortalDaemon::ClearAllProviders()
 {
-    if (frame.header.method_id !=
-        static_cast<std::uint32_t>(proto::file_chooser::Topic::Requests)) {
-        return;
+    if (chooser_provider_) {
+        chooser_provider_->ClearAll();
     }
-
-    proto::file_chooser::DispatchEvent ev;
-    if (!proto::DecodeDto(frame.payload, ev) || ev.dispatch_id == 0U) {
-        return;
+    if (dialog_provider_) {
+        dialog_provider_->ClearAll();
     }
-
-    if (ev.kind == "open") {
-        HandleChooserOpenRequest(ev);
-    } else if (ev.kind == "cancel") {
-        HandleChooserCancelRequest(ev.dispatch_id);
-    }
-}
-
-void PortalDaemon::HandleDialogEvent(const svc::Frame &frame)
-{
-    if (frame.header.method_id != static_cast<std::uint32_t>(proto::dialog::Topic::Requests)) {
-        return;
-    }
-
-    proto::dialog::DispatchEvent ev;
-    if (!proto::DecodeDto(frame.payload, ev) || ev.dispatch_id == 0U) {
-        return;
-    }
-
-    if (ev.kind == "show") {
-        HandleDialogShowRequest(ev);
-    } else if (ev.kind == "cancel") {
-        HandleDialogCancelRequest(ev.dispatch_id);
-    }
-}
-
-void PortalDaemon::HandleNotifyEvent(const svc::Frame &frame)
-{
-    if (frame.header.method_id != static_cast<std::uint32_t>(proto::notify::Topic::Requests)) {
-        return;
-    }
-
-    proto::notify::DispatchEvent ev;
-    if (!proto::DecodeDto(frame.payload, ev) || ev.notification_id == 0U) {
-        return;
-    }
-
-    if (ev.kind == "send") {
-        HandleNotifySendRequest(ev);
-    } else if (ev.kind == "close") {
-        HandleNotifyCloseRequest(ev.notification_id);
-    }
-}
-
-void PortalDaemon::HandleChooserOpenRequest(const proto::file_chooser::DispatchEvent &event)
-{
-    if (active_choosers_.contains(event.dispatch_id)) {
-        return;
-    }
-
-    sidebar_registry_.RefreshAll();
-
-    PortalWindowConfig win_cfg;
-    win_cfg.wayland_display = config_.wayland_display;
-    win_cfg.font_path = config_.font_path;
-    win_cfg.theme = ResolveActiveTheme();
-
-    auto win = std::make_unique<FileChooserWindow>(
-        event.dispatch_id, event, sidebar_registry_, chooser_ir_, win_cfg,
-        std::bind_front(&PortalDaemon::HandleChooserCompletion, this));
-
-    if (!win->Open()) {
-        HandleChooserCompletion({event.dispatch_id, false, {}});
-        return;
-    }
-
-    active_choosers_.emplace(event.dispatch_id, std::move(win));
-}
-
-void PortalDaemon::HandleChooserCancelRequest(std::uint64_t dispatch_id)
-{
-    const auto it = active_choosers_.find(dispatch_id);
-    if (it != active_choosers_.end()) {
-        it->second->Close();
-        active_choosers_.erase(it);
-    }
-}
-
-void PortalDaemon::HandleChooserCompletion(FileChooserCompletion completion)
-{
-    if (!client_.Connected()) {
-        return;
-    }
-
-    proto::file_chooser::Complete req;
-    req.dispatch_id = completion.dispatch_id;
-    req.accepted = completion.accepted;
-    req.selected_paths = std::move(completion.selected_paths);
-
-    const auto bytes = proto::EncodeDto(req);
-    client_.SendCall(proto::file_chooser::kServiceId,
-                     static_cast<std::uint32_t>(proto::file_chooser::Method::Complete), bytes,
-                     static_cast<std::uint8_t>(svc::FrameFlags::JsonDto));
-    client_.Flush();
-}
-
-void PortalDaemon::HandleDialogShowRequest(const proto::dialog::DispatchEvent &event)
-{
-    if (active_dialogs_.contains(event.dispatch_id)) {
-        return;
-    }
-
-    PortalWindowConfig win_cfg;
-    win_cfg.wayland_display = config_.wayland_display;
-    win_cfg.font_path = config_.font_path;
-    win_cfg.theme = ResolveActiveTheme();
-
-    auto win = std::make_unique<DialogWindow>(
-        event.dispatch_id, event, dialog_ir_, win_cfg,
-        std::bind_front(&PortalDaemon::HandleDialogCompletion, this));
-
-    if (!win->Open()) {
-        HandleDialogCompletion({event.dispatch_id, true, {}, {}, {}});
-        return;
-    }
-
-    active_dialogs_.emplace(event.dispatch_id, std::move(win));
-}
-
-void PortalDaemon::HandleDialogCancelRequest(std::uint64_t dispatch_id)
-{
-    const auto it = active_dialogs_.find(dispatch_id);
-    if (it != active_dialogs_.end()) {
-        it->second->Close();
-        active_dialogs_.erase(it);
-    }
-}
-
-void PortalDaemon::HandleDialogCompletion(DialogCompletion completion)
-{
-    if (!client_.Connected()) {
-        return;
-    }
-
-    proto::dialog::Complete req;
-    req.dispatch_id = completion.dispatch_id;
-    req.dismissed = completion.dismissed;
-    req.action_id = std::move(completion.action_id);
-    req.field_values = std::move(completion.field_values);
-    req.checkbox_values = std::move(completion.checkbox_values);
-
-    const auto bytes = proto::EncodeDto(req);
-    client_.SendCall(proto::dialog::kServiceId,
-                     static_cast<std::uint32_t>(proto::dialog::Method::Complete), bytes,
-                     static_cast<std::uint8_t>(svc::FrameFlags::JsonDto));
-    client_.Flush();
-}
-
-void PortalDaemon::HandleNotifySendRequest(const proto::notify::DispatchEvent &event)
-{
-    PortalWindowConfig win_cfg;
-    win_cfg.wayland_display = config_.wayland_display;
-    win_cfg.font_path = config_.font_path;
-    win_cfg.theme = ResolveActiveTheme();
-
-    NotifyEntry entry = BuildNotifyEntry(event);
-    if (event.request.scope == proto::notify::Scope::Desktop || entry.parent_window.empty()) {
-        if (!desktop_notify_ || !desktop_notify_->Push(std::move(entry), win_cfg)) {
-            HandleNotifyReport(NotifyReport{
-                event.notification_id, "closed", {}, proto::notify::CloseReason::Dismissed});
-        }
-        return;
-    }
-
-    // Window scope: replace any existing toast anchored to the same parent window.
-    for (auto it = active_toasts_.begin(); it != active_toasts_.end();) {
-        if (it->second && it->second->ParentWindow() == entry.parent_window) {
-            const std::uint64_t replaced_id = it->first;
-            it->second->Close();
-            it = active_toasts_.erase(it);
-            HandleNotifyReport(
-                NotifyReport{replaced_id, "closed", {}, proto::notify::CloseReason::Replaced});
-        } else {
-            ++it;
-        }
-    }
-
-    auto toast = std::make_unique<NotifyToastWindow>(
-        std::move(entry), notify_toast_ir_, win_cfg,
-        std::bind_front(&PortalDaemon::HandleNotifyReport, this));
-    if (!toast->Open()) {
-        HandleNotifyReport(NotifyReport{
-            event.notification_id, "closed", {}, proto::notify::CloseReason::Dismissed});
-        return;
-    }
-
-    active_toasts_.emplace(event.notification_id, std::move(toast));
-}
-
-void PortalDaemon::HandleNotifyCloseRequest(std::uint64_t notification_id)
-{
-    if (desktop_notify_) {
-        desktop_notify_->CloseById(notification_id);
-    }
-    const auto it = active_toasts_.find(notification_id);
-    if (it != active_toasts_.end()) {
-        it->second->Close();
-        active_toasts_.erase(it);
-    }
-}
-
-void PortalDaemon::HandleNotifyReport(NotifyReport report)
-{
-    if (!client_.Connected()) {
-        return;
-    }
-
-    proto::notify::ReportEvent req;
-    req.notification_id = report.notification_id;
-    req.kind = std::move(report.kind);
-    req.action_id = std::move(report.action_id);
-    req.close_reason = report.close_reason;
-
-    const auto bytes = proto::EncodeDto(req);
-    client_.SendCall(proto::notify::kServiceId,
-                     static_cast<std::uint32_t>(proto::notify::Method::ReportEvent), bytes,
-                     static_cast<std::uint8_t>(svc::FrameFlags::JsonDto));
-    client_.Flush();
-}
-
-void PortalDaemon::PumpActiveWindows()
-{
-    std::vector<std::uint64_t> chooser_ids;
-    chooser_ids.reserve(active_choosers_.size());
-    for (const auto &[id, win] : active_choosers_) {
-        (void)win;
-        chooser_ids.push_back(id);
-    }
-    for (const std::uint64_t id : chooser_ids) {
-        const auto it = active_choosers_.find(id);
-        if (it != active_choosers_.end() && it->second) {
-            it->second->Pump();
-        }
-    }
-
-    std::vector<std::uint64_t> dialog_ids;
-    dialog_ids.reserve(active_dialogs_.size());
-    for (const auto &[id, win] : active_dialogs_) {
-        (void)win;
-        dialog_ids.push_back(id);
-    }
-    for (const std::uint64_t id : dialog_ids) {
-        const auto it = active_dialogs_.find(id);
-        if (it != active_dialogs_.end() && it->second) {
-            it->second->Pump();
-        }
-    }
-
-    if (desktop_notify_ && desktop_notify_->Active()) {
-        desktop_notify_->Pump();
-    }
-
-    std::vector<std::uint64_t> toast_ids;
-    toast_ids.reserve(active_toasts_.size());
-    for (const auto &[id, win] : active_toasts_) {
-        (void)win;
-        toast_ids.push_back(id);
-    }
-    for (const std::uint64_t id : toast_ids) {
-        const auto it = active_toasts_.find(id);
-        if (it != active_toasts_.end() && it->second) {
-            it->second->Pump();
-        }
-    }
-}
-
-void PortalDaemon::ReapFinishedWindows()
-{
-    for (auto it = active_choosers_.begin(); it != active_choosers_.end();) {
-        if (!it->second || it->second->Finished()) {
-            it = active_choosers_.erase(it);
-        } else {
-            ++it;
-        }
-    }
-    for (auto it = active_dialogs_.begin(); it != active_dialogs_.end();) {
-        if (!it->second || it->second->Finished()) {
-            it = active_dialogs_.erase(it);
-        } else {
-            ++it;
-        }
-    }
-    for (auto it = active_toasts_.begin(); it != active_toasts_.end();) {
-        if (!it->second || it->second->Finished()) {
-            it = active_toasts_.erase(it);
-        } else {
-            ++it;
-        }
+    if (notify_provider_) {
+        notify_provider_->ClearAll();
     }
 }
 
@@ -622,75 +311,57 @@ int PortalDaemon::Run()
         }
 
         std::vector<pollfd> fds;
-        fds.reserve(
-            6U + (active_choosers_.size() + active_dialogs_.size() + active_toasts_.size()) * 2U);
+        fds.reserve(16U);
         const int svc_fd = client_.Fd();
         if (svc_fd >= 0) {
             const short ev = static_cast<short>(POLLIN | (client_.HasPendingWrite() ? POLLOUT : 0));
             fds.push_back({svc_fd, ev, 0});
         }
         sidebar_registry_.CollectWatchFds(fds);
-        for (const auto &[id, win] : active_choosers_) {
-            (void)id;
-            if (win) {
-                win->CollectWakeFds(fds);
-            }
+        if (chooser_provider_) {
+            chooser_provider_->CollectWakeFds(fds);
         }
-        for (const auto &[id, win] : active_dialogs_) {
-            (void)id;
-            if (win) {
-                win->CollectWakeFds(fds);
-            }
+        if (dialog_provider_) {
+            dialog_provider_->CollectWakeFds(fds);
         }
-        if (desktop_notify_ && desktop_notify_->Active()) {
-            desktop_notify_->CollectWakeFds(fds);
-        }
-        for (const auto &[id, win] : active_toasts_) {
-            (void)id;
-            if (win) {
-                win->CollectWakeFds(fds);
-            }
+        if (notify_provider_) {
+            notify_provider_->CollectWakeFds(fds);
         }
 
-        const bool any_active = !active_choosers_.empty() || !active_dialogs_.empty() ||
-                                !active_toasts_.empty() ||
-                                (desktop_notify_ && desktop_notify_->Active());
+        const bool any_active = (chooser_provider_ && chooser_provider_->HasActiveWindows()) ||
+                                (dialog_provider_ && dialog_provider_->HasActiveWindows()) ||
+                                (notify_provider_ && notify_provider_->HasActiveWindows());
         const int timeout_ms = any_active ? 16 : 250;
         const int ready = ::poll(fds.data(), fds.size(), timeout_ms);
         if (ready < 0 && errno != EINTR) {
             break;
         }
 
-        if (ready > 0 && sidebar_registry_.HandleWatchEvents(fds)) {
-            for (const auto &[id, win] : active_choosers_) {
-                (void)id;
-                if (win) {
-                    win->OnSidebarUpdated();
-                }
-            }
+        if (ready > 0 && sidebar_registry_.HandleWatchEvents(fds) && chooser_provider_) {
+            chooser_provider_->OnSidebarUpdated();
         }
 
         if (client_.Connected() && !client_.Pump(0)) {
             client_.Disconnect();
-            active_choosers_.clear();
-            active_dialogs_.clear();
-            active_toasts_.clear();
-            if (desktop_notify_) {
-                desktop_notify_->CloseAll();
-            }
+            ClearAllProviders();
             continue;
         }
 
-        PumpActiveWindows();
-        ReapFinishedWindows();
+        if (chooser_provider_) {
+            chooser_provider_->PumpWindows();
+            chooser_provider_->ReapFinished();
+        }
+        if (dialog_provider_) {
+            dialog_provider_->PumpWindows();
+            dialog_provider_->ReapFinished();
+        }
+        if (notify_provider_) {
+            notify_provider_->PumpWindows();
+            notify_provider_->ReapFinished();
+        }
     }
 
-    active_choosers_.clear();
-    active_dialogs_.clear();
-    active_toasts_.clear();
-    if (desktop_notify_) {
-        desktop_notify_->CloseAll();
-    }
+    ClearAllProviders();
     client_.Disconnect();
     return 0;
 }

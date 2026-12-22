@@ -1,4 +1,4 @@
-/// System desktop notification stack and window-anchored toast broker.
+/// System desktop notification stack and window-anchored toast service.
 service prism.notify {
     domain system;
 
@@ -37,21 +37,6 @@ service prism.notify {
         closed: bool = false;
     }
 
-    struct RegisterProviderReply {
-        registered: bool = false;
-    }
-
-    struct ReportEventReply {
-        recorded: bool = false;
-    }
-
-    struct DispatchEvent {
-        kind: string;
-        notification_id: u64 = 0;
-        caller_app_id: string;
-        request: Send;
-    }
-
     struct ClientEvent {
         notification_id: u64 = 0;
         kind: string;
@@ -85,36 +70,8 @@ service prism.notify {
         risk: low;
     }
 
-    /// Register the trusted resident prism-portal UI daemon as active notification provider.
-    method RegisterProvider(3) {
-        provider_name: string;
-        version: string;
-    } -> RegisterProviderReply {
-        wire: "notify.register_provider";
-        cap: "notify.provider";
-        risk: low;
-    }
-
-    /// Report notification action click or dismissal from prism-portal back to caller.
-    method ReportEvent(4) {
-        notification_id: u64 = 0;
-        kind: string;
-        action_id: string;
-        close_reason: CloseReason = CloseReason.Dismissed;
-    } -> ReportEventReply {
-        wire: "notify.report_event";
-        cap: "notify.provider";
-        risk: low;
-    }
-
-    /// Receive send/close notification dispatch events for the trusted portal.
-    topic Requests(1) as WatchRequests () -> DispatchEvent {
-        wire: "notify.requests";
-        cap: "notify.provider";
-    }
-
     /// Receive action_invoked and closed events for notifications sent by this client.
-    topic Events(2) as WatchEvents () -> ClientEvent {
+    topic Events(1) as WatchEvents () -> ClientEvent {
         wire: "notify.events";
         cap: "notify.send";
     }

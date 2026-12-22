@@ -41,20 +41,20 @@ bool IsBlankText(std::string_view text) noexcept
 
 } // namespace
 
-DialogModel::DialogModel(const proto::dialog::DispatchEvent &event)
-    : title_(event.request.title.empty() ? std::string("Confirm") : event.request.title),
-      message_(event.request.message), detail_(event.request.detail), tone_(event.request.tone),
-      dismiss_on_escape_(event.request.dismiss_on_escape)
+DialogModel::DialogModel(const proto::dialog::Show &request)
+    : title_(request.title.empty() ? std::string("Confirm") : request.title),
+      message_(request.message), detail_(request.detail), tone_(request.tone),
+      dismiss_on_escape_(request.dismiss_on_escape)
 {
-    if (!event.request.icon.empty()) {
-        icon_name_ = event.request.icon;
+    if (!request.icon.empty()) {
+        icon_name_ = request.icon;
     } else {
         icon_name_ = DefaultIconForTone(tone_);
     }
 
-    fields_.reserve(event.request.fields.size());
+    fields_.reserve(request.fields.size());
     std::int64_t next_field_key = 1;
-    for (const auto &src : event.request.fields) {
+    for (const auto &src : request.fields) {
         DialogFieldItem item;
         item.key = next_field_key++;
         item.id = src.id;
@@ -69,12 +69,12 @@ DialogModel::DialogModel(const proto::dialog::DispatchEvent &event)
         fields_.push_back(std::move(item));
     }
 
-    const bool has_primary = HasPrimaryAction(event.request.actions);
+    const bool has_primary = HasPrimaryAction(request.actions);
     std::int64_t next_action_key = 1;
     std::vector<DialogActionItem> right_secondary;
     std::vector<DialogActionItem> right_emphasis;
 
-    for (const auto &src : event.request.actions) {
+    for (const auto &src : request.actions) {
         DialogActionItem item;
         item.key = next_action_key++;
         item.id = src.id;

@@ -169,13 +169,14 @@ lumen::ListValue BuildFiltersList(const std::vector<FilterOptionItem> &items)
 } // namespace
 
 FileChooserWindow::FileChooserWindow(std::uint64_t dispatch_id,
-                                     const proto::file_chooser::DispatchEvent &event,
+                                     const proto::file_chooser::Open &request,
+                                     std::string_view resolved_initial_dir,
                                      SidebarRegistry &sidebar,
                                      std::shared_ptr<const ir::CompiledPackageIR> ir,
                                      const PortalWindowConfig &config,
                                      CompletionCallback on_complete)
-    : dispatch_id_(dispatch_id), event_(event), ir_(std::move(ir)), config_(config),
-      on_complete_(std::move(on_complete)), model_(event, sidebar)
+    : dispatch_id_(dispatch_id), request_(request), ir_(std::move(ir)), config_(config),
+      on_complete_(std::move(on_complete)), model_(request, resolved_initial_dir, sidebar)
 {
 }
 
@@ -260,7 +261,7 @@ bool FileChooserWindow::Open()
     cfg.height = model_.IsSaveMode() ? kSaveDialogHeight : kOpenDialogHeight;
     cfg.dialog_mode = true;
     cfg.dialog_modal = true;
-    cfg.foreign_parent_handle = event_.request.parent_window;
+    cfg.foreign_parent_handle = request_.parent_window;
 
     app_ = std::make_unique<sdk::ClientApplication>(std::move(cfg));
     if (!app_->FrontendReady()) {

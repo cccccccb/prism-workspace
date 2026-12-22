@@ -5,7 +5,6 @@
 #include "prism/protocols/apps.hpp"
 #include "prism/protocols/broker.hpp"
 #include "prism/protocols/fs.hpp"
-#include "prism/protocols/media.hpp"
 #include "prism/protocols/settings.hpp"
 #include "prism/protocols/system.hpp"
 #include "prism/svc/transport.hpp"
@@ -140,7 +139,7 @@ int main()
     cfg.worker_threads = 2;
 
     PrismDaemon daemon(cfg);
-    daemon.RegisterDefaultPhaseAModules();
+    daemon.RegisterCoreModules();
     PRISM_CHECK(daemon.Start());
 
     std::thread daemon_thread([&daemon]() { daemon.Run(); });
@@ -150,7 +149,8 @@ int main()
     MessageBus bus(&host.api);
     host.Attach(&bus);
 
-    // 1. Register context + check Broker discovery (5 Phase A + 3 Stage 2.5 stubs).
+    // 1. Register context + check Broker discovery (6 core services:
+    // broker/settings/fs/system/apps/fonts).
     bool reg_ok = false;
     auto g_reg = bus.Send(
         prism::proto::broker::RegisterContext{
@@ -158,7 +158,7 @@ int main()
             .capabilities = {PRISM_SVC_CAP_BROKER_INSPECT, PRISM_SVC_CAP_SETTINGS_READ,
                              PRISM_SVC_CAP_SETTINGS_WRITE, PRISM_SVC_CAP_FS_READ,
                              PRISM_SVC_CAP_FS_WRITE, PRISM_SVC_CAP_SYSTEM_INFO,
-                             PRISM_SVC_CAP_APPS_READ, PRISM_SVC_CAP_MEDIA_PLAYBACK},
+                             PRISM_SVC_CAP_APPS_READ},
             .privileged = false,
         },
         [&](ServiceResult<prism::proto::broker::RegisterContextReply> r) {
@@ -170,7 +170,7 @@ int main()
     bool list_ok = false;
     auto g_list = bus.Send(prism::proto::broker::ListServices{},
                            [&](ServiceResult<prism::proto::broker::ListServicesReply> r) {
-                               PRISM_CHECK(r.Ok() && r.value.services.size() == 8);
+                               PRISM_CHECK(r.Ok() && r.value.services.size() == 6);
                                list_ok = true;
                            });
     host.PumpUntil([&]() { return list_ok; });
@@ -233,7 +233,7 @@ int main()
                  });
     host.PumpUntil([&]() { return fd_ok; });
 
-    // 4. System + Apps catalog + Frozen Stage 2.5 stub.
+    // 4. System + Apps catalog.
     bool sys_ok = false;
     auto g_sys = bus.Send(prism::proto::system::GetInfo{},
                           [&](ServiceResult<prism::proto::system::InfoReply> r) {
@@ -249,19 +249,6 @@ int main()
                                apps_ok = true;
                            });
     host.PumpUntil([&]() { return apps_ok; });
-
-    bool media_stub = false;
-    auto g_media = bus.Send(
-        prism::proto::media::Open{
-            .source_uri = "file:///test.mp4",
-            .use_attached_fd = false,
-            .hardware_decode = true,
-        },
-        [&](ServiceResult<prism::proto::media::PlaybackState> r) {
-            PRISM_CHECK(r.status == Status::Unavailable);
-            media_stub = true;
-        });
-    host.PumpUntil([&]() { return media_stub; });
 
     sub.Unsubscribe();
     host.conn.Disconnect();

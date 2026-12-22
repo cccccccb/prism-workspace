@@ -156,9 +156,6 @@ int main(int argc, char **argv)
 
     prism::svc::PrismDaemon daemon(std::move(config));
     daemon.RegisterCoreModules();
-    daemon.RegisterFileChooserModule();
-    daemon.RegisterDialogModule();
-    daemon.RegisterNotifyModule();
 
     if (!daemon.Start()) {
         std::cerr << "prismd: failed to bind service socket '" << daemon.SocketPath().string()

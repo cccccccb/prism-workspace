@@ -360,8 +360,11 @@ void Service::Impl::Shutdown()
 int Service::Impl::Run(const volatile std::sig_atomic_t &stopping, int wake_fd)
 {
     signal_fd = wake_fd;
+    authority.SetLaunchHandler(std::bind_front(&Service::Impl::QueueBusLaunch, this));
     Open();
     while (!stopping && !control_failed) {
+        (void)authority.EnsureServiceRegistered();
+        authority.Pump();
         ReadControl();
         if (control && !theme_ready && Now() - opened_at >= 10000000000ULL) {
             control_failed = true;
@@ -388,6 +391,11 @@ int Service::Impl::Run(const volatile std::sig_atomic_t &stopping, int wake_fd)
         if (control && !control->Closed()) {
             descriptors.push_back(
                 {control->Fd(), static_cast<short>(POLLIN | (control->WantsWrite() ? POLLOUT : 0)),
+                 0});
+        }
+        if (const int auth_fd = authority.Fd(); auth_fd >= 0) {
+            descriptors.push_back(
+                {auth_fd, static_cast<short>(POLLIN | (authority.HasPendingWrite() ? POLLOUT : 0)),
                  0});
         }
 

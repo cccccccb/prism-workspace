@@ -215,7 +215,7 @@ void MyApp::OnChooserReply(prism::app::ServiceResult<prism::proto::file_chooser:
 | `Refresh{}` | 无 | `RefreshReply`：`generation`、`family_count`（并广播 `fonts.changed`） |
 | `SubscribeChanged{}` | 无 | 事件 `ChangedEvent`：`generation`、`ui_family`、`mono_family`、`serif_family`、`scale` |
 
-### 2.8 `prism.dialog`（`#include "prism/protocols/dialog.hpp"`，需权限 `dialog.use`）
+### 2.8 `prism.dialog`（`#include "prism/protocols/dialog.hpp"`，需权限 `dialog.show`）
 
 命名空间：`prism::proto::dialog`
 
@@ -241,13 +241,13 @@ void MyApp::AskSaveBeforeClose()
     using namespace prism::proto::dialog;
     Show req;
     req.parent_window = bus_.ExportParentWindow();
-    req.tone = static_cast<std::uint8_t>(Tone::Warning);
+    req.tone = Tone::Warning;
     req.title = "Save changes to notes.md?";
     req.message = "Your changes will be lost if you close without saving.";
     req.actions = {
-        {"discard", "Discard", static_cast<std::uint8_t>(ActionRole::Destructive), false, false},
-        {"cancel", "Cancel", static_cast<std::uint8_t>(ActionRole::Secondary), false, true},
-        {"save", "Save", static_cast<std::uint8_t>(ActionRole::Primary), true, false},
+        {"discard", "Discard", ActionRole::Destructive, false, false},
+        {"cancel", "Cancel", ActionRole::Secondary, false, true},
+        {"save", "Save", ActionRole::Primary, true, false},
     };
     dialog_call_ = bus_.Send(req, std::bind_front(&MyApp::OnDialogReply, this));
 }
@@ -300,8 +300,8 @@ void MyApp::ShowSavedToast(std::string_view file_name)
 {
     using namespace prism::proto::notify;
     Send req;
-    req.scope = static_cast<std::uint8_t>(Scope::Window);
-    req.tone = static_cast<std::uint8_t>(Tone::Success);
+    req.scope = Scope::Window;
+    req.tone = Tone::Success;
     req.parent_window = bus_.ExportParentWindow();
     req.title = "Saved " + std::string(file_name);
     req.message = "Changes written to disk.";
@@ -315,8 +315,8 @@ void MyApp::ShowSaveErrorToast(std::string_view detail)
 {
     using namespace prism::proto::notify;
     Send req;
-    req.scope = static_cast<std::uint8_t>(Scope::Window);
-    req.tone = static_cast<std::uint8_t>(Tone::Error);
+    req.scope = Scope::Window;
+    req.tone = Tone::Error;
     req.parent_window = bus_.ExportParentWindow();
     req.title = "Could not save file";
     req.message = std::string(detail);
@@ -339,3 +339,66 @@ void MyApp::OnNotifyEvent(prism::proto::notify::ClientEvent ev)
     }
 }
 ```
+
+### 2.10 用 `.pidl` 声明并动态注册应用自己的后台服务（3 步上手）
+
+如果第三方应用或扩展模块需要对外提供可被其他应用或 `prism-mcp` 发现并调用的后台服务，**不要修改 `prismd` 源码**，按以下 3 步直接接入：
+
+1. **写 `.pidl` 协议文件**（如 `my_sync.pidl`，应用服务必须用 `domain app;` 且服务名为 `app.<你的app_id>.*`）：
+```text
+/// Local sync worker service for acme_notes.
+service app.acme_notes.sync {
+    domain app;
+
+    struct SyncNowReply {
+        synced_count: u32 = 0;
+    }
+
+    /// Trigger immediate vault synchronization.
+    method SyncNow(1) {
+        force: bool = false;
+    } -> SyncNowReply {
+        wire: "sync.now";
+        cap: none;
+        risk: low;
+    }
+}
+```
+2. **在 `CMakeLists.txt` 自动生成 C++ 头文件**：
+```cmake
+prism_generate_protocols(
+    TARGET acme_sync_proto
+    IDLS "${CMAKE_CURRENT_SOURCE_DIR}/my_sync.pidl"
+)
+target_link_libraries(my_sync_daemon PRIVATE acme_sync_proto prism_svc)
+```
+3. **在后台进程注册 `IServiceProviderHandler`**：
+```cpp
+#include "prism/protocols/my_sync_descriptor.hpp"
+#include "prism/svc/service_provider.hpp"
+
+class SyncHandler final : public prism::svc::IServiceProviderHandler {
+public:
+    void HandleCall(const prism::svc::ProviderCallContext &ctx) override
+    {
+        if (ctx.method_id != static_cast<std::uint32_t>(prism::proto::sync::Method::SyncNow)) {
+            ctx.ReplyError(prism::svc::Status::NotFound, "Unknown method");
+            return;
+        }
+        prism::proto::sync::SyncNow req;
+        if (!prism::proto::DecodeDto(ctx.payload, req)) {
+            ctx.ReplyError(prism::svc::Status::InvalidArgument, "Invalid payload");
+            return;
+        }
+        ctx.ReplyDto(prism::proto::sync::SyncNowReply{3U});
+    }
+};
+
+// 连接 prismd 后（进程须持有 "service.provide" 能力）：
+prism::svc::ServiceClientConnection conn;
+conn.Connect();
+prism::svc::ServiceProviderHost host(conn);
+SyncHandler handler;
+host.RegisterService(prism::proto::sync::BuildRegisterServiceRequest(), &handler);
+```
+> 注册成功后，`prism_list_services` 会立即显示 `app.acme_notes.sync` 及完整 JSON Schema，任意客户端可用 `MessageBus::Send(prism::proto::sync::SyncNow{...}, ...)` 或 `prism_call_service` 零重编直接调用；进程退出时 `prismd` 会自动注销并清理。

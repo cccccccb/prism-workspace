@@ -264,6 +264,79 @@ void Service::Impl::Request(Owner owner, LaunchRequest source)
     jobs.emplace(id, std::move(job));
 }
 
+bool Service::Impl::QueueBusLaunch(std::string_view app_id, std::uint64_t &out_job_id,
+                                   svc::Status &out_status, std::string &out_error)
+{
+    out_job_id = 0U;
+    if (shutting_down) {
+        out_status = svc::Status::Unavailable;
+        out_error = "Launcher session is stopping";
+        return false;
+    }
+    if (app_id.empty() || IsShellPackage(app_id)) {
+        out_status = svc::Status::PermissionDenied;
+        out_error = "Shell packages are private session applications";
+        return false;
+    }
+    if (jobs.size() >= 4096U) {
+        out_status = svc::Status::Busy;
+        out_error = "Launcher job limit reached";
+        return false;
+    }
+
+    unsigned waiting = 0U;
+    for (const auto &[id, job] : jobs) {
+        (void)id;
+        if (!job->alias && !job->state.Terminal() && !job->state.Pid()) {
+            ++waiting;
+        }
+    }
+    if (waiting >= 64U) {
+        out_status = svc::Status::Busy;
+        out_error = "Pending launch queue is full";
+        return false;
+    }
+
+    std::uint64_t activation_target = 0U;
+    try {
+        launch::LoadRegisteredPackage(config.apps_root, std::string(app_id));
+        if (control) {
+            for (const auto &[id, job] : jobs) {
+                if (!job->alias && job->role == WindowRole::Toplevel &&
+                    job->request.app_id == app_id && !job->state.Terminal()) {
+                    activation_target = id;
+                    break;
+                }
+            }
+        }
+    } catch (const launch::LaunchFailure &error) {
+        out_status = svc::Status::NotFound;
+        out_error = error.what();
+        return false;
+    } catch (const std::exception &) {
+        out_status = svc::Status::NotFound;
+        out_error = "Cannot resolve application package";
+        return false;
+    }
+
+    const auto id = next_job++;
+    Require(id != 0U, "Instance ID space exhausted");
+    LaunchRequest source{
+        {id},
+        std::string(app_id),
+        control ? LaunchMode::ActivateOrCreate : LaunchMode::NewInstance,
+    };
+    auto job =
+        std::make_unique<Job>(activation_target ? jobs.at(activation_target)->instance.value : id,
+                              std::move(source), Owner{});
+    job->alias = activation_target;
+    Event(*job, LaunchMilestone::Accepted);
+    jobs.emplace(id, std::move(job));
+    out_job_id = id;
+    out_status = svc::Status::Ok;
+    return true;
+}
+
 void Service::Impl::Cancel(Owner owner, LaunchCancel cancel)
 {
     auto *endpoint = Find(owner);

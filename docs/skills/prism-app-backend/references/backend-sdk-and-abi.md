@@ -59,12 +59,13 @@
 - `"settings.read"` / `"settings.write"`：读写 `app.<app_id>.*` 沙箱配置
 - `"fs.read"` / `"fs.write"`：读写应用沙箱目录内文件，以及读写 `prism.file_chooser` 授权的 `grant_id` 文件
 - `"file_chooser.use"`：调用系统文件选择对话框（`prism/protocols/file_chooser.hpp`，打开文件/多选/保存/选目录）
-- `"dialog.use"`：调用绑定当前窗口的系统模态对话框（`prism/protocols/dialog.hpp`，确认/警示/输入表单弹窗）
+- `"dialog.show"`：调用绑定当前窗口的系统模态对话框（`prism/protocols/dialog.hpp`，确认/警示/输入表单弹窗）
 - `"notify.send"`：发送窗口底部 Toast 与桌面通知卡片（`prism/protocols/notify.hpp`）
 - `"system.info"`：查询主机信息、时钟与温控遥测
 - `"apps.read"` / `"apps.launch"`：列出已安装应用 / 请求启动应用
+- `"service.provide"`：允许应用后台进程向 `prismd` 动态注册自己命名空间下的服务（`app.<app_id>.*`）
 - `"broker.inspect"`：自省 `prismd` 已注册服务与方法
-- `"system.settings.write"` / `"dialog.system"` / `"notify.system"`：系统特权项，普通应用**禁止申请**
+- `"system.settings.write"` / `"dialog.system"` / `"notify.system"` / `"fs.grant.mint"` / `"service.register_system"`：系统特权项，普通应用**禁止申请**
 
 > ⚠️ 核对一致性：`manifest.json` 里的 `app_id` 必须与 `CMakeLists.txt` 的 `APP_ID` 一致；`module` 字段 `"<name>.so"` 必须与 `MODULE_NAME` 一致！
 

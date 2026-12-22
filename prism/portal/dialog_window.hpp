@@ -21,7 +21,7 @@ class DialogWindow {
 public:
     using CompletionCallback = std::function<void(DialogCompletion)>;
 
-    DialogWindow(std::uint64_t dispatch_id, const proto::dialog::DispatchEvent &event,
+    DialogWindow(std::uint64_t dispatch_id, const proto::dialog::Show &request,
                  std::shared_ptr<const ir::CompiledPackageIR> ir, const PortalWindowConfig &config,
                  CompletionCallback on_complete);
     ~DialogWindow();
@@ -59,7 +59,7 @@ private:
     void DispatchTypedAction(const lumen::TypedActionEvent &event);
 
     std::uint64_t dispatch_id_{0};
-    proto::dialog::DispatchEvent event_;
+    proto::dialog::Show request_;
     std::shared_ptr<const ir::CompiledPackageIR> ir_;
     PortalWindowConfig config_;
     CompletionCallback on_complete_;
