@@ -42,6 +42,7 @@ private:
     struct PendingDialog {
         std::uint64_t proxy_req_id{0};
         std::uint64_t caller_client_id{0};
+        std::uint64_t caller_req_id{0};
         std::string parent_window;
         std::set<std::string> allowed_actions;
         std::set<std::string> allowed_text_fields;

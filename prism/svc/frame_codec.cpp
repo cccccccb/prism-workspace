@@ -106,8 +106,8 @@ constexpr std::size_t kMaxProxyMetaBytes = 64u * 1024u;
 
 } // namespace
 
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(CallerContext, client_id, pid, uid, gid, app_id,
-                                                capabilities, privileged)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(CallerContext, client_id, caller_req_id, pid, uid,
+                                                gid, app_id, capabilities, privileged)
 
 OwnedServiceDescriptor OwnedServiceDescriptor::FromStatic(const ServiceDescriptor &desc)
 {

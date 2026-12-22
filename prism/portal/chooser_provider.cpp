@@ -251,7 +251,8 @@ void FileChooserProvider::HandleCancelMethod(const svc::ProviderCallContext &ctx
 
     std::uint64_t target_proxy = 0U;
     for (const auto &[proxy_id, item] : pending_) {
-        if (item.caller.client_id == ctx.caller.client_id) {
+        if (item.caller.client_id == ctx.caller.client_id &&
+            item.caller.caller_req_id == req.request_id) {
             target_proxy = proxy_id;
             break;
         }

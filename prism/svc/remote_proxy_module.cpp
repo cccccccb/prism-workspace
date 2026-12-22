@@ -21,10 +21,11 @@ ServiceDescriptor RemoteProxyModule::Descriptor() const noexcept
             method_views_};
 }
 
-CallerContext RemoteProxyModule::BuildCallerContext(ClientId client_id, const PeerIdentity &peer)
+CallerContext RemoteProxyModule::BuildCallerContext(ClientId client_id, std::uint64_t caller_req_id,
+                                                    const PeerIdentity &peer)
 {
-    return {client_id,   peer.pid,          peer.uid,       peer.gid,
-            peer.app_id, peer.capabilities, peer.privileged};
+    return {client_id, caller_req_id, peer.pid,          peer.uid,
+            peer.gid,  peer.app_id,   peer.capabilities, peer.privileged};
 }
 
 void RemoteProxyModule::TrackCaller(ClientId client_id, const CallerContext &caller)
@@ -47,7 +48,8 @@ bool RemoteProxyModule::ForwardCall(const ServiceCallContext &caller_ctx,
         return false;
     }
 
-    const CallerContext caller = BuildCallerContext(caller_ctx.client_id, *caller_ctx.peer);
+    const CallerContext caller =
+        BuildCallerContext(caller_ctx.client_id, caller_ctx.req_id, *caller_ctx.peer);
     TrackCaller(caller_ctx.client_id, caller);
 
     const std::uint64_t proxy_req_id = next_proxy_id_++;
@@ -79,7 +81,7 @@ Status RemoteProxyModule::HandleSubscribe(const ServiceSubscribeContext &ctx)
         return Status::InternalError;
     }
 
-    const CallerContext caller = BuildCallerContext(ctx.client_id, *ctx.peer);
+    const CallerContext caller = BuildCallerContext(ctx.client_id, ctx.sub_id, *ctx.peer);
     TrackCaller(ctx.client_id, caller);
 
     const std::uint64_t proxy_sub_id = next_proxy_id_++;

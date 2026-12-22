@@ -162,6 +162,7 @@ struct PeerIdentity {
 
 struct CallerContext {
     std::uint64_t client_id{0};
+    std::uint64_t caller_req_id{0};
     std::uint32_t pid{0};
     std::uint32_t uid{0};
     std::uint32_t gid{0};

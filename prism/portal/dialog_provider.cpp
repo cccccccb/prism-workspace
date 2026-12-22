@@ -228,6 +228,7 @@ void DialogProvider::HandleShow(const svc::ProviderCallContext &ctx)
     PendingDialog entry;
     entry.proxy_req_id = ctx.proxy_req_id;
     entry.caller_client_id = ctx.caller.client_id;
+    entry.caller_req_id = ctx.caller.caller_req_id;
     entry.parent_window = req.parent_window;
     for (const auto &action : req.actions) {
         entry.allowed_actions.insert(action.id);
@@ -254,7 +255,7 @@ void DialogProvider::HandleCancelMethod(const svc::ProviderCallContext &ctx)
 
     std::uint64_t target_proxy = 0U;
     for (const auto &[proxy_id, item] : pending_) {
-        if (item.caller_client_id == ctx.caller.client_id) {
+        if (item.caller_client_id == ctx.caller.client_id && item.caller_req_id == req.request_id) {
             target_proxy = proxy_id;
             break;
         }

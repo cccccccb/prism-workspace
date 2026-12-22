@@ -77,7 +77,8 @@ private:
         }
     };
 
-    static CallerContext BuildCallerContext(ClientId client_id, const PeerIdentity &peer);
+    static CallerContext BuildCallerContext(ClientId client_id, std::uint64_t caller_req_id,
+                                            const PeerIdentity &peer);
     void TrackCaller(ClientId client_id, const CallerContext &caller);
 
     OwnedServiceDescriptor descriptor_;
