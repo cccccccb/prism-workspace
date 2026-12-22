@@ -1,4 +1,4 @@
-pub preset PickerIconBtn {
+pub preset ChooserIconBtn {
     cornerRadius: 7
     background: @none
     borderWidth: 1

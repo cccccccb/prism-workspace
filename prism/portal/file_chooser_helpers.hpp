@@ -8,7 +8,7 @@
 #include <string>
 #include <string_view>
 
-namespace prism::file_picker {
+namespace prism::portal {
 
 std::filesystem::path ResolveHomeDirectory();
 std::string ToLowerAscii(std::string_view input);
@@ -19,4 +19,4 @@ std::string FormatByteSize(std::uint64_t bytes);
 std::string FormatModTime(std::time_t mtime, const std::tm &today_tm);
 std::string IconForEntry(const std::filesystem::path &path, bool is_directory);
 
-} // namespace prism::file_picker
+} // namespace prism::portal

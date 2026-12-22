@@ -66,7 +66,7 @@ struct WaylandOpenOptions {
     int cancel_fd{-1};
     std::chrono::steady_clock::time_point deadline{std::chrono::steady_clock::time_point::max()};
     // Optional cross-client dialog role (used by trusted system dialogs such as
-    // prism-file-picker). foreign_parent_handle accepts "wayland:<token>" or a raw token.
+    // prism-portal). foreign_parent_handle accepts "wayland:<token>" or a raw token.
     bool dialog_mode{false};
     bool dialog_modal{false};
     std::string foreign_parent_handle;

@@ -12,7 +12,7 @@
 #include <unistd.h>
 #include <unordered_map>
 
-namespace prism::file_picker {
+namespace prism::portal {
 
 namespace {
 
@@ -369,4 +369,4 @@ bool KernelMountDeviceProvider::ConsumeWatchEvents(std::span<const pollfd> ready
     return !EntriesEquivalent(prev, entries_);
 }
 
-} // namespace prism::file_picker
+} // namespace prism::portal

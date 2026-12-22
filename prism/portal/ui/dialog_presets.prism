@@ -1,0 +1,71 @@
+pub preset DialogSecondaryBtn {
+    cornerRadius: @control_state_radius
+    background: @controlSecondary
+    borderWidth: 1
+    borderColor: @subtleBorder
+    align: .center
+    justify: .center
+    on hovered { background: @surfaceItemHover, borderColor: @controlOutline }
+    on pressed { background: @surfaceItemActive, scale: 0.98 }
+    motion (background, scale): "control.feedback"
+    focusRing { cornerRadius: @control_state_radius, borderWidth: 1.5, borderColor: @accent, motion: "control.feedback" }
+}
+
+pub preset DialogPrimaryBtn {
+    cornerRadius: @control_state_radius
+    background: @controlPrimary
+    borderWidth: 1
+    borderColor: @none
+    align: .center
+    justify: .center
+    on hovered { background: @controlPrimaryHover }
+    on pressed { background: @controlPrimaryPressed, scale: 0.98 }
+    motion (background, scale): "control.feedback"
+    focusRing { cornerRadius: @control_state_radius, borderWidth: 1.5, borderColor: @controlFocus, motion: "control.feedback" }
+}
+
+pub preset DialogDangerSolidBtn {
+    cornerRadius: @control_state_radius
+    background: @controlDanger
+    borderWidth: 1
+    borderColor: @none
+    align: .center
+    justify: .center
+    on hovered { background: @controlDangerHover }
+    on pressed { background: @controlDangerPressed, scale: 0.98 }
+    motion (background, scale): "control.feedback"
+    focusRing { cornerRadius: @control_state_radius, borderWidth: 1.5, borderColor: @feedbackError, motion: "control.feedback" }
+}
+
+pub preset DialogDangerSubtleBtn {
+    cornerRadius: @control_state_radius
+    background: @dangerSurface
+    borderWidth: 1
+    borderColor: @dangerBorder
+    align: .center
+    justify: .center
+    on hovered { background: @dangerSurfaceHover }
+    on pressed { scale: 0.98 }
+    motion (background, scale): "control.feedback"
+    focusRing { cornerRadius: @control_state_radius, borderWidth: 1.5, borderColor: @feedbackError, motion: "control.feedback" }
+}
+
+pub preset DialogDisabledBtn {
+    cornerRadius: @control_state_radius
+    background: @controlDisabled
+    borderWidth: 1
+    borderColor: @subtleBorder
+    align: .center
+    justify: .center
+}
+
+pub preset DialogCheckboxRow {
+    cornerRadius: @control_state_radius
+    background: @none
+    paddingX: 4
+    justify: .center
+    on hovered { background: @hoverSubtle }
+    on pressed { background: @pressedSubtle }
+    motion (background): "control.feedback"
+    focusRing { cornerRadius: @control_state_radius, borderWidth: 1.5, borderColor: @accent, motion: "control.feedback" }
+}

@@ -30,6 +30,6 @@
 
 ## Recipe 6: Open or Save a File Through the System File Chooser
 1. Trigger the app's open/save action via `prism_invoke_app_action(instance_id=<id>, action="open_panel", args=[])` (or `"save_as"`).
-2. Confirm the system modal `prism.file_picker` is mapped via `prism_get_overview()` or `prism_capture_screenshot()`.
+2. Confirm the system modal `prism.file_chooser` is mapped via `prism_get_overview()` or `prism_capture_screenshot()`.
 3. Drive the file chooser with `prism_input_keyboard(op="key", key="Down")` / `key="Return"` (or `key="Escape"` to cancel).
 4. Verify the app updated its document state via `prism_inspect_app_ui(instance_id=<id>)`.

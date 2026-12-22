@@ -119,6 +119,11 @@ void PrismDaemon::RegisterFileChooserModule()
     RegisterModule(CreateFileChooserService(session_grants_, policy_));
 }
 
+void PrismDaemon::RegisterDialogModule()
+{
+    RegisterModule(CreateDialogService(policy_));
+}
+
 void PrismDaemon::RegisterFontsModule()
 {
     RegisterModule(CreateFontsService());
@@ -308,11 +313,12 @@ void PrismDaemon::AcceptClients()
         session->proc_start_ticks = ReadProcessStartTicks(session->peer.pid).value_or(0);
         session->trust_tier = ClassifyPeerTrust(
             session->peer.uid, ::getuid(), peer_exe, config_.trusted_authority_binaries,
-            config_.trusted_dev_binaries, config_.trusted_picker_binaries);
+            config_.trusted_dev_binaries, config_.trusted_portal_binaries);
         BindAuthoritativeWorker(*session);
-        if (!session->authoritative && session->trust_tier == PeerTrustTier::TrustedPicker) {
-            session->peer.app_id = "prism.file_picker";
-            session->peer.capabilities = {PRISM_SVC_CAP_FILE_CHOOSER_PROVIDER};
+        if (!session->authoritative && session->trust_tier == PeerTrustTier::TrustedPortal) {
+            session->peer.app_id = "prism.portal";
+            session->peer.capabilities = {PRISM_SVC_CAP_FILE_CHOOSER_PROVIDER,
+                                          PRISM_SVC_CAP_DIALOG_PROVIDER};
             session->peer.privileged = false;
             session->authoritative = true;
             session->context_locked = true;
@@ -587,6 +593,7 @@ Status PrismDaemon::RegisterWorkerIdentity(ClientId id, const proto::broker::Reg
 
     proto::broker::RegisterWorker sanitized = req;
     std::erase(sanitized.capabilities, std::string(PRISM_SVC_CAP_FILE_CHOOSER_PROVIDER));
+    std::erase(sanitized.capabilities, std::string(PRISM_SVC_CAP_DIALOG_PROVIDER));
     if (!worker_registry_.Register(sanitized)) {
         return Status::InvalidArgument;
     }

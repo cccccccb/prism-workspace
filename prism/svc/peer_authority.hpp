@@ -16,7 +16,7 @@ enum class PeerTrustTier : std::uint8_t {
     Unregistered = 0,
     TrustedDevClient = 1,
     TrustedAuthority = 2,
-    TrustedPicker = 3,
+    TrustedPortal = 3,
 };
 
 struct RegisteredWorkerRecord {
@@ -34,7 +34,7 @@ PeerTrustTier ClassifyPeerTrust(std::uint32_t peer_uid, std::uint32_t own_uid,
                                 const std::optional<std::filesystem::path> &peer_exe,
                                 std::span<const std::filesystem::path> authority_binaries,
                                 std::span<const std::filesystem::path> dev_binaries,
-                                std::span<const std::filesystem::path> picker_binaries = {});
+                                std::span<const std::filesystem::path> portal_binaries = {});
 
 class WorkerIdentityRegistry {
 public:

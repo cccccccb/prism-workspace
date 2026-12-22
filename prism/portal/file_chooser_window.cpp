@@ -1,4 +1,4 @@
-#include "picker_window.hpp"
+#include "file_chooser_window.hpp"
 
 #include "prism/runtime/blueprint.hpp"
 #include "prism/runtime/scene.hpp"
@@ -8,7 +8,7 @@
 #include <iostream>
 #include <utility>
 
-namespace prism::file_picker {
+namespace prism::portal {
 
 namespace {
 
@@ -26,7 +26,7 @@ constexpr std::uint32_t kHidKeyBackspace = 0x2AU;
 constexpr std::uint32_t kHidKeyDown = 0x51U;
 constexpr std::uint32_t kHidKeyUp = 0x52U;
 
-enum class PickerSlot : std::uint32_t {
+enum class FileChooserSlot : std::uint32_t {
     Title = 0,
     IsSaveMode = 1,
     IsMultiMode = 2,
@@ -56,7 +56,7 @@ enum class PickerSlot : std::uint32_t {
     Filters = 26,
 };
 
-enum class PickerAction : std::uint32_t {
+enum class FileChooserAction : std::uint32_t {
     SelectPlace = 0,
     PinCurrentDir = 1,
     UnpinPlace = 2,
@@ -168,22 +168,23 @@ lumen::ListValue BuildFiltersList(const std::vector<FilterOptionItem> &items)
 
 } // namespace
 
-PickerWindow::PickerWindow(std::uint64_t dispatch_id,
-                           const proto::file_chooser::DispatchEvent &event,
-                           SidebarRegistry &sidebar,
-                           std::shared_ptr<const ir::CompiledPackageIR> ir,
-                           const PickerWindowConfig &config, CompletionCallback on_complete)
+FileChooserWindow::FileChooserWindow(std::uint64_t dispatch_id,
+                                     const proto::file_chooser::DispatchEvent &event,
+                                     SidebarRegistry &sidebar,
+                                     std::shared_ptr<const ir::CompiledPackageIR> ir,
+                                     const PortalWindowConfig &config,
+                                     CompletionCallback on_complete)
     : dispatch_id_(dispatch_id), event_(event), ir_(std::move(ir)), config_(config),
       on_complete_(std::move(on_complete)), model_(event, sidebar)
 {
 }
 
-PickerWindow::~PickerWindow()
+FileChooserWindow::~FileChooserWindow()
 {
     Close();
 }
 
-void PickerWindow::BindLumenSchema()
+void FileChooserWindow::BindLumenSchema()
 {
     using VT = ir::ValueType;
     session_.RegisterModuleSchema(
@@ -235,7 +236,7 @@ void PickerWindow::BindLumenSchema()
         });
 }
 
-bool PickerWindow::Open()
+bool FileChooserWindow::Open()
 {
     if (opened_ || !ir_) {
         return false;
@@ -244,7 +245,7 @@ bool PickerWindow::Open()
     BindLumenSchema();
     const auto bound = session_.InstallIR(ir_);
     if (!bound.ok) {
-        std::cerr << "prism-file-picker: InstallIR failed: " << bound.diagnostic << "\n";
+        std::cerr << "prism-portal: InstallIR failed: " << bound.diagnostic << "\n";
         return false;
     }
 
@@ -252,7 +253,7 @@ bool PickerWindow::Open()
 
     sdk::ClientConfig cfg{};
     cfg.socket = config_.wayland_display;
-    cfg.app_id = "prism.file_picker";
+    cfg.app_id = "prism.file_chooser";
     cfg.title = model_.Title();
     cfg.font_path = config_.font_path;
     cfg.width = kDialogWidth;
@@ -263,7 +264,7 @@ bool PickerWindow::Open()
 
     app_ = std::make_unique<sdk::ClientApplication>(std::move(cfg));
     if (!app_->FrontendReady()) {
-        std::cerr << "prism-file-picker: ClientApplication FrontendReady() failed (font='"
+        std::cerr << "prism-portal: ClientApplication FrontendReady() failed (font='"
                   << config_.font_path << "')\n";
         app_.reset();
         return false;
@@ -271,19 +272,19 @@ bool PickerWindow::Open()
 
     std::string diag;
     if (!app_->ApplyTheme(config_.theme, &diag)) {
-        std::cerr << "prism-file-picker: ApplyTheme failed: " << diag << "\n";
+        std::cerr << "prism-portal: ApplyTheme failed: " << diag << "\n";
         app_.reset();
         return false;
     }
 
-    app_->OnAction(std::bind_front(&PickerWindow::HandleActivation, this));
-    app_->OnTextEdit(std::bind_front(&PickerWindow::HandleTextEdit, this));
-    app_->OnKey(std::bind_front(&PickerWindow::HandleKey, this));
-    app_->OnCloseRequested(std::bind_front(&PickerWindow::HandleCloseRequested, this));
+    app_->OnAction(std::bind_front(&FileChooserWindow::HandleActivation, this));
+    app_->OnTextEdit(std::bind_front(&FileChooserWindow::HandleTextEdit, this));
+    app_->OnKey(std::bind_front(&FileChooserWindow::HandleKey, this));
+    app_->OnCloseRequested(std::bind_front(&FileChooserWindow::HandleCloseRequested, this));
 
     const auto load = app_->BeginUiLoad();
     if (!app_->OpenBlueprint(load, session_.BuildBlueprint(), &diag)) {
-        std::cerr << "prism-file-picker: OpenBlueprint failed: " << diag << "\n";
+        std::cerr << "prism-portal: OpenBlueprint failed: " << diag << "\n";
         app_.reset();
         return false;
     }
@@ -295,7 +296,7 @@ bool PickerWindow::Open()
     return true;
 }
 
-void PickerWindow::Close() noexcept
+void FileChooserWindow::Close() noexcept
 {
     if (app_) {
         app_->Close();
@@ -304,14 +305,14 @@ void PickerWindow::Close() noexcept
     opened_ = false;
 }
 
-void PickerWindow::CollectWakeFds(std::vector<pollfd> &out) const
+void FileChooserWindow::CollectWakeFds(std::vector<pollfd> &out) const
 {
     if (app_ && !finished_) {
         app_->CollectWakeFds(out);
     }
 }
 
-bool PickerWindow::Pump()
+bool FileChooserWindow::Pump()
 {
     if (finished_ || !app_) {
         return false;
@@ -326,7 +327,7 @@ bool PickerWindow::Pump()
     return !finished_;
 }
 
-void PickerWindow::OnSidebarUpdated()
+void FileChooserWindow::OnSidebarUpdated()
 {
     if (finished_ || !opened_) {
         return;
@@ -336,48 +337,48 @@ void PickerWindow::OnSidebarUpdated()
     FlushUi();
 }
 
-void PickerWindow::SyncModelToSession()
+void FileChooserWindow::SyncModelToSession()
 {
-    auto set_s = [this](PickerSlot slot, lumen::RuntimeValue val) {
+    auto set_s = [this](FileChooserSlot slot, lumen::RuntimeValue val) {
         session_.SetModuleScalar(static_cast<std::uint32_t>(slot), std::move(val));
     };
-    auto set_l = [this](PickerSlot slot, lumen::ListValue val) {
+    auto set_l = [this](FileChooserSlot slot, lumen::ListValue val) {
         session_.SetModuleList(static_cast<std::uint32_t>(slot), std::move(val));
     };
 
     session_.BeginStateBatch();
-    set_s(PickerSlot::Title, model_.Title());
-    set_s(PickerSlot::IsSaveMode, model_.IsSaveMode());
-    set_s(PickerSlot::IsMultiMode, model_.IsMultiMode());
-    set_s(PickerSlot::IsFolderMode, model_.IsFolderMode());
-    set_s(PickerSlot::CanConfirm, model_.CanConfirm());
-    set_s(PickerSlot::PrimaryActionLabel, model_.PrimaryActionLabel());
-    set_s(PickerSlot::SelectionSummary, model_.SelectionSummary());
-    set_s(PickerSlot::ActiveFilterLabel, model_.ActiveFilterLabel());
-    set_s(PickerSlot::SearchQuery, model_.SearchQuery());
-    set_s(PickerSlot::SaveFilename, model_.SaveFilename());
-    set_s(PickerSlot::ShowNewFolder, model_.ShowNewFolderBar());
-    set_s(PickerSlot::NewFolderName, model_.NewFolderName());
-    set_s(PickerSlot::HasInlineError, !model_.InlineError().empty());
-    set_s(PickerSlot::InlineError, model_.InlineError());
-    set_s(PickerSlot::ShowOverwriteWarning, model_.ShowOverwriteWarning());
-    set_s(PickerSlot::OverwriteMessage, model_.OverwriteMessage());
-    set_s(PickerSlot::HasPinned, !model_.Pinned().empty());
-    set_s(PickerSlot::HasDevices, !model_.Devices().empty());
-    set_s(PickerSlot::HasEntries, !model_.Entries().empty());
-    set_s(PickerSlot::EmptyMessage, model_.SearchQuery().empty()
-                                        ? std::string("This folder is empty")
-                                        : std::string("No matching files"));
+    set_s(FileChooserSlot::Title, model_.Title());
+    set_s(FileChooserSlot::IsSaveMode, model_.IsSaveMode());
+    set_s(FileChooserSlot::IsMultiMode, model_.IsMultiMode());
+    set_s(FileChooserSlot::IsFolderMode, model_.IsFolderMode());
+    set_s(FileChooserSlot::CanConfirm, model_.CanConfirm());
+    set_s(FileChooserSlot::PrimaryActionLabel, model_.PrimaryActionLabel());
+    set_s(FileChooserSlot::SelectionSummary, model_.SelectionSummary());
+    set_s(FileChooserSlot::ActiveFilterLabel, model_.ActiveFilterLabel());
+    set_s(FileChooserSlot::SearchQuery, model_.SearchQuery());
+    set_s(FileChooserSlot::SaveFilename, model_.SaveFilename());
+    set_s(FileChooserSlot::ShowNewFolder, model_.ShowNewFolderBar());
+    set_s(FileChooserSlot::NewFolderName, model_.NewFolderName());
+    set_s(FileChooserSlot::HasInlineError, !model_.InlineError().empty());
+    set_s(FileChooserSlot::InlineError, model_.InlineError());
+    set_s(FileChooserSlot::ShowOverwriteWarning, model_.ShowOverwriteWarning());
+    set_s(FileChooserSlot::OverwriteMessage, model_.OverwriteMessage());
+    set_s(FileChooserSlot::HasPinned, !model_.Pinned().empty());
+    set_s(FileChooserSlot::HasDevices, !model_.Devices().empty());
+    set_s(FileChooserSlot::HasEntries, !model_.Entries().empty());
+    set_s(FileChooserSlot::EmptyMessage, model_.SearchQuery().empty()
+                                             ? std::string("This folder is empty")
+                                             : std::string("No matching files"));
     const double popup_h =
         std::clamp<double>(static_cast<double>(model_.Filters().size()) * 32.0 + 12.0, 44.0, 220.0);
-    set_s(PickerSlot::FilterPopupHeight, popup_h);
+    set_s(FileChooserSlot::FilterPopupHeight, popup_h);
 
-    set_l(PickerSlot::Places, BuildPlacesList(model_.Places()));
-    set_l(PickerSlot::Pinned, BuildPlacesList(model_.Pinned()));
-    set_l(PickerSlot::Devices, BuildPlacesList(model_.Devices()));
-    set_l(PickerSlot::Breadcrumbs, BuildCrumbsList(model_.Breadcrumbs()));
-    set_l(PickerSlot::Entries, BuildEntriesList(model_.Entries()));
-    set_l(PickerSlot::Filters, BuildFiltersList(model_.Filters()));
+    set_l(FileChooserSlot::Places, BuildPlacesList(model_.Places()));
+    set_l(FileChooserSlot::Pinned, BuildPlacesList(model_.Pinned()));
+    set_l(FileChooserSlot::Devices, BuildPlacesList(model_.Devices()));
+    set_l(FileChooserSlot::Breadcrumbs, BuildCrumbsList(model_.Breadcrumbs()));
+    set_l(FileChooserSlot::Entries, BuildEntriesList(model_.Entries()));
+    set_l(FileChooserSlot::Filters, BuildFiltersList(model_.Filters()));
 
     const auto delta = session_.CommitStateBatch();
     if (!delta.dirty_slots.empty() || delta.structure_changed) {
@@ -394,7 +395,7 @@ void PickerWindow::SyncModelToSession()
     }
 }
 
-void PickerWindow::FlushUi()
+void FileChooserWindow::FlushUi()
 {
     if (!ui_dirty_ || !app_ || finished_) {
         return;
@@ -417,14 +418,14 @@ void PickerWindow::FlushUi()
     app_->ReplaceBlueprint(load, session_.BuildBlueprint());
 }
 
-void PickerWindow::Finish(bool accepted)
+void FileChooserWindow::Finish(bool accepted)
 {
     if (finished_) {
         return;
     }
     finished_ = true;
 
-    PickerCompletion completion;
+    FileChooserCompletion completion;
     completion.dispatch_id = dispatch_id_;
     completion.accepted = accepted;
     if (accepted) {
@@ -439,13 +440,13 @@ void PickerWindow::Finish(bool accepted)
     }
 }
 
-bool PickerWindow::HandleCloseRequested()
+bool FileChooserWindow::HandleCloseRequested()
 {
     Finish(false);
     return true;
 }
 
-void PickerWindow::HandleActivation(const runtime::Activation &activation)
+void FileChooserWindow::HandleActivation(const runtime::Activation &activation)
 {
     if (activation.event.kind != runtime::EventTargetKind::LumenActionCall) {
         return;
@@ -456,7 +457,7 @@ void PickerWindow::HandleActivation(const runtime::Activation &activation)
     }
 }
 
-void PickerWindow::HandleTextEdit(const runtime::TextEdit &edit)
+void FileChooserWindow::HandleTextEdit(const runtime::TextEdit &edit)
 {
     if (edit.event.kind != runtime::EventTargetKind::LumenActionCall) {
         return;
@@ -467,7 +468,7 @@ void PickerWindow::HandleTextEdit(const runtime::TextEdit &edit)
     }
 }
 
-bool PickerWindow::HandleKey(const contracts::KeyEvent &key)
+bool FileChooserWindow::HandleKey(const contracts::KeyEvent &key)
 {
     ctrl_held_ = key.modifiers.control;
     if (key.state != contracts::ButtonState::Pressed) {
@@ -533,28 +534,28 @@ bool PickerWindow::HandleKey(const contracts::KeyEvent &key)
     return false;
 }
 
-void PickerWindow::DispatchTypedAction(const lumen::TypedActionEvent &event)
+void FileChooserWindow::DispatchTypedAction(const lumen::TypedActionEvent &event)
 {
-    switch (static_cast<PickerAction>(event.module_action_index)) {
-    case PickerAction::SelectPlace:
+    switch (static_cast<FileChooserAction>(event.module_action_index)) {
+    case FileChooserAction::SelectPlace:
         model_.SelectPlace(ArgInt64(event.args, 0));
         SyncModelToSession();
         break;
-    case PickerAction::PinCurrentDir:
+    case FileChooserAction::PinCurrentDir:
         if (model_.TogglePinCurrentDirectory()) {
             SyncModelToSession();
         }
         break;
-    case PickerAction::UnpinPlace:
+    case FileChooserAction::UnpinPlace:
         if (model_.UnpinPlaceById(ArgInt64(event.args, 0))) {
             SyncModelToSession();
         }
         break;
-    case PickerAction::SelectCrumb:
+    case FileChooserAction::SelectCrumb:
         model_.SelectCrumb(ArgInt64(event.args, 0));
         SyncModelToSession();
         break;
-    case PickerAction::ClickEntry: {
+    case FileChooserAction::ClickEntry: {
         const std::int64_t entry_id = ArgInt64(event.args, 0);
         const auto now = std::chrono::steady_clock::now();
         const bool is_double =
@@ -569,51 +570,51 @@ void PickerWindow::DispatchTypedAction(const lumen::TypedActionEvent &event)
         }
         break;
     }
-    case PickerAction::EditSearch:
+    case FileChooserAction::EditSearch:
         model_.SetSearchQuery(ArgString(event.args, 0));
         SyncModelToSession();
         break;
-    case PickerAction::EditSaveName:
+    case FileChooserAction::EditSaveName:
         model_.SetSaveFilename(ArgString(event.args, 0));
         SyncModelToSession();
         break;
-    case PickerAction::ToggleNewFolder:
+    case FileChooserAction::ToggleNewFolder:
         model_.ToggleNewFolderBar();
         SyncModelToSession();
         break;
-    case PickerAction::CancelNewFolder:
+    case FileChooserAction::CancelNewFolder:
         model_.CloseNewFolderBar();
         SyncModelToSession();
         break;
-    case PickerAction::EditNewFolder:
+    case FileChooserAction::EditNewFolder:
         model_.SetNewFolderName(ArgString(event.args, 0));
         SyncModelToSession();
         break;
-    case PickerAction::CreateNewFolder:
+    case FileChooserAction::CreateNewFolder:
         model_.CreateNewFolder();
         SyncModelToSession();
         break;
-    case PickerAction::OpenFilters:
+    case FileChooserAction::OpenFilters:
         if (app_) {
             app_->TogglePopup("open_filters");
         }
         break;
-    case PickerAction::SelectFilter:
+    case FileChooserAction::SelectFilter:
         model_.SelectFilter(ArgInt64(event.args, 0));
         if (app_) {
             app_->ClosePopup();
         }
         SyncModelToSession();
         break;
-    case PickerAction::Confirm:
+    case FileChooserAction::Confirm:
         if (model_.CanConfirm()) {
             Finish(true);
         }
         break;
-    case PickerAction::Cancel:
+    case FileChooserAction::Cancel:
         Finish(false);
         break;
     }
 }
 
-} // namespace prism::file_picker
+} // namespace prism::portal

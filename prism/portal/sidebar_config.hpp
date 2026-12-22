@@ -6,7 +6,7 @@
 #include <string_view>
 #include <vector>
 
-namespace prism::file_picker {
+namespace prism::portal {
 
 struct XdgPlaceRuleDto {
     std::string token;
@@ -62,4 +62,4 @@ bool SavePrismBookmarks(const std::filesystem::path &bookmarks_path,
                         const std::vector<BookmarkEntryDto> &items);
 std::vector<BookmarkEntryDto> LoadGtkBookmarksReadOnly(const std::filesystem::path &gtk_path);
 
-} // namespace prism::file_picker
+} // namespace prism::portal

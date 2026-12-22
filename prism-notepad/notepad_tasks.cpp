@@ -64,10 +64,109 @@ bool Notepad::RequestFile(bool save, std::string_view suggested_name)
 
 bool Notepad::RequestConfirmation(std::size_t index)
 {
+    if (index >= documents_.size() || !documents_[index].used) {
+        AbortClosing();
+        return false;
+    }
+
     Select(index);
-    message_ = "Unsaved changes in \"" + documents_[index].title + "\"; save before closing";
+    closing_ = index;
+    if (!bus_.Available()) {
+        message_ = "Dialog service is unavailable; document retained";
+        AbortClosing();
+        return false;
+    }
+
+    proto::dialog::Show req;
+    req.parent_window = bus_.ExportParentWindow();
+    req.tone = static_cast<std::uint8_t>(proto::dialog::Tone::Warning);
+    req.title = "Save changes before closing?";
+    req.message = "\"" + documents_[index].title +
+                  "\" has unsaved changes. If you discard, your edits will be permanently lost.";
+    req.dismiss_on_escape = true;
+    req.actions = {
+        {.id = "discard",
+         .label = "Discard",
+         .role = static_cast<std::uint8_t>(proto::dialog::ActionRole::Destructive),
+         .is_default = false,
+         .is_cancel = false},
+        {.id = "cancel",
+         .label = "Cancel",
+         .role = static_cast<std::uint8_t>(proto::dialog::ActionRole::Secondary),
+         .is_default = false,
+         .is_cancel = true},
+        {.id = "save",
+         .label = "Save",
+         .role = static_cast<std::uint8_t>(proto::dialog::ActionRole::Primary),
+         .is_default = true,
+         .is_cancel = false},
+    };
+
+    dialog_call_ = bus_.Send(req, std::bind_front(&Notepad::OnDialogReply, this));
+    if (!dialog_call_) {
+        message_ = "Confirmation dialog could not start; document retained";
+        AbortClosing();
+        return false;
+    }
+
+    list_ = false;
+    message_ = "Confirm unsaved changes…";
+    return true;
+}
+
+void Notepad::OnDialogReply(prism::app::ServiceResult<proto::dialog::ShowReply> result)
+{
+    dialog_call_.Release();
+    const std::size_t index = closing_;
+    if (index >= documents_.size() || !documents_[index].used) {
+        AbortClosing();
+        Publish();
+        return;
+    }
+
+    if (!result.Ok()) {
+        message_ = result.diagnostic.empty() ? "Confirmation failed; document retained"
+                                             : result.diagnostic;
+        AbortClosing();
+        Publish();
+        return;
+    }
+
+    if (result.value.dismissed || result.value.action_id == "cancel") {
+        message_ = "Close cancelled; document retained";
+        AbortClosing();
+        Publish();
+        return;
+    }
+
+    if (result.value.action_id == "discard") {
+        if (close_id_) {
+            discard_approved_[index] = true;
+            discard_snapshots_[index] = documents_[index].text;
+            closing_ = NoDocument;
+            ContinueOwnerClose();
+        } else {
+            Remove(index);
+            message_ = "Discarded unsaved changes";
+        }
+        Publish();
+        return;
+    }
+
+    if (result.value.action_id == "save") {
+        Select(index);
+        const auto &doc = documents_[index];
+        if (doc.grant_id.empty() || !doc.writable) {
+            RequestFile(true);
+        } else {
+            StartGrantedSave(index, doc.grant_id, doc.title);
+        }
+        Publish();
+        return;
+    }
+
     AbortClosing();
-    return false;
+    Publish();
 }
 
 bool Notepad::RequestLegacyClose()
@@ -88,7 +187,8 @@ bool Notepad::RequestLegacyClose()
 int32_t Notepad::RequestClose(const PrismCloseRequestV1 &request)
 {
     if (request.struct_size < sizeof(request) || !request.request_id ||
-        static_cast<bool>(chooser_call_) || close_id_ || closing_ != NoDocument) {
+        static_cast<bool>(chooser_call_) || static_cast<bool>(dialog_call_) || close_id_ ||
+        closing_ != NoDocument) {
         return PRISM_CLOSE_REJECT_V1;
     }
 
@@ -122,7 +222,8 @@ int32_t Notepad::RequestClose(const PrismCloseRequestV1 &request)
 
 void Notepad::ContinueOwnerClose()
 {
-    if (!close_id_ || busy_ || static_cast<bool>(chooser_call_)) {
+    if (!close_id_ || busy_ || static_cast<bool>(chooser_call_) ||
+        static_cast<bool>(dialog_call_)) {
         return;
     }
 
@@ -169,6 +270,7 @@ void Notepad::Recover() noexcept
 
     chooser_call_.Cancel();
     chooser_purpose_ = ChooserPurpose::None;
+    dialog_call_.Cancel();
     fs_call_.Cancel();
     busy_ = false;
 

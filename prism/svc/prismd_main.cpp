@@ -16,7 +16,7 @@ enum class CliFlag : std::uint8_t {
     AppsDir,
     AuthorityBin,
     DevClientBin,
-    PickerBin,
+    PortalBin,
     AllowUnregisteredDev,
     Help,
 };
@@ -39,7 +39,7 @@ constexpr std::array<CliFlagEntry, 8> kCliFlags = {{
     {"--apps-dir", CliFlag::AppsDir, true},
     {"--authority-bin", CliFlag::AuthorityBin, true},
     {"--dev-client-bin", CliFlag::DevClientBin, true},
-    {"--picker-bin", CliFlag::PickerBin, true},
+    {"--portal-bin", CliFlag::PortalBin, true},
     {"--allow-unregistered-dev", CliFlag::AllowUnregisteredDev, false},
     {"--help", CliFlag::Help, false},
 }};
@@ -74,14 +74,14 @@ static void RegisterSiblingTrustedBinaries(prism::svc::DaemonConfig &config)
     const auto bin_dir = self.parent_path();
     config.trusted_authority_binaries.push_back(bin_dir / "prism-launcher");
     config.trusted_dev_binaries.push_back(bin_dir / "prism-mcp");
-    config.trusted_picker_binaries.push_back(bin_dir / "prism-file-picker");
+    config.trusted_portal_binaries.push_back(bin_dir / "prism-portal");
 }
 
 static void PrintUsage()
 {
     std::cout << "Usage: prismd [--socket <path>] [--data-dir <dir>] [--apps-dir <dir>]\n"
               << "              [--authority-bin <path>] [--dev-client-bin <path>]\n"
-              << "              [--picker-bin <path>] [--allow-unregistered-dev]\n";
+              << "              [--portal-bin <path>] [--allow-unregistered-dev]\n";
 }
 
 static void ApplyFlagValue(CliFlag flag, std::string_view value, prism::svc::DaemonConfig &config)
@@ -102,8 +102,8 @@ static void ApplyFlagValue(CliFlag flag, std::string_view value, prism::svc::Dae
     case CliFlag::DevClientBin:
         config.trusted_dev_binaries.emplace_back(value);
         break;
-    case CliFlag::PickerBin:
-        config.trusted_picker_binaries.emplace_back(value);
+    case CliFlag::PortalBin:
+        config.trusted_portal_binaries.emplace_back(value);
         break;
     case CliFlag::AllowUnregisteredDev:
     case CliFlag::Help:
@@ -157,6 +157,7 @@ int main(int argc, char **argv)
     prism::svc::PrismDaemon daemon(std::move(config));
     daemon.RegisterDefaultPhaseAModules();
     daemon.RegisterFileChooserModule();
+    daemon.RegisterDialogModule();
     daemon.RegisterFontsModule();
 
     if (!daemon.Start()) {

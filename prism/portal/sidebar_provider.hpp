@@ -9,7 +9,7 @@
 #include <string_view>
 #include <vector>
 
-namespace prism::file_picker {
+namespace prism::portal {
 
 enum class SidebarSection : std::uint8_t {
     Places = 0,
@@ -83,4 +83,4 @@ private:
     std::vector<std::unique_ptr<ISidebarProvider>> providers_;
 };
 
-} // namespace prism::file_picker
+} // namespace prism::portal

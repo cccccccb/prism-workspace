@@ -1,7 +1,7 @@
 {
-  "id": "file-picker",
+  "id": "portal",
   "tier": "services",
-  "executable": "${bin_dir}/prism-file-picker",
+  "executable": "${bin_dir}/prism-portal",
   "role": "auxiliary",
   "optional": true,
   "depends_on": [

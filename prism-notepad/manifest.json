@@ -16,7 +16,8 @@
     "settings.write",
     "fs.read",
     "fs.write",
-    "file_chooser.use"
+    "file_chooser.use",
+    "dialog.show"
   ],
   "sandbox": "app",
   "window": {

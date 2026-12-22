@@ -1,0 +1,233 @@
+use ./dialog_presets {
+    DialogSecondaryBtn,
+    DialogPrimaryBtn,
+    DialogDangerSolidBtn,
+    DialogDangerSubtleBtn,
+    DialogDisabledBtn,
+    DialogCheckboxRow
+}
+
+pub struct DialogFieldRow {
+    field_key: number
+    label: string
+    has_label: bool
+    placeholder: string
+    value: string
+    is_checkbox: bool
+    checked: bool
+    has_error: bool
+    row_height: number
+    a11y_label: string
+}
+
+pub struct DialogActionRow {
+    action_key: number
+    label: string
+    variant: number
+    btn_width: number
+    enabled: bool
+}
+
+app PrismSystemDialog {
+    state {
+        title: string = "Confirm"
+        message: string = ""
+        has_message: bool = false
+        detail: string = ""
+        has_detail: bool = false
+        tone: number = 0
+        icon_name: string = ""
+        show_icon: bool = false
+        has_fields: bool = false
+        header_height: number = 48
+        detail_height: number = 38
+        right_actions_width: number = 80
+        fields: list<DialogFieldRow> = []
+        left_actions: list<DialogActionRow> = []
+        right_actions: list<DialogActionRow> = []
+    }
+
+    actions {
+        click_action(action_key: number)
+        edit_field(field_key: number, text: string)
+        toggle_checkbox(field_key: number)
+        commit_default()
+    }
+
+    layout {
+        Card(background: @surfaceRaised, cornerRadius: @panel_radius,
+             borderWidth: 1, borderColor: @subtleBorder, clip: true,
+             a11y.role: .dialog, a11y.label: state.title) {
+            VStack(spacing: 0) {
+                // Header & Body Content
+                Card(flex: 1, paddingX: 22, paddingY: 20, background: @surfaceRaised) {
+                    VStack(spacing: 14) {
+                        HStack(height: state.header_height, align: .start, spacing: 14) {
+                            if (state.show_icon) {
+                                Card(width: 38, height: 38, cornerRadius: @control_radius,
+                                     background: state.tone == 3 ? @dangerSurface : (state.tone == 2 ? @warningSurface : (state.tone == 1 ? @infoSurface : @surfaceItem)),
+                                     borderWidth: 1,
+                                     borderColor: state.tone == 3 ? @dangerBorder : (state.tone == 2 ? @warningBorder : (state.tone == 1 ? @infoBorder : @subtleBorder)),
+                                     align: .center, justify: .center) {
+                                    Icon(state.icon_name, width: 18, height: 18,
+                                         foreground: state.tone == 3 ? @feedbackError : (state.tone == 2 ? @feedbackWarning : (state.tone == 1 ? @accent : @text)))
+                                }
+                            }
+
+                            VStack(flex: 1, spacing: 6) {
+                                Text(state.title, font: 16, fontWeight: .semibold, lineHeight: 22,
+                                     foreground: @text, wrap: .word, a11y.role: .heading)
+                                if (state.has_message) {
+                                    Text(state.message, font: 13, lineHeight: 20,
+                                         foreground: @mutedText, wrap: .word)
+                                }
+                            }
+                        }
+
+                        if (state.has_detail) {
+                            Card(height: state.detail_height, paddingX: 12, paddingY: 10,
+                                 background: @surfaceWell, cornerRadius: @control_state_radius,
+                                 borderWidth: 1, borderColor: @surfaceWellBorder) {
+                                Text(state.detail, font: 12, lineHeight: 18,
+                                     foreground: @mutedText, wrap: .word)
+                            }
+                        }
+
+                        if (state.has_fields) {
+                            VStack(flex: 1, spacing: 10) {
+                                for fld in state.fields key fld.field_key {
+                                    VStack(height: fld.row_height, spacing: 0) {
+                                        if (!fld.is_checkbox) {
+                                            VStack(height: fld.row_height, spacing: 5) {
+                                                if (fld.has_label) {
+                                                    Text(fld.label, height: 18, font: 12,
+                                                         fontWeight: .medium, foreground: @mutedText,
+                                                         overflow: .clip)
+                                                }
+                                                Card(height: 36, paddingX: 10, background: @controlField,
+                                                     cornerRadius: @control_state_radius, borderWidth: 1,
+                                                     borderColor: fld.has_error ? @feedbackError : @subtleBorder) {
+                                                    HStack(height: 36, align: .center) {
+                                                        TextField(fld.value,
+                                                                  onEdit: actions.edit_field(fld.field_key),
+                                                                  onCommit: actions.commit_default(),
+                                                                  flex: 1, height: 26, padding: 2,
+                                                                  font: 13, foreground: @text,
+                                                                  placeholder: fld.placeholder,
+                                                                  placeholderColor: @mutedText,
+                                                                  a11y.label: fld.a11y_label)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        if (fld.is_checkbox) {
+                                            InteractionTarget(height: 30,
+                                                              action: actions.toggle_checkbox(fld.field_key),
+                                                              a11y.role: .toggle,
+                                                              a11y.label: fld.a11y_label,
+                                                              a11y.selected: fld.checked) {
+                                                Visual(preset: DialogCheckboxRow) {
+                                                    HStack(height: 30, align: .center, spacing: 10) {
+                                                        Card(width: 18, height: 18, cornerRadius: 5,
+                                                             background: fld.checked ? @controlPrimary : @controlField,
+                                                             borderWidth: 1,
+                                                             borderColor: fld.checked ? @controlPrimary : @controlOutline,
+                                                             align: .center, justify: .center) {
+                                                            if (fld.checked) {
+                                                                Icon(.check, width: 12, height: 12,
+                                                                     foreground: @controlPrimaryText)
+                                                            }
+                                                        }
+                                                        Text(fld.label, flex: 1, font: 13,
+                                                             foreground: @text, overflow: .clip)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Separator(height: 1, background: @hairlineDivider)
+
+                // Footer Action Bar
+                Card(height: 58, paddingX: 20, background: @surfaceRaised) {
+                    HStack(height: 58, align: .center, justify: .spaceBetween, spacing: 10) {
+                        HStack(flex: 1, align: .center, spacing: 8) {
+                            for act in state.left_actions key act.action_key {
+                                InteractionTarget(width: act.btn_width, height: 34,
+                                                  enabled: act.enabled,
+                                                  action: actions.click_action(act.action_key),
+                                                  a11y.role: .button,
+                                                  a11y.label: act.label) {
+                                    if (act.variant == 3) {
+                                        Visual(preset: DialogDangerSubtleBtn) {
+                                            HStack(height: 34, align: .center, justify: .center) {
+                                                Text(act.label, font: 13, fontWeight: .medium,
+                                                     foreground: @feedbackError)
+                                            }
+                                        }
+                                    }
+                                    if (act.variant == 4) {
+                                        Visual(preset: DialogDisabledBtn) {
+                                            HStack(height: 34, align: .center, justify: .center) {
+                                                Text(act.label, font: 13, fontWeight: .medium,
+                                                     foreground: @controlDisabledText)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        HStack(width: state.right_actions_width, align: .center, spacing: 8) {
+                            for act in state.right_actions key act.action_key {
+                                InteractionTarget(width: act.btn_width, height: 34,
+                                                  enabled: act.enabled,
+                                                  action: actions.click_action(act.action_key),
+                                                  a11y.role: .button,
+                                                  a11y.label: act.label) {
+                                    if (act.variant == 0) {
+                                        Visual(preset: DialogSecondaryBtn) {
+                                            HStack(height: 34, align: .center, justify: .center) {
+                                                Text(act.label, font: 13, fontWeight: .medium,
+                                                     foreground: @text)
+                                            }
+                                        }
+                                    }
+                                    if (act.variant == 1) {
+                                        Visual(preset: DialogPrimaryBtn) {
+                                            HStack(height: 34, align: .center, justify: .center) {
+                                                Text(act.label, font: 13, fontWeight: .medium,
+                                                     foreground: @controlPrimaryText)
+                                            }
+                                        }
+                                    }
+                                    if (act.variant == 2) {
+                                        Visual(preset: DialogDangerSolidBtn) {
+                                            HStack(height: 34, align: .center, justify: .center) {
+                                                Text(act.label, font: 13, fontWeight: .medium,
+                                                     foreground: @controlDangerText)
+                                            }
+                                        }
+                                    }
+                                    if (act.variant == 4) {
+                                        Visual(preset: DialogDisabledBtn) {
+                                            HStack(height: 34, align: .center, justify: .center) {
+                                                Text(act.label, font: 13, fontWeight: .medium,
+                                                     foreground: @controlDisabledText)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

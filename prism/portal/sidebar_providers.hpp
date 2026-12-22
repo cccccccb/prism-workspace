@@ -9,7 +9,7 @@
 #include <string_view>
 #include <vector>
 
-namespace prism::file_picker {
+namespace prism::portal {
 
 constexpr std::string_view kSystemPlacesProviderId = "system.xdg_places";
 constexpr std::string_view kUserBookmarksProviderId = "user.bookmarks";
@@ -120,4 +120,4 @@ void RegisterDefaultSidebarProviders(SidebarRegistry &registry,
                                      const std::filesystem::path &home_dir,
                                      const SidebarConfigDto &config);
 
-} // namespace prism::file_picker
+} // namespace prism::portal

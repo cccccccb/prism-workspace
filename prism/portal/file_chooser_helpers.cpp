@@ -1,4 +1,4 @@
-#include "picker_helpers.hpp"
+#include "file_chooser_helpers.hpp"
 
 #include "prism/svc/xdg_mime.hpp"
 
@@ -9,7 +9,7 @@
 #include <pwd.h>
 #include <unistd.h>
 
-namespace prism::file_picker {
+namespace prism::portal {
 
 std::filesystem::path ResolveHomeDirectory()
 {
@@ -127,4 +127,4 @@ std::string IconForEntry(const std::filesystem::path &path, bool is_directory)
     return "document";
 }
 
-} // namespace prism::file_picker
+} // namespace prism::portal

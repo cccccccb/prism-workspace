@@ -13,7 +13,8 @@
   "capabilities": [
     "settings.read",
     "settings.write",
-    "system.info"
+    "system.info",
+    "dialog.show"
   ],
   "sandbox": "app",
   "window": {

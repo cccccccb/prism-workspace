@@ -4,6 +4,7 @@
 
 #include "prism/app/message_bus.hpp"
 #include "prism/contracts/app_close.h"
+#include "prism/protocols/dialog.hpp"
 #include "prism/protocols/file_chooser.hpp"
 #include "prism/protocols/fs.hpp"
 
@@ -72,6 +73,7 @@ private:
     bool StartGrantedOpen(const proto::file_chooser::GrantedFileItem &item);
     bool StartGrantedSave(std::size_t index, std::string grant_id, std::string display_name);
     void OnFileChooserReply(prism::app::ServiceResult<proto::file_chooser::OpenReply> result);
+    void OnDialogReply(prism::app::ServiceResult<proto::dialog::ShowReply> result);
     void OnGrantedReadReply(prism::app::ServiceResult<proto::fs::ReadTextReply> result);
     void OnGrantedWriteReply(prism::app::ServiceResult<proto::fs::WriteAtomicReply> result);
 
@@ -87,6 +89,7 @@ private:
     Contract::Writer writer_;
     prism::app::MessageBus bus_;
     prism::app::CallGuard chooser_call_;
+    prism::app::CallGuard dialog_call_;
     prism::app::CallGuard fs_call_;
 
     std::array<Document, 8> documents_;

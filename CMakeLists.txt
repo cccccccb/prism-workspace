@@ -74,7 +74,7 @@ if(PRISM_BUILD_COMPOSITOR)
     add_subdirectory(prism)
     add_subdirectory(prism/host)
     add_subdirectory(prism/launcher_runtime)
-    add_subdirectory(prism/file_picker)
+    add_subdirectory(prism/portal)
 endif()
 
 # 2. Demos Subdirectory (pure Lumen + business modules)
@@ -114,7 +114,7 @@ if(PRISM_BUILD_COMPOSITOR)
         prism-launcher
         prism-captured
         prism-inputd
-        prism-file-picker
+        prism-portal
         prism-session-runtime
         prism-invoker
         prism-msg

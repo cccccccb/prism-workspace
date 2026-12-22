@@ -342,6 +342,7 @@ std::uint32_t IrLowerer::LowerConditional(const ConditionalNode &cond, compiler:
     const std::uint32_t node_id = AllocateNode(ir::ControlKind::Conditional, parent);
 
     const std::uint32_t cond_idx = static_cast<std::uint32_t>(ir_.conditionals.size());
+    ir_.conditionals.push_back({node_id, test.expr_index, {}, {}});
     ir_.nodes[node_id].control_flow_index = cond_idx;
 
     const std::uint32_t then_start = static_cast<std::uint32_t>(ir_.nodes.size());
@@ -356,8 +357,8 @@ std::uint32_t IrLowerer::LowerConditional(const ConditionalNode &cond, compiler:
     }
     const std::uint32_t else_count = static_cast<std::uint32_t>(ir_.nodes.size()) - else_start;
 
-    ir_.conditionals.push_back(
-        {node_id, test.expr_index, {then_start, then_count}, {else_start, else_count}});
+    ir_.conditionals[cond_idx].then_children = {then_start, then_count};
+    ir_.conditionals[cond_idx].else_children = {else_start, else_count};
 
     for (const std::uint32_t slot_id : test.touched_slots) {
         pending_deps_.push_back({slot_id, node_id, cond_idx,
@@ -391,6 +392,8 @@ std::uint32_t IrLowerer::LowerForLoop(const ForLoopNode &loop, compiler::SourceS
 
     const std::uint32_t node_id = AllocateNode(ir::ControlKind::KeyedList, parent);
     const std::uint32_t list_idx = static_cast<std::uint32_t>(ir_.keyed_lists.size());
+    ir_.keyed_lists.push_back({node_id, source_slot, slot_desc.struct_layout, ir::kInvalidIndex,
+                               ir::kInvalidIndex, ir::kInvalidIndex, 1024U});
     ir_.nodes[node_id].control_flow_index = list_idx;
 
     EvalScope body_scope = scope;
@@ -419,8 +422,10 @@ std::uint32_t IrLowerer::LowerForLoop(const ForLoopNode &loop, compiler::SourceS
         }
     }
 
-    ir_.keyed_lists.push_back({node_id, source_slot, slot_desc.struct_layout, filter_expr,
-                               key_expr_index, template_root, 1024U});
+    auto &desc = ir_.keyed_lists[list_idx];
+    desc.filter_expr = filter_expr;
+    desc.key_expr = key_expr_index;
+    desc.template_root = template_root;
 
     pending_deps_.push_back({source_slot, node_id, list_idx,
                              ir::ImpactFlags::FullLayout | ir::ImpactFlags::InputGeometry});

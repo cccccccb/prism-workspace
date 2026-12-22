@@ -5,7 +5,7 @@
 #include <nlohmann/json.hpp>
 #include <unistd.h>
 
-namespace prism::file_picker {
+namespace prism::portal {
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(XdgPlaceRuleDto, token, xdg_key, fallback_subpath,
                                                 label, icon)
@@ -92,7 +92,7 @@ std::filesystem::path ResolveXdgConfigHome(const std::filesystem::path &home_dir
 
 std::filesystem::path ResolvePrismBookmarksPath(const std::filesystem::path &home_dir)
 {
-    return ResolveXdgConfigHome(home_dir) / "prism/file_picker_bookmarks.json";
+    return ResolveXdgConfigHome(home_dir) / "prism/portal/bookmarks.json";
 }
 
 std::filesystem::path ResolveGtkBookmarksPath(const std::filesystem::path &home_dir)
@@ -105,7 +105,7 @@ SidebarConfigDto LoadSidebarConfig(const std::filesystem::path &system_config_pa
 {
     SidebarConfigDto cfg;
     const std::filesystem::path user_override =
-        ResolveXdgConfigHome(home_dir) / "prism/file_picker/sidebar.json";
+        ResolveXdgConfigHome(home_dir) / "prism/portal/sidebar.json";
 
     if (ParseConfigFile(user_override, cfg)) {
         return cfg;
@@ -229,4 +229,4 @@ std::vector<BookmarkEntryDto> LoadGtkBookmarksReadOnly(const std::filesystem::pa
     return out;
 }
 
-} // namespace prism::file_picker
+} // namespace prism::portal

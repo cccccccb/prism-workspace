@@ -1,5 +1,5 @@
-use ./presets {
-    PickerIconBtn,
+use ./file_chooser_presets {
+    ChooserIconBtn,
     CrumbPill,
     PlaceRow,
     EntryRow,
@@ -39,7 +39,7 @@ pub struct FilterRowItem {
     active: bool
 }
 
-app PrismFilePicker {
+app PrismFileChooser {
     state {
         title: string = "Open File"
         is_save_mode: bool = false
@@ -120,7 +120,7 @@ app PrismFilePicker {
                                                   a11y.role: .button,
                                                   a11y.label: "Create New Folder",
                                                   tooltip: "New Folder (Ctrl+Shift+N)") {
-                                    Visual(preset: PickerIconBtn) {
+                                    Visual(preset: ChooserIconBtn) {
                                         Icon(.plus, width: 15, height: 15, foreground: @text)
                                     }
                                 }
@@ -129,7 +129,7 @@ app PrismFilePicker {
                                                   a11y.role: .button,
                                                   a11y.label: "Close File Chooser",
                                                   tooltip: "Cancel (Esc)") {
-                                    Visual(preset: PickerIconBtn) {
+                                    Visual(preset: ChooserIconBtn) {
                                         Icon(.close, width: 15, height: 15, foreground: @mutedText)
                                     }
                                 }

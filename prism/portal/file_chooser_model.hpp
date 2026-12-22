@@ -11,7 +11,7 @@
 #include <string_view>
 #include <vector>
 
-namespace prism::file_picker {
+namespace prism::portal {
 
 struct CrumbItem {
     std::int64_t id{0};
@@ -39,9 +39,9 @@ struct FilterOptionItem {
     bool active{false};
 };
 
-class PickerModel {
+class FileChooserModel {
 public:
-    PickerModel(const proto::file_chooser::DispatchEvent &event, SidebarRegistry &sidebar);
+    FileChooserModel(const proto::file_chooser::DispatchEvent &event, SidebarRegistry &sidebar);
 
     void RefreshSidebar();
     void NavigateTo(const std::filesystem::path &dir);
@@ -218,4 +218,4 @@ private:
     std::set<std::filesystem::path> selected_paths_;
 };
 
-} // namespace prism::file_picker
+} // namespace prism::portal

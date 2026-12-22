@@ -32,6 +32,9 @@ extern "C" {
 #define PRISM_SVC_CAP_MEDIA_PLAYBACK "media.playback"
 #define PRISM_SVC_CAP_FILE_CHOOSER "file_chooser.use"
 #define PRISM_SVC_CAP_FILE_CHOOSER_PROVIDER "file_chooser.provider"
+#define PRISM_SVC_CAP_DIALOG "dialog.show"
+#define PRISM_SVC_CAP_DIALOG_SYSTEM "dialog.system"
+#define PRISM_SVC_CAP_DIALOG_PROVIDER "dialog.provider"
 
 enum PrismSvcStatusV1 {
     PRISM_SVC_OK_V1 = 0,

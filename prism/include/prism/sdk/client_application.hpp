@@ -46,7 +46,7 @@ struct ClientConfig {
     bool partial_rendering{true};
     std::shared_ptr<runtime::TaskScheduler> task_scheduler{};
     runtime::UiInstallLimits install_limits{};
-    // Optional cross-client dialog role for trusted system dialogs (e.g. prism-file-picker).
+    // Optional cross-client dialog role for trusted system dialogs (e.g. prism-portal).
     bool dialog_mode{false};
     bool dialog_modal{false};
     std::string foreign_parent_handle;

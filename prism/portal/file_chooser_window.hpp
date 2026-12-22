@@ -1,6 +1,7 @@
 #pragma once
 
-#include "picker_model.hpp"
+#include "file_chooser_model.hpp"
+#include "portal_types.hpp"
 
 #include "prism/contracts/events.hpp"
 #include "prism/contracts/theme.hpp"
@@ -17,31 +18,25 @@
 #include <string_view>
 #include <vector>
 
-namespace prism::file_picker {
+namespace prism::portal {
 
-struct PickerWindowConfig {
-    std::string wayland_display;
-    std::string font_path{}; // Empty auto-resolves via OS font catalog (Fontconfig).
-    contracts::ThemeSnapshot theme;
-};
-
-struct PickerCompletion {
+struct FileChooserCompletion {
     std::uint64_t dispatch_id{0};
     bool accepted{false};
     std::vector<std::string> selected_paths;
 };
 
-class PickerWindow {
+class FileChooserWindow {
 public:
-    using CompletionCallback = std::function<void(PickerCompletion)>;
+    using CompletionCallback = std::function<void(FileChooserCompletion)>;
 
-    PickerWindow(std::uint64_t dispatch_id, const proto::file_chooser::DispatchEvent &event,
-                 SidebarRegistry &sidebar, std::shared_ptr<const ir::CompiledPackageIR> ir,
-                 const PickerWindowConfig &config, CompletionCallback on_complete);
-    ~PickerWindow();
+    FileChooserWindow(std::uint64_t dispatch_id, const proto::file_chooser::DispatchEvent &event,
+                      SidebarRegistry &sidebar, std::shared_ptr<const ir::CompiledPackageIR> ir,
+                      const PortalWindowConfig &config, CompletionCallback on_complete);
+    ~FileChooserWindow();
 
-    PickerWindow(const PickerWindow &) = delete;
-    PickerWindow &operator=(const PickerWindow &) = delete;
+    FileChooserWindow(const FileChooserWindow &) = delete;
+    FileChooserWindow &operator=(const FileChooserWindow &) = delete;
 
     bool Open();
     void Close() noexcept;
@@ -74,10 +69,10 @@ private:
     std::uint64_t dispatch_id_{0};
     proto::file_chooser::DispatchEvent event_;
     std::shared_ptr<const ir::CompiledPackageIR> ir_;
-    PickerWindowConfig config_;
+    PortalWindowConfig config_;
     CompletionCallback on_complete_;
 
-    PickerModel model_;
+    FileChooserModel model_;
     lumen::LumenSession session_;
     std::unique_ptr<sdk::ClientApplication> app_;
 
@@ -92,4 +87,4 @@ private:
     bool ctrl_held_{false};
 };
 
-} // namespace prism::file_picker
+} // namespace prism::portal

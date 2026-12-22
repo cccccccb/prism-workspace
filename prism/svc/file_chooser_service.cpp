@@ -34,7 +34,7 @@ constexpr std::array<MethodDescriptor, 5> kFileChooserMethods = {{
      "file_chooser.register_provider", PRISM_SVC_CAP_FILE_CHOOSER_PROVIDER, RiskLevel::Low,
      CallMode::Unary, "{\"provider_name\":\"string\",\"version\":\"string\"}",
      "{\"registered\":\"bool\"}",
-     "Register the trusted resident prism-file-picker UI daemon as active provider"},
+     "Register the trusted resident prism-portal UI daemon as active provider"},
     {static_cast<std::uint32_t>(proto::file_chooser::Method::Complete), "file_chooser.complete",
      PRISM_SVC_CAP_FILE_CHOOSER_PROVIDER, RiskLevel::Low, CallMode::Unary,
      "{\"dispatch_id\":\"uint64\",\"accepted\":\"bool\",\"selected_paths\":[]}",

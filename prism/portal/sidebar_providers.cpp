@@ -1,6 +1,6 @@
 #include "sidebar_providers.hpp"
 
-#include "picker_helpers.hpp"
+#include "file_chooser_helpers.hpp"
 
 #include <algorithm>
 #include <array>
@@ -11,7 +11,7 @@
 #include <unistd.h>
 #include <unordered_map>
 
-namespace prism::file_picker {
+namespace prism::portal {
 
 namespace {
 
@@ -510,4 +510,4 @@ void RegisterDefaultSidebarProviders(SidebarRegistry &registry,
     registry.RegisterProvider(std::make_unique<KernelMountDeviceProvider>(config.mount_policy));
 }
 
-} // namespace prism::file_picker
+} // namespace prism::portal

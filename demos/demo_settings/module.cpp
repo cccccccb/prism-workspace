@@ -2,6 +2,7 @@
 
 #include "prism/app/message_bus.hpp"
 #include "prism/app/module_adapter.hpp"
+#include "prism/protocols/dialog.hpp"
 #include "prism/protocols/settings.hpp"
 #include "prism/protocols/system.hpp"
 
@@ -136,6 +137,17 @@ private:
         }
     };
 
+    struct ResetDialogReceiver {
+        SettingsModule *self{nullptr};
+
+        void operator()(prism::app::ServiceResult<prism::proto::dialog::ShowReply> res) const
+        {
+            if (self) {
+                self->OnResetDialogReply(std::move(res));
+            }
+        }
+    };
+
     void OnHostInfo(prism::app::ServiceResult<prism::proto::system::InfoReply> res)
     {
         if (!res.Ok()) {
@@ -209,12 +221,69 @@ private:
 
     void HandleResetMonitoring(std::span<const PrismValueV1>)
     {
+        if (static_cast<bool>(dialog_call_)) {
+            return;
+        }
+        if (!bus_.Available()) {
+            ApplyResetMonitoring();
+            return;
+        }
+
+        prism::proto::dialog::Show req;
+        req.parent_window = bus_.ExportParentWindow();
+        req.tone = static_cast<std::uint8_t>(prism::proto::dialog::Tone::Warning);
+        req.title = "Reset monitoring defaults?";
+        req.message = "Live system monitoring will resume with a 1000 ms sampling interval.";
+        req.dismiss_on_escape = true;
+        req.actions = {
+            {.id = "cancel",
+             .label = "Cancel",
+             .role = static_cast<std::uint8_t>(prism::proto::dialog::ActionRole::Secondary),
+             .is_default = false,
+             .is_cancel = true},
+            {.id = "reset",
+             .label = "Reset",
+             .role = static_cast<std::uint8_t>(prism::proto::dialog::ActionRole::Primary),
+             .is_default = true,
+             .is_cancel = false},
+        };
+
+        dialog_call_ = bus_.Send(req, ResetDialogReceiver{this});
+        if (!dialog_call_) {
+            SetError("Confirmation dialog unavailable");
+        }
+    }
+
+    void OnResetDialogReply(prism::app::ServiceResult<prism::proto::dialog::ShowReply> res)
+    {
+        dialog_call_.Release();
+        if (!res.Ok()) {
+            SetError(res.diagnostic.empty() ? "Confirmation dialog failed" : res.diagnostic);
+            return;
+        }
+        if (res.value.dismissed || res.value.action_id != "reset") {
+            return;
+        }
+        ApplyResetMonitoring();
+    }
+
+    void ApplyResetMonitoring()
+    {
         monitoring_ = true;
         interval_ms_ = 1000;
         theme_status_.clear();
         PublishStatic();
         RequestMetrics();
         Schedule();
+
+        if (bus_.Available()) {
+            persist_call_ = bus_.Send(
+                prism::proto::settings::Set{
+                    .key = "app.demo_settings.sampling_ms",
+                    .value_json = std::to_string(interval_ms_),
+                },
+                {});
+        }
     }
 
     void HandleSetInterval(std::span<const PrismValueV1> args)
@@ -321,6 +390,7 @@ private:
     prism::app::CallGuard info_call_;
     prism::app::CallGuard telemetry_call_;
     prism::app::CallGuard persist_call_;
+    prism::app::CallGuard dialog_call_;
     std::uint32_t cpu_cores_{1};
     double cpu_usage_{0.0};
     double memory_usage_{0.0};

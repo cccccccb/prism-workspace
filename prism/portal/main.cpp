@@ -1,4 +1,4 @@
-#include "picker_daemon.hpp"
+#include "portal_daemon.hpp"
 
 #include <array>
 #include <csignal>
@@ -12,7 +12,8 @@ namespace {
 enum class CliFlag : std::uint8_t {
     WaylandDisplay,
     PrismdSocket,
-    PirPath,
+    ChooserPirPath,
+    DialogPirPath,
     SidebarConfig,
     ThemesRoot,
     ThemeId,
@@ -33,10 +34,11 @@ struct CliFlagEntry {
     bool takes_value;
 };
 
-constexpr std::array<CliFlagEntry, 9> kCliFlags = {{
+constexpr std::array<CliFlagEntry, 10> kCliFlags = {{
     {"--wayland-display", CliFlag::WaylandDisplay, true},
     {"--prismd-socket", CliFlag::PrismdSocket, true},
-    {"--pir", CliFlag::PirPath, true},
+    {"--chooser-pir", CliFlag::ChooserPirPath, true},
+    {"--dialog-pir", CliFlag::DialogPirPath, true},
     {"--sidebar-config", CliFlag::SidebarConfig, true},
     {"--themes-root", CliFlag::ThemesRoot, true},
     {"--theme", CliFlag::ThemeId, true},
@@ -45,7 +47,7 @@ constexpr std::array<CliFlagEntry, 9> kCliFlags = {{
     {"--help", CliFlag::Help, false},
 }};
 
-prism::file_picker::PickerDaemon *g_daemon = nullptr;
+prism::portal::PortalDaemon *g_daemon = nullptr;
 
 void OnSignal(int) noexcept
 {
@@ -66,13 +68,14 @@ const CliFlagEntry *FindFlag(std::string_view arg) noexcept
 
 void PrintUsage()
 {
-    std::cout << "Usage: prism-file-picker [--wayland-display <sock>] [--prismd-socket <path>]\n"
-              << "                         [--pir <file_picker.pir>] [--sidebar-config <json>]\n"
-              << "                         [--themes-root <dir>] [--theme <id>]\n"
-              << "                         [--color-scheme dark|light] [--font <ttf>]\n";
+    std::cout
+        << "Usage: prism-portal [--wayland-display <sock>] [--prismd-socket <path>]\n"
+        << "                    [--chooser-pir <file_chooser.pir>] [--dialog-pir <dialog.pir>]\n"
+        << "                    [--sidebar-config <json>] [--themes-root <dir>]\n"
+        << "                    [--theme <id>] [--color-scheme dark|light] [--font <ttf>]\n";
 }
 
-void ApplyDefaultPaths(prism::file_picker::PickerDaemonConfig &cfg)
+void ApplyDefaultPaths(prism::portal::PortalDaemonConfig &cfg)
 {
     if (const char *wl = std::getenv("WAYLAND_DISPLAY"); wl && *wl != '\0') {
         cfg.wayland_display = wl;
@@ -82,15 +85,24 @@ void ApplyDefaultPaths(prism::file_picker::PickerDaemonConfig &cfg)
     const auto self = std::filesystem::canonical("/proc/self/exe", ec);
     if (!ec && self.has_parent_path() && self.parent_path().has_parent_path()) {
         const auto prefix = self.parent_path().parent_path();
-        const auto share_pir = prefix / "share/prism/file_picker/file_picker.pir";
-        if (std::filesystem::is_regular_file(share_pir, ec)) {
-            cfg.pir_path = share_pir;
+        const auto share_dir = prefix / "share/prism/portal";
+        const auto share_chooser_pir = share_dir / "file_chooser.pir";
+        if (std::filesystem::is_regular_file(share_chooser_pir, ec)) {
+            cfg.chooser_pir_path = share_chooser_pir;
         }
-        const auto share_prism = prefix / "share/prism/file_picker/file_picker.prism";
-        if (std::filesystem::is_regular_file(share_prism, ec)) {
-            cfg.prism_source_path = share_prism;
+        const auto share_chooser_prism = share_dir / "file_chooser.prism";
+        if (std::filesystem::is_regular_file(share_chooser_prism, ec)) {
+            cfg.chooser_prism_source_path = share_chooser_prism;
         }
-        const auto share_sidebar = prefix / "share/prism/file_picker/sidebar.json";
+        const auto share_dialog_pir = share_dir / "dialog.pir";
+        if (std::filesystem::is_regular_file(share_dialog_pir, ec)) {
+            cfg.dialog_pir_path = share_dialog_pir;
+        }
+        const auto share_dialog_prism = share_dir / "dialog.prism";
+        if (std::filesystem::is_regular_file(share_dialog_prism, ec)) {
+            cfg.dialog_prism_source_path = share_dialog_prism;
+        }
+        const auto share_sidebar = share_dir / "sidebar.json";
         if (std::filesystem::is_regular_file(share_sidebar, ec)) {
             cfg.sidebar_config_path = share_sidebar;
         }
@@ -101,7 +113,7 @@ void ApplyDefaultPaths(prism::file_picker::PickerDaemonConfig &cfg)
     }
 }
 
-void ApplyFlag(CliFlag flag, std::string_view value, prism::file_picker::PickerDaemonConfig &cfg)
+void ApplyFlag(CliFlag flag, std::string_view value, prism::portal::PortalDaemonConfig &cfg)
 {
     switch (flag) {
     case CliFlag::WaylandDisplay:
@@ -110,8 +122,11 @@ void ApplyFlag(CliFlag flag, std::string_view value, prism::file_picker::PickerD
     case CliFlag::PrismdSocket:
         cfg.prismd_socket = value;
         break;
-    case CliFlag::PirPath:
-        cfg.pir_path = value;
+    case CliFlag::ChooserPirPath:
+        cfg.chooser_pir_path = value;
+        break;
+    case CliFlag::DialogPirPath:
+        cfg.dialog_pir_path = value;
         break;
     case CliFlag::SidebarConfig:
         cfg.sidebar_config_path = value;
@@ -133,12 +148,12 @@ void ApplyFlag(CliFlag flag, std::string_view value, prism::file_picker::PickerD
     }
 }
 
-ParseResult ParseArgs(int argc, char **argv, prism::file_picker::PickerDaemonConfig &cfg)
+ParseResult ParseArgs(int argc, char **argv, prism::portal::PortalDaemonConfig &cfg)
 {
     for (int i = 1; i < argc; ++i) {
         const CliFlagEntry *entry = FindFlag(argv[i]);
         if (!entry) {
-            std::cerr << "prism-file-picker: unknown option '" << argv[i] << "'\n";
+            std::cerr << "prism-portal: unknown option '" << argv[i] << "'\n";
             PrintUsage();
             return ParseResult::Error;
         }
@@ -147,7 +162,7 @@ ParseResult ParseArgs(int argc, char **argv, prism::file_picker::PickerDaemonCon
             return ParseResult::ExitHelp;
         }
         if (i + 1 >= argc) {
-            std::cerr << "prism-file-picker: option '" << argv[i] << "' requires a value\n";
+            std::cerr << "prism-portal: option '" << argv[i] << "' requires a value\n";
             return ParseResult::Error;
         }
         ApplyFlag(entry->flag, argv[++i], cfg);
@@ -161,7 +176,7 @@ int main(int argc, char **argv)
 {
     std::signal(SIGPIPE, SIG_IGN);
 
-    prism::file_picker::PickerDaemonConfig cfg;
+    prism::portal::PortalDaemonConfig cfg;
     ApplyDefaultPaths(cfg);
 
     const ParseResult parsed = ParseArgs(argc, argv, cfg);
@@ -172,9 +187,9 @@ int main(int argc, char **argv)
         return 2;
     }
 
-    prism::file_picker::PickerDaemon daemon(std::move(cfg));
+    prism::portal::PortalDaemon daemon(std::move(cfg));
     if (!daemon.Initialize()) {
-        std::cerr << "prism-file-picker: failed to initialize compiled Lumen UI\n";
+        std::cerr << "prism-portal: failed to initialize compiled Lumen UI\n";
         return 1;
     }
 

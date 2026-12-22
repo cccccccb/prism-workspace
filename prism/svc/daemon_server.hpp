@@ -24,7 +24,7 @@ struct DaemonConfig {
     bool strict_authority_mode{false};
     std::vector<std::filesystem::path> trusted_authority_binaries;
     std::vector<std::filesystem::path> trusted_dev_binaries;
-    std::vector<std::filesystem::path> trusted_picker_binaries;
+    std::vector<std::filesystem::path> trusted_portal_binaries;
 };
 
 class PrismDaemon final : public ServiceResponder {
@@ -38,6 +38,7 @@ public:
     void RegisterModule(std::unique_ptr<IServiceModule> module);
     void RegisterDefaultPhaseAModules();
     void RegisterFileChooserModule();
+    void RegisterDialogModule();
     void RegisterFontsModule();
 
     bool Start();

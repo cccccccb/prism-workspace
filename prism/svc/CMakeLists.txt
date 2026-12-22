@@ -14,6 +14,7 @@ add_library(prism_svc STATIC
     settings_service.cpp
     fs_service.cpp
     file_chooser_service.cpp
+    dialog_service.cpp
     fonts_service.cpp
     system_service.cpp
     apps_service.cpp

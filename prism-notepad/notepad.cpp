@@ -18,7 +18,8 @@ Notepad::Notepad(const PrismHostApiV1 *host) : host_(host), writer_(host), bus_(
 
 bool Notepad::HasPendingOperation() const noexcept
 {
-    return busy_ || static_cast<bool>(chooser_call_) || close_id_ != 0U || closing_ != NoDocument;
+    return busy_ || static_cast<bool>(chooser_call_) || static_cast<bool>(dialog_call_) ||
+           close_id_ != 0U || closing_ != NoDocument;
 }
 
 void Notepad::OnServiceReply(const PrismServiceReplyV1 &reply)
@@ -45,7 +46,7 @@ void Notepad::HandleTypedEditDoc(std::span<const PrismValueV1> args)
     }
 
     const bool saving_editor = busy_ && saving_ && index == pending_document_;
-    if (static_cast<bool>(chooser_call_) ||
+    if (static_cast<bool>(chooser_call_) || static_cast<bool>(dialog_call_) ||
         (!saving_editor && (busy_ || close_id_ || closing_ != NoDocument))) {
         return;
     }
@@ -294,7 +295,7 @@ void Notepad::Edit(std::string_view action, std::string_view text)
 
     const auto index = static_cast<std::size_t>(action.back() - '0');
     const bool saving_editor = busy_ && saving_ && index == pending_document_;
-    if (static_cast<bool>(chooser_call_) ||
+    if (static_cast<bool>(chooser_call_) || static_cast<bool>(dialog_call_) ||
         (!saving_editor && (busy_ || close_id_ || closing_ != NoDocument)) ||
         !documents_[index].used) {
         return;

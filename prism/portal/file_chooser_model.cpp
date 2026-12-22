@@ -1,5 +1,5 @@
-#include "picker_model.hpp"
-#include "picker_helpers.hpp"
+#include "file_chooser_model.hpp"
+#include "file_chooser_helpers.hpp"
 #include "sidebar_providers.hpp"
 
 #include "prism/svc/xdg_mime.hpp"
@@ -9,9 +9,10 @@
 #include <fnmatch.h>
 #include <sys/stat.h>
 
-namespace prism::file_picker {
+namespace prism::portal {
 
-PickerModel::PickerModel(const proto::file_chooser::DispatchEvent &event, SidebarRegistry &sidebar)
+FileChooserModel::FileChooserModel(const proto::file_chooser::DispatchEvent &event,
+                                   SidebarRegistry &sidebar)
     : sidebar_(sidebar), mode_(static_cast<proto::file_chooser::Mode>(event.request.mode)),
       title_(event.request.title.empty() ? DefaultTitleForMode(mode_) : event.request.title),
       accept_label_(event.request.accept_label.empty() ? DefaultAcceptLabel(mode_)
@@ -31,14 +32,14 @@ PickerModel::PickerModel(const proto::file_chooser::DispatchEvent &event, Sideba
     ReevaluateOverwriteState();
 }
 
-void PickerModel::SyncSidebarSections()
+void FileChooserModel::SyncSidebarSections()
 {
     places_ = sidebar_.CollectBySection(SidebarSection::Places);
     pinned_ = sidebar_.CollectBySection(SidebarSection::Pinned);
     devices_ = sidebar_.CollectBySection(SidebarSection::Devices);
 }
 
-void PickerModel::RefreshSidebar()
+void FileChooserModel::RefreshSidebar()
 {
     SyncSidebarSections();
 
@@ -56,7 +57,7 @@ void PickerModel::RefreshSidebar()
     UpdateActivePlaceHighlight();
 }
 
-void PickerModel::InitFilters(const std::vector<proto::file_chooser::FileFilter> &raw_filters)
+void FileChooserModel::InitFilters(const std::vector<proto::file_chooser::FileFilter> &raw_filters)
 {
     filters_.clear();
     std::int64_t next_id = 1;
@@ -86,7 +87,7 @@ void PickerModel::InitFilters(const std::vector<proto::file_chooser::FileFilter>
     }
 }
 
-void PickerModel::NavigateTo(const std::filesystem::path &dir)
+void FileChooserModel::NavigateTo(const std::filesystem::path &dir)
 {
     std::error_code ec;
     if (!std::filesystem::is_directory(dir, ec)) {
@@ -106,14 +107,14 @@ void PickerModel::NavigateTo(const std::filesystem::path &dir)
     ReevaluateOverwriteState();
 }
 
-void PickerModel::NavigateUp()
+void FileChooserModel::NavigateUp()
 {
     if (current_dir_.has_parent_path() && current_dir_.parent_path() != current_dir_) {
         NavigateTo(current_dir_.parent_path());
     }
 }
 
-void PickerModel::SelectPlace(std::int64_t place_id)
+void FileChooserModel::SelectPlace(std::int64_t place_id)
 {
     for (const auto &place : places_) {
         if (place.id == place_id) {
@@ -135,14 +136,14 @@ void PickerModel::SelectPlace(std::int64_t place_id)
     }
 }
 
-bool PickerModel::IsCurrentDirectoryPinned() const
+bool FileChooserModel::IsCurrentDirectoryPinned() const
 {
     const auto *provider = dynamic_cast<const UserBookmarksProvider *>(
         sidebar_.FindProvider(kUserBookmarksProviderId));
     return provider && provider->IsPinned(current_dir_);
 }
 
-bool PickerModel::PinCurrentDirectory(std::string_view custom_label)
+bool FileChooserModel::PinCurrentDirectory(std::string_view custom_label)
 {
     auto *provider =
         dynamic_cast<UserBookmarksProvider *>(sidebar_.FindProvider(kUserBookmarksProviderId));
@@ -154,7 +155,7 @@ bool PickerModel::PinCurrentDirectory(std::string_view custom_label)
     return true;
 }
 
-bool PickerModel::UnpinCurrentDirectory()
+bool FileChooserModel::UnpinCurrentDirectory()
 {
     auto *provider =
         dynamic_cast<UserBookmarksProvider *>(sidebar_.FindProvider(kUserBookmarksProviderId));
@@ -166,12 +167,12 @@ bool PickerModel::UnpinCurrentDirectory()
     return true;
 }
 
-bool PickerModel::TogglePinCurrentDirectory()
+bool FileChooserModel::TogglePinCurrentDirectory()
 {
     return IsCurrentDirectoryPinned() ? UnpinCurrentDirectory() : PinCurrentDirectory();
 }
 
-bool PickerModel::UnpinPlaceById(std::int64_t place_id)
+bool FileChooserModel::UnpinPlaceById(std::int64_t place_id)
 {
     auto *provider =
         dynamic_cast<UserBookmarksProvider *>(sidebar_.FindProvider(kUserBookmarksProviderId));
@@ -191,7 +192,7 @@ bool PickerModel::UnpinPlaceById(std::int64_t place_id)
     return false;
 }
 
-void PickerModel::SelectCrumb(std::int64_t crumb_id)
+void FileChooserModel::SelectCrumb(std::int64_t crumb_id)
 {
     for (const auto &crumb : breadcrumbs_) {
         if (crumb.id == crumb_id) {
@@ -201,20 +202,20 @@ void PickerModel::SelectCrumb(std::int64_t crumb_id)
     }
 }
 
-void PickerModel::SetSearchQuery(std::string_view query)
+void FileChooserModel::SetSearchQuery(std::string_view query)
 {
     search_query_ = std::string(query);
     ReloadDirectory();
 }
 
-void PickerModel::SetSaveFilename(std::string_view filename)
+void FileChooserModel::SetSaveFilename(std::string_view filename)
 {
     save_filename_ = std::string(filename);
     inline_error_.clear();
     ReevaluateOverwriteState();
 }
 
-void PickerModel::SelectFilter(std::int64_t filter_id)
+void FileChooserModel::SelectFilter(std::int64_t filter_id)
 {
     active_filter_id_ = filter_id;
     for (auto &f : filters_) {
@@ -223,33 +224,33 @@ void PickerModel::SelectFilter(std::int64_t filter_id)
     ReloadDirectory();
 }
 
-void PickerModel::ToggleHidden()
+void FileChooserModel::ToggleHidden()
 {
     show_hidden_ = !show_hidden_;
     ReloadDirectory();
 }
 
-void PickerModel::ToggleNewFolderBar()
+void FileChooserModel::ToggleNewFolderBar()
 {
     show_new_folder_ = !show_new_folder_;
     new_folder_name_.clear();
     inline_error_.clear();
 }
 
-void PickerModel::CloseNewFolderBar()
+void FileChooserModel::CloseNewFolderBar()
 {
     show_new_folder_ = false;
     new_folder_name_.clear();
     inline_error_.clear();
 }
 
-void PickerModel::SetNewFolderName(std::string_view name)
+void FileChooserModel::SetNewFolderName(std::string_view name)
 {
     new_folder_name_ = std::string(name);
     inline_error_.clear();
 }
 
-bool PickerModel::CreateNewFolder()
+bool FileChooserModel::CreateNewFolder()
 {
     if (!ValidFolderName(new_folder_name_)) {
         inline_error_ = "Invalid folder name";
@@ -273,7 +274,7 @@ bool PickerModel::CreateNewFolder()
     return true;
 }
 
-bool PickerModel::ClickEntry(std::int64_t entry_id, bool double_click, bool toggle_multi)
+bool FileChooserModel::ClickEntry(std::int64_t entry_id, bool double_click, bool toggle_multi)
 {
     const FileEntryItem *entry = FindEntry(entry_id);
     if (!entry) {
@@ -328,7 +329,7 @@ bool PickerModel::ClickEntry(std::int64_t entry_id, bool double_click, bool togg
     return double_click && mode_ == proto::file_chooser::Mode::OpenFile;
 }
 
-void PickerModel::MoveSelection(int delta)
+void FileChooserModel::MoveSelection(int delta)
 {
     if (entries_.empty()) {
         return;
@@ -367,7 +368,7 @@ void PickerModel::MoveSelection(int delta)
     }
 }
 
-bool PickerModel::ActivateSelected()
+bool FileChooserModel::ActivateSelected()
 {
     if (show_new_folder_) {
         CreateNewFolder();
@@ -383,7 +384,7 @@ bool PickerModel::ActivateSelected()
     return CanConfirm();
 }
 
-bool PickerModel::CanConfirm() const noexcept
+bool FileChooserModel::CanConfirm() const noexcept
 {
     if (IsFolderMode()) {
         return !current_dir_.empty();
@@ -394,7 +395,7 @@ bool PickerModel::CanConfirm() const noexcept
     return !selected_paths_.empty();
 }
 
-std::vector<std::string> PickerModel::BuildSelectedPaths() const
+std::vector<std::string> FileChooserModel::BuildSelectedPaths() const
 {
     std::vector<std::string> out;
     if (IsFolderMode()) {
@@ -420,7 +421,7 @@ std::vector<std::string> PickerModel::BuildSelectedPaths() const
     return out;
 }
 
-std::string PickerModel::PrimaryActionLabel() const
+std::string FileChooserModel::PrimaryActionLabel() const
 {
     if (IsSaveMode() && overwrite_warning_) {
         return "Replace";
@@ -428,7 +429,7 @@ std::string PickerModel::PrimaryActionLabel() const
     return accept_label_;
 }
 
-std::string PickerModel::SelectionSummary() const
+std::string FileChooserModel::SelectionSummary() const
 {
     if (IsFolderMode()) {
         return current_dir_.filename().empty() ? current_dir_.string()
@@ -446,7 +447,7 @@ std::string PickerModel::SelectionSummary() const
     return std::to_string(selected_paths_.size()) + " files selected";
 }
 
-std::string PickerModel::ActiveFilterLabel() const
+std::string FileChooserModel::ActiveFilterLabel() const
 {
     for (const auto &f : filters_) {
         if (f.id == active_filter_id_) {
@@ -456,7 +457,7 @@ std::string PickerModel::ActiveFilterLabel() const
     return "All Files (*)";
 }
 
-void PickerModel::ReloadDirectory()
+void FileChooserModel::ReloadDirectory()
 {
     entries_.clear();
     std::error_code ec;
@@ -536,7 +537,7 @@ void PickerModel::ReloadDirectory()
     }
 }
 
-void PickerModel::RebuildBreadcrumbs()
+void FileChooserModel::RebuildBreadcrumbs()
 {
     breadcrumbs_.clear();
     std::int64_t next_id = 1;
@@ -580,7 +581,7 @@ void PickerModel::RebuildBreadcrumbs()
     }
 }
 
-void PickerModel::UpdateActivePlaceHighlight()
+void FileChooserModel::UpdateActivePlaceHighlight()
 {
     for (auto &place : places_) {
         place.active = (place.path == current_dir_);
@@ -593,7 +594,7 @@ void PickerModel::UpdateActivePlaceHighlight()
     }
 }
 
-void PickerModel::ReevaluateOverwriteState()
+void FileChooserModel::ReevaluateOverwriteState()
 {
     overwrite_warning_ = false;
     overwrite_message_.clear();
@@ -613,7 +614,7 @@ void PickerModel::ReevaluateOverwriteState()
     }
 }
 
-bool PickerModel::MatchesActiveFilter(const std::filesystem::path &path) const
+bool FileChooserModel::MatchesActiveFilter(const std::filesystem::path &path) const
 {
     const FilterOptionItem *active = nullptr;
     for (const auto &f : filters_) {
@@ -645,7 +646,7 @@ bool PickerModel::MatchesActiveFilter(const std::filesystem::path &path) const
     return false;
 }
 
-bool PickerModel::MatchesSearch(std::string_view name) const
+bool FileChooserModel::MatchesSearch(std::string_view name) const
 {
     if (search_query_.empty()) {
         return true;
@@ -653,7 +654,7 @@ bool PickerModel::MatchesSearch(std::string_view name) const
     return ToLowerAscii(name).find(ToLowerAscii(search_query_)) != std::string::npos;
 }
 
-const FileEntryItem *PickerModel::FindEntry(std::int64_t entry_id) const noexcept
+const FileEntryItem *FileChooserModel::FindEntry(std::int64_t entry_id) const noexcept
 {
     for (const auto &item : entries_) {
         if (item.id == entry_id) {
@@ -663,4 +664,4 @@ const FileEntryItem *PickerModel::FindEntry(std::int64_t entry_id) const noexcep
     return nullptr;
 }
 
-} // namespace prism::file_picker
+} // namespace prism::portal
