@@ -13,7 +13,7 @@ namespace prism::portal {
 
 FileChooserModel::FileChooserModel(const proto::file_chooser::DispatchEvent &event,
                                    SidebarRegistry &sidebar)
-    : sidebar_(sidebar), mode_(static_cast<proto::file_chooser::Mode>(event.request.mode)),
+    : sidebar_(sidebar), mode_(event.request.mode),
       title_(event.request.title.empty() ? DefaultTitleForMode(mode_) : event.request.title),
       accept_label_(event.request.accept_label.empty() ? DefaultAcceptLabel(mode_)
                                                        : event.request.accept_label),

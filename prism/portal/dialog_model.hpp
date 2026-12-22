@@ -69,7 +69,7 @@ public:
         return detail_;
     }
 
-    std::uint8_t Tone() const noexcept
+    proto::dialog::Tone Tone() const noexcept
     {
         return tone_;
     }
@@ -117,7 +117,7 @@ private:
     std::string title_;
     std::string message_;
     std::string detail_;
-    std::uint8_t tone_{0};
+    proto::dialog::Tone tone_{proto::dialog::Tone::Neutral};
     std::string icon_name_;
     bool dismiss_on_escape_{true};
     std::vector<DialogFieldItem> fields_;

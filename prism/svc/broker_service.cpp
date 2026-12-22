@@ -1,5 +1,7 @@
 #include "broker_service.hpp"
 
+#include "prism/protocols/broker_descriptor.hpp"
+
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -16,32 +18,6 @@ static std::uint64_t NowEpochMs() noexcept
     return static_cast<std::uint64_t>(
         std::chrono::duration_cast<std::chrono::milliseconds>(now).count());
 }
-
-constexpr std::array<MethodDescriptor, 6> kBrokerMethods = {{
-    {static_cast<std::uint32_t>(proto::broker::Method::ListServices), "broker.list_services", "",
-     RiskLevel::Low, CallMode::Unary, "{}", "{\"services\":[]}",
-     "List registered Prism backend services and implementation status"},
-    {static_cast<std::uint32_t>(proto::broker::Method::DescribeService), "broker.describe", "",
-     RiskLevel::Low, CallMode::Unary, "{\"service_id\":\"uint32\"}", "{\"methods\":[]}",
-     "Describe a service schema for SDK discovery and Stage 3 MCP/Skill export"},
-    {static_cast<std::uint32_t>(proto::broker::Method::GetAuditLog), "broker.audit_log",
-     PRISM_SVC_CAP_BROKER_INSPECT, RiskLevel::Medium, CallMode::Unary, "{}", "{\"entries\":[]}",
-     "Read recent deterministic policy broker audit records"},
-    {static_cast<std::uint32_t>(proto::broker::Method::RegisterClientContext),
-     "broker.register_context", "", RiskLevel::Low, CallMode::Unary,
-     "{\"app_id\":\"string\",\"capabilities\":[]}", "{\"accepted\":\"bool\"}",
-     "Bind process connection to authoritative or dev-authorized app identity"},
-    {static_cast<std::uint32_t>(proto::broker::Method::RegisterWorkerIdentity),
-     "broker.register_worker", "", RiskLevel::Low, CallMode::Unary,
-     "{\"worker_pid\":\"uint32\",\"app_id\":\"string\",\"capabilities\":[],\"privileged\":"
-     "\"bool\"}",
-     "{\"accepted\":\"bool\",\"worker_pid\":\"uint32\"}",
-     "Authoritatively bind a launched worker PID to manifest identity (trusted launcher only)"},
-    {static_cast<std::uint32_t>(proto::broker::Method::RevokeWorkerIdentity),
-     "broker.revoke_worker", "", RiskLevel::Low, CallMode::Unary, "{\"worker_pid\":\"uint32\"}",
-     "{\"revoked\":\"bool\"}",
-     "Revoke an exited worker PID from authoritative identity registry (trusted launcher only)"},
-}};
 
 } // namespace
 
@@ -208,8 +184,7 @@ BrokerService::BrokerService(BrokerPolicyEngine &policy, ContextUpdater context_
 
 ServiceDescriptor BrokerService::Descriptor() const noexcept
 {
-    return {proto::broker::kServiceId, proto::broker::kServiceName,
-            "Service discovery, capability enforcement, and audit broker", true, kBrokerMethods};
+    return proto::broker::kServiceDescriptor;
 }
 
 void BrokerService::HandleCall(const ServiceCallContext &ctx)

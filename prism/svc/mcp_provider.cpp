@@ -549,8 +549,8 @@ private:
         }
 
         prism::proto::notify::Send req;
-        req.scope = static_cast<std::uint8_t>(prism::proto::notify::Scope::Desktop);
-        req.tone = static_cast<std::uint8_t>(*tone);
+        req.scope = prism::proto::notify::Scope::Desktop;
+        req.tone = *tone;
         req.title = *title;
         req.message = prism::mcp::GetJsonString(args, "message").value_or(std::string{});
         req.icon = prism::mcp::GetJsonString(args, "icon").value_or(std::string{});

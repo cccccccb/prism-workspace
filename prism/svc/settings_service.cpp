@@ -1,4 +1,4 @@
-#include "prism/protocols/settings.hpp"
+#include "prism/protocols/settings_descriptor.hpp"
 #include "prism/svc/service_module.hpp"
 
 #include "sqlite_store_p.hpp"
@@ -78,28 +78,6 @@ static bool CanAccessKey(const PeerIdentity &peer, std::string_view key, bool wr
 
     return false;
 }
-
-constexpr std::array<MethodDescriptor, 5> kSettingsMethods = {{
-    {static_cast<std::uint32_t>(proto::settings::Method::Get), "settings.get",
-     PRISM_SVC_CAP_SETTINGS_READ, RiskLevel::Low, CallMode::Unary, "{\"key\":\"string\"}",
-     "{\"found\":\"bool\",\"entry\":{\"key\":\"string\",\"value_json\":\"string\"}}",
-     "Read a setting value from system.* or own app.<id>.* domain"},
-    {static_cast<std::uint32_t>(proto::settings::Method::Set), "settings.set",
-     PRISM_SVC_CAP_SETTINGS_WRITE, RiskLevel::Low, CallMode::Unary,
-     "{\"key\":\"string\",\"value_json\":\"string\"}", "{\"found\":\"bool\",\"entry\":{}}",
-     "Atomically persist a setting value in SQLite WAL store"},
-    {static_cast<std::uint32_t>(proto::settings::Method::Remove), "settings.remove",
-     PRISM_SVC_CAP_SETTINGS_WRITE, RiskLevel::Low, CallMode::Unary, "{\"key\":\"string\"}",
-     "{\"found\":\"bool\"}", "Delete a setting key from SQLite WAL store"},
-    {static_cast<std::uint32_t>(proto::settings::Method::ListPrefix), "settings.list_prefix",
-     PRISM_SVC_CAP_SETTINGS_READ, RiskLevel::Low, CallMode::Unary,
-     "{\"prefix\":\"string\",\"limit\":\"uint32\"}", "{\"entries\":[]}",
-     "List settings matching a domain prefix"},
-    {static_cast<std::uint32_t>(proto::settings::Topic::Changed), "settings.changed",
-     PRISM_SVC_CAP_SETTINGS_READ, RiskLevel::Low, CallMode::EventTopic, "{\"prefix\":\"string\"}",
-     "{\"key\":\"string\",\"value_json\":\"string\",\"removed\":\"bool\"}",
-     "Subscribe to setting changes matching a prefix"},
-}};
 
 class SettingsService;
 
@@ -291,9 +269,7 @@ public:
 
     ServiceDescriptor Descriptor() const noexcept override
     {
-        return {proto::settings::kServiceId, proto::settings::kServiceName,
-                "Scoped system and application settings backed by SQLite WAL", true,
-                kSettingsMethods};
+        return proto::settings::kServiceDescriptor;
     }
 
     void HandleCall(const ServiceCallContext &ctx) override

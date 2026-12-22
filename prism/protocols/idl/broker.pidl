@@ -1,0 +1,119 @@
+/// Core prismd service discovery, capability policy, and worker identity broker.
+service prism.broker {
+    domain system;
+
+    struct ServiceSummary {
+        service_id: u32 = 0;
+        name: string;
+        summary: string;
+        implemented: bool = true;
+        method_count: u32 = 0;
+    }
+
+    struct ListServicesReply {
+        services: list<ServiceSummary>;
+    }
+
+    struct MethodSchema {
+        method_id: u32 = 0;
+        name: string;
+        capability: string;
+        risk: string;
+        mode: string;
+        input_schema: string;
+        output_schema: string;
+        summary: string;
+    }
+
+    struct DescribeReply {
+        service_id: u32 = 0;
+        name: string;
+        summary: string;
+        implemented: bool = true;
+        methods: list<MethodSchema>;
+    }
+
+    struct AuditEntry {
+        timestamp_ms: u64 = 0;
+        pid: u32 = 0;
+        app_id: string;
+        service_id: u32 = 0;
+        method_id: u32 = 0;
+        status_code: u32 = 0;
+        detail: string;
+    }
+
+    struct AuditLogReply {
+        entries: list<AuditEntry>;
+    }
+
+    struct RegisterContextReply {
+        accepted: bool = false;
+        pid: u32 = 0;
+        uid: u32 = 0;
+    }
+
+    struct RegisterWorkerReply {
+        accepted: bool = false;
+        worker_pid: u32 = 0;
+    }
+
+    struct RevokeWorkerReply {
+        revoked: bool = false;
+    }
+
+    /// List registered Prism backend services and implementation status.
+    method ListServices(1) () -> ListServicesReply {
+        wire: "broker.list_services";
+        cap: none;
+        risk: low;
+    }
+
+    /// Describe a service schema for SDK discovery and MCP/Skill export.
+    method DescribeService(2) as Describe {
+        service_id: u32 = 0;
+    } -> DescribeReply {
+        wire: "broker.describe";
+        cap: none;
+        risk: low;
+    }
+
+    /// Read recent deterministic policy broker audit records.
+    method GetAuditLog(3) () -> AuditLogReply {
+        wire: "broker.audit_log";
+        cap: "broker.inspect";
+        risk: medium;
+    }
+
+    /// Bind process connection to authoritative or dev-authorized app identity.
+    method RegisterClientContext(4) as RegisterContext {
+        app_id: string;
+        capabilities: list<string>;
+        privileged: bool = false;
+    } -> RegisterContextReply {
+        wire: "broker.register_context";
+        cap: none;
+        risk: low;
+    }
+
+    /// Authoritatively bind a launched worker PID to manifest identity (trusted launcher only).
+    method RegisterWorkerIdentity(5) as RegisterWorker {
+        worker_pid: u32 = 0;
+        app_id: string;
+        capabilities: list<string>;
+        privileged: bool = false;
+    } -> RegisterWorkerReply {
+        wire: "broker.register_worker";
+        cap: none;
+        risk: low;
+    }
+
+    /// Revoke an exited worker PID from authoritative identity registry (trusted launcher only).
+    method RevokeWorkerIdentity(6) as RevokeWorker {
+        worker_pid: u32 = 0;
+    } -> RevokeWorkerReply {
+        wire: "broker.revoke_worker";
+        cap: none;
+        risk: low;
+    }
+}

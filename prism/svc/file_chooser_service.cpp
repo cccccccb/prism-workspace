@@ -1,4 +1,5 @@
 #include "broker_service.hpp"
+#include "prism/protocols/file_chooser_descriptor.hpp"
 #include "session_grants.hpp"
 
 #include <algorithm>
@@ -21,31 +22,6 @@ constexpr std::uint32_t kMaxSelectItems = 64U;
 constexpr std::size_t kMaxPendingPerClient = 4U;
 constexpr std::size_t kMaxRememberedApps = 128U;
 
-constexpr std::array<MethodDescriptor, 5> kFileChooserMethods = {{
-    {static_cast<std::uint32_t>(proto::file_chooser::Method::Open), "file_chooser.open",
-     PRISM_SVC_CAP_FILE_CHOOSER, RiskLevel::Low, CallMode::Unary,
-     "{\"mode\":\"uint8\",\"parent_window\":\"string\",\"filters\":[]}",
-     "{\"accepted\":\"bool\",\"items\":[]}",
-     "Open the system file chooser modal and return scoped session grant IDs"},
-    {static_cast<std::uint32_t>(proto::file_chooser::Method::Cancel), "file_chooser.cancel",
-     PRISM_SVC_CAP_FILE_CHOOSER, RiskLevel::Low, CallMode::Unary, "{\"request_id\":\"uint64\"}",
-     "{\"cancelled\":\"bool\"}", "Cancel an in-flight file chooser request for this client"},
-    {static_cast<std::uint32_t>(proto::file_chooser::Method::RegisterProvider),
-     "file_chooser.register_provider", PRISM_SVC_CAP_FILE_CHOOSER_PROVIDER, RiskLevel::Low,
-     CallMode::Unary, "{\"provider_name\":\"string\",\"version\":\"string\"}",
-     "{\"registered\":\"bool\"}",
-     "Register the trusted resident prism-portal UI daemon as active provider"},
-    {static_cast<std::uint32_t>(proto::file_chooser::Method::Complete), "file_chooser.complete",
-     PRISM_SVC_CAP_FILE_CHOOSER_PROVIDER, RiskLevel::Low, CallMode::Unary,
-     "{\"dispatch_id\":\"uint64\",\"accepted\":\"bool\",\"selected_paths\":[]}",
-     "{\"recorded\":\"bool\"}",
-     "Complete a dispatched file chooser request and mint scoped session grants"},
-    {static_cast<std::uint32_t>(proto::file_chooser::Topic::Requests), "file_chooser.requests",
-     PRISM_SVC_CAP_FILE_CHOOSER_PROVIDER, RiskLevel::Low, CallMode::EventTopic, "{}",
-     "{\"kind\":\"string\",\"dispatch_id\":\"uint64\"}",
-     "Receive open/cancel dispatch events for the trusted system file picker"},
-}};
-
 bool HasCapability(const PeerIdentity &peer, std::string_view cap) noexcept
 {
     if (peer.privileged) {
@@ -63,7 +39,8 @@ bool ValidSuggestedName(std::string_view name) noexcept
 
 bool ValidOpenRequest(const proto::file_chooser::Open &req) noexcept
 {
-    if (req.mode > static_cast<std::uint8_t>(proto::file_chooser::Mode::SelectFolder)) {
+    if (static_cast<std::uint8_t>(req.mode) >
+        static_cast<std::uint8_t>(proto::file_chooser::Mode::SelectFolder)) {
         return false;
     }
     if (req.title.size() > 160U || req.accept_label.size() > 64U ||
@@ -83,8 +60,7 @@ public:
 
     ServiceDescriptor Descriptor() const noexcept override
     {
-        return {proto::file_chooser::kServiceId, proto::file_chooser::kServiceName,
-                "System-level sandboxed file chooser dialog broker", true, kFileChooserMethods};
+        return proto::file_chooser::kServiceDescriptor;
     }
 
     void HandleCall(const ServiceCallContext &ctx) override
@@ -308,7 +284,7 @@ private:
             return;
         }
 
-        const auto mode = static_cast<proto::file_chooser::Mode>(req.mode);
+        const proto::file_chooser::Mode mode = req.mode;
         if (mode == proto::file_chooser::Mode::SaveFile &&
             !HasCapability(*ctx.peer, PRISM_SVC_CAP_FS_WRITE)) {
             ctx.ReplyError(Status::PermissionDenied, "SaveFile requires fs.write capability");

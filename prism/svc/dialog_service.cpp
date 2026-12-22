@@ -1,6 +1,6 @@
 #include "broker_service.hpp"
 
-#include "prism/protocols/dialog.hpp"
+#include "prism/protocols/dialog_descriptor.hpp"
 
 #include <algorithm>
 #include <array>
@@ -19,31 +19,6 @@ namespace {
 constexpr std::size_t kMaxFields = 8U;
 constexpr std::size_t kMaxActions = 4U;
 constexpr std::size_t kMaxPendingPerClient = 4U;
-
-constexpr std::array<MethodDescriptor, 5> kDialogMethods = {{
-    {static_cast<std::uint32_t>(proto::dialog::Method::Show), "dialog.show", PRISM_SVC_CAP_DIALOG,
-     RiskLevel::Low, CallMode::Unary,
-     "{\"parent_window\":\"string\",\"tone\":\"uint8\",\"title\":\"string\","
-     "\"message\":\"string\",\"fields\":[],\"actions\":[]}",
-     "{\"dismissed\":\"bool\",\"action_id\":\"string\",\"field_values\":{},"
-     "\"checkbox_values\":{}}",
-     "Present a system modal dialog and return the chosen action and field values"},
-    {static_cast<std::uint32_t>(proto::dialog::Method::Cancel), "dialog.cancel",
-     PRISM_SVC_CAP_DIALOG, RiskLevel::Low, CallMode::Unary, "{\"request_id\":\"uint64\"}",
-     "{\"cancelled\":\"bool\"}", "Cancel an in-flight system modal dialog request"},
-    {static_cast<std::uint32_t>(proto::dialog::Method::RegisterProvider),
-     "dialog.register_provider", PRISM_SVC_CAP_DIALOG_PROVIDER, RiskLevel::Low, CallMode::Unary,
-     "{\"provider_name\":\"string\",\"version\":\"string\"}", "{\"registered\":\"bool\"}",
-     "Register the trusted resident prism-portal UI daemon as active dialog provider"},
-    {static_cast<std::uint32_t>(proto::dialog::Method::Complete), "dialog.complete",
-     PRISM_SVC_CAP_DIALOG_PROVIDER, RiskLevel::Low, CallMode::Unary,
-     "{\"dispatch_id\":\"uint64\",\"dismissed\":\"bool\",\"action_id\":\"string\"}",
-     "{\"recorded\":\"bool\"}", "Complete a dispatched system modal dialog request"},
-    {static_cast<std::uint32_t>(proto::dialog::Topic::Requests), "dialog.requests",
-     PRISM_SVC_CAP_DIALOG_PROVIDER, RiskLevel::Low, CallMode::EventTopic, "{}",
-     "{\"kind\":\"string\",\"dispatch_id\":\"uint64\"}",
-     "Receive show/cancel dispatch events for the trusted system dialog portal"},
-}};
 
 bool HasCapability(const PeerIdentity &peer, std::string_view cap) noexcept
 {
@@ -76,7 +51,8 @@ bool ValidFields(std::span<const proto::dialog::DialogField> fields)
         if (!ValidIdentifier(field.id) || !seen.insert(field.id).second) {
             return false;
         }
-        if (field.kind > static_cast<std::uint8_t>(proto::dialog::FieldKind::Checkbox)) {
+        if (static_cast<std::uint8_t>(field.kind) >
+            static_cast<std::uint8_t>(proto::dialog::FieldKind::Checkbox)) {
             return false;
         }
         if (field.label.size() > 120U || field.placeholder.size() > 160U ||
@@ -101,7 +77,8 @@ bool ValidActions(std::span<const proto::dialog::DialogAction> actions)
         if (action.label.empty() || action.label.size() > 48U) {
             return false;
         }
-        if (action.role > static_cast<std::uint8_t>(proto::dialog::ActionRole::Destructive)) {
+        if (static_cast<std::uint8_t>(action.role) >
+            static_cast<std::uint8_t>(proto::dialog::ActionRole::Destructive)) {
             return false;
         }
     }
@@ -110,7 +87,8 @@ bool ValidActions(std::span<const proto::dialog::DialogAction> actions)
 
 bool ValidShowRequest(const proto::dialog::Show &req)
 {
-    if (req.tone > static_cast<std::uint8_t>(proto::dialog::Tone::Danger)) {
+    if (static_cast<std::uint8_t>(req.tone) >
+        static_cast<std::uint8_t>(proto::dialog::Tone::Danger)) {
         return false;
     }
     if (req.title.empty() || req.title.size() > 160U || req.message.size() > 1024U ||
@@ -132,7 +110,7 @@ void NormalizeActions(std::vector<proto::dialog::DialogAction> &actions)
     proto::dialog::DialogAction ok;
     ok.id = "ok";
     ok.label = "OK";
-    ok.role = static_cast<std::uint8_t>(proto::dialog::ActionRole::Primary);
+    ok.role = proto::dialog::ActionRole::Primary;
     ok.is_default = true;
     ok.is_cancel = true;
     actions.push_back(std::move(ok));
@@ -146,8 +124,7 @@ public:
 
     ServiceDescriptor Descriptor() const noexcept override
     {
-        return {proto::dialog::kServiceId, proto::dialog::kServiceName,
-                "System-level modal dialog broker", true, kDialogMethods};
+        return proto::dialog::kServiceDescriptor;
     }
 
     void HandleCall(const ServiceCallContext &ctx) override
@@ -376,7 +353,7 @@ private:
             pending.allowed_actions.insert(action.id);
         }
         for (const auto &field : req.fields) {
-            if (field.kind == static_cast<std::uint8_t>(proto::dialog::FieldKind::Checkbox)) {
+            if (field.kind == proto::dialog::FieldKind::Checkbox) {
                 pending.allowed_checkbox_fields.insert(field.id);
             } else {
                 pending.allowed_text_fields.insert(field.id);

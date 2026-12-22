@@ -1,4 +1,4 @@
-#include "prism/protocols/system.hpp"
+#include "prism/protocols/system_descriptor.hpp"
 #include "prism/svc/service_module.hpp"
 
 #include <array>
@@ -90,28 +90,11 @@ static std::uint32_t ReadRpiThrottledFlags()
     }
 }
 
-constexpr std::array<MethodDescriptor, 3> kSystemMethods = {{
-    {static_cast<std::uint32_t>(proto::system::Method::GetInfo), "system.get_info",
-     PRISM_SVC_CAP_SYSTEM_INFO, RiskLevel::Low, CallMode::Unary, "{}",
-     "{\"hostname\":\"string\",\"cpu_cores\":\"uint32\",\"memory_total_kb\":\"uint64\"}",
-     "Query host hardware, kernel, memory, and uptime info"},
-    {static_cast<std::uint32_t>(proto::system::Method::GetTelemetry), "system.get_telemetry",
-     PRISM_SVC_CAP_SYSTEM_INFO, RiskLevel::Low, CallMode::Unary, "{}",
-     "{\"cpu_temp_c\":\"number\",\"under_voltage_now\":\"bool\",\"load_avg_1m\":\"number\"}",
-     "Query CPU temperature, Raspberry Pi power/throttle flags, and load average"},
-    {static_cast<std::uint32_t>(proto::system::Method::GetClock), "system.get_clock", "",
-     RiskLevel::Low, CallMode::Unary, "{}",
-     "{\"wall_epoch_ms\":\"uint64\",\"monotonic_ms\":\"uint64\"}",
-     "Query synchronized wall-clock and monotonic timestamps"},
-}};
-
 class SystemService final : public IServiceModule {
 public:
     ServiceDescriptor Descriptor() const noexcept override
     {
-        return {proto::system::kServiceId, proto::system::kServiceName,
-                "System hardware info, clock, and Raspberry Pi thermal/power telemetry", true,
-                kSystemMethods};
+        return proto::system::kServiceDescriptor;
     }
 
     void HandleCall(const ServiceCallContext &ctx) override

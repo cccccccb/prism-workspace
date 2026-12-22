@@ -231,19 +231,19 @@ private:
 
         prism::proto::dialog::Show req;
         req.parent_window = bus_.ExportParentWindow();
-        req.tone = static_cast<std::uint8_t>(prism::proto::dialog::Tone::Warning);
+        req.tone = prism::proto::dialog::Tone::Warning;
         req.title = "Reset monitoring defaults?";
         req.message = "Live system monitoring will resume with a 1000 ms sampling interval.";
         req.dismiss_on_escape = true;
         req.actions = {
             {.id = "cancel",
              .label = "Cancel",
-             .role = static_cast<std::uint8_t>(prism::proto::dialog::ActionRole::Secondary),
+             .role = prism::proto::dialog::ActionRole::Secondary,
              .is_default = false,
              .is_cancel = true},
             {.id = "reset",
              .label = "Reset",
-             .role = static_cast<std::uint8_t>(prism::proto::dialog::ActionRole::Primary),
+             .role = prism::proto::dialog::ActionRole::Primary,
              .is_default = true,
              .is_cancel = false},
         };

@@ -18,7 +18,7 @@ struct NotifyActionView {
 
 struct NotifyEntry {
     std::uint64_t id{0};
-    std::uint8_t tone{0};
+    proto::notify::Tone tone{proto::notify::Tone::Info};
     std::string icon_name;
     std::string title;
     std::string message;

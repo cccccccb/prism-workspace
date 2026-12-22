@@ -23,8 +23,7 @@ bool Notepad::RequestFile(bool save, std::string_view suggested_name)
 
     const auto &document = documents_[active_];
     proto::file_chooser::Open req;
-    req.mode = static_cast<std::uint8_t>(save ? proto::file_chooser::Mode::SaveFile
-                                              : proto::file_chooser::Mode::OpenFile);
+    req.mode = save ? proto::file_chooser::Mode::SaveFile : proto::file_chooser::Mode::OpenFile;
     req.title = save ? "Save File" : "Open File";
     req.parent_window = bus_.ExportParentWindow();
     req.initial_dir_token = "last";
@@ -79,7 +78,7 @@ bool Notepad::RequestConfirmation(std::size_t index)
 
     proto::dialog::Show req;
     req.parent_window = bus_.ExportParentWindow();
-    req.tone = static_cast<std::uint8_t>(proto::dialog::Tone::Warning);
+    req.tone = proto::dialog::Tone::Warning;
     req.title = "Save changes before closing?";
     req.message = "\"" + documents_[index].title +
                   "\" has unsaved changes. If you discard, your edits will be permanently lost.";
@@ -87,17 +86,17 @@ bool Notepad::RequestConfirmation(std::size_t index)
     req.actions = {
         {.id = "discard",
          .label = "Discard",
-         .role = static_cast<std::uint8_t>(proto::dialog::ActionRole::Destructive),
+         .role = proto::dialog::ActionRole::Destructive,
          .is_default = false,
          .is_cancel = false},
         {.id = "cancel",
          .label = "Cancel",
-         .role = static_cast<std::uint8_t>(proto::dialog::ActionRole::Secondary),
+         .role = proto::dialog::ActionRole::Secondary,
          .is_default = false,
          .is_cancel = true},
         {.id = "save",
          .label = "Save",
-         .role = static_cast<std::uint8_t>(proto::dialog::ActionRole::Primary),
+         .role = proto::dialog::ActionRole::Primary,
          .is_default = true,
          .is_cancel = false},
     };
@@ -310,8 +309,8 @@ void Notepad::SendToast(proto::notify::Tone tone, std::string title, std::string
     }
 
     proto::notify::Send req;
-    req.scope = static_cast<std::uint8_t>(proto::notify::Scope::Window);
-    req.tone = static_cast<std::uint8_t>(tone);
+    req.scope = proto::notify::Scope::Window;
+    req.tone = tone;
     req.parent_window = parent;
     req.title = std::move(title);
     req.message = std::move(message);

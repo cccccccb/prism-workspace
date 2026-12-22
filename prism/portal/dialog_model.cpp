@@ -28,7 +28,7 @@ std::string DefaultIconForTone(proto::dialog::Tone tone)
 bool HasPrimaryAction(const std::vector<proto::dialog::DialogAction> &actions) noexcept
 {
     return std::any_of(actions.begin(), actions.end(), [](const proto::dialog::DialogAction &act) {
-        return act.role == static_cast<std::uint8_t>(proto::dialog::ActionRole::Primary);
+        return act.role == proto::dialog::ActionRole::Primary;
     });
 }
 
@@ -49,7 +49,7 @@ DialogModel::DialogModel(const proto::dialog::DispatchEvent &event)
     if (!event.request.icon.empty()) {
         icon_name_ = event.request.icon;
     } else {
-        icon_name_ = DefaultIconForTone(static_cast<proto::dialog::Tone>(tone_));
+        icon_name_ = DefaultIconForTone(tone_);
     }
 
     fields_.reserve(event.request.fields.size());
@@ -59,10 +59,8 @@ DialogModel::DialogModel(const proto::dialog::DispatchEvent &event)
         item.key = next_field_key++;
         item.id = src.id;
         item.label = src.label;
-        item.is_checkbox =
-            src.kind == static_cast<std::uint8_t>(proto::dialog::FieldKind::Checkbox);
-        item.is_password =
-            src.kind == static_cast<std::uint8_t>(proto::dialog::FieldKind::Password);
+        item.is_checkbox = src.kind == proto::dialog::FieldKind::Checkbox;
+        item.is_password = src.kind == proto::dialog::FieldKind::Password;
         item.placeholder =
             src.placeholder.empty() && item.is_password ? std::string("Password") : src.placeholder;
         item.value = src.initial_value;
@@ -81,7 +79,7 @@ DialogModel::DialogModel(const proto::dialog::DispatchEvent &event)
         item.key = next_action_key++;
         item.id = src.id;
         item.label = src.label;
-        item.role = static_cast<proto::dialog::ActionRole>(src.role);
+        item.role = src.role;
         item.is_default = src.is_default;
         item.is_cancel = src.is_cancel;
 

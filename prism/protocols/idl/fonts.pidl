@@ -1,0 +1,89 @@
+/// OS-level font defaults, family discovery, and sandbox-safe face resolution.
+service prism.fonts {
+    domain system;
+
+    struct DefaultsReply {
+        ui_family: string;
+        mono_family: string;
+        serif_family: string;
+        fallback_families: list<string>;
+        scale: f64 = 1.0;
+        generation: u64 = 1;
+    }
+
+    struct FamilyInfo {
+        family: string;
+        weights: list<u16>;
+        has_italic: bool = false;
+        monospace: bool = false;
+        cjk: bool = false;
+    }
+
+    struct ListFamiliesReply {
+        families: list<FamilyInfo>;
+        generation: u64 = 1;
+    }
+
+    struct ResolveReply {
+        matched_family: string;
+        path: string;
+        face_index: i32 = 0;
+        weight: u16 = 400;
+        slant: u8 = 0;
+        monospace: bool = false;
+        user_owned: bool = false;
+    }
+
+    struct RefreshReply {
+        generation: u64 = 1;
+        family_count: u32 = 0;
+    }
+
+    struct ChangedEvent {
+        generation: u64 = 1;
+        ui_family: string;
+        mono_family: string;
+        serif_family: string;
+        scale: f64 = 1.0;
+    }
+
+    /// Query OS default font families, fallback chain, and global text scale.
+    method GetDefaults(1) () -> DefaultsReply {
+        wire: "fonts.get_defaults";
+        cap: none;
+        risk: low;
+    }
+
+    /// List installed system and user font families.
+    method ListFamilies(2) () -> ListFamiliesReply {
+        wire: "fonts.list_families";
+        cap: none;
+        risk: low;
+    }
+
+    /// Resolve a font face by family/weight/slant/codepoint; user fonts include a read-only FD.
+    method Resolve(3) {
+        family: string;
+        weight: u16 = 400;
+        slant: u8 = 0;
+        codepoint: u32 = 0;
+    } -> ResolveReply {
+        wire: "fonts.resolve";
+        cap: none;
+        risk: low;
+        fd: reply;
+    }
+
+    /// Rescan system and user font directories and broadcast fonts.changed.
+    method Refresh(4) () -> RefreshReply {
+        wire: "fonts.refresh";
+        cap: none;
+        risk: low;
+    }
+
+    /// Subscribe to OS font defaults and directory updates.
+    topic Changed(1) as SubscribeChanged () -> ChangedEvent {
+        wire: "fonts.changed";
+        cap: none;
+    }
+}

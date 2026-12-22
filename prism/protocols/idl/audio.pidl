@@ -1,0 +1,87 @@
+/// System audio volume, mute, and device routing service.
+service prism.audio {
+    domain system;
+
+    struct State {
+        volume: f64 = 1.0;
+        muted: bool = false;
+        active_device_id: string;
+    }
+
+    struct DeviceInfo {
+        id: string;
+        name: string;
+        is_default: bool = false;
+    }
+
+    struct ListDevicesReply {
+        devices: list<DeviceInfo>;
+    }
+
+    struct AckReply {
+        ok: bool = false;
+    }
+
+    /// Query active audio volume and route.
+    method GetState(1) () -> State {
+        wire: "audio.get_state";
+        cap: "audio.control";
+        risk: low;
+    }
+
+    /// Adjust master or active stream output volume.
+    method SetVolume(2) {
+        volume: f64 = 1.0;
+        muted: bool = false;
+        active_device_id: string;
+    } -> State {
+        wire: "audio.set_volume";
+        cap: "audio.control";
+        risk: low;
+    }
+
+    /// Toggle audio mute state.
+    method SetMute(3) {
+        muted: bool = false;
+    } -> State {
+        wire: "audio.set_mute";
+        cap: "audio.control";
+        risk: low;
+    }
+
+    /// List available audio output/input devices.
+    method ListDevices(4) () -> ListDevicesReply {
+        wire: "audio.list_devices";
+        cap: "audio.control";
+        risk: low;
+    }
+
+    /// Select active audio output device.
+    method SelectDevice(5) {
+        device_id: string;
+    } -> State {
+        wire: "audio.select_device";
+        cap: "audio.control";
+        risk: low;
+    }
+
+    /// Start audio capture stream.
+    method StartCapture(6) () -> AckReply {
+        wire: "audio.start_capture";
+        cap: "audio.control";
+        risk: medium;
+    }
+
+    /// Stop active audio capture stream.
+    method StopCapture(7) () -> AckReply {
+        wire: "audio.stop_capture";
+        cap: "audio.control";
+        risk: low;
+    }
+
+    /// Audio routing and volume change notifications.
+    topic StateChanged(1) as WatchStateChanged () -> State {
+        wire: "audio.state_changed";
+        cap: "audio.control";
+    }
+}

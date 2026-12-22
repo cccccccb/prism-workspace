@@ -1,0 +1,121 @@
+/// System desktop notification stack and window-anchored toast broker.
+service prism.notify {
+    domain system;
+
+    enum Scope : u8 {
+        Window = 0,
+        Desktop = 1,
+    }
+
+    enum Tone : u8 {
+        Info = 0,
+        Success = 1,
+        Warning = 2,
+        Error = 3,
+    }
+
+    enum CloseReason : u8 {
+        Expired = 0,
+        Dismissed = 1,
+        ActionInvoked = 2,
+        Replaced = 3,
+        ClosedByCaller = 4,
+        ParentClosed = 5,
+    }
+
+    struct NotifyAction {
+        id: string;
+        label: string;
+        is_primary: bool = false;
+    }
+
+    struct SendReply {
+        notification_id: u64 = 0;
+    }
+
+    struct CloseReply {
+        closed: bool = false;
+    }
+
+    struct RegisterProviderReply {
+        registered: bool = false;
+    }
+
+    struct ReportEventReply {
+        recorded: bool = false;
+    }
+
+    struct DispatchEvent {
+        kind: string;
+        notification_id: u64 = 0;
+        caller_app_id: string;
+        request: Send;
+    }
+
+    struct ClientEvent {
+        notification_id: u64 = 0;
+        kind: string;
+        action_id: string;
+        close_reason: CloseReason = CloseReason.Dismissed;
+    }
+
+    /// Send a non-focus-stealing window toast or desktop notification.
+    method Send(1) {
+        scope: Scope = Scope.Window;
+        tone: Tone = Tone.Info;
+        parent_window: string;
+        icon: string;
+        title: string;
+        message: string;
+        timeout_ms: u32 = 4000;
+        actions: list<NotifyAction>;
+        replace_key: string;
+    } -> SendReply {
+        wire: "notify.send";
+        cap: "notify.send";
+        risk: low;
+    }
+
+    /// Dismiss an active notification owned by this client.
+    method Close(2) {
+        notification_id: u64 = 0;
+    } -> CloseReply {
+        wire: "notify.close";
+        cap: "notify.send";
+        risk: low;
+    }
+
+    /// Register the trusted resident prism-portal UI daemon as active notification provider.
+    method RegisterProvider(3) {
+        provider_name: string;
+        version: string;
+    } -> RegisterProviderReply {
+        wire: "notify.register_provider";
+        cap: "notify.provider";
+        risk: low;
+    }
+
+    /// Report notification action click or dismissal from prism-portal back to caller.
+    method ReportEvent(4) {
+        notification_id: u64 = 0;
+        kind: string;
+        action_id: string;
+        close_reason: CloseReason = CloseReason.Dismissed;
+    } -> ReportEventReply {
+        wire: "notify.report_event";
+        cap: "notify.provider";
+        risk: low;
+    }
+
+    /// Receive send/close notification dispatch events for the trusted portal.
+    topic Requests(1) as WatchRequests () -> DispatchEvent {
+        wire: "notify.requests";
+        cap: "notify.provider";
+    }
+
+    /// Receive action_invoked and closed events for notifications sent by this client.
+    topic Events(2) as WatchEvents () -> ClientEvent {
+        wire: "notify.events";
+        cap: "notify.send";
+    }
+}

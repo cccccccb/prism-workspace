@@ -1,6 +1,6 @@
 #include "broker_service.hpp"
 
-#include "prism/protocols/notify.hpp"
+#include "prism/protocols/notify_descriptor.hpp"
 
 #include <algorithm>
 #include <array>
@@ -19,35 +19,6 @@ namespace {
 constexpr std::size_t kMaxActions = 2U;
 constexpr std::size_t kMaxActivePerClient = 8U;
 constexpr std::uint32_t kMaxTimeoutMs = 60000U;
-
-constexpr std::array<MethodDescriptor, 6> kNotifyMethods = {{
-    {static_cast<std::uint32_t>(proto::notify::Method::Send), "notify.send", PRISM_SVC_CAP_NOTIFY,
-     RiskLevel::Low, CallMode::Unary,
-     "{\"scope\":\"uint8\",\"tone\":\"uint8\",\"parent_window\":\"string\",\"title\":\"string\","
-     "\"message\":\"string\",\"timeout_ms\":\"uint32\",\"actions\":[]}",
-     "{\"notification_id\":\"uint64\"}",
-     "Send a non-focus-stealing window toast or desktop notification"},
-    {static_cast<std::uint32_t>(proto::notify::Method::Close), "notify.close", PRISM_SVC_CAP_NOTIFY,
-     RiskLevel::Low, CallMode::Unary, "{\"notification_id\":\"uint64\"}", "{\"closed\":\"bool\"}",
-     "Dismiss an active notification owned by this client"},
-    {static_cast<std::uint32_t>(proto::notify::Method::RegisterProvider),
-     "notify.register_provider", PRISM_SVC_CAP_NOTIFY_PROVIDER, RiskLevel::Low, CallMode::Unary,
-     "{\"provider_name\":\"string\",\"version\":\"string\"}", "{\"registered\":\"bool\"}",
-     "Register the trusted resident prism-portal UI daemon as active notification provider"},
-    {static_cast<std::uint32_t>(proto::notify::Method::ReportEvent), "notify.report_event",
-     PRISM_SVC_CAP_NOTIFY_PROVIDER, RiskLevel::Low, CallMode::Unary,
-     "{\"notification_id\":\"uint64\",\"kind\":\"string\",\"action_id\":\"string\"}",
-     "{\"recorded\":\"bool\"}",
-     "Report notification action click or dismissal from prism-portal back to caller"},
-    {static_cast<std::uint32_t>(proto::notify::Topic::Requests), "notify.requests",
-     PRISM_SVC_CAP_NOTIFY_PROVIDER, RiskLevel::Low, CallMode::EventTopic, "{}",
-     "{\"kind\":\"string\",\"notification_id\":\"uint64\"}",
-     "Receive send/close notification dispatch events for the trusted portal"},
-    {static_cast<std::uint32_t>(proto::notify::Topic::Events), "notify.events",
-     PRISM_SVC_CAP_NOTIFY, RiskLevel::Low, CallMode::EventTopic, "{}",
-     "{\"kind\":\"string\",\"notification_id\":\"uint64\",\"action_id\":\"string\"}",
-     "Receive action_invoked and closed events for notifications sent by this client"},
-}};
 
 bool HasCapability(const PeerIdentity &peer, std::string_view cap) noexcept
 {
@@ -89,10 +60,12 @@ bool ValidActions(std::span<const proto::notify::NotifyAction> actions)
 
 bool ValidSendRequest(const proto::notify::Send &req)
 {
-    if (req.scope > static_cast<std::uint8_t>(proto::notify::Scope::Desktop)) {
+    if (static_cast<std::uint8_t>(req.scope) >
+        static_cast<std::uint8_t>(proto::notify::Scope::Desktop)) {
         return false;
     }
-    if (req.tone > static_cast<std::uint8_t>(proto::notify::Tone::Error)) {
+    if (static_cast<std::uint8_t>(req.tone) >
+        static_cast<std::uint8_t>(proto::notify::Tone::Error)) {
         return false;
     }
     if (req.title.empty() || req.title.size() > 140U || req.message.size() > 480U ||
@@ -102,8 +75,7 @@ bool ValidSendRequest(const proto::notify::Send &req)
     if (!req.icon.empty() && !ValidIdentifier(req.icon)) {
         return false;
     }
-    if (req.scope == static_cast<std::uint8_t>(proto::notify::Scope::Window) &&
-        req.parent_window.empty()) {
+    if (req.scope == proto::notify::Scope::Window && req.parent_window.empty()) {
         return false;
     }
     return ValidActions(req.actions);
@@ -111,10 +83,8 @@ bool ValidSendRequest(const proto::notify::Send &req)
 
 bool RequiresSystemCapability(const proto::notify::Send &req) noexcept
 {
-    const auto scope = static_cast<proto::notify::Scope>(req.scope);
-    const auto tone = static_cast<proto::notify::Tone>(req.tone);
-    return req.timeout_ms == 0U && scope == proto::notify::Scope::Desktop &&
-           (tone == proto::notify::Tone::Warning || tone == proto::notify::Tone::Error);
+    return req.timeout_ms == 0U && req.scope == proto::notify::Scope::Desktop &&
+           (req.tone == proto::notify::Tone::Warning || req.tone == proto::notify::Tone::Error);
 }
 
 class NotifyService final : public IServiceModule {
@@ -125,8 +95,7 @@ public:
 
     ServiceDescriptor Descriptor() const noexcept override
     {
-        return {proto::notify::kServiceId, proto::notify::kServiceName,
-                "System-level toast and desktop notification broker", true, kNotifyMethods};
+        return proto::notify::kServiceDescriptor;
     }
 
     void HandleCall(const ServiceCallContext &ctx) override
@@ -295,7 +264,7 @@ private:
             proto::notify::ClientEvent ev;
             ev.kind = "closed";
             ev.notification_id = id;
-            ev.close_reason = static_cast<std::uint8_t>(proto::notify::CloseReason::Dismissed);
+            ev.close_reason = proto::notify::CloseReason::Dismissed;
             EmitClientEvent(item.caller_client_id, ev);
         }
     }
@@ -358,7 +327,7 @@ private:
             proto::notify::ClientEvent replaced;
             replaced.kind = "closed";
             replaced.notification_id = quota.replaceable_id;
-            replaced.close_reason = static_cast<std::uint8_t>(proto::notify::CloseReason::Replaced);
+            replaced.close_reason = proto::notify::CloseReason::Replaced;
             EmitClientEvent(ctx.client_id, replaced);
         }
 
@@ -405,7 +374,7 @@ private:
         proto::notify::ClientEvent closed;
         closed.kind = "closed";
         closed.notification_id = req.notification_id;
-        closed.close_reason = static_cast<std::uint8_t>(proto::notify::CloseReason::ClosedByCaller);
+        closed.close_reason = proto::notify::CloseReason::ClosedByCaller;
         EmitClientEvent(ctx.client_id, closed);
 
         ctx.ReplyDto(proto::notify::CloseReply{true});

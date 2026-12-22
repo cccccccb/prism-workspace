@@ -1,0 +1,88 @@
+/// Brokered async HTTP/HTTPS, SSE streaming, WebSocket, and host network state service.
+service prism.net {
+    domain system;
+
+    struct HttpHeader {
+        name: string;
+        value: string;
+    }
+
+    struct HttpReply {
+        http_status: u32 = 0;
+        headers: list<HttpHeader>;
+        body: string;
+    }
+
+    struct StreamReply {
+        stream_id: string;
+    }
+
+    struct SseChunkEvent {
+        stream_id: string;
+        event_name: string;
+        data: string;
+        done: bool = false;
+    }
+
+    struct StateReply {
+        online: bool = false;
+        active_interface: string;
+        ipv4_address: string;
+    }
+
+    /// Brokered async HTTP/HTTPS request.
+    method HttpRequest(1) {
+        method: string;
+        url: string;
+        headers: list<HttpHeader>;
+        body: string;
+        timeout_ms: u32 = 15000;
+    } -> HttpReply {
+        wire: "net.http_request";
+        cap: "net.http";
+        risk: medium;
+    }
+
+    /// Open streaming Server-Sent Events channel for AI model streaming and live feeds.
+    method OpenSseStream(2) {
+        url: string;
+        headers: list<HttpHeader>;
+    } -> StreamReply {
+        wire: "net.open_sse_stream";
+        cap: "net.http";
+        risk: medium;
+        mode: stream;
+    }
+
+    /// Establish full-duplex WebSocket connection.
+    method WebSocketConnect(3) {
+        url: string;
+        headers: list<HttpHeader>;
+    } -> StreamReply {
+        wire: "net.ws_connect";
+        cap: "net.http";
+        risk: medium;
+        mode: stream;
+    }
+
+    /// Query host network online state via netlink.
+    method GetNetworkState(4) () -> StateReply {
+        wire: "net.get_state";
+        cap: "system.info";
+        risk: low;
+    }
+
+    /// Streaming SSE chunk notifications.
+    topic SseChunk(1) as WatchSseChunk {
+        stream_id: string;
+    } -> SseChunkEvent {
+        wire: "net.sse_chunk";
+        cap: "net.http";
+    }
+
+    /// Network connectivity change notifications.
+    topic NetworkStateChanged(2) as WatchNetworkState () -> StateReply {
+        wire: "net.state_changed";
+        cap: "system.info";
+    }
+}

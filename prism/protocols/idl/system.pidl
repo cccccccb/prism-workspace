@@ -1,0 +1,50 @@
+/// System hardware info, clock, and Raspberry Pi thermal/power telemetry.
+service prism.system {
+    domain system;
+
+    struct InfoReply {
+        hostname: string;
+        kernel_release: string;
+        architecture: string;
+        cpu_cores: u32 = 0;
+        memory_total_kb: u64 = 0;
+        memory_available_kb: u64 = 0;
+        uptime_sec: u64 = 0;
+    }
+
+    struct TelemetryReply {
+        cpu_temp_c: f64 = 0.0;
+        temp_available: bool = false;
+        throttled_flags: u32 = 0;
+        under_voltage_now: bool = false;
+        under_voltage_occurred: bool = false;
+        load_avg_1m: f64 = 0.0;
+        load_avg_5m: f64 = 0.0;
+    }
+
+    struct ClockReply {
+        wall_epoch_ms: u64 = 0;
+        monotonic_ms: u64 = 0;
+    }
+
+    /// Query host hardware, kernel, memory, and uptime info.
+    method GetInfo(1) () -> InfoReply {
+        wire: "system.get_info";
+        cap: "system.info";
+        risk: low;
+    }
+
+    /// Query CPU temperature, Raspberry Pi power/throttle flags, and load average.
+    method GetTelemetry(2) () -> TelemetryReply {
+        wire: "system.get_telemetry";
+        cap: "system.info";
+        risk: low;
+    }
+
+    /// Query synchronized wall-clock and monotonic timestamps.
+    method GetClock(3) () -> ClockReply {
+        wire: "system.get_clock";
+        cap: none;
+        risk: low;
+    }
+}

@@ -9,6 +9,7 @@ target_include_directories(prism_app_ipc PUBLIC
 
 target_link_libraries(prism_app_ipc PUBLIC
     prism_contracts
+    prism_protocols
     nlohmann_json::nlohmann_json
 )
 

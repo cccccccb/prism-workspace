@@ -474,8 +474,7 @@ void PortalDaemon::HandleNotifySendRequest(const proto::notify::DispatchEvent &e
     win_cfg.theme = ResolveActiveTheme();
 
     NotifyEntry entry = BuildNotifyEntry(event);
-    const auto scope = static_cast<proto::notify::Scope>(event.request.scope);
-    if (scope == proto::notify::Scope::Desktop || entry.parent_window.empty()) {
+    if (event.request.scope == proto::notify::Scope::Desktop || entry.parent_window.empty()) {
         if (!desktop_notify_ || !desktop_notify_->Push(std::move(entry), win_cfg)) {
             HandleNotifyReport(NotifyReport{
                 event.notification_id, "closed", {}, proto::notify::CloseReason::Dismissed});
@@ -530,7 +529,7 @@ void PortalDaemon::HandleNotifyReport(NotifyReport report)
     req.notification_id = report.notification_id;
     req.kind = std::move(report.kind);
     req.action_id = std::move(report.action_id);
-    req.close_reason = static_cast<std::uint8_t>(report.close_reason);
+    req.close_reason = report.close_reason;
 
     const auto bytes = proto::EncodeDto(req);
     client_.SendCall(proto::notify::kServiceId,

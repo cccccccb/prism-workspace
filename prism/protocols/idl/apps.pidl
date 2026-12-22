@@ -1,0 +1,37 @@
+/// Installed Prism application catalog and launcher bridge.
+service prism.apps {
+    domain system;
+
+    struct InstalledApp {
+        app_id: string;
+        name: string;
+        version: string;
+        has_lumen_ui: bool = false;
+        capabilities: list<string>;
+    }
+
+    struct ListInstalledReply {
+        apps: list<InstalledApp>;
+    }
+
+    struct LaunchReply {
+        queued: bool = false;
+        launch_request_id: u64 = 0;
+    }
+
+    /// Enumerate installed Prism applications from configured package roots.
+    method ListInstalled(1) () -> ListInstalledReply {
+        wire: "apps.list_installed";
+        cap: "apps.read";
+        risk: low;
+    }
+
+    /// Request prism-launcher to launch or focus an application.
+    method Launch(2) {
+        app_id: string;
+    } -> LaunchReply {
+        wire: "apps.launch";
+        cap: "apps.launch";
+        risk: medium;
+    }
+}

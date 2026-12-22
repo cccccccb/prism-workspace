@@ -1,0 +1,122 @@
+/// System-level modal confirmation, alert, and form dialog broker.
+service prism.dialog {
+    domain system;
+
+    enum Tone : u8 {
+        Neutral = 0,
+        Info = 1,
+        Warning = 2,
+        Danger = 3,
+    }
+
+    enum FieldKind : u8 {
+        Text = 0,
+        Password = 1,
+        Checkbox = 2,
+    }
+
+    enum ActionRole : u8 {
+        Secondary = 0,
+        Primary = 1,
+        Destructive = 2,
+    }
+
+    struct DialogField {
+        id: string;
+        label: string;
+        kind: FieldKind = FieldKind.Text;
+        placeholder: string;
+        initial_value: string;
+        required: bool = false;
+        checked: bool = false;
+    }
+
+    struct DialogAction {
+        id: string;
+        label: string;
+        role: ActionRole = ActionRole.Secondary;
+        is_default: bool = false;
+        is_cancel: bool = false;
+    }
+
+    struct ShowReply {
+        dismissed: bool = true;
+        action_id: string;
+        field_values: map<string, string>;
+        checkbox_values: map<string, bool>;
+    }
+
+    struct CancelReply {
+        cancelled: bool = false;
+    }
+
+    struct RegisterProviderReply {
+        registered: bool = false;
+    }
+
+    struct DispatchEvent {
+        kind: string;
+        dispatch_id: u64 = 0;
+        caller_app_id: string;
+        request: Show;
+    }
+
+    struct CompleteReply {
+        recorded: bool = false;
+    }
+
+    /// Present a system modal dialog and return the chosen action and field values.
+    method Show(1) {
+        parent_window: string;
+        tone: Tone = Tone.Neutral;
+        icon: string;
+        title: string;
+        message: string;
+        detail: string;
+        fields: list<DialogField>;
+        actions: list<DialogAction>;
+        dismiss_on_escape: bool = true;
+    } -> ShowReply {
+        wire: "dialog.show";
+        cap: "dialog.show";
+        risk: low;
+    }
+
+    /// Cancel an in-flight system modal dialog request.
+    method Cancel(2) {
+        request_id: u64 = 0;
+    } -> CancelReply {
+        wire: "dialog.cancel";
+        cap: "dialog.show";
+        risk: low;
+    }
+
+    /// Register the trusted resident prism-portal UI daemon as active dialog provider.
+    method RegisterProvider(3) {
+        provider_name: string;
+        version: string;
+    } -> RegisterProviderReply {
+        wire: "dialog.register_provider";
+        cap: "dialog.provider";
+        risk: low;
+    }
+
+    /// Complete a dispatched system modal dialog request.
+    method Complete(4) {
+        dispatch_id: u64 = 0;
+        dismissed: bool = true;
+        action_id: string;
+        field_values: map<string, string>;
+        checkbox_values: map<string, bool>;
+    } -> CompleteReply {
+        wire: "dialog.complete";
+        cap: "dialog.provider";
+        risk: low;
+    }
+
+    /// Receive show/cancel dispatch events for the trusted system dialog portal.
+    topic Requests(1) as WatchRequests () -> DispatchEvent {
+        wire: "dialog.requests";
+        cap: "dialog.provider";
+    }
+}

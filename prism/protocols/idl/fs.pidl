@@ -1,0 +1,151 @@
+/// Sandboxed async file IO, atomic save, and SCM_RIGHTS fd broker.
+service prism.fs {
+    domain system;
+
+    struct ReadTextReply {
+        content: string;
+        size_bytes: u64 = 0;
+        mtime_ms: u64 = 0;
+    }
+
+    struct WriteAtomicReply {
+        bytes_written: u64 = 0;
+        mtime_ms: u64 = 0;
+    }
+
+    struct StatReply {
+        exists: bool = false;
+        is_directory: bool = false;
+        is_regular_file: bool = false;
+        size_bytes: u64 = 0;
+        mtime_ms: u64 = 0;
+    }
+
+    struct DirEntry {
+        name: string;
+        is_directory: bool = false;
+        size_bytes: u64 = 0;
+    }
+
+    struct ListDirReply {
+        entries: list<DirEntry>;
+    }
+
+    struct OpenFdReply {
+        size_bytes: u64 = 0;
+        writable: bool = false;
+    }
+
+    struct GrantSessionPathReply {
+        granted: bool = false;
+    }
+
+    /// Read UTF-8 text from sandboxed app directory or granted path.
+    method ReadText(1) {
+        path: string;
+        writable: bool = false;
+    } -> ReadTextReply {
+        wire: "fs.read_text";
+        cap: "fs.read";
+        risk: low;
+    }
+
+    /// Atomically write UTF-8 text using temp file + fsync + rename.
+    method WriteAtomic(2) {
+        path: string;
+        content: string;
+        create_parents: bool = true;
+    } -> WriteAtomicReply {
+        wire: "fs.write_atomic";
+        cap: "fs.write";
+        risk: medium;
+    }
+
+    /// Query metadata of a sandboxed path.
+    method Stat(3) {
+        path: string;
+        writable: bool = false;
+    } -> StatReply {
+        wire: "fs.stat";
+        cap: "fs.read";
+        risk: low;
+    }
+
+    /// List directory entries within app sandbox or granted directory.
+    method ListDir(4) {
+        path: string;
+        writable: bool = false;
+    } -> ListDirReply {
+        wire: "fs.list_dir";
+        cap: "fs.read";
+        risk: low;
+    }
+
+    /// Open sandboxed file and deliver controlled file descriptor via SCM_RIGHTS.
+    method OpenFd(5) {
+        path: string;
+        writable: bool = false;
+    } -> OpenFdReply {
+        wire: "fs.open_fd";
+        cap: "fs.read";
+        risk: medium;
+        fd: reply;
+    }
+
+    /// Privileged Host grant for a user-selected external path.
+    method GrantSessionPath(6) {
+        app_id: string;
+        absolute_path: string;
+        allow_write: bool = false;
+    } -> GrantSessionPathReply {
+        wire: "fs.grant_session_path";
+        cap: none;
+        risk: high;
+    }
+
+    /// Read UTF-8 text from a file_chooser session grant without exposing host paths.
+    method ReadGrantedText(7) {
+        grant_id: string;
+        sub_path: string;
+        writable: bool = false;
+    } -> ReadTextReply {
+        wire: "fs.read_granted_text";
+        cap: "fs.read";
+        risk: low;
+    }
+
+    /// Atomically write UTF-8 text to a writable file_chooser session grant.
+    method WriteGrantedAtomic(8) {
+        grant_id: string;
+        sub_path: string;
+        content: string;
+        create_parents: bool = false;
+    } -> WriteAtomicReply {
+        wire: "fs.write_granted_atomic";
+        cap: "fs.write";
+        risk: medium;
+    }
+
+    /// Open a granted file with O_NOFOLLOW and deliver FD via SCM_RIGHTS.
+    method OpenGrantedFd(9) {
+        grant_id: string;
+        sub_path: string;
+        writable: bool = false;
+    } -> OpenFdReply {
+        wire: "fs.open_granted_fd";
+        cap: "fs.read";
+        risk: medium;
+        fd: reply;
+    }
+
+    /// List entries inside a SelectFolder directory session grant.
+    method ListGrantedDir(10) {
+        grant_id: string;
+        sub_path: string;
+        writable: bool = false;
+    } -> ListDirReply {
+        wire: "fs.list_granted_dir";
+        cap: "fs.read";
+        risk: low;
+    }
+}

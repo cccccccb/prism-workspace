@@ -1,0 +1,105 @@
+/// System-level sandboxed file chooser dialog broker.
+service prism.file_chooser {
+    domain system;
+
+    enum Mode : u8 {
+        OpenFile = 0,
+        OpenFiles = 1,
+        SaveFile = 2,
+        SelectFolder = 3,
+    }
+
+    struct FileFilter {
+        label: string;
+        globs: list<string>;
+        mime_types: list<string>;
+    }
+
+    struct GrantedFileItem {
+        grant_id: string;
+        display_name: string;
+        mime_type: string;
+        size_bytes: u64 = 0;
+        mtime_ms: u64 = 0;
+        is_directory: bool = false;
+        writable: bool = false;
+    }
+
+    struct OpenReply {
+        accepted: bool = false;
+        items: list<GrantedFileItem>;
+    }
+
+    struct CancelReply {
+        cancelled: bool = false;
+    }
+
+    struct RegisterProviderReply {
+        registered: bool = false;
+    }
+
+    struct DispatchEvent {
+        kind: string;
+        dispatch_id: u64 = 0;
+        caller_app_id: string;
+        resolved_initial_dir: string;
+        request: Open;
+    }
+
+    struct CompleteReply {
+        recorded: bool = false;
+    }
+
+    /// Open the system file chooser modal and return scoped session grant IDs.
+    method Open(1) {
+        mode: Mode = Mode.OpenFile;
+        title: string;
+        accept_label: string;
+        parent_window: string;
+        suggested_name: string;
+        initial_dir_token: string;
+        filters: list<FileFilter>;
+        max_items: u32 = 32;
+        request_write: bool = false;
+    } -> OpenReply {
+        wire: "file_chooser.open";
+        cap: "file_chooser.use";
+        risk: low;
+    }
+
+    /// Cancel an in-flight file chooser request for this client.
+    method Cancel(2) {
+        request_id: u64 = 0;
+    } -> CancelReply {
+        wire: "file_chooser.cancel";
+        cap: "file_chooser.use";
+        risk: low;
+    }
+
+    /// Register the trusted resident prism-portal UI daemon as active provider.
+    method RegisterProvider(3) {
+        provider_name: string;
+        version: string;
+    } -> RegisterProviderReply {
+        wire: "file_chooser.register_provider";
+        cap: "file_chooser.provider";
+        risk: low;
+    }
+
+    /// Complete a dispatched file chooser request and mint scoped session grants.
+    method Complete(4) {
+        dispatch_id: u64 = 0;
+        accepted: bool = false;
+        selected_paths: list<string>;
+    } -> CompleteReply {
+        wire: "file_chooser.complete";
+        cap: "file_chooser.provider";
+        risk: low;
+    }
+
+    /// Receive open/cancel dispatch events for the trusted system file picker.
+    topic Requests(1) as WatchRequests () -> DispatchEvent {
+        wire: "file_chooser.requests";
+        cap: "file_chooser.provider";
+    }
+}

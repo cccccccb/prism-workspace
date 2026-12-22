@@ -35,9 +35,8 @@ NotifyEntry BuildNotifyEntry(const proto::notify::DispatchEvent &event)
     NotifyEntry entry;
     entry.id = event.notification_id;
     entry.tone = event.request.tone;
-    entry.icon_name = event.request.icon.empty()
-                          ? DefaultIconForTone(static_cast<proto::notify::Tone>(entry.tone))
-                          : event.request.icon;
+    entry.icon_name =
+        event.request.icon.empty() ? DefaultIconForTone(entry.tone) : event.request.icon;
     entry.title = event.request.title;
     entry.message = event.request.message;
     entry.parent_window = event.request.parent_window;

@@ -1,0 +1,134 @@
+/// Isolated media playback and zero-copy DMA-BUF video surface service.
+service prism.media {
+    domain system;
+
+    enum VideoFitMode : u8 {
+        Contain = 0,
+        Cover = 1,
+        Fill = 2,
+    }
+
+    struct VideoSurfaceSpec {
+        stream_id: string;
+        width: u32 = 0;
+        height: u32 = 0;
+        drm_fourcc: u32 = 0;
+        fit_mode: VideoFitMode = VideoFitMode.Contain;
+        zero_copy_dmabuf: bool = false;
+    }
+
+    struct PlaybackState {
+        stream_id: string;
+        playing: bool = false;
+        position_sec: f64 = 0.0;
+        duration_sec: f64 = 0.0;
+        playback_rate: f64 = 1.0;
+        surface: VideoSurfaceSpec;
+    }
+
+    struct AckReply {
+        ok: bool = false;
+    }
+
+    struct ProbeReply {
+        duration_sec: f64 = 0.0;
+        width: u32 = 0;
+        height: u32 = 0;
+        codec: string;
+    }
+
+    /// Open playback session with V4L2/DMABUF zero-copy surface.
+    method Open(1) {
+        source_uri: string;
+        use_attached_fd: bool = false;
+        hardware_decode: bool = true;
+    } -> PlaybackState {
+        wire: "media.open";
+        cap: "media.playback";
+        risk: low;
+        fd: request;
+    }
+
+    /// Start or resume playback.
+    method Play(2) {
+        stream_id: string;
+    } -> AckReply {
+        wire: "media.play";
+        cap: "media.playback";
+        risk: low;
+    }
+
+    /// Pause active playback.
+    method Pause(3) {
+        stream_id: string;
+    } -> AckReply {
+        wire: "media.pause";
+        cap: "media.playback";
+        risk: low;
+    }
+
+    /// Seek media stream to target timestamp.
+    method Seek(4) {
+        stream_id: string;
+        position_sec: f64 = 0.0;
+    } -> AckReply {
+        wire: "media.seek";
+        cap: "media.playback";
+        risk: low;
+    }
+
+    /// Stop and release media playback session.
+    method Stop(5) {
+        stream_id: string;
+    } -> AckReply {
+        wire: "media.stop";
+        cap: "media.playback";
+        risk: low;
+    }
+
+    /// Set playback rate multiplier.
+    method SetRate(6) {
+        stream_id: string;
+        rate: f64 = 1.0;
+    } -> AckReply {
+        wire: "media.set_rate";
+        cap: "media.playback";
+        risk: low;
+    }
+
+    /// Probe media container duration and codec metadata.
+    method Probe(7) {
+        source_uri: string;
+    } -> ProbeReply {
+        wire: "media.probe";
+        cap: "media.playback";
+        risk: low;
+    }
+
+    /// Extract thumbnail frame from media source.
+    method ExtractThumbnail(8) {
+        source_uri: string;
+        position_sec: f64 = 0.0;
+    } -> AckReply {
+        wire: "media.extract_thumbnail";
+        cap: "media.playback";
+        risk: low;
+        fd: reply;
+    }
+
+    /// Throttled playback state and clock updates.
+    topic PlaybackState(1) as WatchPlaybackState {
+        stream_id: string;
+    } -> PlaybackState {
+        wire: "media.playback_state";
+        cap: "media.playback";
+    }
+
+    /// VideoSurface wl_subsurface / linux-dmabuf readiness notifications.
+    topic SurfaceReady(2) as WatchSurfaceReady {
+        stream_id: string;
+    } -> VideoSurfaceSpec {
+        wire: "media.surface_ready";
+        cap: "media.playback";
+    }
+}

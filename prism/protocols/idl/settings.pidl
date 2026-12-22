@@ -1,0 +1,72 @@
+/// Domain-scoped SQLite WAL settings store with live change notifications.
+service prism.settings {
+    domain system;
+
+    struct Entry {
+        key: string;
+        value_json: string;
+        updated_ms: u64 = 0;
+    }
+
+    struct GetReply {
+        found: bool = false;
+        entry: Entry;
+    }
+
+    struct ListReply {
+        entries: list<Entry>;
+    }
+
+    struct ChangedEvent {
+        key: string;
+        value_json: string;
+        removed: bool = false;
+        updated_ms: u64 = 0;
+    }
+
+    /// Read a setting value from system.* or own app.<id>.* domain.
+    method Get(1) {
+        key: string;
+    } -> GetReply {
+        wire: "settings.get";
+        cap: "settings.read";
+        risk: low;
+    }
+
+    /// Atomically persist a setting value in SQLite WAL store.
+    method Set(2) {
+        key: string;
+        value_json: string;
+    } -> GetReply {
+        wire: "settings.set";
+        cap: "settings.write";
+        risk: low;
+    }
+
+    /// Delete a setting key from SQLite WAL store.
+    method Remove(3) {
+        key: string;
+    } -> GetReply {
+        wire: "settings.remove";
+        cap: "settings.write";
+        risk: low;
+    }
+
+    /// List settings matching a domain prefix.
+    method ListPrefix(4) {
+        prefix: string;
+        limit: u32 = 128;
+    } -> ListReply {
+        wire: "settings.list_prefix";
+        cap: "settings.read";
+        risk: low;
+    }
+
+    /// Subscribe to setting changes matching a prefix.
+    topic Changed(1) as WatchChanged {
+        prefix: string;
+    } -> ChangedEvent {
+        wire: "settings.changed";
+        cap: "settings.read";
+    }
+}

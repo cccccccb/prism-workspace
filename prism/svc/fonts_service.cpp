@@ -1,5 +1,5 @@
 #include "prism/contracts/font.hpp"
-#include "prism/protocols/fonts.hpp"
+#include "prism/protocols/fonts_descriptor.hpp"
 #include "prism/svc/service_module.hpp"
 
 #include <fontconfig/fontconfig.h>
@@ -225,33 +225,6 @@ bool PatternSupportsCjk(FcPattern *pattern) noexcept
     return FcCharSetHasChar(cs, 0x4E2DU) == FcTrue; // '中'
 }
 
-constexpr std::array<MethodDescriptor, 5> kFontsMethods = {{
-    {static_cast<std::uint32_t>(proto::fonts::Method::GetDefaults), "fonts.get_defaults", "",
-     RiskLevel::Low, CallMode::Unary, "{}",
-     "{\"ui_family\":\"string\",\"mono_family\":\"string\",\"serif_family\":\"string\","
-     "\"fallback_families\":[\"string\"],\"scale\":\"number\",\"generation\":\"uint64\"}",
-     "Query OS default font families, fallback chain, and global text scale"},
-    {static_cast<std::uint32_t>(proto::fonts::Method::ListFamilies), "fonts.list_families", "",
-     RiskLevel::Low, CallMode::Unary, "{}",
-     "{\"families\":[{\"family\":\"string\",\"weights\":[\"uint16\"],\"has_italic\":\"bool\","
-     "\"monospace\":\"bool\",\"cjk\":\"bool\"}],\"generation\":\"uint64\"}",
-     "List installed system and user font families"},
-    {static_cast<std::uint32_t>(proto::fonts::Method::Resolve), "fonts.resolve", "", RiskLevel::Low,
-     CallMode::Unary,
-     "{\"family\":\"string\",\"weight\":\"uint16\",\"slant\":\"uint8\",\"codepoint\":\"uint32\"}",
-     "{\"matched_family\":\"string\",\"path\":\"string\",\"face_index\":\"int\","
-     "\"weight\":\"uint16\",\"slant\":\"uint8\",\"monospace\":\"bool\",\"user_owned\":\"bool\"}",
-     "Resolve a font face by family/weight/slant/codepoint; user fonts include a read-only FD"},
-    {static_cast<std::uint32_t>(proto::fonts::Method::Refresh), "fonts.refresh", "", RiskLevel::Low,
-     CallMode::Unary, "{}", "{\"generation\":\"uint64\",\"family_count\":\"uint32\"}",
-     "Rescan system and user font directories and broadcast fonts.changed"},
-    {static_cast<std::uint32_t>(proto::fonts::Topic::Changed), "fonts.changed", "", RiskLevel::Low,
-     CallMode::EventTopic, "{}",
-     "{\"generation\":\"uint64\",\"ui_family\":\"string\",\"mono_family\":\"string\","
-     "\"serif_family\":\"string\",\"scale\":\"number\"}",
-     "Subscribe to OS font defaults and directory updates"},
-}};
-
 class FontsService final : public IServiceModule {
 public:
     FontsService()
@@ -261,9 +234,7 @@ public:
 
     ServiceDescriptor Descriptor() const noexcept override
     {
-        return {proto::fonts::kServiceId, proto::fonts::kServiceName,
-                "OS font catalog, fallback resolution, and sandboxed user font grants", true,
-                kFontsMethods};
+        return proto::fonts::kServiceDescriptor;
     }
 
     void HandleCall(const ServiceCallContext &ctx) override

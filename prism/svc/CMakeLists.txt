@@ -28,6 +28,7 @@ target_include_directories(prism_svc PUBLIC
 
 target_link_libraries(prism_svc
     PUBLIC
+        prism_protocols
         nlohmann_json::nlohmann_json
         Threads::Threads
         ${CMAKE_DL_LIBS}

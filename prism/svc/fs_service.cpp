@@ -1,4 +1,4 @@
-#include "prism/protocols/fs.hpp"
+#include "prism/protocols/fs_descriptor.hpp"
 #include "prism/svc/service_module.hpp"
 #include "session_grants.hpp"
 
@@ -340,50 +340,6 @@ bool PeerHasFsWrite(const PeerIdentity &peer) noexcept
     return false;
 }
 
-constexpr std::array<MethodDescriptor, 10> kFsMethods = {{
-    {static_cast<std::uint32_t>(proto::fs::Method::ReadText), "fs.read_text", PRISM_SVC_CAP_FS_READ,
-     RiskLevel::Low, CallMode::Unary, "{\"path\":\"string\"}",
-     "{\"content\":\"string\",\"size_bytes\":\"uint64\"}",
-     "Asynchronously read UTF-8 text from sandboxed app directory or granted path"},
-    {static_cast<std::uint32_t>(proto::fs::Method::WriteAtomic), "fs.write_atomic",
-     PRISM_SVC_CAP_FS_WRITE, RiskLevel::Medium, CallMode::Unary,
-     "{\"path\":\"string\",\"content\":\"string\"}", "{\"bytes_written\":\"uint64\"}",
-     "Atomically write UTF-8 text using temp file + fsync + rename"},
-    {static_cast<std::uint32_t>(proto::fs::Method::Stat), "fs.stat", PRISM_SVC_CAP_FS_READ,
-     RiskLevel::Low, CallMode::Unary, "{\"path\":\"string\"}",
-     "{\"exists\":\"bool\",\"size_bytes\":\"uint64\"}", "Query metadata of a sandboxed path"},
-    {static_cast<std::uint32_t>(proto::fs::Method::ListDir), "fs.list_dir", PRISM_SVC_CAP_FS_READ,
-     RiskLevel::Low, CallMode::Unary, "{\"path\":\"string\"}", "{\"entries\":[]}",
-     "List directory entries within app sandbox or granted directory"},
-    {static_cast<std::uint32_t>(proto::fs::Method::OpenFd), "fs.open_fd", PRISM_SVC_CAP_FS_READ,
-     RiskLevel::Medium, CallMode::Unary, "{\"path\":\"string\",\"writable\":\"bool\"}",
-     "{\"size_bytes\":\"uint64\",\"writable\":\"bool\"}",
-     "Open sandboxed file and deliver controlled file descriptor via SCM_RIGHTS"},
-    {static_cast<std::uint32_t>(proto::fs::Method::GrantSessionPath), "fs.grant_session_path", "",
-     RiskLevel::High, CallMode::Unary,
-     "{\"app_id\":\"string\",\"absolute_path\":\"string\",\"allow_write\":\"bool\"}",
-     "{\"granted\":\"bool\"}", "Privileged Host grant for a user-selected external path"},
-    {static_cast<std::uint32_t>(proto::fs::Method::ReadGrantedText), "fs.read_granted_text",
-     PRISM_SVC_CAP_FS_READ, RiskLevel::Low, CallMode::Unary,
-     "{\"grant_id\":\"string\",\"sub_path\":\"string\"}",
-     "{\"content\":\"string\",\"size_bytes\":\"uint64\"}",
-     "Read UTF-8 text from a file_chooser session grant without exposing host paths"},
-    {static_cast<std::uint32_t>(proto::fs::Method::WriteGrantedAtomic), "fs.write_granted_atomic",
-     PRISM_SVC_CAP_FS_WRITE, RiskLevel::Medium, CallMode::Unary,
-     "{\"grant_id\":\"string\",\"sub_path\":\"string\",\"content\":\"string\"}",
-     "{\"bytes_written\":\"uint64\"}",
-     "Atomically write UTF-8 text to a writable file_chooser session grant"},
-    {static_cast<std::uint32_t>(proto::fs::Method::OpenGrantedFd), "fs.open_granted_fd",
-     PRISM_SVC_CAP_FS_READ, RiskLevel::Medium, CallMode::Unary,
-     "{\"grant_id\":\"string\",\"sub_path\":\"string\",\"writable\":\"bool\"}",
-     "{\"size_bytes\":\"uint64\",\"writable\":\"bool\"}",
-     "Open a granted file with O_NOFOLLOW and deliver FD via SCM_RIGHTS"},
-    {static_cast<std::uint32_t>(proto::fs::Method::ListGrantedDir), "fs.list_granted_dir",
-     PRISM_SVC_CAP_FS_READ, RiskLevel::Low, CallMode::Unary,
-     "{\"grant_id\":\"string\",\"sub_path\":\"string\"}", "{\"entries\":[]}",
-     "List entries inside a SelectFolder directory session grant"},
-}};
-
 class FsService final : public IServiceModule {
 public:
     FsService(const std::filesystem::path &sandbox_root, std::shared_ptr<SessionGrantStore> grants)
@@ -394,8 +350,7 @@ public:
 
     ServiceDescriptor Descriptor() const noexcept override
     {
-        return {proto::fs::kServiceId, proto::fs::kServiceName,
-                "Sandboxed async file IO, atomic save, and SCM_RIGHTS fd broker", true, kFsMethods};
+        return proto::fs::kServiceDescriptor;
     }
 
     void HandleCall(const ServiceCallContext &ctx) override
