@@ -6,6 +6,7 @@ add_library(prism_svc STATIC
     uds_transport.cpp
     worker_pool.cpp
     client_connection.cpp
+    service_provider.cpp
     sqlite_store.cpp
     peer_authority.cpp
     xdg_mime.cpp
@@ -19,6 +20,8 @@ add_library(prism_svc STATIC
     fonts_service.cpp
     system_service.cpp
     apps_service.cpp
+    remote_proxy_module.cpp
+    daemon_dynamic_bus.cpp
     daemon_server.cpp
 )
 

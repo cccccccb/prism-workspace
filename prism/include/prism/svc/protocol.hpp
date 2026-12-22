@@ -3,6 +3,7 @@
 #include "prism/contracts/app_service.h"
 
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -24,6 +25,8 @@ enum class FrameFlags : std::uint8_t {
     JsonDto = 1u << 0,
     HasFds = 1u << 1,
     StreamMore = 1u << 2,
+    ProxyEnvelope = 1u << 3,
+    PeerDisconnected = 1u << 4,
 };
 
 constexpr FrameFlags operator|(FrameFlags a, FrameFlags b) noexcept
@@ -122,6 +125,32 @@ struct ServiceDescriptor {
     std::span<const MethodDescriptor> methods;
 };
 
+struct OwnedMethodDescriptor {
+    std::uint32_t method_id{0};
+    std::string name;
+    std::string capability;
+    RiskLevel risk{RiskLevel::Low};
+    CallMode mode{CallMode::Unary};
+    std::string input_schema;
+    std::string output_schema;
+    std::string summary;
+
+    MethodDescriptor AsView() const noexcept
+    {
+        return {method_id, name, capability, risk, mode, input_schema, output_schema, summary};
+    }
+};
+
+struct OwnedServiceDescriptor {
+    ServiceId id{kInvalidServiceId};
+    std::string name;
+    std::string summary;
+    bool implemented{true};
+    std::vector<OwnedMethodDescriptor> methods;
+
+    static OwnedServiceDescriptor FromStatic(const ServiceDescriptor &desc);
+};
+
 struct PeerIdentity {
     std::uint32_t pid{0};
     std::uint32_t uid{0};
@@ -131,11 +160,30 @@ struct PeerIdentity {
     bool privileged{false};
 };
 
+struct CallerContext {
+    std::uint64_t client_id{0};
+    std::uint32_t pid{0};
+    std::uint32_t uid{0};
+    std::uint32_t gid{0};
+    std::string app_id;
+    std::vector<std::string> capabilities;
+    bool privileged{false};
+
+    bool HasCapability(std::string_view capability) const noexcept;
+};
+
 std::string_view StatusName(Status status) noexcept;
 std::string_view RiskLevelName(RiskLevel risk) noexcept;
 std::string_view CallModeName(CallMode mode) noexcept;
+std::optional<RiskLevel> ParseRiskLevel(std::string_view text) noexcept;
+std::optional<CallMode> ParseCallMode(std::string_view text) noexcept;
 
 void EncodeFrameHeader(const FrameHeader &header, std::span<std::uint8_t, 32> out) noexcept;
 bool DecodeFrameHeader(std::span<const std::uint8_t, 32> in, FrameHeader &out) noexcept;
+
+std::vector<std::uint8_t> EncodeProxyEnvelope(const CallerContext &caller,
+                                              std::span<const std::uint8_t> raw_payload);
+bool DecodeProxyEnvelope(std::span<const std::uint8_t> framed, CallerContext &out_caller,
+                         std::span<const std::uint8_t> &out_payload);
 
 } // namespace prism::svc

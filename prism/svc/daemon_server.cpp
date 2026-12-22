@@ -73,7 +73,9 @@ PrismDaemon::PrismDaemon(DaemonConfig config)
     }
 
     auto broker = std::make_unique<BrokerService>(
-        policy_, ContextBinder{this}, WorkerRegisterAdapter{this}, WorkerRevokeAdapter{this});
+        policy_, ContextBinder{this}, WorkerRegisterAdapter{this}, WorkerRevokeAdapter{this},
+        ServiceRegisterAdapter{this}, ServiceUnregisterAdapter{this});
+    broker_service_ = broker.get();
     RegisterModule(std::move(broker));
 }
 
@@ -101,6 +103,15 @@ void PrismDaemon::RegisterModule(std::unique_ptr<IServiceModule> module)
     modules_[static_cast<std::uint32_t>(desc.id)] = std::move(module);
 }
 
+void PrismDaemon::RegisterCoreModules()
+{
+    RegisterModule(CreateSettingsService(config_.data_dir / "settings.db"));
+    RegisterModule(CreateFsService(config_.data_dir / "sandbox", session_grants_));
+    RegisterModule(CreateSystemService());
+    RegisterModule(CreateAppsService(config_.app_roots));
+    RegisterModule(CreateFontsService());
+}
+
 void PrismDaemon::RegisterDefaultPhaseAModules()
 {
     RegisterModule(CreateSettingsService(config_.data_dir / "settings.db"));
@@ -108,7 +119,7 @@ void PrismDaemon::RegisterDefaultPhaseAModules()
     RegisterModule(CreateSystemService());
     RegisterModule(CreateAppsService(config_.app_roots));
 
-    // Frozen Stage 2.5 service schemas for Broker discovery and Stage 3 MCP alignment.
+    // Frozen Stage 2.5 service schemas retained for legacy unit-test compatibility.
     RegisterModule(CreateNetStubService());
     RegisterModule(CreateAudioStubService());
     RegisterModule(CreateMediaStubService());
@@ -322,12 +333,17 @@ void PrismDaemon::AcceptClients()
         BindAuthoritativeWorker(*session);
         if (!session->authoritative && session->trust_tier == PeerTrustTier::TrustedPortal) {
             session->peer.app_id = "prism.portal";
-            session->peer.capabilities = {PRISM_SVC_CAP_FILE_CHOOSER_PROVIDER,
-                                          PRISM_SVC_CAP_DIALOG_PROVIDER,
-                                          PRISM_SVC_CAP_NOTIFY_PROVIDER};
+            session->peer.capabilities = {
+                PRISM_SVC_CAP_FILE_CHOOSER_PROVIDER, PRISM_SVC_CAP_DIALOG_PROVIDER,
+                PRISM_SVC_CAP_NOTIFY_PROVIDER, PRISM_SVC_CAP_SERVICE_REGISTER_SYSTEM};
             session->peer.privileged = false;
             session->authoritative = true;
             session->context_locked = true;
+        } else if (!session->authoritative &&
+                   session->trust_tier == PeerTrustTier::TrustedAuthority) {
+            session->peer.app_id = "prism.launcher";
+            session->peer.capabilities = {PRISM_SVC_CAP_SERVICE_REGISTER_SYSTEM};
+            session->peer.privileged = false;
         }
 
         const int raw_fd = client_fd.Get();
@@ -395,9 +411,18 @@ void PrismDaemon::RemoveClient(ClientId id)
     DelEpollFd(epoll_fd_.Get(), raw_fd);
     fd_to_client_.erase(raw_fd);
 
+    UnregisterDynamicServicesForClient(id);
+
+    std::vector<IServiceModule *> live_modules;
+    live_modules.reserve(modules_.size());
     for (auto &[svc_id, module] : modules_) {
         (void)svc_id;
-        module->OnClientDisconnected(id);
+        live_modules.push_back(module.get());
+    }
+    for (IServiceModule *module : live_modules) {
+        if (module) {
+            module->OnClientDisconnected(id);
+        }
     }
 
     clients_.erase(it);
@@ -405,11 +430,13 @@ void PrismDaemon::RemoveClient(ClientId id)
 
 void PrismDaemon::DispatchFrame(ClientSession &session, const Frame &frame)
 {
-    static constexpr std::array<std::pair<MsgType, FrameHandler>, 4> kFrameHandlers = {{
+    static constexpr std::array<std::pair<MsgType, FrameHandler>, 6> kFrameHandlers = {{
         {MsgType::Call, &PrismDaemon::HandleCallFrame},
+        {MsgType::Reply, &PrismDaemon::HandleReplyFrame},
         {MsgType::Cancel, &PrismDaemon::HandleCancelFrame},
         {MsgType::Subscribe, &PrismDaemon::HandleSubscribeFrame},
         {MsgType::Unsubscribe, &PrismDaemon::HandleUnsubscribeFrame},
+        {MsgType::Event, &PrismDaemon::HandleEventFrame},
     }};
 
     const auto type = static_cast<MsgType>(frame.header.msg_type);
@@ -425,6 +452,14 @@ void PrismDaemon::HandleCallFrame(ClientSession &session, const Frame &frame)
 {
     const auto service_id = static_cast<ServiceId>(frame.header.service_id);
     const std::uint32_t method_id = frame.header.method_id;
+
+    if (HasFlag(frame.header.flags, FrameFlags::ProxyEnvelope) ||
+        HasFlag(frame.header.flags, FrameFlags::PeerDisconnected)) {
+        const proto::ErrorDetail err{"Reserved proxy frame flags are not permitted"};
+        Reply(session.id, frame.header.req_id, service_id, method_id, Status::InvalidArgument,
+              proto::EncodeDto(err), static_cast<std::uint8_t>(FrameFlags::JsonDto), -1);
+        return;
+    }
 
     const AccessDecision decision = policy_.EvaluateCall(session.peer, service_id, method_id);
     if (decision.status != Status::Ok) {
@@ -466,6 +501,14 @@ void PrismDaemon::HandleSubscribeFrame(ClientSession &session, const Frame &fram
     const auto service_id = static_cast<ServiceId>(frame.header.service_id);
     const std::uint32_t topic_id = frame.header.method_id;
 
+    if (HasFlag(frame.header.flags, FrameFlags::ProxyEnvelope) ||
+        HasFlag(frame.header.flags, FrameFlags::PeerDisconnected)) {
+        const proto::ErrorDetail err{"Reserved proxy frame flags are not permitted"};
+        Reply(session.id, frame.header.req_id, service_id, topic_id, Status::InvalidArgument,
+              proto::EncodeDto(err), static_cast<std::uint8_t>(FrameFlags::JsonDto), -1);
+        return;
+    }
+
     const AccessDecision decision = policy_.EvaluateSubscribe(session.peer, service_id, topic_id);
     if (decision.status != Status::Ok) {
         const proto::ErrorDetail err{decision.detail};
@@ -482,13 +525,16 @@ void PrismDaemon::HandleSubscribeFrame(ClientSession &session, const Frame &fram
         return;
     }
 
+    bool defer_reply = false;
     const ServiceSubscribeContext ctx{session.id,    frame.header.req_id, service_id, topic_id,
-                                      &session.peer, frame.payload,       this};
+                                      &session.peer, frame.payload,       this,       &defer_reply};
     const Status status = mod_it->second->HandleSubscribe(ctx);
     if (status == Status::Ok) {
         session.subscriptions[frame.header.req_id] = service_id;
-        Reply(session.id, frame.header.req_id, service_id, topic_id, Status::Ok, {},
-              static_cast<std::uint8_t>(FrameFlags::JsonDto), -1);
+        if (!defer_reply) {
+            Reply(session.id, frame.header.req_id, service_id, topic_id, Status::Ok, {},
+                  static_cast<std::uint8_t>(FrameFlags::JsonDto), -1);
+        }
         return;
     }
 
@@ -572,8 +618,17 @@ bool PrismDaemon::ApplyClientContext(ClientId id, const proto::broker::RegisterC
         return false;
     }
 
+    std::vector<std::string> sanitized_caps = req.capabilities;
+    std::erase(sanitized_caps, std::string(PRISM_SVC_CAP_FILE_CHOOSER_PROVIDER));
+    std::erase(sanitized_caps, std::string(PRISM_SVC_CAP_DIALOG_PROVIDER));
+    std::erase(sanitized_caps, std::string(PRISM_SVC_CAP_NOTIFY_PROVIDER));
+    std::erase(sanitized_caps, std::string(PRISM_SVC_CAP_SERVICE_REGISTER_SYSTEM));
+    if (session.trust_tier == PeerTrustTier::TrustedAuthority) {
+        sanitized_caps.emplace_back(PRISM_SVC_CAP_SERVICE_REGISTER_SYSTEM);
+    }
+
     session.peer.app_id = req.app_id;
-    session.peer.capabilities = req.capabilities;
+    session.peer.capabilities = std::move(sanitized_caps);
     session.peer.privileged = req.privileged && (session.peer.uid == ::getuid());
     session.context_locked = true;
     out_peer = session.peer;
@@ -601,6 +656,7 @@ Status PrismDaemon::RegisterWorkerIdentity(ClientId id, const proto::broker::Reg
     std::erase(sanitized.capabilities, std::string(PRISM_SVC_CAP_FILE_CHOOSER_PROVIDER));
     std::erase(sanitized.capabilities, std::string(PRISM_SVC_CAP_DIALOG_PROVIDER));
     std::erase(sanitized.capabilities, std::string(PRISM_SVC_CAP_NOTIFY_PROVIDER));
+    std::erase(sanitized.capabilities, std::string(PRISM_SVC_CAP_SERVICE_REGISTER_SYSTEM));
     if (!worker_registry_.Register(sanitized)) {
         return Status::InvalidArgument;
     }

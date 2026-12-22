@@ -76,6 +76,7 @@ struct ServiceSubscribeContext {
     const PeerIdentity *peer{nullptr};
     std::span<const std::uint8_t> filter_payload;
     ServiceResponder *responder{nullptr};
+    bool *defer_reply{nullptr};
 };
 
 class IServiceModule {

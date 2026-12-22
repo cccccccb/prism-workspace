@@ -124,6 +124,7 @@ class ServiceClientConnection {
 public:
     using ReplyCallback = std::function<void(const Frame &)>;
     using EventCallback = std::function<void(const Frame &)>;
+    using FrameCallback = std::function<void(const Frame &)>;
 
     ServiceClientConnection();
     ~ServiceClientConnection();
@@ -139,14 +140,20 @@ public:
     bool HasPendingWrite() const noexcept;
 
     void SetHandlers(ReplyCallback on_reply, EventCallback on_event);
+    void SetProviderHandlers(FrameCallback on_call, FrameCallback on_cancel,
+                             FrameCallback on_subscribe, FrameCallback on_unsubscribe);
 
     std::uint64_t SendCall(ServiceId service, std::uint32_t method_id,
                            std::span<const std::uint8_t> payload, std::uint8_t flags,
                            int attached_fd = -1);
+    bool SendReply(std::uint64_t req_id, ServiceId service, std::uint32_t method_id, Status status,
+                   std::span<const std::uint8_t> payload, std::uint8_t flags, int attached_fd = -1);
     bool SendCancel(std::uint64_t req_id);
     std::uint64_t SendSubscribe(ServiceId service, std::uint32_t topic_id,
                                 std::span<const std::uint8_t> filter_payload, std::uint8_t flags);
     bool SendUnsubscribe(std::uint64_t sub_id);
+    bool SendEvent(std::uint64_t sub_id, ServiceId service, std::uint32_t topic_id,
+                   std::span<const std::uint8_t> payload, std::uint8_t flags, int attached_fd = -1);
 
     bool Pump(int timeout_ms = 0);
     bool Flush();
@@ -158,6 +165,10 @@ private:
     std::uint64_t next_id_{1};
     ReplyCallback on_reply_;
     EventCallback on_event_;
+    FrameCallback on_call_;
+    FrameCallback on_cancel_;
+    FrameCallback on_subscribe_;
+    FrameCallback on_unsubscribe_;
 };
 
 } // namespace prism::svc

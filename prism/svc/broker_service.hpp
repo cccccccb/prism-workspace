@@ -7,6 +7,7 @@
 #include <deque>
 #include <functional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -17,14 +18,23 @@ struct AccessDecision {
     std::string detail;
 };
 
+struct DynamicRegisterResult {
+    Status status{Status::Ok};
+    ServiceId service_id{kInvalidServiceId};
+    std::string detail;
+};
+
 class BrokerPolicyEngine {
 public:
-    void RegisterService(ServiceDescriptor descriptor);
-    const ServiceDescriptor *FindService(ServiceId id) const noexcept;
-    const MethodDescriptor *FindMethod(ServiceId service_id,
-                                       std::uint32_t method_id) const noexcept;
+    bool RegisterService(ServiceDescriptor descriptor);
+    bool RegisterOwnedService(OwnedServiceDescriptor descriptor, std::string *error = nullptr);
+    bool UnregisterService(ServiceId id);
 
-    std::vector<ServiceDescriptor> AllServices() const;
+    const OwnedServiceDescriptor *FindService(ServiceId id) const noexcept;
+    const OwnedMethodDescriptor *FindMethod(ServiceId service_id,
+                                            std::uint32_t method_id) const noexcept;
+
+    std::vector<const OwnedServiceDescriptor *> AllServices() const;
 
     AccessDecision EvaluateCall(const PeerIdentity &peer, ServiceId service_id,
                                 std::uint32_t method_id);
@@ -38,7 +48,7 @@ public:
 private:
     static bool HasCapability(const PeerIdentity &peer, std::string_view capability) noexcept;
 
-    std::unordered_map<std::uint32_t, ServiceDescriptor> services_;
+    std::unordered_map<std::uint32_t, OwnedServiceDescriptor> services_;
     std::deque<proto::broker::AuditEntry> audit_log_;
     static constexpr std::size_t kMaxAuditEntries = 512;
 };
@@ -50,15 +60,32 @@ public:
     using WorkerRegistrar = std::function<Status(ClientId, const proto::broker::RegisterWorker &)>;
     using WorkerRevoker =
         std::function<Status(ClientId, const proto::broker::RevokeWorker &, bool &)>;
+    using ServiceRegistrar =
+        std::function<DynamicRegisterResult(ClientId, const proto::broker::RegisterService &)>;
+    using ServiceUnregistrar = std::function<Status(ClientId, ServiceId, bool &)>;
 
     BrokerService(BrokerPolicyEngine &policy, ContextUpdater context_updater,
-                  WorkerRegistrar worker_registrar = {}, WorkerRevoker worker_revoker = {});
+                  WorkerRegistrar worker_registrar = {}, WorkerRevoker worker_revoker = {},
+                  ServiceRegistrar service_registrar = {},
+                  ServiceUnregistrar service_unregistrar = {});
 
     ServiceDescriptor Descriptor() const noexcept override;
     void HandleCall(const ServiceCallContext &ctx) override;
+    Status HandleSubscribe(const ServiceSubscribeContext &ctx) override;
+    void HandleUnsubscribe(ClientId client_id, std::uint64_t sub_id) override;
+    void OnClientDisconnected(ClientId client_id) override;
+
+    void NotifyServiceChanged(ServiceId service_id, std::string_view name, bool online,
+                              std::string_view summary);
 
 private:
     using MethodHandler = void (BrokerService::*)(const ServiceCallContext &);
+
+    struct ServiceWatcher {
+        ClientId client_id{0};
+        std::uint64_t sub_id{0};
+        ServiceResponder *responder{nullptr};
+    };
 
     void HandleListServices(const ServiceCallContext &ctx);
     void HandleDescribeService(const ServiceCallContext &ctx);
@@ -66,11 +93,16 @@ private:
     void HandleRegisterContext(const ServiceCallContext &ctx);
     void HandleRegisterWorker(const ServiceCallContext &ctx);
     void HandleRevokeWorker(const ServiceCallContext &ctx);
+    void HandleRegisterService(const ServiceCallContext &ctx);
+    void HandleUnregisterService(const ServiceCallContext &ctx);
 
     BrokerPolicyEngine &policy_;
     ContextUpdater context_updater_;
     WorkerRegistrar worker_registrar_;
     WorkerRevoker worker_revoker_;
+    ServiceRegistrar service_registrar_;
+    ServiceUnregistrar service_unregistrar_;
+    std::vector<ServiceWatcher> service_watchers_;
 };
 
 } // namespace prism::svc

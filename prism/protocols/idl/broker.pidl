@@ -62,6 +62,33 @@ service prism.broker {
         revoked: bool = false;
     }
 
+    struct RegisterMethodSpec {
+        method_id: u32 = 0;
+        name: string;
+        capability: string;
+        risk: string = "low";
+        mode: string = "unary";
+        input_schema: string;
+        output_schema: string;
+        summary: string;
+    }
+
+    struct RegisterServiceReply {
+        registered: bool = false;
+        service_id: u32 = 0;
+    }
+
+    struct UnregisterServiceReply {
+        unregistered: bool = false;
+    }
+
+    struct ServiceChangedEvent {
+        service_id: u32 = 0;
+        name: string;
+        online: bool = true;
+        summary: string;
+    }
+
     /// List registered Prism backend services and implementation status.
     method ListServices(1) () -> ListServicesReply {
         wire: "broker.list_services";
@@ -115,5 +142,31 @@ service prism.broker {
         wire: "broker.revoke_worker";
         cap: none;
         risk: low;
+    }
+
+    /// Dynamically register a cross-process UDS service provider under prism.* or app.<app_id>.*.
+    method RegisterService(7) {
+        name: string;
+        summary: string;
+        methods: list<RegisterMethodSpec>;
+    } -> RegisterServiceReply {
+        wire: "broker.register_service";
+        cap: none;
+        risk: medium;
+    }
+
+    /// Unregister a previously registered dynamic service owned by the calling connection.
+    method UnregisterService(8) {
+        service_id: u32 = 0;
+    } -> UnregisterServiceReply {
+        wire: "broker.unregister_service";
+        cap: none;
+        risk: low;
+    }
+
+    /// Subscribe to dynamic service online/offline lifecycle notifications.
+    topic ServicesChanged(1) as WatchServicesChanged () -> ServiceChangedEvent {
+        wire: "broker.services_changed";
+        cap: none;
     }
 }

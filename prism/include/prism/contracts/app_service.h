@@ -38,6 +38,8 @@ extern "C" {
 #define PRISM_SVC_CAP_NOTIFY "notify.send"
 #define PRISM_SVC_CAP_NOTIFY_SYSTEM "notify.system"
 #define PRISM_SVC_CAP_NOTIFY_PROVIDER "notify.provider"
+#define PRISM_SVC_CAP_SERVICE_PROVIDE "service.provide"
+#define PRISM_SVC_CAP_SERVICE_REGISTER_SYSTEM "service.register_system"
 
 enum PrismSvcStatusV1 {
     PRISM_SVC_OK_V1 = 0,

@@ -72,6 +72,16 @@ void ServiceClientConnection::SetHandlers(ReplyCallback on_reply, EventCallback 
     on_event_ = std::move(on_event);
 }
 
+void ServiceClientConnection::SetProviderHandlers(FrameCallback on_call, FrameCallback on_cancel,
+                                                  FrameCallback on_subscribe,
+                                                  FrameCallback on_unsubscribe)
+{
+    on_call_ = std::move(on_call);
+    on_cancel_ = std::move(on_cancel);
+    on_subscribe_ = std::move(on_subscribe);
+    on_unsubscribe_ = std::move(on_unsubscribe);
+}
+
 std::uint64_t ServiceClientConnection::SendCall(ServiceId service, std::uint32_t method_id,
                                                 std::span<const std::uint8_t> payload,
                                                 std::uint8_t flags, int attached_fd)
@@ -95,6 +105,33 @@ std::uint64_t ServiceClientConnection::SendCall(ServiceId service, std::uint32_t
 
     conn_->FlushWrites();
     return frame.header.req_id;
+}
+
+bool ServiceClientConnection::SendReply(std::uint64_t req_id, ServiceId service,
+                                        std::uint32_t method_id, Status status,
+                                        std::span<const std::uint8_t> payload, std::uint8_t flags,
+                                        int attached_fd)
+{
+    if (!Connected() || req_id == 0U) {
+        return false;
+    }
+
+    Frame frame;
+    frame.header.msg_type = static_cast<std::uint8_t>(MsgType::Reply);
+    frame.header.flags = flags;
+    frame.header.req_id = req_id;
+    frame.header.service_id = static_cast<std::uint32_t>(service);
+    frame.header.method_id = method_id;
+    frame.header.status_code = static_cast<std::uint32_t>(status);
+    frame.payload.assign(payload.begin(), payload.end());
+    frame.attached_fd = attached_fd;
+
+    if (!conn_->QueueFrame(frame)) {
+        return false;
+    }
+
+    conn_->FlushWrites();
+    return true;
 }
 
 bool ServiceClientConnection::SendCancel(std::uint64_t req_id)
@@ -148,6 +185,33 @@ bool ServiceClientConnection::SendUnsubscribe(std::uint64_t sub_id)
     Frame frame;
     frame.header.msg_type = static_cast<std::uint8_t>(MsgType::Unsubscribe);
     frame.header.req_id = sub_id;
+
+    if (!conn_->QueueFrame(frame)) {
+        return false;
+    }
+
+    conn_->FlushWrites();
+    return true;
+}
+
+bool ServiceClientConnection::SendEvent(std::uint64_t sub_id, ServiceId service,
+                                        std::uint32_t topic_id,
+                                        std::span<const std::uint8_t> payload, std::uint8_t flags,
+                                        int attached_fd)
+{
+    if (!Connected()) {
+        return false;
+    }
+
+    Frame frame;
+    frame.header.msg_type = static_cast<std::uint8_t>(MsgType::Event);
+    frame.header.flags = flags;
+    frame.header.req_id = sub_id;
+    frame.header.service_id = static_cast<std::uint32_t>(service);
+    frame.header.method_id = topic_id;
+    frame.header.status_code = static_cast<std::uint32_t>(Status::Ok);
+    frame.payload.assign(payload.begin(), payload.end());
+    frame.attached_fd = attached_fd;
 
     if (!conn_->QueueFrame(frame)) {
         return false;
@@ -216,14 +280,37 @@ bool ServiceClientConnection::Pump(int timeout_ms)
 
 void ServiceClientConnection::HandleIncomingFrame(const Frame &frame)
 {
-    const auto type = static_cast<MsgType>(frame.header.msg_type);
-    if (type == MsgType::Reply && on_reply_) {
-        on_reply_(frame);
-        return;
-    }
-
-    if (type == MsgType::Event && on_event_) {
-        on_event_(frame);
+    switch (static_cast<MsgType>(frame.header.msg_type)) {
+    case MsgType::Reply:
+        if (on_reply_) {
+            on_reply_(frame);
+        }
+        break;
+    case MsgType::Event:
+        if (on_event_) {
+            on_event_(frame);
+        }
+        break;
+    case MsgType::Call:
+        if (on_call_) {
+            on_call_(frame);
+        }
+        break;
+    case MsgType::Cancel:
+        if (on_cancel_) {
+            on_cancel_(frame);
+        }
+        break;
+    case MsgType::Subscribe:
+        if (on_subscribe_) {
+            on_subscribe_(frame);
+        }
+        break;
+    case MsgType::Unsubscribe:
+        if (on_unsubscribe_) {
+            on_unsubscribe_(frame);
+        }
+        break;
     }
 }
 

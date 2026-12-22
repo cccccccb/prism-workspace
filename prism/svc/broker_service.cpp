@@ -21,19 +21,42 @@ static std::uint64_t NowEpochMs() noexcept
 
 } // namespace
 
-void BrokerPolicyEngine::RegisterService(ServiceDescriptor descriptor)
+bool BrokerPolicyEngine::RegisterService(ServiceDescriptor descriptor)
+{
+    return RegisterOwnedService(OwnedServiceDescriptor::FromStatic(descriptor));
+}
+
+bool BrokerPolicyEngine::RegisterOwnedService(OwnedServiceDescriptor descriptor, std::string *error)
 {
     const auto raw_id = static_cast<std::uint32_t>(descriptor.id);
+    if (raw_id == 0U || descriptor.name.empty()) {
+        if (error) {
+            *error = "Invalid service descriptor";
+        }
+        return false;
+    }
+
     const auto existing = services_.find(raw_id);
     if (existing != services_.end() && existing->second.name != descriptor.name) {
         std::cerr << "prismd: ServiceId hash collision between '" << existing->second.name
                   << "' and '" << descriptor.name << "' (id=" << raw_id << ")\n";
-        return;
+        if (error) {
+            *error =
+                "ServiceId hash collision with existing service '" + existing->second.name + "'";
+        }
+        return false;
     }
-    services_[raw_id] = descriptor;
+
+    services_[raw_id] = std::move(descriptor);
+    return true;
 }
 
-const ServiceDescriptor *BrokerPolicyEngine::FindService(ServiceId id) const noexcept
+bool BrokerPolicyEngine::UnregisterService(ServiceId id)
+{
+    return services_.erase(static_cast<std::uint32_t>(id)) > 0U;
+}
+
+const OwnedServiceDescriptor *BrokerPolicyEngine::FindService(ServiceId id) const noexcept
 {
     const auto it = services_.find(static_cast<std::uint32_t>(id));
     if (it == services_.end()) {
@@ -42,8 +65,8 @@ const ServiceDescriptor *BrokerPolicyEngine::FindService(ServiceId id) const noe
     return &it->second;
 }
 
-const MethodDescriptor *BrokerPolicyEngine::FindMethod(ServiceId service_id,
-                                                       std::uint32_t method_id) const noexcept
+const OwnedMethodDescriptor *BrokerPolicyEngine::FindMethod(ServiceId service_id,
+                                                            std::uint32_t method_id) const noexcept
 {
     const auto *svc = FindService(service_id);
     if (!svc) {
@@ -59,18 +82,19 @@ const MethodDescriptor *BrokerPolicyEngine::FindMethod(ServiceId service_id,
     return nullptr;
 }
 
-std::vector<ServiceDescriptor> BrokerPolicyEngine::AllServices() const
+std::vector<const OwnedServiceDescriptor *> BrokerPolicyEngine::AllServices() const
 {
-    std::vector<ServiceDescriptor> result;
+    std::vector<const OwnedServiceDescriptor *> result;
     result.reserve(services_.size());
     for (const auto &[id, desc] : services_) {
         (void)id;
-        result.push_back(desc);
+        result.push_back(&desc);
     }
 
-    std::sort(
-        result.begin(), result.end(),
-        [](const ServiceDescriptor &a, const ServiceDescriptor &b) { return a.name < b.name; });
+    std::sort(result.begin(), result.end(),
+              [](const OwnedServiceDescriptor *a, const OwnedServiceDescriptor *b) {
+                  return a->name < b->name;
+              });
     return result;
 }
 
@@ -112,8 +136,7 @@ AccessDecision BrokerPolicyEngine::EvaluateCall(const PeerIdentity &peer, Servic
     }
 
     if (!HasCapability(peer, method->capability)) {
-        const std::string reason =
-            "Missing required capability '" + std::string(method->capability) + "'";
+        const std::string reason = "Missing required capability '" + method->capability + "'";
         RecordAudit(peer, service_id, method_id, Status::PermissionDenied, reason);
         return {Status::PermissionDenied, reason};
     }
@@ -125,7 +148,7 @@ AccessDecision BrokerPolicyEngine::EvaluateCall(const PeerIdentity &peer, Servic
                 "High-risk operation requires privileged caller or user confirmation"};
     }
 
-    RecordAudit(peer, service_id, method_id, Status::Ok, std::string(method->name));
+    RecordAudit(peer, service_id, method_id, Status::Ok, method->name);
     return {Status::Ok, {}};
 }
 
@@ -146,11 +169,11 @@ AccessDecision BrokerPolicyEngine::EvaluateSubscribe(const PeerIdentity &peer, S
         if (method.method_id == topic_id && method.mode == CallMode::EventTopic) {
             if (!HasCapability(peer, method.capability)) {
                 const std::string reason =
-                    "Missing capability '" + std::string(method.capability) + "' for topic";
+                    "Missing capability '" + method.capability + "' for topic";
                 RecordAudit(peer, service_id, topic_id, Status::PermissionDenied, reason);
                 return {Status::PermissionDenied, reason};
             }
-            RecordAudit(peer, service_id, topic_id, Status::Ok, std::string(method.name));
+            RecordAudit(peer, service_id, topic_id, Status::Ok, method.name);
             return {Status::Ok, {}};
         }
     }
@@ -176,9 +199,13 @@ std::vector<proto::broker::AuditEntry> BrokerPolicyEngine::AuditSnapshot() const
 }
 
 BrokerService::BrokerService(BrokerPolicyEngine &policy, ContextUpdater context_updater,
-                             WorkerRegistrar worker_registrar, WorkerRevoker worker_revoker)
+                             WorkerRegistrar worker_registrar, WorkerRevoker worker_revoker,
+                             ServiceRegistrar service_registrar,
+                             ServiceUnregistrar service_unregistrar)
     : policy_(policy), context_updater_(std::move(context_updater)),
-      worker_registrar_(std::move(worker_registrar)), worker_revoker_(std::move(worker_revoker))
+      worker_registrar_(std::move(worker_registrar)), worker_revoker_(std::move(worker_revoker)),
+      service_registrar_(std::move(service_registrar)),
+      service_unregistrar_(std::move(service_unregistrar))
 {
 }
 
@@ -190,13 +217,15 @@ ServiceDescriptor BrokerService::Descriptor() const noexcept
 void BrokerService::HandleCall(const ServiceCallContext &ctx)
 {
     using Method = proto::broker::Method;
-    static constexpr std::array<std::pair<Method, MethodHandler>, 6> kHandlers = {{
+    static constexpr std::array<std::pair<Method, MethodHandler>, 8> kHandlers = {{
         {Method::ListServices, &BrokerService::HandleListServices},
         {Method::DescribeService, &BrokerService::HandleDescribeService},
         {Method::GetAuditLog, &BrokerService::HandleGetAuditLog},
         {Method::RegisterClientContext, &BrokerService::HandleRegisterContext},
         {Method::RegisterWorkerIdentity, &BrokerService::HandleRegisterWorker},
         {Method::RevokeWorkerIdentity, &BrokerService::HandleRevokeWorker},
+        {Method::RegisterService, &BrokerService::HandleRegisterService},
+        {Method::UnregisterService, &BrokerService::HandleUnregisterService},
     }};
 
     const auto method = static_cast<Method>(ctx.method_id);
@@ -210,13 +239,60 @@ void BrokerService::HandleCall(const ServiceCallContext &ctx)
     ctx.ReplyError(Status::NotFound, "Unknown broker method");
 }
 
+Status BrokerService::HandleSubscribe(const ServiceSubscribeContext &ctx)
+{
+    if (ctx.topic_id != static_cast<std::uint32_t>(proto::broker::Topic::ServicesChanged)) {
+        return Status::NotFound;
+    }
+
+    service_watchers_.push_back({ctx.client_id, ctx.sub_id, ctx.responder});
+    return Status::Ok;
+}
+
+void BrokerService::HandleUnsubscribe(ClientId client_id, std::uint64_t sub_id)
+{
+    std::erase_if(service_watchers_, [client_id, sub_id](const ServiceWatcher &w) {
+        return w.client_id == client_id && w.sub_id == sub_id;
+    });
+}
+
+void BrokerService::OnClientDisconnected(ClientId client_id)
+{
+    std::erase_if(service_watchers_,
+                  [client_id](const ServiceWatcher &w) { return w.client_id == client_id; });
+}
+
+void BrokerService::NotifyServiceChanged(ServiceId service_id, std::string_view name, bool online,
+                                         std::string_view summary)
+{
+    if (service_watchers_.empty()) {
+        return;
+    }
+
+    proto::broker::ServiceChangedEvent ev;
+    ev.service_id = static_cast<std::uint32_t>(service_id);
+    ev.name = std::string(name);
+    ev.online = online;
+    ev.summary = std::string(summary);
+    const auto payload = proto::EncodeDto(ev);
+
+    const auto watchers = service_watchers_;
+    for (const auto &watcher : watchers) {
+        if (watcher.responder) {
+            watcher.responder->EmitEvent(
+                watcher.client_id, watcher.sub_id, proto::broker::kServiceId,
+                static_cast<std::uint32_t>(proto::broker::Topic::ServicesChanged), payload);
+        }
+    }
+}
+
 void BrokerService::HandleListServices(const ServiceCallContext &ctx)
 {
     proto::broker::ListServicesReply reply;
-    for (const auto &svc : policy_.AllServices()) {
-        reply.services.push_back({static_cast<std::uint32_t>(svc.id), std::string(svc.name),
-                                  std::string(svc.summary), svc.implemented,
-                                  static_cast<std::uint32_t>(svc.methods.size())});
+    for (const auto *svc : policy_.AllServices()) {
+        reply.services.push_back({static_cast<std::uint32_t>(svc->id), svc->name, svc->summary,
+                                  svc->implemented,
+                                  static_cast<std::uint32_t>(svc->methods.size())});
     }
 
     ctx.ReplyDto(reply);
@@ -238,16 +314,15 @@ void BrokerService::HandleDescribeService(const ServiceCallContext &ctx)
 
     proto::broker::DescribeReply reply;
     reply.service_id = static_cast<std::uint32_t>(svc->id);
-    reply.name = std::string(svc->name);
-    reply.summary = std::string(svc->summary);
+    reply.name = svc->name;
+    reply.summary = svc->summary;
     reply.implemented = svc->implemented;
 
     for (const auto &method : svc->methods) {
-        reply.methods.push_back(
-            {method.method_id, std::string(method.name), std::string(method.capability),
-             std::string(RiskLevelName(method.risk)), std::string(CallModeName(method.mode)),
-             std::string(method.input_schema), std::string(method.output_schema),
-             std::string(method.summary)});
+        reply.methods.push_back({method.method_id, method.name, method.capability,
+                                 std::string(RiskLevelName(method.risk)),
+                                 std::string(CallModeName(method.mode)), method.input_schema,
+                                 method.output_schema, method.summary});
     }
 
     ctx.ReplyDto(reply);
@@ -313,6 +388,53 @@ void BrokerService::HandleRevokeWorker(const ServiceCallContext &ctx)
     }
 
     ctx.ReplyDto(proto::broker::RevokeWorkerReply{revoked});
+}
+
+void BrokerService::HandleRegisterService(const ServiceCallContext &ctx)
+{
+    proto::broker::RegisterService req;
+    if (!proto::DecodeDto(ctx.payload, req) || req.name.empty()) {
+        ctx.ReplyError(Status::InvalidArgument, "Invalid register_service payload");
+        return;
+    }
+
+    if (!service_registrar_) {
+        ctx.ReplyError(Status::Unavailable, "Dynamic service registration is disabled");
+        return;
+    }
+
+    const DynamicRegisterResult res = service_registrar_(ctx.client_id, req);
+    if (res.status != Status::Ok) {
+        ctx.ReplyError(res.status, res.detail.empty() ? "Service registration failed" : res.detail);
+        return;
+    }
+
+    ctx.ReplyDto(
+        proto::broker::RegisterServiceReply{true, static_cast<std::uint32_t>(res.service_id)});
+}
+
+void BrokerService::HandleUnregisterService(const ServiceCallContext &ctx)
+{
+    proto::broker::UnregisterService req;
+    if (!proto::DecodeDto(ctx.payload, req) || req.service_id == 0U) {
+        ctx.ReplyError(Status::InvalidArgument, "service_id is required");
+        return;
+    }
+
+    if (!service_unregistrar_) {
+        ctx.ReplyError(Status::Unavailable, "Dynamic service registration is disabled");
+        return;
+    }
+
+    bool unregistered = false;
+    const Status status =
+        service_unregistrar_(ctx.client_id, static_cast<ServiceId>(req.service_id), unregistered);
+    if (status != Status::Ok) {
+        ctx.ReplyError(status, "Cannot unregister service not owned by caller");
+        return;
+    }
+
+    ctx.ReplyDto(proto::broker::UnregisterServiceReply{unregistered});
 }
 
 } // namespace prism::svc

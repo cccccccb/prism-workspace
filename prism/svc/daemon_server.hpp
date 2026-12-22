@@ -2,6 +2,7 @@
 
 #include "broker_service.hpp"
 #include "peer_authority.hpp"
+#include "remote_proxy_module.hpp"
 #include "session_grants.hpp"
 
 #include "prism/svc/service_module.hpp"
@@ -27,7 +28,7 @@ struct DaemonConfig {
     std::vector<std::filesystem::path> trusted_portal_binaries;
 };
 
-class PrismDaemon final : public ServiceResponder {
+class PrismDaemon final : public ServiceResponder, public ProviderTransport {
 public:
     explicit PrismDaemon(DaemonConfig config);
     ~PrismDaemon() override;
@@ -36,6 +37,7 @@ public:
     PrismDaemon &operator=(const PrismDaemon &) = delete;
 
     void RegisterModule(std::unique_ptr<IServiceModule> module);
+    void RegisterCoreModules();
     void RegisterDefaultPhaseAModules();
     void RegisterFileChooserModule();
     void RegisterDialogModule();
@@ -65,6 +67,10 @@ public:
         return workers_;
     }
 
+    // ProviderTransport overrides (always invoked on epoll owner thread).
+    bool SendFrameToClient(ClientId client_id, const Frame &frame) override;
+    void RemoveCallerSubscription(ClientId caller_id, std::uint64_t caller_sub_id) override;
+
 private:
     struct ClientSession {
         ClientId id{0};
@@ -86,9 +92,11 @@ private:
 
     void DispatchFrame(ClientSession &session, const Frame &frame);
     void HandleCallFrame(ClientSession &session, const Frame &frame);
+    void HandleReplyFrame(ClientSession &session, const Frame &frame);
     void HandleCancelFrame(ClientSession &session, const Frame &frame);
     void HandleSubscribeFrame(ClientSession &session, const Frame &frame);
     void HandleUnsubscribeFrame(ClientSession &session, const Frame &frame);
+    void HandleEventFrame(ClientSession &session, const Frame &frame);
 
     bool ApplyClientContext(ClientId id, const proto::broker::RegisterContext &req,
                             PeerIdentity &out_peer);
@@ -96,6 +104,11 @@ private:
     Status RevokeWorkerIdentity(ClientId id, const proto::broker::RevokeWorker &req,
                                 bool &out_revoked);
     void BindAuthoritativeWorker(ClientSession &session);
+
+    DynamicRegisterResult RegisterDynamicService(ClientId id,
+                                                 const proto::broker::RegisterService &req);
+    Status UnregisterDynamicService(ClientId id, ServiceId service_id, bool &out_unregistered);
+    void UnregisterDynamicServicesForClient(ClientId id);
 
     struct ContextBinder {
         PrismDaemon *daemon{nullptr};
@@ -126,12 +139,33 @@ private:
         }
     };
 
+    struct ServiceRegisterAdapter {
+        PrismDaemon *daemon{nullptr};
+
+        DynamicRegisterResult operator()(ClientId id,
+                                         const proto::broker::RegisterService &req) const
+        {
+            return daemon->RegisterDynamicService(id, req);
+        }
+    };
+
+    struct ServiceUnregisterAdapter {
+        PrismDaemon *daemon{nullptr};
+
+        Status operator()(ClientId id, ServiceId service_id, bool &out_unregistered) const
+        {
+            return daemon->UnregisterDynamicService(id, service_id, out_unregistered);
+        }
+    };
+
     DaemonConfig config_;
     WorkerPool workers_;
     BrokerPolicyEngine policy_;
     WorkerIdentityRegistry worker_registry_;
     std::shared_ptr<SessionGrantStore> session_grants_;
+    BrokerService *broker_service_{nullptr};
     std::unordered_map<std::uint32_t, std::unique_ptr<IServiceModule>> modules_;
+    std::unordered_map<std::uint32_t, RemoteProxyModule *> dynamic_proxies_;
 
     ScopedFd epoll_fd_;
     ScopedFd listen_fd_;

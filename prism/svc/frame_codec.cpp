@@ -1,6 +1,10 @@
 #include "prism/svc/protocol.hpp"
 
+#include <nlohmann/json.hpp>
+
+#include <algorithm>
 #include <array>
+#include <cstring>
 #include <utility>
 
 namespace prism::svc {
@@ -86,7 +90,56 @@ static std::string_view LookupName(const std::array<std::pair<KeyT, std::string_
     return fallback;
 }
 
+template <typename KeyT, std::size_t N>
+static std::optional<KeyT> LookupEnum(const std::array<std::pair<KeyT, std::string_view>, N> &table,
+                                      std::string_view text) noexcept
+{
+    for (const auto &[k, name] : table) {
+        if (name == text) {
+            return k;
+        }
+    }
+    return std::nullopt;
+}
+
+constexpr std::size_t kMaxProxyMetaBytes = 64u * 1024u;
+
 } // namespace
+
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(CallerContext, client_id, pid, uid, gid, app_id,
+                                                capabilities, privileged)
+
+OwnedServiceDescriptor OwnedServiceDescriptor::FromStatic(const ServiceDescriptor &desc)
+{
+    OwnedServiceDescriptor owned;
+    owned.id = desc.id;
+    owned.name = std::string(desc.name);
+    owned.summary = std::string(desc.summary);
+    owned.implemented = desc.implemented;
+    owned.methods.reserve(desc.methods.size());
+    for (const auto &method : desc.methods) {
+        owned.methods.push_back(OwnedMethodDescriptor{
+            method.method_id,
+            std::string(method.name),
+            std::string(method.capability),
+            method.risk,
+            method.mode,
+            std::string(method.input_schema),
+            std::string(method.output_schema),
+            std::string(method.summary),
+        });
+    }
+    return owned;
+}
+
+bool CallerContext::HasCapability(std::string_view capability) const noexcept
+{
+    if (capability.empty() || privileged) {
+        return true;
+    }
+    return std::any_of(capabilities.begin(), capabilities.end(),
+                       [capability](const std::string &owned) { return owned == capability; });
+}
 
 std::string_view StatusName(Status status) noexcept
 {
@@ -101,6 +154,16 @@ std::string_view RiskLevelName(RiskLevel risk) noexcept
 std::string_view CallModeName(CallMode mode) noexcept
 {
     return LookupName(kCallModeNames, mode, "unary");
+}
+
+std::optional<RiskLevel> ParseRiskLevel(std::string_view text) noexcept
+{
+    return LookupEnum(kRiskNames, text);
+}
+
+std::optional<CallMode> ParseCallMode(std::string_view text) noexcept
+{
+    return LookupEnum(kCallModeNames, text);
 }
 
 void EncodeFrameHeader(const FrameHeader &header, std::span<std::uint8_t, 32> out) noexcept
@@ -143,6 +206,51 @@ bool DecodeFrameHeader(std::span<const std::uint8_t, 32> in, FrameHeader &out) n
     }
 
     out = decoded;
+    return true;
+}
+
+std::vector<std::uint8_t> EncodeProxyEnvelope(const CallerContext &caller,
+                                              std::span<const std::uint8_t> raw_payload)
+{
+    const std::string meta = nlohmann::json(caller).dump();
+    const auto meta_len = static_cast<std::uint32_t>(meta.size());
+
+    std::vector<std::uint8_t> out(4u + meta.size() + raw_payload.size());
+    WriteU32Le(out.data(), meta_len);
+    if (!meta.empty()) {
+        std::memcpy(out.data() + 4u, meta.data(), meta.size());
+    }
+    if (!raw_payload.empty()) {
+        std::memcpy(out.data() + 4u + meta.size(), raw_payload.data(), raw_payload.size());
+    }
+    return out;
+}
+
+bool DecodeProxyEnvelope(std::span<const std::uint8_t> framed, CallerContext &out_caller,
+                         std::span<const std::uint8_t> &out_payload)
+{
+    if (framed.size() < 4u) {
+        return false;
+    }
+
+    const std::uint32_t meta_len = ReadU32Le(framed.data());
+    if (meta_len == 0u || meta_len > kMaxProxyMetaBytes || 4u + meta_len > framed.size()) {
+        return false;
+    }
+
+    const char *meta_begin = reinterpret_cast<const char *>(framed.data() + 4u);
+    const auto parsed = nlohmann::json::parse(meta_begin, meta_begin + meta_len, nullptr, false);
+    if (parsed.is_discarded() || !parsed.is_object()) {
+        return false;
+    }
+
+    try {
+        out_caller = parsed.get<CallerContext>();
+    } catch (...) {
+        return false;
+    }
+
+    out_payload = framed.subspan(4u + meta_len);
     return true;
 }
 
