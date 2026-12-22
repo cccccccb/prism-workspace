@@ -422,7 +422,7 @@ struct TextShaper::Impl {
     }
 
     ShapedGlyphRun ShapeSpan(FontFaceEntry &face, std::string_view slice, double baseline_y,
-                             double letter_spacing, double &cursor_x)
+                             double letter_spacing, double &cursor_x, std::size_t base_cluster = 0)
     {
         hb_buffer_t *buffer = EnsureHbBuffer();
         hb_buffer_reset(buffer);
@@ -438,10 +438,12 @@ struct TextShaper::Impl {
         ShapedGlyphRun run;
         run.font = face.id;
         run.glyphs.reserve(count);
+        run.clusters.reserve(count);
         for (unsigned i = 0; i < count; ++i) {
             run.glyphs.push_back({infos[i].codepoint,
                                   {cursor_x + positions[i].x_offset / 64.0,
                                    baseline_y - positions[i].y_offset / 64.0}});
+            run.clusters.push_back(static_cast<std::uint32_t>(base_cluster + infos[i].cluster));
             cursor_x += positions[i].x_advance / 64.0 + letter_spacing;
         }
         return run;
@@ -572,7 +574,7 @@ ShapedText TextShaper::Shape(std::string_view text, const contracts::FontSpec &s
 
         ShapedGlyphRun run =
             impl_->ShapeSpan(face_it->second, text.substr(span.begin, span.end - span.begin),
-                             base_ascent, spec.letter_spacing, cursor_x);
+                             base_ascent, spec.letter_spacing, cursor_x, span.begin);
         if (!run.glyphs.empty()) {
             result.runs.push_back(std::move(run));
         }

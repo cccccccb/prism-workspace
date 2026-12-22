@@ -10,6 +10,30 @@ namespace prism::contracts {
 enum class ButtonState : std::uint8_t { Released, Pressed };
 enum class PointerButton : std::uint8_t { Primary, Secondary, Middle, Back, Forward, Other };
 
+// Normalized USB HID Keyboard/Keypad usage codes (Usage Page 0x07).
+enum class HidKey : std::uint32_t {
+    A = 0x04,
+    C = 0x06,
+    V = 0x19,
+    X = 0x1b,
+    Y = 0x1c,
+    Z = 0x1d,
+    Enter = 0x28,
+    Escape = 0x29,
+    Backspace = 0x2a,
+    Tab = 0x2b,
+    Home = 0x4a,
+    PageUp = 0x4b,
+    Delete = 0x4c,
+    End = 0x4d,
+    PageDown = 0x4e,
+    Right = 0x4f,
+    Left = 0x50,
+    Down = 0x51,
+    Up = 0x52,
+    KeypadEnter = 0x58,
+};
+
 // Adapter-local identities. A recreated logical device receives a new
 // generation even when the platform reuses its protocol object name.
 struct InputSource {

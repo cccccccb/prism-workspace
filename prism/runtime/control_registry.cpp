@@ -468,6 +468,9 @@ void EmitTextVisual(VisualEmitContext &ctx)
 void EmitEditorVisuals(VisualEmitContext &ctx)
 {
     const auto &source = ctx.node;
+    for (const auto &[rect, color] : source.text_decorations) {
+        ctx.out.emplace_back(TextSelectionVisual{{rect}, color});
+    }
     if (!source.text_selection.empty()) {
         auto selection = source.style.foreground;
         selection.a = 55;

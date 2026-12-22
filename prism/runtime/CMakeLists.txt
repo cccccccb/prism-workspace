@@ -1,6 +1,8 @@
+pkg_check_modules(PRISM_ICU_UC REQUIRED IMPORTED_TARGET icu-uc)
+
 add_library(prism_text_buffer STATIC text_buffer.cpp)
 set_target_properties(prism_text_buffer PROPERTIES POSITION_INDEPENDENT_CODE ON)
-target_link_libraries(prism_text_buffer PUBLIC prism_contracts)
+target_link_libraries(prism_text_buffer PUBLIC prism_contracts PkgConfig::PRISM_ICU_UC)
 
 add_library(prism_task_budget STATIC session_task_budget.cpp session_task_budget_leases.cpp)
 target_link_libraries(prism_task_budget PUBLIC Threads::Threads)
@@ -50,8 +52,6 @@ target_link_libraries(prism_owner_feedback_core PUBLIC prism_contracts)
 
 add_library(prism_session_confirmation_core STATIC session_confirmation.cpp)
 target_link_libraries(prism_session_confirmation_core PUBLIC prism_session_confirmation_contract)
-
-pkg_check_modules(PRISM_ICU_UC REQUIRED IMPORTED_TARGET icu-uc)
 
 add_library(prism_client_scene STATIC
     text_layout.cpp

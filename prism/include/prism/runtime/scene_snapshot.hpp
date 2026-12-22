@@ -38,6 +38,7 @@ struct SnapshotNode {
     ShapedText shaped{};
     ShapedText placeholder_shaped{};
     std::vector<contracts::LogicalRect> text_selection;
+    std::vector<std::pair<contracts::LogicalRect, contracts::Color>> text_decorations;
     contracts::LogicalRect text_caret{};
     std::vector<contracts::NodeId> children;
     std::uint64_t revision{0};

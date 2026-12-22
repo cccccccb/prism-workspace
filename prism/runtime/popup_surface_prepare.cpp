@@ -199,7 +199,7 @@ void ComputePopupTextEditors(SceneSnapshot &snapshot, const PopupSurfaceSource &
                                 item.style.BuildFontSpec(),
                                 item.style.font_size,
                                 item.style.line_height};
-        const auto prepared = PrepareTextLayout(key, item.text, shaper, editor.layout);
+        const auto prepared = PrepareTextLayout(key, item.text, {}, shaper, editor.layout);
         const TextEditorProjectionInput input{editor.cursor, editor.anchor, editor.scroll_x,
                                               editor.scroll_y, editor.reveal};
         ProjectTextEditorVisual(*prepared, input, item, shaper);

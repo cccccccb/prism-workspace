@@ -75,7 +75,8 @@ bool Scene::HandleTextInput(const contracts::WindowEvent &event, InteractionResu
         }
         editor.Insert(text->utf8);
     } else if (key) {
-        if (key->physical_key == 0x2b || key->physical_key == 0x29) {
+        const auto hid = static_cast<contracts::HidKey>(key->physical_key);
+        if (hid == contracts::HidKey::Tab || hid == contracts::HidKey::Escape) {
             return false;
         }
         if (key->state != contracts::ButtonState::Pressed) {
@@ -85,19 +86,21 @@ bool Scene::HandleTextInput(const contracts::WindowEvent &event, InteractionResu
             return true;
         }
         if (node->Content().kind == Kind::TextField && !key->modifiers.control &&
-            !key->modifiers.shift && (key->physical_key == 0x28 || key->physical_key == 0x58)) {
+            !key->modifiers.shift &&
+            (hid == contracts::HidKey::Enter || hid == contracts::HidKey::KeypadEnter)) {
             if (!node->Content().events.commit.Empty()) {
                 result.activation = Activation{node->id, node->Content().events.commit.action_name,
                                                node->Content().events.commit};
             }
             return true;
         }
-        if (key->modifiers.control && (key->physical_key == 0x06 || key->physical_key == 0x1b)) {
+        if (key->modifiers.control &&
+            (hid == contracts::HidKey::C || hid == contracts::HidKey::X)) {
             input_state_->clipboard = editor.Selection();
-            if (key->physical_key == 0x1b) {
+            if (hid == contracts::HidKey::X) {
                 editor.Insert("");
             }
-        } else if (key->modifiers.control && key->physical_key == 0x19) {
+        } else if (key->modifiers.control && hid == contracts::HidKey::V) {
             if (node->Content().kind == Kind::TextArea ||
                 input_state_->clipboard.find_first_of("\r\n") == std::string::npos) {
                 editor.Insert(input_state_->clipboard);

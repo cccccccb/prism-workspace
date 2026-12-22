@@ -20,6 +20,7 @@ struct ShapedGlyphRun {
     bool operator==(const ShapedGlyphRun &) const = default;
     contracts::ResourceId font{};
     std::vector<contracts::GlyphPlacement> glyphs;
+    std::vector<std::uint32_t> clusters;
 };
 
 struct ShapedText {
@@ -59,7 +60,7 @@ struct ShapedText {
             if (!runs.empty() && runs.back().font == src_run.font) {
                 dst_run = &runs.back();
             } else {
-                runs.push_back({src_run.font, {}});
+                runs.push_back({src_run.font, {}, {}});
                 dst_run = &runs.back();
             }
             dst_run->glyphs.reserve(dst_run->glyphs.size() + src_run.glyphs.size());
