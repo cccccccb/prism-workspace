@@ -37,6 +37,9 @@ Size MeasureNode(SceneSnapshot &snapshot, contracts::NodeId id, const ShapeText 
         MeasureContext ctx{snapshot, shaper, natural, visible_count};
         natural = behavior.measure(ctx, node);
     }
+    if (node.kind == Kind::Text) {
+        node.has_width_dependent_text = node.style.NeedsWidthReflow();
+    }
 
     natural.width += 2 * PadX(node.style);
     natural.height += 2 * PadY(node.style);
@@ -71,12 +74,14 @@ bool MeasureStep(SceneSnapshot &snapshot, std::deque<MeasureFrame> &stack, const
     if (node.style.visible && !MeasureLeaf(node) && frame.cursor < node.children.size()) {
         const auto child = node.children[frame.cursor++];
         if (snapshot.Get(child).style.visible && !IsFloatingKind(snapshot.Get(child).kind)) {
+            snapshot.Get(child).has_width_dependent_text = false;
             stack.push_back({child});
         }
         return false;
     }
 
     auto size = MeasureNode(snapshot, frame.id, shaper, frame.natural, frame.visible_count);
+    const bool child_reflows = node.has_width_dependent_text;
     const auto inset = node.style.inset * 2;
     stack.pop_back();
     if (stack.empty()) {
@@ -85,7 +90,11 @@ bool MeasureStep(SceneSnapshot &snapshot, std::deque<MeasureFrame> &stack, const
     size.width += inset;
     size.height += inset;
     auto &parent = stack.back();
-    const auto role = ui::MetaOf(snapshot.Get(parent.id).kind).layout_role;
+    auto &parent_node = snapshot.Get(parent.id);
+    if (child_reflows) {
+        parent_node.has_width_dependent_text = true;
+    }
+    const auto role = ui::MetaOf(parent_node.kind).layout_role;
     ++parent.visible_count;
     if (role == ui::LayoutRole::Row) {
         parent.natural.width += size.width;
@@ -105,7 +114,7 @@ struct PlaceJob {
     Rect bounds;
 };
 
-void PlaceNode(SceneSnapshot &snapshot, contracts::NodeId id, Rect bounds,
+void PlaceNode(SceneSnapshot &snapshot, contracts::NodeId id, Rect bounds, const ShapeText &shaper,
                std::deque<PlaceJob> &pending)
 {
     auto &node = snapshot.Get(id);
@@ -133,7 +142,7 @@ void PlaceNode(SceneSnapshot &snapshot, contracts::NodeId id, Rect bounds,
 
     std::vector<LayoutPlacement> placements;
     placements.reserve(children.size());
-    LayoutContext ctx{snapshot, bounds, inner, children, placements};
+    LayoutContext ctx{snapshot, shaper, bounds, inner, children, placements};
     behavior.layout_children(ctx, node);
     for (const auto &placement : placements) {
         pending.push_back({placement.id, placement.bounds});
@@ -278,6 +287,7 @@ struct LayoutWork::Impl {
         : snapshot(value), root(identity), current(identity), bounds(rectangle), subtree(local),
           phase(local ? Phase::Measure : Phase::Reset)
     {
+        snapshot.Get(root).has_width_dependent_text = false;
         measure.push_back({root});
     }
 
@@ -353,6 +363,7 @@ struct LayoutWork::Impl {
                 auto &node = snapshot.nodes[cursor++];
                 node.bounds = {};
                 node.popup_placement.reset();
+                node.has_width_dependent_text = false;
             } else {
                 phase = Phase::Measure;
             }
@@ -366,7 +377,7 @@ struct LayoutWork::Impl {
             if (!place.empty()) {
                 const auto job = place.front();
                 place.pop_front();
-                PlaceNode(snapshot, job.id, job.bounds, place);
+                PlaceNode(snapshot, job.id, job.bounds, shaper, place);
             } else if (subtree) {
                 phase = Phase::Done;
             } else if (snapshot.Get(current).kind == Kind::Tooltip && current != root) {
@@ -391,6 +402,7 @@ struct LayoutWork::Impl {
                 node.style.visible = false;
                 break;
             }
+            node.has_width_dependent_text = false;
             measure.push_back({current});
             phase = Phase::Measure;
             break;

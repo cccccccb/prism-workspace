@@ -14,9 +14,11 @@
 #include "prism/runtime/owner_modal.hpp"
 #include "prism/runtime/popup.hpp"
 #include "prism/runtime/popup_surface.hpp"
+#include "prism/runtime/text_layout.hpp"
 #include "prism/runtime/ui_install.hpp"
 
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -76,6 +78,14 @@ struct Style {
     std::optional<contracts::Color> placeholder_color;
     double font_size{16};
     double line_height{0}; // 0 keeps the component default; positive values set a minimum.
+    std::string font_family;
+    contracts::FontWeight font_weight{contracts::FontWeight::Regular};
+    contracts::FontSlant font_style{contracts::FontSlant::Normal};
+    double letter_spacing{0.0};
+    contracts::TextAlign text_align{contracts::TextAlign::Start};
+    contracts::TextWrap text_wrap{contracts::TextWrap::None};
+    double max_lines{0.0};
+    bool ellipsis{false};
     bool clip{false};
     ui::Align align{ui::Align::Stretch};
     ui::Justify justify{ui::Justify::Start};
@@ -107,68 +117,26 @@ struct Style {
     {
         return clip || overflow == OverflowMode::Clip;
     }
-};
 
-// Text shaping belongs to the client. The renderer only receives glyph IDs.
-struct ShapedGlyphRun {
-    bool operator==(const ShapedGlyphRun &) const = default;
-    contracts::ResourceId font{};
-    std::vector<contracts::GlyphPlacement> glyphs;
-};
-
-struct ShapedText {
-    bool operator==(const ShapedText &) const = default;
-    std::vector<ShapedGlyphRun> runs;
-    double width{0};
-    double height{0};
-    double ascent{0};
-
-    bool Empty() const noexcept
+    contracts::FontSpec BuildFontSpec() const
     {
-        for (const auto &run : runs) {
-            if (!run.glyphs.empty()) {
-                return false;
-            }
-        }
-        return true;
+        return {font_family, font_weight, font_style, font_size, letter_spacing};
     }
 
-    void Translate(double dx, double dy) noexcept
+    contracts::ParagraphStyle BuildParagraphStyle(double max_width = 0.0) const noexcept
     {
-        for (auto &run : runs) {
-            for (auto &glyph : run.glyphs) {
-                glyph.origin.x += dx;
-                glyph.origin.y += dy;
-            }
-        }
+        const std::uint32_t clamped_lines = (max_lines >= 1.0 && std::isfinite(max_lines))
+                                                ? static_cast<std::uint32_t>(std::lround(max_lines))
+                                                : 0U;
+        return {max_width, line_height, text_align, text_wrap, clamped_lines, ellipsis};
     }
 
-    void AppendTranslated(const ShapedText &other, double dx, double dy)
+    bool NeedsWidthReflow() const noexcept
     {
-        for (const auto &src_run : other.runs) {
-            if (src_run.glyphs.empty()) {
-                continue;
-            }
-            ShapedGlyphRun *dst_run = nullptr;
-            if (!runs.empty() && runs.back().font == src_run.font) {
-                dst_run = &runs.back();
-            } else {
-                runs.push_back({src_run.font, {}});
-                dst_run = &runs.back();
-            }
-            dst_run->glyphs.reserve(dst_run->glyphs.size() + src_run.glyphs.size());
-            for (auto glyph : src_run.glyphs) {
-                glyph.origin.x += dx;
-                glyph.origin.y += dy;
-                dst_run->glyphs.push_back(glyph);
-            }
-        }
+        return text_wrap != contracts::TextWrap::None || ellipsis ||
+               text_align != contracts::TextAlign::Start;
     }
 };
-
-// Scene caches shaping results. For a Scene lifetime, equal text/size inputs
-// must use the same font service; replacing that service requires a new Scene.
-using ShapeText = std::function<ShapedText(std::string_view, double)>;
 
 // Per-scene work; isolated theme validation candidates have their own counters.
 struct SceneRenderStats {

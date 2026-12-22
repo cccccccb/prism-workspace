@@ -43,6 +43,7 @@ struct SnapshotNode {
     std::uint64_t revision{0};
     std::optional<bool> presentation_scope_override;
     bool cache_boundary{false};
+    bool has_width_dependent_text{false};
 };
 
 struct SceneSnapshot {

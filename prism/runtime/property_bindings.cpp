@@ -57,9 +57,11 @@ struct Scene::PropertyBinder::Impl {
         std::string Style::*, contracts::Color Style::*, std::optional<contracts::Color> Style::*,
         ui::Align Style::*, ui::Justify Style::*, ui::Anchor Style::*, OverflowMode Style::*,
         InputShapeMode Style::*, contracts::ImageFit Style::*, contracts::ShadowStyle Style::*,
-        double VisualPresentation::*, std::string NodeValues::*, double NodeValues::*,
-        bool NodeValues::*, contracts::ResourceId NodeValues::*, ScrollPart NodeValues::*,
-        SliderPart NodeValues::*, double NumberDomain::*>;
+        contracts::FontWeight Style::*, contracts::FontSlant Style::*,
+        contracts::TextAlign Style::*, contracts::TextWrap Style::*, double VisualPresentation::*,
+        std::string NodeValues::*, double NodeValues::*, bool NodeValues::*,
+        contracts::ResourceId NodeValues::*, ScrollPart NodeValues::*, SliderPart NodeValues::*,
+        double NumberDomain::*>;
 
     enum class WriteHook : std::uint8_t {
         None = 0,
@@ -165,6 +167,14 @@ struct Scene::PropertyBinder::Impl {
             {PropId::MinViewportHeight, &Style::min_viewport_height},
             {PropId::MaxViewportHeight, &Style::max_viewport_height},
             {PropId::TooltipFor, &NodeValues::tooltip_for},
+            {PropId::FontFamily, &Style::font_family},
+            {PropId::FontWeight, &Style::font_weight},
+            {PropId::FontStyle, &Style::font_style},
+            {PropId::LetterSpacing, &Style::letter_spacing},
+            {PropId::TextAlign, &Style::text_align},
+            {PropId::TextWrap, &Style::text_wrap},
+            {PropId::MaxLines, &Style::max_lines},
+            {PropId::Ellipsis, &Style::ellipsis},
         }};
     }
 
@@ -201,6 +211,10 @@ struct Scene::PropertyBinder::Impl {
                    std::holds_alternative<InputShapeMode Style::*>(member) ||
                    std::holds_alternative<contracts::ImageFit Style::*>(member) ||
                    std::holds_alternative<contracts::ShadowStyle Style::*>(member) ||
+                   std::holds_alternative<contracts::FontWeight Style::*>(member) ||
+                   std::holds_alternative<contracts::FontSlant Style::*>(member) ||
+                   std::holds_alternative<contracts::TextAlign Style::*>(member) ||
+                   std::holds_alternative<contracts::TextWrap Style::*>(member) ||
                    std::holds_alternative<ScrollPart NodeValues::*>(member) ||
                    std::holds_alternative<SliderPart NodeValues::*>(member);
         default:
@@ -358,6 +372,31 @@ struct Scene::PropertyBinder::Impl {
                                 contracts::ShadowStyle::Normal);
         }
 
+        void operator()(contracts::FontWeight Style::*ptr) const
+        {
+            content.style.*ptr =
+                ParseDomainEnum(EnumDomain::FontWeight, std::get<std::string>(value),
+                                contracts::FontWeight::Regular);
+        }
+
+        void operator()(contracts::FontSlant Style::*ptr) const
+        {
+            content.style.*ptr = ParseDomainEnum(
+                EnumDomain::FontStyle, std::get<std::string>(value), contracts::FontSlant::Normal);
+        }
+
+        void operator()(contracts::TextAlign Style::*ptr) const
+        {
+            content.style.*ptr = ParseDomainEnum(
+                EnumDomain::TextAlign, std::get<std::string>(value), contracts::TextAlign::Start);
+        }
+
+        void operator()(contracts::TextWrap Style::*ptr) const
+        {
+            content.style.*ptr = ParseDomainEnum(EnumDomain::TextWrap, std::get<std::string>(value),
+                                                 contracts::TextWrap::None);
+        }
+
         void operator()(double VisualPresentation::*ptr) const
         {
             content.presentation.*ptr = std::get<double>(value);
@@ -472,6 +511,26 @@ struct Scene::PropertyBinder::Impl {
         std::optional<PropertyValue> operator()(contracts::ShadowStyle Style::*ptr) const
         {
             return FormatDomainEnum(EnumDomain::ShadowStyle, content.style.*ptr);
+        }
+
+        std::optional<PropertyValue> operator()(contracts::FontWeight Style::*ptr) const
+        {
+            return FormatDomainEnum(EnumDomain::FontWeight, content.style.*ptr);
+        }
+
+        std::optional<PropertyValue> operator()(contracts::FontSlant Style::*ptr) const
+        {
+            return FormatDomainEnum(EnumDomain::FontStyle, content.style.*ptr);
+        }
+
+        std::optional<PropertyValue> operator()(contracts::TextAlign Style::*ptr) const
+        {
+            return FormatDomainEnum(EnumDomain::TextAlign, content.style.*ptr);
+        }
+
+        std::optional<PropertyValue> operator()(contracts::TextWrap Style::*ptr) const
+        {
+            return FormatDomainEnum(EnumDomain::TextWrap, content.style.*ptr);
         }
 
         std::optional<PropertyValue> operator()(double VisualPresentation::*ptr) const

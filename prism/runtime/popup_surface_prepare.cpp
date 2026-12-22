@@ -193,7 +193,11 @@ void ComputePopupTextEditors(SceneSnapshot &snapshot, const PopupSurfaceSource &
             continue;
         }
         const std::uint64_t scene_id = editor.layout ? editor.layout->scene : 0;
-        const TextLayoutKey key{scene_id, font, item.kind, item.style.font_size,
+        const TextLayoutKey key{scene_id,
+                                font,
+                                item.kind,
+                                item.style.BuildFontSpec(),
+                                item.style.font_size,
                                 item.style.line_height};
         const auto prepared = PrepareTextLayout(key, item.text, shaper, editor.layout);
         const TextEditorProjectionInput input{editor.cursor, editor.anchor, editor.scroll_x,

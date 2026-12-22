@@ -1,4 +1,5 @@
 #include "prism/runtime/control_registry.hpp"
+#include "layout_reflow_p.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -95,36 +96,6 @@ constexpr ui::Justify ResolveBoxVerticalAlign(ui::Anchor anchor, ui::Justify fal
     return fallback;
 }
 
-ShapedText ShapeTextLines(std::string_view text, const Style &style, const ShapeText &shaper)
-{
-    ShapedText result;
-    std::size_t start = 0;
-    for (;;) {
-        const auto end = text.find_first_of("\r\n", start);
-        const auto line = text.substr(start, end == std::string_view::npos ? end : end - start);
-        auto shaped = shaper(line, style.font_size);
-        if (!std::isfinite(shaped.width) || !std::isfinite(shaped.height) || shaped.width < 0.0 ||
-            shaped.height < 0.0) {
-            throw std::invalid_argument("Invalid line shaping metrics");
-        }
-
-        const double height = std::max(style.line_height, shaped.height);
-        const double offset = result.height + (height - shaped.height) / 2.0;
-        result.AppendTranslated(shaped, 0.0, offset);
-        result.width = std::max(result.width, shaped.width);
-        result.height += height;
-
-        if (end == std::string_view::npos) {
-            break;
-        }
-        start = end + 1;
-        if (text[end] == '\r' && start < text.size() && text[start] == '\n') {
-            ++start;
-        }
-    }
-    return result;
-}
-
 std::size_t ResolveGridColumns(const Style &style) noexcept
 {
     if (style.columns >= 1.0 && std::isfinite(style.columns)) {
@@ -133,10 +104,14 @@ std::size_t ResolveGridColumns(const Style &style) noexcept
     return 2U;
 }
 
-Size MeasureTextNode(MeasureContext &ctx, SnapshotNode &node)
+Size MeasureTextNodeCallback(MeasureContext &ctx, SnapshotNode &node)
 {
-    node.shaped = ShapeTextLines(node.text, node.style, ctx.shaper);
-    return {node.shaped.width, node.shaped.height};
+    return MeasureTextNode(node, ctx.shaper);
+}
+
+Size MeasureTextForWidthCallback(MeasureContext &ctx, SnapshotNode &node, double max_width)
+{
+    return MeasureTextForWidth(node, max_width, ctx.shaper);
 }
 
 Size MeasureImageNode(MeasureContext &, SnapshotNode &node)
@@ -238,7 +213,15 @@ void LayoutScrollViewChildren(LayoutContext &ctx, SnapshotNode &node)
     for (const auto child_id : ctx.children) {
         const auto &child = ctx.snapshot.Get(child_id);
         if (child.kind != Kind::Visual) {
-            node.scroll_content_height = child.intrinsic_size.height + 2.0 * child.style.inset;
+            const double margin = child.style.inset;
+            const double avail_w = std::max(0.0, bounds.width - 2.0 * margin);
+            const double width =
+                child.style.width > 0.0 ? std::min(avail_w, child.style.width) : avail_w;
+            if (child.has_width_dependent_text) {
+                ReflowSubtreeForWidth(ctx.snapshot, child_id, width, ctx.shaper);
+            }
+            node.scroll_content_height =
+                ctx.snapshot.Get(child_id).intrinsic_size.height + 2.0 * margin;
         }
     }
     node.scroll_offset = std::clamp(node.scroll_offset, 0.0,
@@ -273,8 +256,8 @@ void LayoutBoxChildren(LayoutContext &ctx, SnapshotNode &node)
     }
 
     for (const auto child_id : ctx.children) {
-        const auto &child = ctx.snapshot.Get(child_id);
-        const auto &style = child.style;
+        const auto &child_ref = ctx.snapshot.Get(child_id);
+        const auto &style = child_ref.style;
         const double margin = style.inset;
         const double available_w = std::max(0.0, inner.width - 2.0 * margin);
         const double available_h = std::max(0.0, inner.height - 2.0 * margin);
@@ -283,6 +266,14 @@ void LayoutBoxChildren(LayoutContext &ctx, SnapshotNode &node)
             !positioned && centered_width > 0.0 && IsSideAnchor(style.anchor)
                 ? std::max(0.0, (available_w - centered_width) / 2.0 - node.style.spacing)
                 : available_w;
+        const double reflow_limit =
+            style.x && style.width > 0.0
+                ? style.width
+                : std::min(side_limit, style.width > 0.0 ? style.width : available_w);
+        if (child_ref.has_width_dependent_text) {
+            ReflowSubtreeForWidth(ctx.snapshot, child_id, reflow_limit, ctx.shaper);
+        }
+        const auto &child = ctx.snapshot.Get(child_id);
         const double w = style.x && style.width > 0.0
                              ? style.width
                              : std::min(side_limit, style.width > 0.0 ? style.width
@@ -308,55 +299,79 @@ void LayoutBoxChildren(LayoutContext &ctx, SnapshotNode &node)
     }
 }
 
+double ResolveFlowWeight(const SnapshotNode &child, bool row) noexcept
+{
+    if (child.style.flex > 0.0) {
+        return child.style.flex;
+    }
+    const double explicit_size = row ? child.style.width : child.style.height;
+    if (explicit_size == 0.0 && IsContainerKind(child.kind) && !IsChoiceGroup(child.kind) &&
+        child.kind != Kind::Slider) {
+        return 1.0;
+    }
+    return 0.0;
+}
+
 void LayoutFlowChildren(LayoutContext &ctx, SnapshotNode &node)
 {
+    if (ctx.children.empty()) {
+        return;
+    }
+
     const Rect &inner = ctx.inner_bounds;
     const bool row = ui::MetaOf(node.kind).layout_role == ui::LayoutRole::Row;
     const double main = row ? inner.width : inner.height;
     const double cross = row ? inner.height : inner.width;
     double gap = node.style.spacing;
-    double fixed = gap * static_cast<double>(ctx.children.empty() ? 0U : ctx.children.size() - 1U);
+    double fixed = gap * static_cast<double>(ctx.children.size() - 1U);
     double total_weight = 0.0;
 
-    std::vector<double> lengths;
-    std::vector<double> weights;
-    lengths.reserve(ctx.children.size());
-    weights.reserve(ctx.children.size());
+    struct FlowSlot {
+        double base_length{0.0};
+        double weight{0.0};
+    };
 
+    std::vector<FlowSlot> slots;
+    slots.reserve(ctx.children.size());
+
+    // Pass 1: reflow width-dependent column children and accumulate fixed lengths & flex weights.
     for (const auto child_id : ctx.children) {
+        if (!row) {
+            const auto &probe = ctx.snapshot.Get(child_id);
+            if (probe.has_width_dependent_text) {
+                const double avail_w = std::max(0.0, cross - 2.0 * probe.style.inset);
+                const double target_w =
+                    probe.style.width > 0.0 ? std::min(avail_w, probe.style.width) : avail_w;
+                ReflowSubtreeForWidth(ctx.snapshot, child_id, target_w, ctx.shaper);
+            }
+        }
         const auto &child = ctx.snapshot.Get(child_id);
-        const double explicit_size = row ? child.style.width : child.style.height;
-        const double weight = child.style.flex > 0.0 ? child.style.flex
-                              : explicit_size == 0.0 && IsContainerKind(child.kind) &&
-                                      !IsChoiceGroup(child.kind) && child.kind != Kind::Slider
-                                  ? 1.0
-                                  : 0.0;
-        const double length = weight > 0.0 ? 0.0
-                              : row        ? child.intrinsic_size.width
-                                           : child.intrinsic_size.height;
-        fixed += length + 2.0 * child.style.inset;
+        const double weight = ResolveFlowWeight(child, row);
+        const double base_length = weight > 0.0 ? 0.0
+                                   : row        ? child.intrinsic_size.width
+                                                : child.intrinsic_size.height;
+        fixed += base_length + 2.0 * child.style.inset;
         total_weight += weight;
-        lengths.push_back(length);
-        weights.push_back(weight);
+        slots.push_back({base_length, weight});
     }
 
     const double remaining = std::max(0.0, main - fixed);
-    if (total_weight > 0.0) {
-        for (std::size_t i = 0; i < lengths.size(); ++i) {
-            lengths[i] += remaining * weights[i] / total_weight;
-        }
-    }
-
+    const double flex_unit = total_weight > 0.0 ? remaining / total_weight : 0.0;
     double cursor =
         (row ? inner.x : inner.y) +
         JustifyOffset(node.style.justify, main, fixed + (total_weight > 0.0 ? remaining : 0.0));
     if (total_weight == 0.0 && node.style.justify == ui::Justify::SpaceBetween &&
-        lengths.size() > 1U) {
-        gap += remaining / static_cast<double>(lengths.size() - 1U);
+        slots.size() > 1U) {
+        gap += remaining / static_cast<double>(slots.size() - 1U);
     }
 
+    // Pass 2: resolve final main-axis length (plus row width-reflow) and emit placements.
     for (std::size_t i = 0; i < ctx.children.size(); ++i) {
         const auto child_id = ctx.children[i];
+        const double length = slots[i].base_length + flex_unit * slots[i].weight;
+        if (row && ctx.snapshot.Get(child_id).has_width_dependent_text) {
+            ReflowSubtreeForWidth(ctx.snapshot, child_id, length, ctx.shaper);
+        }
         const auto &child = ctx.snapshot.Get(child_id);
         const double margin = child.style.inset;
         const double explicit_cross = row ? child.style.height : child.style.width;
@@ -369,9 +384,9 @@ void LayoutFlowChildren(LayoutContext &ctx, SnapshotNode &node)
                                                            : natural_cross);
         const double start = (row ? inner.y : inner.x) + margin +
                              AlignOffset(node.style.align, available_cross, other);
-        ctx.out.push_back({child_id, row ? Rect{cursor + margin, start, lengths[i], other}
-                                         : Rect{start, cursor + margin, other, lengths[i]}});
-        cursor += lengths[i] + 2.0 * margin + gap;
+        ctx.out.push_back({child_id, row ? Rect{cursor + margin, start, length, other}
+                                         : Rect{start, cursor + margin, other, length}});
+        cursor += length + 2.0 * margin + gap;
     }
 }
 
@@ -402,7 +417,13 @@ void LayoutGridChildren(LayoutContext &ctx, SnapshotNode &node)
         }
         double h = 0.0;
         for (std::size_t i = begin; i < end; ++i) {
-            const auto &child = ctx.snapshot.Get(ctx.children[i]);
+            const auto child_id = ctx.children[i];
+            if (ctx.snapshot.Get(child_id).has_width_dependent_text) {
+                const double margin = ctx.snapshot.Get(child_id).style.inset;
+                ReflowSubtreeForWidth(ctx.snapshot, child_id, std::max(0.0, cell_w - 2.0 * margin),
+                                      ctx.shaper);
+            }
+            const auto &child = ctx.snapshot.Get(child_id);
             h = std::max(h, child.intrinsic_size.height + 2.0 * child.style.inset);
         }
         row_heights[r] = h;
@@ -554,7 +575,8 @@ ControlRegistry::ControlRegistry()
     }
 
     auto &text = builtins_[static_cast<std::size_t>(Kind::Text)];
-    text.measure = &MeasureTextNode;
+    text.measure = &MeasureTextNodeCallback;
+    text.measure_for_width = &MeasureTextForWidthCallback;
     text.emit_visuals = &EmitTextVisual;
     text.is_leaf_measure = true;
 

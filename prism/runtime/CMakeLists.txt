@@ -51,7 +51,10 @@ target_link_libraries(prism_owner_feedback_core PUBLIC prism_contracts)
 add_library(prism_session_confirmation_core STATIC session_confirmation.cpp)
 target_link_libraries(prism_session_confirmation_core PUBLIC prism_session_confirmation_contract)
 
+pkg_check_modules(PRISM_ICU_UC REQUIRED IMPORTED_TARGET icu-uc)
+
 add_library(prism_client_scene STATIC
+    text_layout.cpp
     owner_task_panel.cpp
     owner_feedback_panel.cpp
     owner_task_text.cpp
@@ -119,6 +122,7 @@ add_library(prism_client_scene STATIC
     scene_regions.cpp
     scene_snapshot.cpp
     layout_engine.cpp
+    layout_reflow.cpp
     control_registry.cpp
     render_tree.cpp
     display_list_builder.cpp
@@ -127,7 +131,7 @@ add_library(prism_client_scene STATIC
     ui_load.cpp
     theme_tokens.cpp
     buffer_damage.cpp)
-target_link_libraries(prism_client_scene PUBLIC prism_owner_feedback_contract prism_owner_task_contract prism_popup_core prism_popup_positioner_contract prism_text_buffer prism_animation_core prism_display_list_contract prism_surface_effect_contract prism_dsl_schema prism_theme_contract prism_task_scheduler Threads::Threads)
+target_link_libraries(prism_client_scene PUBLIC prism_owner_feedback_contract prism_owner_task_contract prism_popup_core prism_popup_positioner_contract prism_text_buffer prism_animation_core prism_display_list_contract prism_surface_effect_contract prism_dsl_schema prism_theme_contract prism_task_scheduler PkgConfig::PRISM_ICU_UC Threads::Threads)
 target_include_directories(prism_client_scene PUBLIC "${CMAKE_CURRENT_LIST_DIR}/../include")
 target_compile_features(prism_client_scene PUBLIC cxx_std_20)
 

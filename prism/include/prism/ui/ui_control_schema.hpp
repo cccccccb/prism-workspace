@@ -112,13 +112,20 @@ constexpr PropertyMask ScrollViewProps() noexcept
     return (ContainerProps() - excluded) | PropertyMask::Bit(PropId::ScrollSpeed);
 }
 
+constexpr PropertyMask TypographyProps() noexcept
+{
+    return PropertyMask::Bit(PropId::Font) | PropertyMask::Bit(PropId::LineHeight) |
+           PropertyMask::Bit(PropId::FontFamily) | PropertyMask::Bit(PropId::FontWeight) |
+           PropertyMask::Bit(PropId::FontStyle) | PropertyMask::Bit(PropId::LetterSpacing);
+}
+
 constexpr PropertyMask TextEditorProps() noexcept
 {
-    return ContainerProps() | PropertyMask::Bit(PropId::Text) |
+    return ContainerProps() | TypographyProps() | PropertyMask::Bit(PropId::Text) |
            PropertyMask::Bit(PropId::Placeholder) | PropertyMask::Bit(PropId::PlaceholderColor) |
            PropertyMask::Bit(PropId::Action) | PropertyMask::Bit(PropId::OnEdit) |
-           PropertyMask::Bit(PropId::OnCommit) | PropertyMask::Bit(PropId::Font) |
-           PropertyMask::Bit(PropId::LineHeight) | PropertyMask::Bit(PropId::Foreground);
+           PropertyMask::Bit(PropId::OnCommit) | PropertyMask::Bit(PropId::Foreground) |
+           PropertyMask::Bit(PropId::TextWrap);
 }
 
 } // namespace prop_groups
@@ -170,10 +177,11 @@ inline constexpr std::array<ControlMeta, kControlCount> kControlMetas = {{
          PropertyMask::Bit(PropId::RowHeight)},
     {ControlKind::Text, "Text", PropId::Text, A11yRole::None, LayoutRole::Leaf, CachePolicy::Pure,
      ctrl_flags::kPrimDsl, 0.0, 1, 113,
-     prop_groups::SizeProps() | PropertyMask::Bit(PropId::Text) | PropertyMask::Bit(PropId::Font) |
-         PropertyMask::Bit(PropId::LineHeight) | PropertyMask::Bit(PropId::Foreground) |
-         PropertyMask::Bit(PropId::Background) | PropertyMask::Bit(PropId::Clip) |
-         PropertyMask::Bit(PropId::Overflow)},
+     prop_groups::SizeProps() | prop_groups::TypographyProps() | PropertyMask::Bit(PropId::Text) |
+         PropertyMask::Bit(PropId::Foreground) | PropertyMask::Bit(PropId::Background) |
+         PropertyMask::Bit(PropId::Clip) | PropertyMask::Bit(PropId::Overflow) |
+         PropertyMask::Bit(PropId::TextAlign) | PropertyMask::Bit(PropId::TextWrap) |
+         PropertyMask::Bit(PropId::MaxLines) | PropertyMask::Bit(PropId::Ellipsis)},
     {ControlKind::Image, "Image", PropId::Source, A11yRole::None, LayoutRole::Leaf,
      CachePolicy::Pure, ctrl_flags::kPrimDsl, 0.0, 1, 115,
      prop_groups::SizeProps() | PropertyMask::Bit(PropId::Source) |

@@ -140,7 +140,7 @@ struct ClientApplication::Impl {
     bool CommitInstall(const runtime::BindingValues &bindings, runtime::LoadDiagnostic *diagnostic);
     contracts::ResourceId RequestImage(std::set<std::uint64_t> &images,
                                        const runtime::PreparedImage &image);
-    runtime::ShapedText ShapeText(std::string_view text, double size);
+    runtime::ShapedText ShapeText(std::string_view text, const contracts::FontSpec &spec);
     bool ProcessRenderEvents(bool deliver);
     void CollectGestureEvents();
     void DeliverGestureEvents();

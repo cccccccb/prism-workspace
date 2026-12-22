@@ -30,6 +30,7 @@ struct LayoutPlacement {
 
 struct LayoutContext {
     SceneSnapshot &snapshot;
+    const ShapeText &shaper;
     contracts::LogicalRect outer_bounds{};
     contracts::LogicalRect inner_bounds{};
     std::span<const contracts::NodeId> children;
@@ -45,10 +46,13 @@ struct VisualEmitContext {
 
 struct ControlBehavior {
     using MeasureFn = contracts::LogicalSize (*)(MeasureContext &, SnapshotNode &);
+    using MeasureForWidthFn = contracts::LogicalSize (*)(MeasureContext &, SnapshotNode &,
+                                                         double max_width);
     using LayoutChildrenFn = void (*)(LayoutContext &, SnapshotNode &);
     using EmitVisualsFn = void (*)(VisualEmitContext &);
 
     MeasureFn measure{nullptr};
+    MeasureForWidthFn measure_for_width{nullptr};
     LayoutChildrenFn layout_children{nullptr};
     EmitVisualsFn emit_visuals{nullptr};
     bool is_leaf_measure{false};

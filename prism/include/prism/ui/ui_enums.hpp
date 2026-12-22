@@ -144,6 +144,14 @@ enum class PropId : std::uint16_t {
     MinViewportHeight,
     MaxViewportHeight,
     TooltipFor,
+    FontFamily,
+    FontWeight,
+    FontStyle,
+    LetterSpacing,
+    TextAlign,
+    TextWrap,
+    MaxLines,
+    Ellipsis,
     Count,
 };
 
@@ -356,6 +364,10 @@ enum class EnumDomain : std::uint8_t {
     SliderPart,
     ShadowStyle,
     Icon,
+    FontWeight,
+    FontStyle,
+    TextAlign,
+    TextWrap,
 };
 
 struct EnumEntry {
@@ -364,7 +376,7 @@ struct EnumEntry {
     std::uint32_t value;
 };
 
-inline constexpr std::array<EnumEntry, 44> kEnumEntries = {{
+inline constexpr std::array<EnumEntry, 60> kEnumEntries = {{
     {EnumDomain::Align, "start", static_cast<std::uint32_t>(Align::Start)},
     {EnumDomain::Align, "center", static_cast<std::uint32_t>(Align::Center)},
     {EnumDomain::Align, "end", static_cast<std::uint32_t>(Align::End)},
@@ -409,6 +421,22 @@ inline constexpr std::array<EnumEntry, 44> kEnumEntries = {{
     {EnumDomain::A11yRole, "menu", static_cast<std::uint32_t>(A11yRole::Menu)},
     {EnumDomain::A11yRole, "menuitem", static_cast<std::uint32_t>(A11yRole::MenuItem)},
     {EnumDomain::A11yRole, "heading", static_cast<std::uint32_t>(A11yRole::Heading)},
+    {EnumDomain::FontWeight, "thin", 100},
+    {EnumDomain::FontWeight, "light", 300},
+    {EnumDomain::FontWeight, "regular", 400},
+    {EnumDomain::FontWeight, "medium", 500},
+    {EnumDomain::FontWeight, "semibold", 600},
+    {EnumDomain::FontWeight, "bold", 700},
+    {EnumDomain::FontWeight, "black", 900},
+    {EnumDomain::FontStyle, "normal", 0},
+    {EnumDomain::FontStyle, "italic", 1},
+    {EnumDomain::FontStyle, "oblique", 2},
+    {EnumDomain::TextAlign, "start", 0},
+    {EnumDomain::TextAlign, "center", 1},
+    {EnumDomain::TextAlign, "end", 2},
+    {EnumDomain::TextWrap, "none", 0},
+    {EnumDomain::TextWrap, "word", 1},
+    {EnumDomain::TextWrap, "anywhere", 2},
 }};
 
 constexpr std::optional<std::uint32_t> ResolveEnumValue(EnumDomain domain,

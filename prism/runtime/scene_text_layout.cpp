@@ -44,7 +44,7 @@ void ShapePlaceholder(SnapshotNode &item, double padding, double line_height,
     if (!item.text.empty() || item.placeholder.empty()) {
         return;
     }
-    auto shaped = shaper(item.placeholder, item.style.font_size);
+    auto shaped = shaper(item.placeholder, item.style.BuildFontSpec());
     const double dy = padding + std::max(0.0, (line_height - shaped.height) / 2.0);
     shaped.Translate(padding, dy);
     item.placeholder_shaped = std::move(shaped);
@@ -57,8 +57,8 @@ PrepareTextLayout(const TextLayoutKey &key, std::string_view text, const ShapeTe
                   const std::shared_ptr<const PreparedTextLayout> &cached)
 {
     if (cached && cached->scene == key.scene && cached->font == key.font && cached->text == text &&
-        cached->kind == key.kind && cached->font_size == key.font_size &&
-        cached->line_height == key.line_height) {
+        cached->kind == key.kind && cached->font_spec == key.font_spec &&
+        cached->font_size == key.font_size && cached->line_height == key.line_height) {
         return cached;
     }
 
@@ -67,14 +67,15 @@ PrepareTextLayout(const TextLayoutKey &key, std::string_view text, const ShapeTe
     prepared->font = key.font;
     prepared->text = std::string(text);
     prepared->kind = key.kind;
+    prepared->font_spec = key.font_spec;
     prepared->font_size = key.font_size;
     prepared->line_height = key.line_height;
 
-    const double font_height = shaper("Mg", prepared->font_size).height;
+    const double font_height = shaper("Mg", prepared->font_spec).height;
     const double requested =
         prepared->line_height > 0 ? prepared->line_height : prepared->font_size * 1.5;
     prepared->height = std::max({1.0, font_height, requested});
-    prepared->space = std::max(1.0, shaper(" ", prepared->font_size).width);
+    prepared->space = std::max(1.0, shaper(" ", prepared->font_spec).width);
     prepared->cells.reserve(text.size() + 1);
 
     std::map<std::string, std::size_t, std::less<>> shapes;
@@ -90,7 +91,7 @@ PrepareTextLayout(const TextLayoutKey &key, std::string_view text, const ShapeTe
             auto found = shapes.find(scalar);
             if (found == shapes.end()) {
                 const auto index = prepared->shapes.size();
-                prepared->shapes.push_back(shaper(scalar, prepared->font_size));
+                prepared->shapes.push_back(shaper(scalar, prepared->font_spec));
                 found = shapes.emplace(std::string(scalar), index).first;
             }
             shape = found->second;
@@ -194,7 +195,11 @@ TextEditorProjectionResult ProjectTextEditorVisual(
 std::shared_ptr<const PreparedTextLayout> Scene::BuildPreparedTextLayout(const Node &node) const
 {
     const auto &content = node.Content();
-    const TextLayoutKey key{input_scene_id_, font_, content.kind, content.style.font_size,
+    const TextLayoutKey key{input_scene_id_,
+                            font_,
+                            content.kind,
+                            content.style.BuildFontSpec(),
+                            content.style.font_size,
                             content.style.line_height};
     return PrepareTextLayout(key, node.runtime.editor.Text(), shaper_,
                              node.runtime.text_preparation);

@@ -23,6 +23,18 @@ enum class FontSlant : std::uint8_t {
     Oblique = 2,
 };
 
+enum class TextAlign : std::uint8_t {
+    Start = 0,
+    Center = 1,
+    End = 2,
+};
+
+enum class TextWrap : std::uint8_t {
+    None = 0,
+    Word = 1,
+    Anywhere = 2,
+};
+
 struct FontSpec {
     std::string family;
     FontWeight weight{FontWeight::Regular};
@@ -31,6 +43,17 @@ struct FontSpec {
     double letter_spacing{0.0};
 
     bool operator==(const FontSpec &) const = default;
+};
+
+struct ParagraphStyle {
+    double max_width{0.0};
+    double line_height{0.0};
+    TextAlign align{TextAlign::Start};
+    TextWrap wrap{TextWrap::None};
+    std::uint32_t max_lines{0};
+    bool ellipsis{false};
+
+    bool operator==(const ParagraphStyle &) const = default;
 };
 
 struct RegisteredFontDesc {

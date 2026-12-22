@@ -68,9 +68,10 @@ void ClientApplication::Impl::SyncPendingFonts()
     }
 }
 
-runtime::ShapedText ClientApplication::Impl::ShapeText(std::string_view text, double size)
+runtime::ShapedText ClientApplication::Impl::ShapeText(std::string_view text,
+                                                       const contracts::FontSpec &spec)
 {
-    auto shaped = shaper.Shape(text, size);
+    auto shaped = shaper.Shape(text, spec);
     SyncPendingFonts();
     return shaped;
 }

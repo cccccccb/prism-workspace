@@ -27,6 +27,7 @@ struct PreparedTextLayout {
     contracts::ResourceId font;
     std::string text;
     Kind kind{};
+    contracts::FontSpec font_spec{};
     double font_size{}, line_height{};
     double height{}, space{}, maximum{}, content_height{};
     std::vector<Cell> cells;
@@ -37,6 +38,7 @@ struct TextLayoutKey {
     std::uint64_t scene{};
     contracts::ResourceId font;
     Kind kind{};
+    contracts::FontSpec font_spec{};
     double font_size{};
     double line_height{};
 };
