@@ -25,21 +25,25 @@
 - **文本与媒体**：`text`、`placeholder`、`placeholderColor`、`font`（数字字号）、`lineHeight`、`fontFamily`（字符串，如 `"sans"` / `"serif"` / `"mono"` / `"cjk"` / `"emoji"` 或具体字体族名）、`fontWeight`、`fontStyle`、`letterSpacing`、`textAlign`、`wrap`、`maxLines`、`ellipsis`、`icon`、`src`（`asset("...")`）、`stream`、`fit`
 - **表单与滑块/滚动**：`value`、`checked`、`enabled`、`selectedKey`、`optionKey`、`minimum`、`maximum`、`step`、`sliderPart`、`scrollSpeed`、`scrollPart`、`inputShape`
 - **事件与动作**：`action`（点击激活）、`onEdit`（文本实时编辑）、`onChange`（连续值预览，如滑块拖动中）、`onCommit`（值提交 / `TextField` 回车确认）、`onHover`（别名 `onHoverEnter`，指针进入）、`onHoverLeave`（指针离开）、`gestureAction`、`gestureThreshold`
-- **浮层与提示**：`for`、`tooltip`、`tooltipDelayMs`
+- **浮层与提示**：`for`、`placement`、`anchorAlign`、`gap`、`arrow`、`dismissPolicy`、`backdrop`、`tooltip`、`tooltipDelayMs`
 - **无障碍语义**：`a11y.role`、`a11y.label`、`a11y.value`、`a11y.selected`、`a11y.expose`
 
 > ❌ 不存在的属性（严禁使用）：`borderRadius`、`fontSize`、`color`、`backgroundColor`、`gap`、`margin`、`marginTop`、`boxShadow`、`maxWidth`、`minWidth`、`zIndex`、`cursor`、`onPress`、`onTap`。
 
 ---
 
-## 3. 合法内置图标白名单（共 42 个，用 `.名称` 书写）
+## 3. 合法内置图标白名单
 
-- **文件与编辑**：`.document`、`.document_add`、`.folder`、`.save`、`.layers`、`.close`、`.check`、`.search`、`.plus`、`.minus`、`.refresh`
-- **导航与窗口**：`.arrow_left`、`.arrow_right`、`.grid`、`.fullscreen`、`.restore`、`.split_horizontal`、`.split_vertical`
-- **媒体与声音**：`.music`、`.play`、`.pause`、`.previous`、`.next`、`.repeat`、`.heart`、`.heart_outline`、`.volume`、`.volume_mute`
-- **系统与硬件**：`.settings`、`.cpu`、`.memory`、`.monitor`、`.brush`、`.activity`、`.clock`、`.sun`、`.moon`、`.wifi`、`.wifi_off`、`.power`、`.battery`、`.error`
+支持两种写法：
+1. **点号枚举（42 个快捷图标，如 `Icon(.save)`）**：
+   - **文件与编辑**：`.document`、`.document_add`、`.folder`、`.save`、`.layers`、`.close`、`.check`、`.search`、`.plus`、`.minus`、`.refresh`
+   - **导航与窗口**：`.arrow_left`、`.arrow_right`、`.grid`、`.fullscreen`、`.restore`、`.split_horizontal`、`.split_vertical`
+   - **媒体与声音**：`.music`、`.play`、`.pause`、`.previous`、`.next`、`.repeat`、`.heart`、`.heart_outline`、`.volume`、`.volume_mute`
+   - **系统与硬件**：`.settings`、`.cpu`、`.memory`、`.monitor`、`.brush`、`.activity`、`.clock`、`.sun`、`.moon`、`.wifi`、`.wifi_off`、`.power`、`.battery`、`.error`
+2. **主题符号名字符串（对应 `prism-default` 图标主题，如 `Icon("warning")`、`Icon("info")`）**：
+   - 除上述名称（下划线改短横线，如 `"arrow-left"`）外，还内置 `"info"`、`"warning"`、`"trash"`、`"terminal"`、`"camera"`、`"chevron"`、`"drop"`、`"rectangle"`、`"sliders"`、`"sparkle"`、`"swap"`、`"layout-bsp"`、`"layout-columns"`。
 
-> 如果需要上述 42 个之外的图标，**绝对不要编造 `.trash`/`.edit`/`.home`/`.star`**，请改用清晰的文字按钮！
+> 如果需要上述之外的图标，**绝对不要编造 `.home`/`.edit`/`.star`/`.bell`**，请改用清晰的文字按钮！
 
 ---
 
@@ -47,13 +51,16 @@
 
 ### 颜色 Token（用于 `background` / `foreground` / `borderColor` / `shadowColor`）
 - 文本与前景：`@text`、`@mutedText`、`@onAccent`
-- 强调与交互：`@accent`、`@accentSoft`、`@hover`、`@focus`、`@none`（全透明）
-- 容器与边线：`@windowTint`、`@panelTint`、`@cardTint`、`@controlTint`、`@border`、`@divider`
-- 控件与阴影：`@progressTrack`、`@toggleKnob`、`@shadow`、`@innerShadow`、`@inactiveIndicator`
+- 强调与交互：`@accent`、`@accentSoft`、`@hover`、`@hoverSubtle`、`@pressedSubtle`、`@focus`、`@none`（全透明）
+- 容器与边线：`@windowTint`、`@panelTint`、`@cardTint`、`@controlTint`、`@surfaceRaised`、`@surfaceWell`、`@surfaceWellBorder`、`@surfaceItem`、`@surfaceItemHover`、`@surfaceItemActive`、`@border`、`@subtleBorder`、`@divider`、`@hairlineDivider`
+- 按钮与控件：`@controlPrimary`、`@controlPrimaryHover`、`@controlPrimaryPressed`、`@controlPrimaryText`、`@controlSecondary`、`@controlOutline`、`@controlDisabled`、`@controlDisabledText`、`@controlField`、`@controlDanger`、`@controlDangerHover`、`@controlDangerPressed`、`@controlDangerText`
+- 语义反馈（弹窗/通知/状态徽章）：`@feedbackSuccess`、`@successSurface`、`@successBorder`、`@feedbackWarning`、`@warningSurface`、`@warningBorder`、`@feedbackError`、`@dangerSurface`、`@dangerBorder`、`@infoSurface`、`@infoBorder`
+- 进度与阴影：`@progressTrack`、`@toggleKnob`、`@shadow`、`@innerShadow`、`@inactiveIndicator`
 
-### 数值 Token（用于 `font` / `padding` / `cornerRadius` / `width` / `height`）
+### 数值 Token（用于 `font` / `padding` / `cornerRadius` / `width` / `height` / `shadowBlur`）
 - 字号：`@font_heading`（20）、`@font_title`（18）、`@font_body`（14）、`@font_caption`（11）、`@status_font`（12）
-- 间距与圆角：`@window_padding`（14）、`@card_radius`（10）、`@control_radius`（10）、`@panel_radius`（12）、`@progress_radius`（3）、`@indicator_radius`（2）
+- 间距与圆角：`@window_padding`（14）、`@card_radius`（10）、`@control_radius`（10）、`@control_state_radius`（8）、`@panel_radius`（12）、`@progress_radius`（3）、`@indicator_radius`（2）
+- 阴影：`@panel_shadow_blur`（12）、`@panel_shadow_y`（3）、`@shadow_radius`（20）、`@shadow_offset_y`（4）
 - 按钮与指示条：`@button_size`（32）、`@button_padding`（7）、`@primary_button_width`（48）、`@primary_button_height`（44）、`@indicator_height`（4）
 
 ---
@@ -71,6 +78,12 @@
 - **`fit`**：`.fill` | `.contain` | `.cover`
 - **`sliderPart`**：`.track` | `.fill` | `.thumb`
 - **`scrollPart`**：`.track` | `.thumb`
+- **`inputShape`**：`.bounds` | `.visible`
+- **`placement`**（`Popup` / `Menu` / `Tooltip`）：`.auto` | `.below` | `.above` | `.left` | `.right` | `.center` | `.atCursor`
+- **`anchorAlign`**：`.start` | `.center` | `.end`
+- **`arrow`**：`.none` | `.notch`
+- **`dismissPolicy`**：`.lightDismiss` | `.escapeOnly` | `.manual`
+- **`backdrop`**：`.none` | `.dim` | `.blur`
 - **`a11y.role`**：`.window` | `.toolbar` | `.button` | `.tab` | `.textbox` | `.list` | `.listitem` | `.toggle` | `.slider` | `.status` | `.dialog` | `.menu` | `.menuitem` | `.heading`
 - **`on <trigger>`（共 7 个）**：`hovered`、`pressed`、`focused`、`focusVisible`、`dragging`、`selected`、`disabled`
 - **`focusRing { ... }` 合法字段（共 4 个）**：`cornerRadius`、`borderWidth`、`borderColor`、`motion`

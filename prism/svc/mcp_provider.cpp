@@ -3,6 +3,7 @@
 #include "prism/protocols/apps.hpp"
 #include "prism/protocols/broker.hpp"
 #include "prism/protocols/fs.hpp"
+#include "prism/protocols/notify.hpp"
 #include "prism/protocols/settings.hpp"
 #include "prism/protocols/system.hpp"
 #include "prism/svc/transport.hpp"
@@ -37,7 +38,27 @@ constexpr std::string_view kToolSettingsSet = "prism_settings_set";
 constexpr std::string_view kToolFsList = "prism_fs_list";
 constexpr std::string_view kToolFsRead = "prism_fs_read";
 constexpr std::string_view kToolFsWrite = "prism_fs_write";
+constexpr std::string_view kToolNotifySend = "prism_notify_send";
+constexpr std::string_view kToolNotifyClose = "prism_notify_close";
 constexpr std::string_view kToolCallService = "prism_call_service";
+
+std::optional<prism::proto::notify::Tone> ParseNotifyTone(std::string_view raw) noexcept
+{
+    static constexpr std::array<std::pair<std::string_view, prism::proto::notify::Tone>, 4> kTones =
+        {{
+            {"info", prism::proto::notify::Tone::Info},
+            {"success", prism::proto::notify::Tone::Success},
+            {"warning", prism::proto::notify::Tone::Warning},
+            {"error", prism::proto::notify::Tone::Error},
+        }};
+
+    for (const auto &[name, tone] : kTones) {
+        if (name == raw) {
+            return tone;
+        }
+    }
+    return std::nullopt;
+}
 
 class ServiceReplyCollector {
 public:
@@ -156,7 +177,7 @@ public:
             HandlerFn fn;
         };
 
-        static constexpr std::array<Entry, 8> kTable = {{
+        static constexpr std::array<Entry, 10> kTable = {{
             {kToolListServices, &PrismdMcpProvider::ListServices},
             {kToolSystemInfo, &PrismdMcpProvider::SystemInfo},
             {kToolSettingsGet, &PrismdMcpProvider::SettingsGet},
@@ -164,6 +185,8 @@ public:
             {kToolFsList, &PrismdMcpProvider::FsList},
             {kToolFsRead, &PrismdMcpProvider::FsRead},
             {kToolFsWrite, &PrismdMcpProvider::FsWrite},
+            {kToolNotifySend, &PrismdMcpProvider::NotifySend},
+            {kToolNotifyClose, &PrismdMcpProvider::NotifyClose},
             {kToolCallService, &PrismdMcpProvider::CallServiceTool},
         }};
 
@@ -246,10 +269,13 @@ private:
         req.capabilities = {
             PRISM_SVC_CAP_BROKER_INSPECT, PRISM_SVC_CAP_SETTINGS_READ, PRISM_SVC_CAP_SETTINGS_WRITE,
             PRISM_SVC_CAP_FS_READ,        PRISM_SVC_CAP_FS_WRITE,      PRISM_SVC_CAP_SYSTEM_INFO,
-            PRISM_SVC_CAP_APPS_READ,      PRISM_SVC_CAP_APPS_LAUNCH,
+            PRISM_SVC_CAP_APPS_READ,      PRISM_SVC_CAP_APPS_LAUNCH,   PRISM_SVC_CAP_DIALOG,
+            PRISM_SVC_CAP_NOTIFY,
         };
         if (allow_system_write_) {
             req.capabilities.push_back(PRISM_SVC_CAP_SYSTEM_SETTINGS_WRITE);
+            req.capabilities.push_back(PRISM_SVC_CAP_DIALOG_SYSTEM);
+            req.capabilities.push_back(PRISM_SVC_CAP_NOTIFY_SYSTEM);
         }
 
         context_registered_ = true;
@@ -504,6 +530,68 @@ private:
             {{"path", *path},
              {"bytes_written",
               std::to_string(res.payload.value("bytes_written", std::uint64_t{0}))}});
+    }
+
+    prism::mcp::ProviderInvokeReplyDto NotifySend(const nlohmann::json &args)
+    {
+        const auto title = prism::mcp::GetJsonString(args, "title");
+        if (!title || title->empty()) {
+            return prism::mcp::MakeProviderError(std::string(kErrInvalidArgument),
+                                                 "Missing required parameter 'title'");
+        }
+
+        const std::string tone_name = prism::mcp::GetJsonString(args, "tone").value_or("info");
+        const auto tone = ParseNotifyTone(tone_name);
+        if (!tone) {
+            return prism::mcp::MakeProviderError(
+                std::string(kErrInvalidArgument),
+                "Parameter 'tone' must be one of: info, success, warning, error");
+        }
+
+        prism::proto::notify::Send req;
+        req.scope = static_cast<std::uint8_t>(prism::proto::notify::Scope::Desktop);
+        req.tone = static_cast<std::uint8_t>(*tone);
+        req.title = *title;
+        req.message = prism::mcp::GetJsonString(args, "message").value_or(std::string{});
+        req.icon = prism::mcp::GetJsonString(args, "icon").value_or(std::string{});
+        req.replace_key = prism::mcp::GetJsonString(args, "replace_key").value_or(std::string{});
+        if (const auto timeout_ms = prism::mcp::GetJsonU32(args, "timeout_ms")) {
+            req.timeout_ms = *timeout_ms;
+        }
+
+        const auto res = CallService(prism::proto::notify::kServiceId,
+                                     static_cast<std::uint32_t>(prism::proto::notify::Method::Send),
+                                     nlohmann::json(req));
+        if (!res.transport_ok || res.status != prism::svc::Status::Ok) {
+            return MakeSvcError(res);
+        }
+
+        const auto nid = res.payload.value("notification_id", std::uint64_t{0});
+        return prism::mcp::MakeProviderOk(
+            res.payload, nid != 0U, {{"notification_id", std::to_string(nid)}, {"title", *title}});
+    }
+
+    prism::mcp::ProviderInvokeReplyDto NotifyClose(const nlohmann::json &args)
+    {
+        const auto nid = prism::mcp::GetJsonU64(args, "notification_id");
+        if (!nid || *nid == 0U) {
+            return prism::mcp::MakeProviderError(
+                std::string(kErrInvalidArgument),
+                "Parameter 'notification_id' must be a positive integer");
+        }
+
+        const prism::proto::notify::Close req{*nid};
+        const auto res = CallService(
+            prism::proto::notify::kServiceId,
+            static_cast<std::uint32_t>(prism::proto::notify::Method::Close), nlohmann::json(req));
+        if (!res.transport_ok || res.status != prism::svc::Status::Ok) {
+            return MakeSvcError(res);
+        }
+
+        const bool closed = res.payload.value("closed", false);
+        return prism::mcp::MakeProviderOk(
+            res.payload, true,
+            {{"notification_id", std::to_string(*nid)}, {"closed", closed ? "true" : "false"}});
     }
 
     prism::mcp::ProviderInvokeReplyDto CallServiceTool(const nlohmann::json &args)

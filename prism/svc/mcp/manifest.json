@@ -152,6 +152,61 @@
       }
     },
     {
+      "name": "prism_notify_send",
+      "description": "Send a non-focus-stealing desktop notification card via prism.notify (rendered by prism-portal). Persistent (timeout_ms=0) warning/error alerts require --allow-system-write.",
+      "summary_template": "Sent desktop notification '{{title}}' (id={{notification_id}}).",
+      "next_suggested_tools": [
+        "prism_notify_close(notification_id={{notification_id}}) to dismiss it early"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "Short notification title (required)."
+          },
+          "message": {
+            "type": "string",
+            "description": "Optional body message (wraps up to 2 lines)."
+          },
+          "tone": {
+            "type": "string",
+            "enum": ["info", "success", "warning", "error"],
+            "description": "Visual severity tone (default: 'info')."
+          },
+          "timeout_ms": {
+            "type": "integer",
+            "description": "Auto-dismiss duration in ms (default: 4000; 0 = persistent, requires --allow-system-write for warning/error)."
+          },
+          "replace_key": {
+            "type": "string",
+            "description": "Optional key to replace an existing notification from this agent."
+          },
+          "icon": {
+            "type": "string",
+            "description": "Optional theme symbolic icon name (e.g. 'info', 'check', 'warning', 'error')."
+          }
+        },
+        "required": ["title"]
+      }
+    },
+    {
+      "name": "prism_notify_close",
+      "description": "Dismiss an active notification previously sent by this agent via prism.notify.",
+      "summary_template": "Close request for notification {{notification_id}} finished (closed={{closed}}).",
+      "next_suggested_tools": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "notification_id": {
+            "type": "integer",
+            "description": "Positive notification_id returned by prism_notify_send."
+          }
+        },
+        "required": ["notification_id"]
+      }
+    },
+    {
       "name": "prism_call_service",
       "description": "Generic escape hatch to invoke any prismd service/method discovered via prism_list_services().",
       "summary_template": "Service call ({{service_id}}:{{method_id}}) succeeded.",

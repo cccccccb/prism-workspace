@@ -4,7 +4,7 @@
 
 ---
 
-## 1. 8 套端到端手把手配方（照着每一步做，不要跳步）
+## 1. 9 套端到端手把手配方（照着每一步做，不要跳步）
 
 ### 配方 1：会话健康体检
 1. 调用 `prism_get_overview()`。
@@ -61,6 +61,11 @@
    - 确认 `result.snapshot.slots` 中原有运行态数据已完整保留。
 4. 调 `prism_capture_screenshot()`（本地 Agent 默认 `delivery="file"` 读取 `result.file_path` 零 Base64 开销；纯远端视觉客户端传 `delivery="inline"`）核对排版、对比度、窄窗裁切与文字清晰度。
 
+### 配方 9：发送系统桌面通知与操控系统模态弹窗（`prism.notify` / `prism.dialog`）
+1. 发送一条不抢焦的桌面通知：`prism_notify_send(title="构建完成", message="已导出 12 个文件", tone="success", timeout_ms=4000)`，记录返回的 `result.notification_id` 并确认 `ok == true && verified == true`。
+2. 如需提前关闭该通知，调用 `prism_notify_close(notification_id=<id>)`。
+3. 当被操作应用弹出系统模态对话框（如未保存关闭时的 `prism.dialog`）或文件选择器（`prism.file_chooser`）时，先用 `prism_get_overview()` / `prism_capture_screenshot()` 确认弹窗已出现，再通过 `prism_input_keyboard(op="key", key="Return" | "Escape")` 或 `prism_input_pointer(op="click", x=..., y=...)` 完成交互，最后用 `prism_inspect_app_ui()` 核对应用状态已更新。
+
 ---
 
 ## 2. 全 16 类错误码精确恢复决策表
@@ -83,5 +88,5 @@
 | `screenshot_failed` | 连不上 `prism-captured` 套接字、未找到指定输出名、或请求 `jpeg` 时当前构建未启用 `libturbojpeg` | 确认 `prism-captured` 正在运行（`$XDG_RUNTIME_DIR/prism/capture.sock` 或 `--capture-socket`），调 `prism_get_overview()` 核对 `wm.outputs` 输出名 |
 | `input_failed` | 连不上 `prism-inputd` 套接字、`type_text` 含非 ASCII 字符、或按键名无效 | 确认 `prism-inputd` 正在运行（`$XDG_RUNTIME_DIR/prism/input.sock`）；输入中文/Unicode 请改用 `prism_clipboard_set` + `shortcut` `ctrl+v` |
 | `clipboard_failed` | Wayland 剪贴板读取超时、超过 1 MiB 上限或当前选中内容非文本 MIME | 核对 `prism-inputd` 在线且目标应用支持 `text/plain;charset=utf-8` 文本剪贴板 |
-| `unknown_tool` | 工具名拼错 | 只使用 [tools-and-parameters.md](tools-and-parameters.md) 列出的 22 个工具名 |
+| `unknown_tool` | 工具名拼错 | 只使用 [tools-and-parameters.md](tools-and-parameters.md) 列出的 24 个工具名 |
 | `internal_error` | 服务端内部异常 | 原样记录 `error.message` 并调 `prism_get_overview()` 收集现场后汇报用户 |

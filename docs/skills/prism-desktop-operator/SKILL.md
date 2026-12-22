@@ -59,6 +59,7 @@ description: Operate, inspect, diagnose, and automate the live Prism desktop env
 - 通用输入与剪贴板：`prism_input_pointer(op=..., x=..., y=...)` / `prism_input_keyboard(op=..., text|key=..., modifiers=[...])` / `prism_clipboard_get()` / `prism_clipboard_set(text=...)`
 - 读写沙箱配置：`prism_settings_get(key=...)` / `prism_settings_set(key=..., value_json=...)`
 - 读写沙箱文件：`prism_fs_list(path=".")` / `prism_fs_read(path=...)` / `prism_fs_write(path=..., content=...)`
+- 发送/关闭桌面通知：`prism_notify_send(title=..., message=..., tone="info|success|warning|error", timeout_ms=4000)` / `prism_notify_close(notification_id=...)`
 - 校验 UI 源码：`prism_lumen_validate(source=...)` 或 `prism_lumen_validate(file_path="/abs/path/app.prism")`
 
 ### 第 3 步：Verify（必须拿到客观回验证据）
@@ -86,8 +87,8 @@ description: Operate, inspect, diagnose, and automate the live Prism desktop env
 
 ## 必须按需查阅的详细手册
 
-- **22 个工具完整入参、合法枚举白名单与真实返回示例**：[references/tools-and-parameters.md](references/tools-and-parameters.md)（调用任何不熟悉的工具前**必读**）
-- **8 套端到端手把手配方 + 18 类错误码恢复表**：[references/recipes.md](references/recipes.md)
+- **24 个工具完整入参、合法枚举白名单与真实返回示例**：[references/tools-and-parameters.md](references/tools-and-parameters.md)（调用任何不熟悉的工具前**必读**）
+- **9 套端到端手把手配方 + 18 类错误码恢复表**：[references/recipes.md](references/recipes.md)
 
 ---
 

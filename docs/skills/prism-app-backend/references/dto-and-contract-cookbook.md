@@ -214,3 +214,128 @@ void MyApp::OnChooserReply(prism::app::ServiceResult<prism::proto::file_chooser:
 | `Resolve` | `family`（如 `"sans"`/`"mono"`/`"serif"`/`"cjk"`/`"emoji"` 或字体族名）、`weight`（默认 `400`）、`slant`（`0/1/2`）、`codepoint` | `ResolveReply`：`matched_family`、`path`、`face_index`、`weight`、`slant`、`monospace`、`user_owned`（用户字体同时附带只读 FD） |
 | `Refresh{}` | 无 | `RefreshReply`：`generation`、`family_count`（并广播 `fonts.changed`） |
 | `SubscribeChanged{}` | 无 | 事件 `ChangedEvent`：`generation`、`ui_family`、`mono_family`、`serif_family`、`scale` |
+
+### 2.8 `prism.dialog`（`#include "prism/protocols/dialog.hpp"`，需权限 `dialog.use`）
+
+命名空间：`prism::proto::dialog`
+
+| 类型 | 精确字段与取值 |
+| :--- | :--- |
+| `Tone` | `Neutral`（常规）、`Info`（信息）、`Warning`（警告）、`Danger`（高危） |
+| `FieldKind` | `Text`（单行输入）、`Password`（密码输入）、`Checkbox`（勾选框） |
+| `ActionRole` | `Secondary`（次按钮）、`Primary`（主按钮）、`Destructive`（红色危险按钮） |
+| `DialogField` | `id`、`label`、`kind`、`placeholder`、`initial_value`、`required`（必填校验）、`checked` |
+| `DialogAction` | `id`、`label`、`role`、`is_default`（回车触发）、`is_cancel`（Esc 触发） |
+| `Show`（请求） | `parent_window`（**普通应用必填 `bus_.ExportParentWindow()`**）、`tone`、`icon`（可选）、`title`（必填）、`message`、`detail`（可选浅底详情块）、`fields`（可选表单项，最多 6 个）、`actions`（1–3 个按钮）、`dismiss_on_escape`（默认 `true`） |
+| `Cancel`（请求） | `request_id` → 回执 `CancelReply { bool cancelled; }` |
+| `ShowReply`（回执） | `bool dismissed`（取消/Esc 时为 `true`）、`std::string action_id`（用户点击的按钮 `id`）、`field_values`（`map<id, string>`）、`checkbox_values`（`map<id, bool>`） |
+
+**可直接复制的“关闭前保存确认（3 按钮）”片段**：
+```cpp
+#include "prism/app/message_bus.hpp"
+#include "prism/protocols/dialog.hpp"
+
+// 头文件成员：prism::app::CallGuard dialog_call_;
+void MyApp::AskSaveBeforeClose()
+{
+    using namespace prism::proto::dialog;
+    Show req;
+    req.parent_window = bus_.ExportParentWindow();
+    req.tone = static_cast<std::uint8_t>(Tone::Warning);
+    req.title = "Save changes to notes.md?";
+    req.message = "Your changes will be lost if you close without saving.";
+    req.actions = {
+        {"discard", "Discard", static_cast<std::uint8_t>(ActionRole::Destructive), false, false},
+        {"cancel", "Cancel", static_cast<std::uint8_t>(ActionRole::Secondary), false, true},
+        {"save", "Save", static_cast<std::uint8_t>(ActionRole::Primary), true, false},
+    };
+    dialog_call_ = bus_.Send(req, std::bind_front(&MyApp::OnDialogReply, this));
+}
+
+void MyApp::OnDialogReply(prism::app::ServiceResult<prism::proto::dialog::ShowReply> res)
+{
+    dialog_call_.Release();
+    if (!res.Ok() || res.value.dismissed || res.value.action_id == "cancel") {
+        return;
+    }
+    if (res.value.action_id == "save") {
+        SaveNow();
+    } else if (res.value.action_id == "discard") {
+        CloseWithoutSaving();
+    }
+}
+```
+
+### 2.9 `prism.notify`（`#include "prism/protocols/notify.hpp"`，需权限 `notify.send`）
+
+命名空间：`prism::proto::notify`
+
+| 类型 | 精确字段与取值 |
+| :--- | :--- |
+| `Scope` | `Window`（锚定在当前窗口底部的轻提示 Toast，**必须填 `parent_window`**）、`Desktop`（桌面右上角通知卡片栈） |
+| `Tone` | `Info`（蓝色）、`Success`（绿色）、`Warning`（琥珀色）、`Error`（红色） |
+| `CloseReason` | `Expired`、`Dismissed`、`ActionInvoked`、`Replaced`、`ClosedByCaller`、`ParentClosed` |
+| `NotifyAction` | `id`、`label`、`is_primary`（最多 2 个按钮） |
+| `Send`（请求） | `scope`、`tone`、`parent_window`（`Scope::Window` 必填 `bus_.ExportParentWindow()`）、`icon`（可选）、`title`（必填）、`message`（可选）、`timeout_ms`（默认 `4000`；`0` 表示常驻不自动消失，其中 `Warning`/`Error` 常驻桌面通知仅系统组件可用）、`actions`（最多 2 个）、`replace_key`（同 key 自动原地替换旧通知）→ 回执 `SendReply { uint64_t notification_id; }` |
+| `Close`（请求） | `notification_id` → 回执 `CloseReply { bool closed; }` |
+| `WatchEvents{}`（用 `bus_.Subscribe`） | 事件 `ClientEvent`：`notification_id`、`kind`（`"action"` 或 `"closed"`）、`action_id`、`close_reason` |
+
+**可直接复制的“保存成功 Toast + 失败带按钮回调”片段**：
+```cpp
+#include "prism/app/message_bus.hpp"
+#include "prism/protocols/notify.hpp"
+
+// 头文件成员：
+// prism::app::CallGuard notify_call_;
+// prism::app::ScopedSubscription notify_events_sub_;
+
+// 1. 初始化时订阅一次回调事件（只发不带按钮的纯提示可不订阅）
+if (bus_.Available()) {
+    notify_events_sub_ = bus_.Subscribe(prism::proto::notify::WatchEvents{},
+                                        std::bind_front(&MyApp::OnNotifyEvent, this));
+}
+
+// 2. 保存成功：发窗口内绿色 Toast（2.5 秒自动消失，不抢焦点）
+void MyApp::ShowSavedToast(std::string_view file_name)
+{
+    using namespace prism::proto::notify;
+    Send req;
+    req.scope = static_cast<std::uint8_t>(Scope::Window);
+    req.tone = static_cast<std::uint8_t>(Tone::Success);
+    req.parent_window = bus_.ExportParentWindow();
+    req.title = "Saved " + std::string(file_name);
+    req.message = "Changes written to disk.";
+    req.timeout_ms = 2500;
+    req.replace_key = "my_app.save";
+    notify_call_ = bus_.Send(req, std::bind_front(&MyApp::OnNotifySent, this));
+}
+
+// 3. 保存失败：发带 Retry / Choose File 按钮的错误 Toast
+void MyApp::ShowSaveErrorToast(std::string_view detail)
+{
+    using namespace prism::proto::notify;
+    Send req;
+    req.scope = static_cast<std::uint8_t>(Scope::Window);
+    req.tone = static_cast<std::uint8_t>(Tone::Error);
+    req.parent_window = bus_.ExportParentWindow();
+    req.title = "Could not save file";
+    req.message = std::string(detail);
+    req.timeout_ms = 6000;
+    req.replace_key = "my_app.save";
+    req.actions = {{"choose_file", "Choose File", false}, {"retry_save", "Retry", true}};
+    notify_call_ = bus_.Send(req, std::bind_front(&MyApp::OnNotifySent, this));
+}
+
+// 4. 接收按钮点击事件
+void MyApp::OnNotifyEvent(prism::proto::notify::ClientEvent ev)
+{
+    if (ev.kind != "action") {
+        return;
+    }
+    if (ev.action_id == "retry_save") {
+        SaveNow();
+    } else if (ev.action_id == "choose_file") {
+        OpenSaveAsChooser();
+    }
+}
+```

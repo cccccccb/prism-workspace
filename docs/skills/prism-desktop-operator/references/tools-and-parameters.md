@@ -1,4 +1,4 @@
-# `prism-mcp` 全部 22 个工具精确参数与返回值白名单
+# `prism-mcp` 全部 24 个工具精确参数与返回值白名单
 
 > 配套技能：`prism-desktop-operator`。调用任何不熟悉的工具前，直接查本表，**禁止猜测参数名或枚举值**。
 
@@ -190,6 +190,14 @@
 - `prism_fs_read`：`{ "path": "notes/hello.txt" }` → 返回 `{ "content": "...", "size_bytes": 12, "mtime_ms": ... }`
 - `prism_fs_write`：`{ "path": "notes/hello.txt", "content": "Hello" }`（自动创建父目录、原子写入）→ 返回 `{ "bytes_written": 5, "mtime_ms": ... }`
 
+### 4.4 `prism_notify_send` / `prism_notify_close`（发送与关闭桌面通知卡片，绝不抢焦）
+- **`prism_notify_send`**：
+  - 入参：`title`（string，**必填**）、`message`（string，可选）、`tone`（可选，`"info"` | `"success"` | `"warning"` | `"error"`，默认 `"info"`）、`timeout_ms`（integer，可选，默认 `4000`；`0` 表示常驻，其中 `warning`/`error` 常驻需 `--allow-system-write`）、`replace_key`（string，可选，同 key 替换旧卡片）、`icon`（string，可选）
+  - 返回 `result`：`{ "notification_id": 1 }`
+- **`prism_notify_close`**：
+  - 入参：`{ "notification_id": 1 }`（正整数，来自 `prism_notify_send`）
+  - 返回 `result`：`{ "closed": true }`
+
 ---
 
 ## 5. 开发校验与通用服务直调
@@ -203,5 +211,5 @@
 
 ### 5.2 `prism_call_service`
 - **入参**：`{ "service_name": "prism.system", "method_id": <整数>, "payload": { ... } }`（推荐直接传服务名 `service_name`，也接受传入 `prism_list_services()` 返回的哈希整数 `service_id`）
-- **常见内建服务名**：`"prism.broker"`、`"prism.settings"`、`"prism.fs"`、`"prism.file_chooser"`、`"prism.system"`、`"prism.apps"`。
+- **常见内建服务名**：`"prism.broker"`、`"prism.settings"`、`"prism.fs"`、`"prism.file_chooser"`、`"prism.dialog"`、`"prism.notify"`、`"prism.fonts"`、`"prism.system"`、`"prism.apps"`。
 - **调用前必做**：先调 `prism_list_services(include_methods=true)` 确认精确 `name` / `service_id`、`method_id` 与请求字段，**禁止靠记忆盲猜数字 ID**。

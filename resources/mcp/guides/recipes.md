@@ -33,3 +33,8 @@
 2. Confirm the system modal `prism.file_chooser` is mapped via `prism_get_overview()` or `prism_capture_screenshot()`.
 3. Drive the file chooser with `prism_input_keyboard(op="key", key="Down")` / `key="Return"` (or `key="Escape"` to cancel).
 4. Verify the app updated its document state via `prism_inspect_app_ui(instance_id=<id>)`.
+
+## Recipe 7: Send Desktop Notifications & Drive System Modal Dialogs
+1. Send a non-focus-stealing notification: `prism_notify_send(title="Task Complete", message="Exported 12 files.", tone="success", timeout_ms=4000)`.
+2. Dismiss it early if needed: `prism_notify_close(notification_id=<id>)`.
+3. When an app opens a `prism.dialog` system modal (e.g. closing a dirty Notepad tab), confirm `prism.dialog` in `prism_get_overview()` or `prism_capture_screenshot()`, then press `Escape` / `Return` via `prism_input_keyboard` or click buttons via `prism_input_pointer`.

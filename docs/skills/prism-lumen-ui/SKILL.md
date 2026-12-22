@@ -36,7 +36,7 @@ Lumen **不是** CSS、不是 SwiftUI、不是 Flutter、不是 QML、也不是 
 | 列表循环加逗号或冒号：`for x in list, key: x.id` | 正确语法：**`for x in state.items key x.id { ... }`**（空格分隔、无逗号、无冒号） |
 | 图片路径重复加前缀：`asset("assets/cover.png")` | 正确写法：**`asset("cover.png")`**（`assets/` 目录会自动映射，重加前缀会导致找不到图） |
 | 写空壳 `Slider(...) {}` | `Slider` **必须**写齐 3 个 `Visual` 子节点：`sliderPart: .track`、`sliderPart: .fill`、`sliderPart: .thumb` |
-| 编造不存在的图标：`.home`、`.trash`、`.edit`、`.star`、`.bell`、`.menu` | 只能使用 [whitelists.md](references/whitelists.md) 中的 **42 个内置图标**，无匹配图标用文字按钮 |
+| 编造不存在的图标：`.home`、`.edit`、`.star`、`.bell`、`.menu` | 使用 [whitelists.md](references/whitelists.md) 中的 `.名称` 内置枚举图标，或直接传主题符号图标名（如 `Icon("warning")`、`Icon("info")`、`Icon("trash")`），无匹配图标用文字按钮 |
 | 编造不存在的 Token：`@spacing_md`、`@bg`、`@primary`、`@gray` | 只能使用 [whitelists.md](references/whitelists.md) 中的真实颜色/数值 `@token` |
 | 把 `scale`/`translate`/`opacity` 变换或 `background` 过渡写到不支持该属性的 `Text` 上，或把 2 条设置项用 `flex: 1` 拉成巨型空卡片 | 变换类（`opacity`/`scale`/`translateX/Y`）挂在 `Visual` 上；`background`/`cornerRadius`/`borderWidth`/`borderColor` 状态与过渡可挂在任何允许该属性的容器或 `Visual` 上；`foreground` 挂 `Text`/`Icon`/`Progress`/`Toggle`；设置页按自然高度排布，超出才用 `ScrollView(flex: 1)` |
 

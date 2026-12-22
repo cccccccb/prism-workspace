@@ -1,6 +1,6 @@
 ---
 name: prism-app-backend
-description: Implement C++20 business modules (.so), integrate prism_app_ipc (MessageBus + prism/protocols/*.hpp) and prismd sandboxed services (Settings, Fs, FileChooser, System, Apps, Broker), declare capabilities in manifest.json, and package Lumen apps with PrismAppPackage.cmake. Use for Prism app backend logic, ABI integration, and packaging.
+description: Implement C++20 business modules (.so), integrate prism_app_ipc (MessageBus + prism/protocols/*.hpp) and prismd sandboxed services (Settings, Fs, FileChooser, Dialog, Notify, Fonts, System, Apps, Broker), declare capabilities in manifest.json, and package Lumen apps with PrismAppPackage.cmake. Use for Prism app backend logic, ABI integration, and packaging.
 ---
 
 # Prism 应用业务模块与后端开发手册（`prism-app-backend`）
@@ -32,8 +32,8 @@ description: Implement C++20 business modules (.so), integrate prism_app_ipc (Me
 | 手写 `extern "C"` C ABI 结构体和虚表 | `module.cpp` 固定 5 行：引入头 + `#include "prism/app/module_adapter.hpp"` + **`PRISM_REGISTER_MODULE(ns::Class, ns::Contract)`** |
 | 在业务 `.so` 里直接用 `std::ifstream` / `open()` 读写 `/home`、`/tmp`、`/proc`、`/sys` 或读 `HOME`/`PRISMSOCK` 环境变量 | **运行期全部会被直接拦截失败！** 应用只能读自己包内的 `assets/`；存配置发 `proto::settings::*`，存文件发 `proto::fs::*`，查 CPU/内存/温度发 `proto::system::*`，不要碰宿主机路径 |
 | 在普通应用的 `manifest.json` 里漏写 `"sandbox": "app"` 或偷偷写 `"sandbox": "system"` | 普通应用固定写 **`"sandbox": "app"`**（偷写 `"system"` 也会被启动器忽略并按 `"app"` 运行） |
-| 用了服务但漏写 `manifest.json` 的 `capabilities` | 必须逐项补齐用到的最小权限（`settings.read`/`settings.write`/`fs.read`/`fs.write`/`file_chooser.use`/`system.info`/`apps.read`/`apps.launch`），否则运行全报 `PermissionDenied` |
-| 让用户打开/保存文件时自己画弹窗、漏填 `parent_window` 或直接读 `/home` 路径 | 必须构造 `prism::proto::file_chooser::Open` 并填 **`req.parent_window = bus_.ExportParentWindow();`**，通过 `bus_.Send(req, ...)` 弹系统文件选择框拿到 `grant_id`，再用 `proto::fs::ReadGrantedText` / `WriteGrantedAtomic` / `OpenGrantedFd` / `ListGrantedDir` 读写，并在清单加 `"file_chooser.use"` 权限 |
+| 用了服务但漏写 `manifest.json` 的 `capabilities` | 必须逐项补齐用到的最小权限（`settings.read`/`settings.write`/`fs.read`/`fs.write`/`file_chooser.use`/`dialog.use`/`notify.send`/`system.info`/`apps.read`/`apps.launch`），否则运行全报 `PermissionDenied` |
+| 让用户打开/保存文件、弹确认框或发提示时自己画弹窗或漏填 `parent_window` | 打开/保存文件发 `proto::file_chooser::Open`（加 `file_chooser.use`）；确认/输入表单弹窗发 `proto::dialog::Show`（加 `dialog.use`）；窗口内 Toast/桌面通知发 `proto::notify::Send`（加 `notify.send`）。凡绑定当前窗口的调用都**必须填 `req.parent_window = bus_.ExportParentWindow();`** |
 | 用字符串 `if (action == "...")` 分发动作，或把 `state` 起名叫 `count` | 统一用 `static constexpr std::array<std::pair<LocalAction, ActionHandler>, N>` 按枚举分发；`app.prism` 中禁止将字段命名为 `count`（与 `LocalSlot::Count` 冲突） |
 
 ---
@@ -61,6 +61,8 @@ description: Implement C++20 business modules (.so), integrate prism_app_ipc (Me
      - 存/读用户设置 → `#include "prism/protocols/settings.hpp"`，发 `proto::settings::Get` / `Set` / `Remove` / `ListPrefix`（键名必须以 `app.<你的app_id>.` 开头）+ 权限 `settings.read`/`settings.write`。
      - 存/读应用沙箱文件 → `#include "prism/protocols/fs.hpp"`，发 `proto::fs::ReadText` / `WriteAtomic` / `Stat` / `ListDir` / `OpenFd`（传相对路径，如 `"notes/a.txt"`，不要写 `/` 开头或 `..`）+ 权限 `fs.read`/`fs.write`。
      - 让用户选择宿主机文件/目录打开或保存 → `#include "prism/protocols/file_chooser.hpp"` + `fs.hpp`，填 `req.parent_window = bus_.ExportParentWindow();` 后发 `proto::file_chooser::Open` 拿到 `grant_id`，再发 `proto::fs::ReadGrantedText` / `WriteGrantedAtomic` / `OpenGrantedFd` / `ListGrantedDir` 读写 + 权限 `file_chooser.use`、`fs.read`（保存加 `fs.write`）。
+     - 弹模态确认框 / 危险操作确认 / 表单输入框 → `#include "prism/protocols/dialog.hpp"`，填 `req.parent_window = bus_.ExportParentWindow();` 后发 `proto::dialog::Show` 拿到用户点的 `action_id` 与输入值 + 权限 `dialog.use`。
+     - 发窗口底部 Toast 提示或右上角桌面通知 → `#include "prism/protocols/notify.hpp"`，发 `proto::notify::Send`（窗口 Toast 填 `scope = Scope::Window` 和 `parent_window = bus_.ExportParentWindow()`；需要接收按钮点击回调再订阅 `proto::notify::WatchEvents{}`）+ 权限 `notify.send`。
      - 读 CPU、内存、温度、主机名 → `#include "prism/protocols/system.hpp"`，发 `proto::system::GetInfo` / `GetTelemetry` / `GetClock` + 权限 `system.info`。
      - 查已装应用 / 拉起其他应用 → `#include "prism/protocols/apps.hpp"`，发 `proto::apps::ListInstalled` / `Launch` + 权限 `apps.read`/`apps.launch`。
      - 查系统默认字体 / 已安装字体族 / 刷新字体目录 → `#include "prism/protocols/fonts.hpp"`，发 `proto::fonts::GetDefaults` / `ListFamilies` / `Resolve` / `Refresh`，或订阅 `proto::fonts::SubscribeChanged`（无需额外 `capabilities`）。
