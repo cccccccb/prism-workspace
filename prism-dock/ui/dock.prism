@@ -485,13 +485,13 @@ app PrismDock {
                   borderColor: @border, shadowBlur: 20, padding: 12,
                   a11y.role: .dialog, a11y.label: "Applications") {
                 VStack(spacing: 10) {
-                    Card(height: 32, paddingX: 10, cornerRadius: 9,
-                         background: @cardTint, borderWidth: 1, borderColor: @subtleBorder) {
-                        HStack(height: 32, align: .center, spacing: 8) {
+                    Card(height: 34, paddingX: 10, cornerRadius: 10,
+                         background: @controlTint, borderWidth: 1, borderColor: @infoBorder) {
+                        HStack(height: 34, align: .center, spacing: 6) {
                             Icon(.search, width: 14, height: 14, foreground: @mutedText)
                             TextField(state.app_search_query,
                                       onEdit: actions.edit_app_search(),
-                                      flex: 1, height: 24, paddingX: 6, paddingY: 2,
+                                      flex: 1, height: 26, paddingX: 2, paddingY: 2,
                                       cornerRadius: 6, font: 12.5,
                                       foreground: @text,
                                       placeholder: "Search",
@@ -562,13 +562,13 @@ app PrismDock {
                   borderColor: @aiPillBorder, shadowBlur: 22, padding: 12,
                   a11y.role: .dialog, a11y.label: "Prism AI") {
                 VStack(spacing: 10) {
-                    Card(height: 34, paddingX: 10, cornerRadius: 9,
-                         background: @cardTint, borderWidth: 1, borderColor: @aiPillBorder) {
-                        HStack(height: 34, align: .center, spacing: 8) {
+                    Card(height: 34, paddingX: 10, cornerRadius: 10,
+                         background: @controlTint, borderWidth: 1, borderColor: @aiPillBorder) {
+                        HStack(height: 34, align: .center, spacing: 6) {
                             Image(asset("prism_logo_aurora.png"), width: 15, height: 15,
                                   fit: .contain)
                             TextField(state.ai_query, onEdit: actions.edit_ai_query(),
-                                      flex: 1, height: 24, paddingX: 6, paddingY: 2,
+                                      flex: 1, height: 26, paddingX: 2, paddingY: 2,
                                       cornerRadius: 6, font: 12.5,
                                       foreground: @text,
                                       placeholder: "Ask Prism AI",

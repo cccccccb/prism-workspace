@@ -170,7 +170,10 @@ void AppendBorderAndOverlayVisuals(const SceneSnapshot &snapshot, const Snapshot
         visuals.emplace_back(
             BorderVisual{radius, style.border_width, style.border_color, style.border_gradient});
     }
-    if (standard_control && source.interaction.focusVisible &&
+    const bool chromeless_editor =
+        (source.kind == Kind::TextField || source.kind == Kind::TextArea) &&
+        style.border_width <= 0.0 && style.background.a == 0 && !style.background_gradient;
+    if (standard_control && !chromeless_editor && source.interaction.focusVisible &&
         snapshot.controls.focus_width > 0.0 && snapshot.controls.focus.a) {
         visuals.emplace_back(BorderVisual{radius, snapshot.controls.focus_width,
                                           snapshot.controls.focus, std::nullopt});

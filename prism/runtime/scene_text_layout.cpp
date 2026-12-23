@@ -320,7 +320,26 @@ void ProjectCompositionVisual(const CompositionState *composition,
                                        item.style.foreground);
 }
 
-void ShapePlaceholder(SnapshotNode &item, double padding, double line_height,
+double ResolveEditorPadX(const Style &style) noexcept
+{
+    return style.padding_x < 0.0 ? style.padding : style.padding_x;
+}
+
+double ResolveEditorPadY(const Style &style) noexcept
+{
+    return style.padding_y < 0.0 ? style.padding : style.padding_y;
+}
+
+double ResolveEditorBaseY(const PreparedTextLayout &prepared, const SnapshotNode &item,
+                          double pad_y) noexcept
+{
+    if (prepared.kind == Kind::TextField) {
+        return std::max(0.0, (item.bounds.height - prepared.height) / 2.0);
+    }
+    return pad_y;
+}
+
+void ShapePlaceholder(SnapshotNode &item, double pad_x, double base_y, double line_height,
                       const ShapeText &shaper)
 {
     item.placeholder_shaped = {};
@@ -328,8 +347,8 @@ void ShapePlaceholder(SnapshotNode &item, double padding, double line_height,
         return;
     }
     auto shaped = shaper(item.placeholder, item.style.BuildFontSpec());
-    const double dy = padding + std::max(0.0, (line_height - shaped.height) / 2.0);
-    shaped.Translate(padding, dy);
+    const double dy = base_y + std::max(0.0, (line_height - shaped.height) / 2.0);
+    shaped.Translate(pad_x + 2.5, dy);
     item.placeholder_shaped = std::move(shaped);
 }
 
@@ -438,18 +457,25 @@ TextEditorProjectionResult ProjectTextEditorVisual(
 {
     double scroll_x = input.scroll_x;
     double scroll_y = input.scroll_y;
-    const double padding = item.style.padding;
+    const double pad_x = ResolveEditorPadX(item.style);
+    const double pad_y = ResolveEditorPadY(item.style);
     const double height = prepared.height;
-    const double width = std::max(1.0, item.bounds.width - 2.0 * padding);
-    const double view_height = std::max(height, item.bounds.height - 2.0 * padding);
+    const double base_y = ResolveEditorBaseY(prepared, item, pad_y);
+    const double width = std::max(1.0, item.bounds.width - 2.0 * pad_x);
+    const double view_height = std::max(height, item.bounds.height - 2.0 * pad_y);
 
-    contracts::LogicalRect caret{0.0, 0.0, 1.5, height};
+    const double caret_height =
+        prepared.kind == Kind::TextField
+            ? std::min(height, std::max(1.0, item.bounds.height - 2.0 * pad_y))
+            : height;
+    const double caret_inset_y = std::max(0.0, (height - caret_height) / 2.0);
+    contracts::LogicalRect caret{0.0, caret_inset_y, 1.5, caret_height};
     if (!prepared.lines.empty()) {
         const std::size_t cursor_line = FindLineForOffset(prepared, input.cursor);
         EnsureLineShaped(prepared, cursor_line, shaper);
         const auto &line = prepared.lines[cursor_line];
         caret.x = LookupXOnLine(line, input.cursor);
-        caret.y = line.y;
+        caret.y = line.y + caret_inset_y;
     }
 
     if (input.reveal) {
@@ -459,7 +485,7 @@ TextEditorProjectionResult ProjectTextEditorVisual(
     }
 
     const auto [first_vis, last_vis] =
-        VisibleLineRange(prepared, padding, scroll_y, item.bounds.height);
+        VisibleLineRange(prepared, base_y, scroll_y, item.bounds.height);
     for (std::size_t li = first_vis; li < last_vis; ++li) {
         EnsureLineShaped(prepared, li, shaper);
     }
@@ -476,17 +502,17 @@ TextEditorProjectionResult ProjectTextEditorVisual(
     const std::size_t sel_end = std::max(input.cursor, input.anchor);
 
     const auto [vis_begin, vis_end] =
-        VisibleLineRange(prepared, padding, scroll_y, item.bounds.height);
+        VisibleLineRange(prepared, base_y, scroll_y, item.bounds.height);
     for (std::size_t li = vis_begin; li < vis_end; ++li) {
         EnsureLineShaped(prepared, li, shaper);
         const auto &line = prepared.lines[li];
-        const double screen_y = line.y + padding - scroll_y;
+        const double screen_y = line.y + base_y - scroll_y;
         if (screen_y + height < 0.0 || screen_y > item.bounds.height) {
             continue;
         }
 
-        CompareLineHitCells(line, padding, scroll_x, screen_y, height, prepared.space,
-                            previous_cells, result);
+        CompareLineHitCells(line, pad_x, scroll_x, screen_y, height, prepared.space, previous_cells,
+                            result);
 
         const std::size_t line_end_with_nl = line.start + line.length + line.newline_bytes;
         if (sel_end > sel_start && sel_end > line.start && sel_start < line_end_with_nl) {
@@ -495,11 +521,11 @@ TextEditorProjectionResult ProjectTextEditorVisual(
                                   ? (line.width + prepared.space * 0.5)
                                   : LookupXOnLine(line, sel_end);
             item.text_selection.push_back(
-                {padding - scroll_x + x0, screen_y, std::max(2.0, x1 - x0), height});
+                {pad_x - scroll_x + x0, screen_y, std::max(2.0, x1 - x0), height});
         }
 
         if (!input.decorations.empty()) {
-            AppendLineDecorations(line, input, padding, scroll_x, screen_y, height,
+            AppendLineDecorations(line, input, pad_x, scroll_x, screen_y, height,
                                   item.text_decorations);
         }
 
@@ -507,15 +533,15 @@ TextEditorProjectionResult ProjectTextEditorVisual(
             const double dy = prepared.line_height > 0.0
                                   ? (height - line.shaped.height) / 2.0
                                   : std::max(0.0, (height - line.shaped.height) / 2.0);
-            item.shaped.AppendTranslated(line.shaped, padding - scroll_x, screen_y + dy);
+            item.shaped.AppendTranslated(line.shaped, pad_x - scroll_x, screen_y + dy);
         }
     }
 
-    caret.x += padding - scroll_x;
-    caret.y += padding - scroll_y;
+    caret.x += pad_x - scroll_x;
+    caret.y += base_y - scroll_y;
     item.text_caret = caret;
     ProjectCompositionVisual(input.composition, caret, height, item, shaper);
-    ShapePlaceholder(item, padding, height, shaper);
+    ShapePlaceholder(item, pad_x, base_y, height, shaper);
 
     if (previous_cells) {
         result.cells_changed = result.cells_changed || previous_cells->size() != result.hit_count;
@@ -569,17 +595,20 @@ std::optional<Scene::PreparedTextVisualUpdate> Scene::ComputeTextVisual(const No
     update.scroll_changed = scroll_changed;
     update.clear_reveal = clear_reveal;
     if (projected.cells_changed) {
+        const double pad_x = ResolveEditorPadX(item.style);
+        const double pad_y = ResolveEditorPadY(item.style);
+        const double base_y = ResolveEditorBaseY(*prepared, item, pad_y);
         update.hit_cells.reserve(projected.hit_count);
         const auto [vis_begin, vis_end] =
-            VisibleLineRange(*prepared, item.style.padding, projected.scroll_y, item.bounds.height);
+            VisibleLineRange(*prepared, base_y, projected.scroll_y, item.bounds.height);
         for (std::size_t li = vis_begin; li < vis_end; ++li) {
             const auto &line = prepared->lines[li];
-            const double screen_y = line.y + item.style.padding - projected.scroll_y;
+            const double screen_y = line.y + base_y - projected.scroll_y;
             if (screen_y + prepared->height < 0.0 || screen_y > item.bounds.height) {
                 continue;
             }
-            AppendLineHitCells(line, item.style.padding, projected.scroll_x, screen_y,
-                               prepared->height, prepared->space, update.hit_cells);
+            AppendLineHitCells(line, pad_x, projected.scroll_x, screen_y, prepared->height,
+                               prepared->space, update.hit_cells);
         }
     }
     return update;
