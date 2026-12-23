@@ -74,6 +74,7 @@ if(PRISM_BUILD_COMPOSITOR AND TARGET prism_client_app)
         notify_model.cpp
         notify_windows.cpp
         notify_provider.cpp
+        notify_shell_bridge.cpp
         portal_daemon.cpp
         main.cpp
     )

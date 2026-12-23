@@ -14,6 +14,7 @@ pub preset AuroraFilamentShell {
     on dragging     { scaleX: 1.14 }
 
     motion (scaleX): "control.feedback"
+    motion (shadowBlur, shadowSpread): "highlight.fade"
 }
 
 pub preset AuroraActiveSweep {
@@ -25,25 +26,60 @@ pub preset AuroraActiveSweep {
 
     on dragging { opacity: 0.45 }
 
-    motion (opacity): "control.feedback"
+    motion (opacity): "highlight.fade"
 }
 
-pub preset TopbarBrandPill {
-    height: 22
-    paddingX: 8
-    cornerRadius: 6
+pub preset TopbarPrismSurface {
+    height: 24
+    paddingX: 6
+    cornerRadius: 7
     background: @none
+    borderWidth: 1
+    borderColor: @none
     align: .center
     justify: .center
 
     on hovered { background: @hover }
-    on pressed { scale: 0.97 }
+    on pressed { scale: 0.96 }
+
+    motion (scaleX, scaleY): "control.feedback"
+    motion (background, borderColor, shadowBlur, shadowSpread): "highlight.fade"
+}
+
+pub preset TopbarSlotItemSurface {
+    height: 24
+    paddingX: 7
+    cornerRadius: 7
+    background: @none
+    borderWidth: 1
+    borderColor: @none
+    align: .center
+    justify: .center
+
+    on hovered { background: @hover }
+    on pressed { scale: 0.96 }
+
+    motion (background, borderColor, shadowBlur, scaleX, scaleY): "control.feedback"
+}
+
+pub preset PanelHeaderActionSurface {
+    height: 24
+    paddingX: 10
+    cornerRadius: 12
+    background: @surfaceItem
+    borderWidth: 1
+    borderColor: @subtleBorder
+    align: .center
+    justify: .center
+
+    on hovered { background: @surfaceItemHover }
+    on pressed { scale: 0.96 }
 
     motion (background, scaleX, scaleY): "control.feedback"
 }
 
-pub preset BlueprintTileSurface {
-    cornerRadius: 10
+pub preset PanelActionRowSurface {
+    cornerRadius: @card_radius
     background: @surfaceItem
     borderWidth: 1
     borderColor: @subtleBorder
@@ -54,91 +90,46 @@ pub preset BlueprintTileSurface {
     motion (background, scaleX, scaleY): "control.feedback"
 }
 
-pub preset BlueprintSeamBadge {
-    width: 22
-    height: 22
-    cornerRadius: 11
-    background: @surfaceBadge
-    borderWidth: 1
-    borderColor: @surfaceBadgeBorder
-    align: .center
-    justify: .center
-
-    on hovered  { background: @surfaceItemHover }
-    on dragging { background: @surfaceItemActive }
-    on pressed  { scale: 0.92 }
-
-    motion (background, scaleX, scaleY): "control.feedback"
-}
-
-pub preset PresetTileSurface {
-    height: 58
-    cornerRadius: 10
-    background: @surfaceItem
-    borderWidth: 1
-    borderColor: @subtleBorder
-    align: .center
-    justify: .center
-
-    on hovered { background: @surfaceItemHover }
-    on pressed { scale: 0.97 }
-
-    motion (background, scaleX, scaleY): "control.feedback"
-}
-
-pub preset WorkspaceSegmentSurface {
-    width: 34
-    height: 30
+pub preset PanelCloseBtnSurface {
+    width: 20
+    height: 20
+    cornerRadius: 6
     background: @none
     align: .center
     justify: .center
 
-    on hovered { background: @hoverSubtle }
-    on pressed { background: @pressedSubtle }
+    on hovered { background: @hover }
+    on pressed { scale: 0.92 }
 
-    motion (background): "control.feedback"
+    motion (background, scaleX, scaleY): "control.feedback"
 }
 
-pub preset EqualizePillSurface {
-    height: 30
+pub preset PanelOptSecondarySurface {
+    height: 26
     paddingX: 10
-    cornerRadius: 8
-    background: @surfaceItem
+    cornerRadius: 7
+    background: @controlSecondary
     borderWidth: 1
-    borderColor: @subtleBorder
+    borderColor: @controlOutline
     align: .center
     justify: .center
 
-    on hovered { background: @surfaceItemHover }
+    on hovered { background: @hover }
     on pressed { scale: 0.97 }
 
     motion (background, scaleX, scaleY): "control.feedback"
 }
 
-pub preset LensQuickTileSurface {
-    height: 68
-    cornerRadius: 10
-    background: @surfaceItem
-    borderWidth: 1
-    borderColor: @subtleBorder
+pub preset PanelOptPrimarySurface {
+    height: 26
+    paddingX: 10
+    cornerRadius: 7
+    background: @controlPrimary
     align: .center
     justify: .center
 
-    on hovered { background: @surfaceItemHover }
-    on pressed { scale: 0.97 }
-
-    motion (background, scaleX, scaleY): "control.feedback"
-}
-
-pub preset LensResultSurface {
-    height: 32
-    paddingX: 10
-    cornerRadius: 8
-    background: @none
-    justify: .center
-
-    on hovered { background: @hoverSubtle }
-    on pressed { scale: 0.99 }
+    on hovered { background: @controlPrimaryHover }
+    on pressed { background: @controlPrimaryPressed scale: 0.97 }
 
     motion (background, scaleX, scaleY): "control.feedback"
 }

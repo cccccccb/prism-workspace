@@ -191,7 +191,7 @@ bool PortalDaemon::Initialize()
     chooser_provider_ =
         std::make_unique<FileChooserProvider>(client_, sidebar_registry_, chooser_ir_, win_cfg_fn);
     dialog_provider_ = std::make_unique<DialogProvider>(client_, dialog_ir_, win_cfg_fn);
-    notify_provider_ = std::make_unique<NotifyProvider>(provider_host_, notify_desktop_ir_,
+    notify_provider_ = std::make_unique<NotifyProvider>(client_, provider_host_, notify_desktop_ir_,
                                                         notify_toast_ir_, win_cfg_fn);
     return true;
 }
@@ -228,8 +228,12 @@ bool PortalDaemon::ConnectAndRegister()
     notify_register_req_id_ = provider_host_.RegisterService(
         proto::notify::BuildRegisterServiceRequest(), notify_provider_.get());
 
-    return chooser_register_req_id_ != 0U && dialog_register_req_id_ != 0U &&
-           notify_register_req_id_ != 0U && client_.Flush();
+    const bool ok = chooser_register_req_id_ != 0U && dialog_register_req_id_ != 0U &&
+                    notify_register_req_id_ != 0U && client_.Flush();
+    if (ok && notify_provider_) {
+        notify_provider_->OnConnected();
+    }
+    return ok;
 }
 
 contracts::ThemeSnapshot PortalDaemon::ResolveActiveTheme() const
@@ -270,6 +274,9 @@ void PortalDaemon::OnServiceReply(const svc::Frame &frame)
     if (chooser_provider_ && chooser_provider_->HandleServiceReply(frame)) {
         return;
     }
+    if (notify_provider_ && notify_provider_->HandleServiceReply(frame)) {
+        return;
+    }
 
     if (frame.header.status_code == static_cast<std::uint32_t>(svc::Status::Ok)) {
         return;
@@ -283,8 +290,11 @@ void PortalDaemon::OnServiceReply(const svc::Frame &frame)
     }
 }
 
-void PortalDaemon::OnServiceEvent(const svc::Frame &)
+void PortalDaemon::OnServiceEvent(const svc::Frame &frame)
 {
+    if (notify_provider_) {
+        (void)notify_provider_->HandleServiceEvent(frame);
+    }
 }
 
 void PortalDaemon::ClearAllProviders()

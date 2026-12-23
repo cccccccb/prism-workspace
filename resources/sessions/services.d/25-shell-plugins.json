@@ -1,0 +1,12 @@
+{
+  "id": "shell-plugins",
+  "tier": "services",
+  "executable": "${bin_dir}/prism-shell-plugins",
+  "role": "auxiliary",
+  "optional": true,
+  "depends_on": [
+    "prismd",
+    "wm"
+  ],
+  "args": []
+}

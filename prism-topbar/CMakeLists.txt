@@ -3,12 +3,15 @@ prism_add_lumen_app(
     APP_ID prism_topbar
     MODULE_NAME topbar
     ENTRY_PRISM ui/topbar.prism
+    UI_FILES
+        ui/presets.prism
+    ASSETS
+        assets/prism_logo_idle.png
+        assets/prism_logo_aurora.png
     CONTRACT_NAMESPACE prism::topbar
     CONTRACT_HEADER topbar_contract.hpp
     SOURCES
         src/module.cpp
-        src/topbar_gestures.cpp
-        src/wm_bridge.cpp
-        src/blueprint_model.cpp
-        src/lens_model.cpp
+        src/shell_host_model.cpp
+        src/immersive_gesture.cpp
 )

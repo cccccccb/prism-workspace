@@ -70,6 +70,7 @@ add_subdirectory(prism/lumen)
 add_subdirectory(prism/app_ipc)
 include(cmake/PrismAppPackage.cmake)
 add_subdirectory(prism/svc)
+add_subdirectory(prism/shell_plugins)
 add_subdirectory(prism/capture)
 add_subdirectory(prism/input)
 if(PRISM_BUILD_COMPOSITOR)
@@ -110,7 +111,7 @@ endif()
 include(GNUInstallDirs)
 
 # Install platform binaries
-set(PRISM_INSTALL_BINS prismc prismd prism-mcp)
+set(PRISM_INSTALL_BINS prismc prismd prism-mcp prism-shell-plugins)
 if(PRISM_BUILD_COMPOSITOR)
     list(APPEND PRISM_INSTALL_BINS
         prism-wm

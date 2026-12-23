@@ -72,11 +72,12 @@ bool RequiresSystemCapability(const proto::notify::Send &req) noexcept
 
 } // namespace
 
-NotifyProvider::NotifyProvider(svc::ServiceProviderHost &host,
+NotifyProvider::NotifyProvider(svc::ServiceClientConnection &client, svc::ServiceProviderHost &host,
                                std::shared_ptr<const ir::CompiledPackageIR> desktop_ir,
                                std::shared_ptr<const ir::CompiledPackageIR> toast_ir,
                                WindowConfigBuilder build_win_cfg)
-    : host_(host), toast_ir_(std::move(toast_ir)), build_win_cfg_(std::move(build_win_cfg))
+    : client_(client), host_(host), toast_ir_(std::move(toast_ir)),
+      build_win_cfg_(std::move(build_win_cfg))
 {
     desktop_notify_ = std::make_unique<NotifyDesktopWindow>(
         std::move(desktop_ir), std::bind_front(&NotifyProvider::HandleWindowReport, this));
@@ -151,6 +152,13 @@ void NotifyProvider::OnCallerDisconnected(const svc::CallerContext &caller)
         active_.erase(id);
         CloseVisual(id);
     }
+
+    for (auto &item : history_) {
+        if (item.caller_client_id == caller.client_id) {
+            item.caller_client_id = 0U;
+            item.actions.clear();
+        }
+    }
 }
 
 void NotifyProvider::CollectWakeFds(std::vector<pollfd> &out) const
@@ -206,6 +214,10 @@ void NotifyProvider::ClearAll()
     active_.clear();
     caller_subs_.clear();
     sub_to_caller_.clear();
+    shell_registered_ = false;
+    dnd_get_req_id_ = 0;
+    dnd_sub_id_ = 0;
+    shell_actions_sub_id_ = 0;
 }
 
 bool NotifyProvider::HasActiveWindows() const noexcept
@@ -260,18 +272,34 @@ void NotifyProvider::HandleSend(const svc::ProviderCallContext &ctx)
     const PortalWindowConfig win_cfg = build_win_cfg_ ? build_win_cfg_() : PortalWindowConfig{};
     NotifyEntry entry = BuildNotifyEntry(assigned_id, req);
 
-    active_.emplace(assigned_id, std::move(record));
+    const bool is_desktop =
+        req.scope == proto::notify::Scope::Desktop || entry.parent_window.empty();
+    if (is_desktop) {
+        RecordHistory(assigned_id, ctx.caller.client_id, req.replace_key, entry);
+        PublishShellItem(false);
+        PublishShellPanel();
+    }
+
     ctx.ReplyDto(proto::notify::SendReply{assigned_id});
 
-    if (req.scope == proto::notify::Scope::Desktop || entry.parent_window.empty()) {
+    if (is_desktop) {
+        if (dnd_enabled_) {
+            return;
+        }
+        active_.emplace(assigned_id, std::move(record));
         if (!desktop_notify_ || !desktop_notify_->Push(std::move(entry), win_cfg)) {
-            HandleWindowReport(
-                NotifyReport{assigned_id, "closed", {}, proto::notify::CloseReason::Dismissed});
+            active_.erase(assigned_id);
+            proto::notify::ClientEvent closed;
+            closed.notification_id = assigned_id;
+            closed.kind = "closed";
+            closed.close_reason = proto::notify::CloseReason::Expired;
+            EmitClientEvent(ctx.caller.client_id, closed);
         }
         return;
     }
 
-    // Window scope: replace any existing toast anchored to the same parent window.
+    active_.emplace(assigned_id, std::move(record));
+
     for (auto it = active_toasts_.begin(); it != active_toasts_.end();) {
         if (it->second && it->second->ParentWindow() == entry.parent_window) {
             const std::uint64_t replaced_id = it->first;
@@ -304,22 +332,33 @@ void NotifyProvider::HandleClose(const svc::ProviderCallContext &ctx)
         return;
     }
 
+    bool removed_any = false;
     const auto it = active_.find(req.notification_id);
-    if (it == active_.end() || it->second.caller_client_id != ctx.caller.client_id) {
-        ctx.ReplyDto(proto::notify::CloseReply{false});
-        return;
+    if (it != active_.end() && it->second.caller_client_id == ctx.caller.client_id) {
+        active_.erase(it);
+        CloseVisual(req.notification_id);
+        removed_any = true;
     }
 
-    active_.erase(it);
-    CloseVisual(req.notification_id);
+    for (const auto &hist : history_) {
+        if (hist.id == req.notification_id && hist.caller_client_id == ctx.caller.client_id) {
+            RemoveFromHistory(req.notification_id);
+            PublishShellItem(false);
+            PublishShellPanel();
+            removed_any = true;
+            break;
+        }
+    }
 
-    proto::notify::ClientEvent closed;
-    closed.notification_id = req.notification_id;
-    closed.kind = "closed";
-    closed.close_reason = proto::notify::CloseReason::ClosedByCaller;
-    EmitClientEvent(ctx.caller.client_id, closed);
+    if (removed_any) {
+        proto::notify::ClientEvent closed;
+        closed.notification_id = req.notification_id;
+        closed.kind = "closed";
+        closed.close_reason = proto::notify::CloseReason::ClosedByCaller;
+        EmitClientEvent(ctx.caller.client_id, closed);
+    }
 
-    ctx.ReplyDto(proto::notify::CloseReply{true});
+    ctx.ReplyDto(proto::notify::CloseReply{removed_any});
 }
 
 void NotifyProvider::HandleWindowReport(NotifyReport report)
@@ -340,6 +379,9 @@ void NotifyProvider::HandleWindowReport(NotifyReport report)
         out.kind = "action";
         out.action_id = std::move(report.action_id);
         EmitClientEvent(owner_id, out);
+        RemoveFromHistory(report.notification_id);
+        PublishShellItem(false);
+        PublishShellPanel();
         return;
     }
 
@@ -348,6 +390,11 @@ void NotifyProvider::HandleWindowReport(NotifyReport report)
         out.close_reason = report.close_reason;
         active_.erase(it);
         EmitClientEvent(owner_id, out);
+        if (report.close_reason == proto::notify::CloseReason::Dismissed) {
+            RemoveFromHistory(report.notification_id);
+            PublishShellItem(false);
+            PublishShellPanel();
+        }
     }
 }
 
@@ -368,6 +415,9 @@ void NotifyProvider::CloseVisual(std::uint64_t notification_id)
 void NotifyProvider::EmitClientEvent(std::uint64_t caller_client_id,
                                      const proto::notify::ClientEvent &event)
 {
+    if (caller_client_id == 0U) {
+        return;
+    }
     const auto it = caller_subs_.find(caller_client_id);
     if (it == caller_subs_.end()) {
         return;

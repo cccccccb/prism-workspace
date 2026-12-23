@@ -398,7 +398,9 @@ public:
     bool OpenPopup(contracts::NodeId anchor, std::uint64_t seat = 0);
     bool ClosePopup(PopupCloseReason reason = PopupCloseReason::Escape);
     std::string ActivePopupFor() const;
-    bool OpenPopupByFor(std::string_view popup_for, std::uint64_t seat = 0);
+    std::uint64_t ActivePopupAnchorKey() const;
+    bool OpenPopupByFor(std::string_view popup_for, std::uint64_t seat = 0,
+                        std::uint64_t preferred_anchor_key = 0);
     bool OpenPopupAt(std::string_view popup_for, contracts::LogicalPoint point,
                      std::uint64_t seat = 0);
     bool TogglePopupByFor(std::string_view popup_for, std::uint64_t seat = 0);

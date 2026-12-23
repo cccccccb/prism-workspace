@@ -15,6 +15,7 @@ add_library(prism_svc STATIC
     settings_service.cpp
     fs_service.cpp
     fonts_service.cpp
+    shell_service.cpp
     system_service.cpp
     apps_service.cpp
     remote_proxy_module.cpp

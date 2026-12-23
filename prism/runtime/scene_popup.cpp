@@ -29,18 +29,10 @@ void Scene::ValidatePopupNode(const Node &value, GlobalValidation &state) const
             throw std::invalid_argument("Popup anchor identity cannot be themed");
         }
     }
-    const auto placement = node->Content().style.popup_placement;
-    const bool programmatic_anchor =
-        placement == ui::PopupPlacement::AtCursor || placement == ui::PopupPlacement::Center;
     const auto found = state.actions.find(node->Content().popup_for);
     if (found == state.actions.end()) {
-        if (programmatic_anchor) {
-            return;
-        }
-        throw std::invalid_argument("Popup trigger action must resolve exactly once");
-    }
-    if (found->second.count != 1) {
-        throw std::invalid_argument("Popup trigger action must resolve exactly once");
+        // Dynamic loops (e.g. plugin slots) may temporarily render zero triggers until populated.
+        return;
     }
     const auto *anchor = Find(found->second.node);
     for (auto *parent = anchor; parent; parent = Parent(*parent)) {
@@ -48,7 +40,7 @@ void Scene::ValidatePopupNode(const Node &value, GlobalValidation &state) const
             throw std::invalid_argument("Popup anchor cannot be inside a decorative Visual");
         }
     }
-    if (IsControlTarget(anchor->Content().kind)) {
+    if (anchor && IsControlTarget(anchor->Content().kind)) {
         throw std::invalid_argument("Popup trigger must be an action target");
     }
 }
@@ -290,16 +282,24 @@ bool Scene::HandlePopupActivation(const Activation &activation, std::uint64_t se
     }
     for (const auto &child : Children(*root_)) {
         if (IsPopupKind(child->Content().kind) && child->Content().popup_for == activation.action) {
-            if (active_popup_ == child->id) {
+            const bool same_trigger = active_popup_ == child->id && !popup_stack_.empty() &&
+                                      popup_stack_.back().trigger == node->id;
+            if (same_trigger) {
                 ClosePopup(PopupCloseReason::Command);
-            } else {
-                OpenPopup(node->id, seat);
+                return true;
             }
-            return true;
+            OpenPopup(node->id, seat);
+            // Deliver Popup open triggers to the module so shared popovers receive item arguments.
+            return child->Content().kind != Kind::Popup;
         }
     }
     if (active_popup_ && InPopupScope(*node) && !IsControlTarget(node->Content().kind)) {
-        ClosePopup(PopupCloseReason::Command);
+        const auto *active_node = Find(active_popup_);
+        const bool is_menu_dismiss = (active_node && active_node->Content().kind == Kind::Menu) ||
+                                     node->Content().kind == Kind::MenuItem;
+        if (is_menu_dismiss) {
+            ClosePopup(PopupCloseReason::Command);
+        }
     }
     return false;
 }
@@ -310,10 +310,29 @@ std::string Scene::ActivePopupFor() const
     return popup ? popup->Content().popup_for : std::string{};
 }
 
-bool Scene::OpenPopupByFor(std::string_view popup_for, std::uint64_t seat)
+std::uint64_t Scene::ActivePopupAnchorKey() const
+{
+    if (popup_stack_.empty() || !popup_stack_.front().trigger) {
+        return 0;
+    }
+    const auto *anchor = Find(popup_stack_.front().trigger);
+    return (anchor && anchor->Content().descriptor) ? anchor->Content().descriptor->source_key : 0;
+}
+
+bool Scene::OpenPopupByFor(std::string_view popup_for, std::uint64_t seat,
+                           std::uint64_t preferred_anchor_key)
 {
     if (!root_ || popup_for.empty()) {
         return false;
+    }
+    if (preferred_anchor_key != 0) {
+        const auto keyed = keyed_nodes_.find(preferred_anchor_key);
+        if (keyed != keyed_nodes_.end()) {
+            const auto *node = Find(keyed->second);
+            if (node && node->Content().action == popup_for && IsInteractive(node->id)) {
+                return OpenPopup(node->id, seat);
+            }
+        }
     }
     for (const auto *node : nodes_) {
         if (node && node->Content().action == popup_for && IsInteractive(node->id)) {

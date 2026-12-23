@@ -1,0 +1,214 @@
+/// Declarative cross-process shell plugin registry for Topbar and Dock slots.
+service prism.shell {
+    domain system;
+
+    enum Slot : u8 {
+        TopbarAi = 0,
+        TopbarLeft = 1,
+        TopbarCenter = 2,
+        TopbarRight = 3,
+        DockLeft = 4,
+        DockRight = 5,
+    }
+
+    enum ItemKind : u8 {
+        IconOnly = 0,
+        StatusPill = 1,
+        BadgeIcon = 2,
+        ToggleIcon = 3,
+        AiFilament = 4,
+    }
+
+    enum Tone : u8 {
+        Normal = 0,
+        Accent = 1,
+        Success = 2,
+        Warning = 3,
+        Danger = 4,
+        Ai = 5,
+    }
+
+    enum ControlKind : u8 {
+        Header = 0,
+        InfoRow = 1,
+        ToggleRow = 2,
+        SliderRow = 3,
+        SegmentedRow = 4,
+        ActionRow = 5,
+        NotificationRow = 6,
+        Separator = 7,
+        EmptyState = 8,
+        StatTiles = 9,
+        MetricBar = 10,
+    }
+
+    enum SlotEventKind : u8 {
+        Upserted = 0,
+        Removed = 1,
+        PanelUpdated = 2,
+    }
+
+    struct ShellItem {
+        item_id: string;
+        slot: Slot = Slot.TopbarRight;
+        order: i32 = 100;
+        kind: ItemKind = ItemKind.IconOnly;
+        icon: string;
+        label: string;
+        sublabel: string;
+        tooltip: string;
+        badge_count: u32 = 0;
+        tone: Tone = Tone.Normal;
+        active: bool = false;
+        visible: bool = true;
+        has_panel: bool = false;
+        panel_title: string;
+        panel_width: u32 = 340;
+    }
+
+    struct PanelOption {
+        id: string;
+        label: string;
+        value: string;
+        icon: string;
+        selected: bool = false;
+    }
+
+    struct PanelControl {
+        control_id: string;
+        kind: ControlKind = ControlKind.InfoRow;
+        icon: string;
+        title: string;
+        subtitle: string;
+        value_text: string;
+        checked: bool = false;
+        number_value: f64 = 0.0;
+        min_value: f64 = 0.0;
+        max_value: f64 = 100.0;
+        tone: Tone = Tone.Normal;
+        options: list<PanelOption>;
+        dismiss_action_id: string;
+    }
+
+    struct ShellPanel {
+        item_id: string;
+        title: string;
+        subtitle: string;
+        width: u32 = 340;
+        header_action_id: string;
+        header_action_label: string;
+        controls: list<PanelControl>;
+    }
+
+    struct RegisterReply {
+        accepted: bool = false;
+        item_id: string;
+    }
+
+    struct AckReply {
+        ok: bool = false;
+    }
+
+    struct ListItemsReply {
+        items: list<ShellItem>;
+    }
+
+    struct GetPanelReply {
+        found: bool = false;
+        panel: ShellPanel;
+    }
+
+    struct SlotEvent {
+        kind: SlotEventKind = SlotEventKind.Upserted;
+        item_id: string;
+        slot: Slot = Slot.TopbarRight;
+        item: ShellItem;
+    }
+
+    struct ActionEvent {
+        item_id: string;
+        control_id: string;
+        action: string;
+        value: string;
+    }
+
+    /// Register or replace a shell plugin item owned by the calling client.
+    method RegisterItem(1) {
+        item: ShellItem;
+    } -> RegisterReply {
+        wire: "shell.register_item";
+        cap: "shell.provide";
+        risk: low;
+    }
+
+    /// Update an existing shell plugin item owned by the calling client.
+    method UpdateItem(2) {
+        item: ShellItem;
+    } -> AckReply {
+        wire: "shell.update_item";
+        cap: "shell.provide";
+        risk: low;
+    }
+
+    /// Publish or update the declarative popover panel for an owned shell item.
+    method UpdatePanel(3) {
+        panel: ShellPanel;
+    } -> AckReply {
+        wire: "shell.update_panel";
+        cap: "shell.provide";
+        risk: low;
+    }
+
+    /// Remove a shell plugin item owned by the calling client.
+    method UnregisterItem(4) {
+        item_id: string;
+    } -> AckReply {
+        wire: "shell.unregister_item";
+        cap: "shell.provide";
+        risk: low;
+    }
+
+    /// List registered shell items matching the requested slot bitmask.
+    method ListItems(5) {
+        slot_mask: u32 = 63;
+    } -> ListItemsReply {
+        wire: "shell.list_items";
+        cap: "shell.host";
+        risk: low;
+    }
+
+    /// Fetch the current declarative popover panel for a shell item.
+    method GetPanel(6) {
+        item_id: string;
+    } -> GetPanelReply {
+        wire: "shell.get_panel";
+        cap: "shell.host";
+        risk: low;
+    }
+
+    /// Route a user interaction from a shell host to the owning plugin provider.
+    method InvokeAction(7) {
+        item_id: string;
+        control_id: string;
+        action: string;
+        value: string;
+    } -> AckReply {
+        wire: "shell.invoke_action";
+        cap: "shell.host";
+        risk: low;
+    }
+
+    /// Subscribe to live item registrations, updates, removals, and panel updates for slots.
+    topic SlotEvents(1) as WatchSlot {
+        slot_mask: u32 = 63;
+    } -> SlotEvent {
+        wire: "shell.slot_events";
+        cap: "shell.host";
+    }
+
+    /// Subscribe to shell host interactions routed to items owned by this client.
+    topic ActionEvents(2) as WatchActions () -> ActionEvent {
+        wire: "shell.action_events";
+        cap: "shell.provide";
+    }
+}

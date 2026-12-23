@@ -1,100 +1,109 @@
 use ./presets {
     AuroraFilamentShell,
     AuroraActiveSweep,
-    TopbarBrandPill,
-    BlueprintTileSurface,
-    BlueprintSeamBadge,
-    PresetTileSurface,
-    WorkspaceSegmentSurface,
-    EqualizePillSurface,
-    LensQuickTileSurface,
-    LensResultSurface
+    TopbarPrismSurface,
+    TopbarSlotItemSurface,
+    PanelHeaderActionSurface,
+    PanelActionRowSurface,
+    PanelCloseBtnSurface,
+    PanelOptSecondarySurface,
+    PanelOptPrimarySurface
 }
 
-pub struct BlueprintTile {
-    node_id: number
-    pos_x: number
-    pos_y: number
-    tile_w: number
-    tile_h: number
+pub struct ShellSlotItem {
+    item_id: string
+    kind: number
+    icon_name: string
+    has_icon: bool
     label: string
-    icon_name: string
-    focused: bool
-    ai_targeted: bool
-}
-
-pub struct BlueprintSeam {
-    seam_id: number
-    parent_id: number
-    pos_x: number
-    pos_y: number
-    seam_w: number
-    seam_h: number
-    vertical_line: bool
-}
-
-pub struct WorkspaceTab {
-    ws_id: number
-    name: string
+    has_label: bool
+    sublabel: string
+    has_sublabel: bool
+    tooltip: string
+    badge_num: number
+    has_badge: bool
+    badge_text: string
+    tone: number
     active: bool
+    has_panel: bool
+    show_divider: bool
+    show_status_dot: bool
 }
 
-pub struct LensResultItem {
-    item_id: number
-    title: string
-    category: string
+pub struct ShellPanelRow {
+    control_id: string
+    kind: number
     icon_name: string
+    has_icon: bool
+    title: string
+    subtitle: string
+    has_subtitle: bool
+    value_text: string
+    has_value: bool
+    checked: bool
+    progress_ratio: number
+    tone: number
+    can_dismiss: bool
+    has_opt0: bool
+    opt0_id: string
+    opt0_label: string
+    opt0_value: string
+    opt0_icon: string
+    opt0_primary: bool
+    has_opt1: bool
+    opt1_id: string
+    opt1_label: string
+    opt1_value: string
+    opt1_icon: string
+    opt1_primary: bool
 }
 
 app PrismTopBar {
     state {
-        clock_time: string = ""
         group_immersive_opacity: number = 0
         aurora_pulse_opacity: number = 0
         ai_active: bool = false
-        ai_status_text: string = "Prism AI · Ready"
-        network_icon: string = "wifi"
-        power_icon: string = "power"
-        active_preset: string = "auto_bsp"
-        blueprint_summary: string = "Space 1"
-        has_tiles: bool = false
-        blueprint_tiles: list<BlueprintTile> = []
-        blueprint_seams: list<BlueprintSeam> = []
-        workspaces: list<WorkspaceTab> = []
-        ws_bar_width: number = 141
-        lens_query: string = ""
-        has_lens_query: bool = false
-        lens_feedback: string = "Desktop tools ready"
-        lens_results: list<LensResultItem> = []
+        ai_label: string = ""
+        has_ai_label: bool = false
+
+        left_items: list<ShellSlotItem> = []
+        center_items: list<ShellSlotItem> = []
+        right_items: list<ShellSlotItem> = []
+
+        panel_item_id: string = ""
+        panel_title: string = "Prism"
+        panel_subtitle: string = ""
+        has_panel_subtitle: bool = false
+        panel_subtitle_ok: bool = false
+        panel_width: number = 340
+        panel_height: number = 220
+        panel_header_action_id: string = ""
+        panel_header_action_label: string = ""
+        has_panel_header_action: bool = false
+        panel_controls: list<ShellPanelRow> = []
     }
 
     actions {
-        open_blueprint()
-        open_ai_lens()
-        clear_hover()
-        hover_tile(node_id: number)
-        focus_tile(node_id: number)
-        flip_seam(parent_id: number)
-        apply_preset(name: string)
-        equalize_layout()
-        switch_workspace(ws_id: number)
-        add_workspace()
-        edit_lens_query(text: string)
-        run_quick_chip(chip: string)
-        activate_lens_item(item_id: number)
+        open_panel(item_id: string)
+        panel_header_action()
+        panel_toggle(control_id: string)
+        panel_click(control_id: string)
+        panel_dismiss(control_id: string)
+        panel_option(control_id: string, option_id: string)
     }
 
     layout {
         Card(height: @shell_top_height, paddingX: @topbar_inset, paddingY: @topbar_stack_inset,
              a11y.role: .toolbar, a11y.label: "Top Bar") {
             VStack(spacing: @topbar_handle_gap) {
-                // Top-Most Prism Aurora Light Filament (centered, balanced breathing gap, no dark plate).
+                // V4 Signature Top-Most Centered Floating Aurora Filament (exact V4 gap & proportions).
                 Card(height: @topbar_aurora_zone_height) {
                     InteractionTarget(width: 124, height: @topbar_aurora_zone_height,
-                                      anchor: .center, action: actions.open_ai_lens(),
+                                      anchor: .center, action: actions.open_panel("system.ai"),
                                       gestureAction: "group:toggle-immersive",
                                       gestureThreshold: 6,
-                                      a11y.label: "Prism AI Lens and Immersive Handle") {
+                                      tooltip: state.ai_active ? "Prism AI Active" : "Prism AI Presence",
+                                      a11y.label: "Prism AI Presence and Immersive Handle") {
                         Visual(preset: AuroraFilamentShell,
                                shadowBlur: state.ai_active ? @topbar_aurora_active_glow_blur : @topbar_aurora_glow_blur,
                                shadowSpread: state.ai_active ? @topbar_aurora_active_glow_spread : @topbar_aurora_glow_spread) {
@@ -106,219 +115,140 @@ app PrismTopBar {
                     }
                 }
 
-                // Unbroken 30px Single-Layer Smoked-Glass TopBar aligned flush with tiled windows.
+                // Single-Layer 30px Smoked-Obsidian Glass Topbar (flush with tiled windows).
                 Card(height: @topbar_height, material: "panel", shadowBlur: @topbar_shadow_blur) {
-                    Card(paddingX: 8, paddingY: 4, justify: .center) {
-                        InteractionTarget(width: 86, height: 22, anchor: .left,
-                                          action: actions.open_blueprint(),
-                                          a11y.label: "Open Layout Blueprint") {
-                            Visual(preset: TopbarBrandPill) {
-                                HStack(align: .center, spacing: 6, overflow: .clip) {
-                                    Icon(.grid, width: 15, height: 15, foreground: @text)
-                                    Text("Prism", font: @topbar_font, foreground: @text)
-                                }
-                            }
-                        }
-
-                        Text(state.clock_time, anchor: .center, font: @topbar_font,
-                             foreground: @text)
-
-                        HStack(width: 78, anchor: .right, align: .center, justify: .end,
-                               spacing: 10, overflow: .clip) {
-                            if (state.ai_active) {
-                                Card(width: 6, height: 6, cornerRadius: 3,
-                                     background: @auroraCyan) {}
-                            }
-                            Icon(state.network_icon, width: 16, height: 14,
-                                 foreground: @mutedText)
-                            Icon(state.power_icon, width: 16, height: 14,
-                                 foreground: @mutedText)
-                        }
-                    }
-                }
-            }
-
-            // Top-Left Layout Blueprint Popover (opaque window surface + explicit Option C upward neck).
-            Popup(for: "open_blueprint", width: 332, height: 362, material: "panel",
-                  placement: .below, anchorAlign: .center, arrow: .notch,
-                  background: @surfaceRaised, backdropBlur: 0, borderColor: @border,
-                  shadowBlur: 18, padding: 14, onHover: actions.clear_hover(),
-                  onHoverLeave: actions.clear_hover(),
-                  a11y.role: .dialog, a11y.label: "Layout Blueprint") {
-                VStack(spacing: 12) {
-                    HStack(height: 22, align: .center, justify: .spaceBetween) {
-                        Text("Layout Blueprint", font: 15, foreground: @text)
-                        Text(state.blueprint_summary, font: 12, foreground: @mutedText)
-                    }
-
-                    Separator(height: 1, background: @hairlineDivider)
-
-                    // 1:1 Scaled Miniature Workspace Topology Canvas (304 x 148).
-                    Card(width: 304, height: 148, background: @surfaceWell, cornerRadius: 10,
-                         borderWidth: 1, borderColor: @surfaceWellBorder, clip: true,
-                         a11y.label: "Workspace Blueprint Canvas") {
-                        if (!state.has_tiles) {
-                            VStack(align: .center, justify: .center, spacing: 6) {
-                                Icon(.layout_bsp, width: 22, height: 22, foreground: @mutedText)
-                                Text("No tiled windows in this space", font: @font_caption,
-                                     foreground: @mutedText)
-                            }
-                        }
-
-                        for tile in state.blueprint_tiles key tile.node_id {
-                            InteractionTarget(x: tile.pos_x, y: tile.pos_y,
-                                              width: tile.tile_w, height: tile.tile_h,
-                                              action: actions.focus_tile(tile.node_id),
-                                              onHover: actions.hover_tile(tile.node_id),
-                                              gestureAction: "blueprint:drag-tile",
-                                              gestureThreshold: 5,
-                                              a11y.label: tile.label) {
-                                Visual(preset: BlueprintTileSurface,
-                                       background: tile.ai_targeted ? @surfaceItemTarget : (tile.focused ? @surfaceItemActive : @surfaceItem),
-                                       borderColor: tile.ai_targeted ? @auroraCyan : (tile.focused ? @auroraBlue : @subtleBorder),
-                                       shadowBlur: tile.ai_targeted ? 10 : (tile.focused ? 6 : 0),
+                    Card(paddingX: 10, paddingY: 3, justify: .center) {
+                        // Left Slot: Minimalist hollow Prism triangle logo (morphs into Aurora capsule when AI active).
+                        HStack(fitWidth: true, height: 24, anchor: .left, align: .center, spacing: 6) {
+                            InteractionTarget(fitWidth: true, minWidth: 26, height: 24,
+                                              action: actions.open_panel(state.ai_active ? "system.ai" : "__prism_identity__"),
+                                              tooltip: state.ai_active ? "Prism AI Active" : "Prism Desktop",
+                                              a11y.role: .button,
+                                              a11y.label: state.ai_active ? "Prism AI Active Status" : "Prism Desktop Info") {
+                                Visual(preset: TopbarPrismSurface,
+                                       paddingX: state.ai_active ? 9 : 6,
+                                       cornerRadius: state.ai_active ? 12 : 7,
+                                       background: state.ai_active ? @surfaceItemActive : @none,
+                                       borderColor: state.ai_active ? @auroraCyan : @none,
+                                       shadowBlur: state.ai_active ? 8 : 0,
+                                       shadowSpread: 0,
                                        shadowStyle: .outer,
-                                       shadowColor: tile.ai_targeted ? @auroraCyan : @auroraBlue) {
-                                    VStack(height: tile.tile_h, align: .center,
-                                           justify: .center, spacing: 5, padding: 6,
-                                           overflow: .clip) {
-                                        Icon(tile.icon_name, width: 20, height: 20,
-                                             foreground: tile.ai_targeted ? @auroraCyan : @text)
-                                        Text(tile.label, font: 12,
-                                             foreground: @text, overflow: .clip)
+                                       shadowColor: @auroraBlue) {
+                                    HStack(fitWidth: true, height: 24, align: .center, spacing: 6, overflow: .clip) {
+                                        if (!state.ai_active) {
+                                            Image(asset("prism_logo_idle.png"), width: 16, height: 16, fit: .contain)
+                                        }
+                                        if (state.ai_active) {
+                                            Image(asset("prism_logo_aurora.png"), width: 15, height: 15, fit: .contain)
+                                            if (state.has_ai_label) {
+                                                Text(state.ai_label, font: 12,
+                                                     fontWeight: .medium, foreground: @text,
+                                                     maxLines: 1, overflow: .clip)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            for item in state.left_items key item.item_id {
+                                InteractionTarget(fitWidth: true, minWidth: 26, height: 24,
+                                                  action: actions.open_panel(item.item_id),
+                                                  tooltip: item.tooltip,
+                                                  a11y.role: .button,
+                                                  a11y.label: item.tooltip) {
+                                    Visual(preset: TopbarSlotItemSurface,
+                                           background: item.tone == 5 ? @surfaceItemActive : (item.tone == 4 ? @dangerSurface : (item.tone == 3 ? @warningSurface : (item.active ? @surfaceItem : @none))),
+                                           borderColor: item.tone == 5 ? @auroraCyan : (item.tone == 4 ? @dangerBorder : (item.tone == 3 ? @warningBorder : @none))) {
+                                        HStack(fitWidth: true, height: 24, align: .center, spacing: 5) {
+                                            if (item.has_icon) {
+                                                Icon(item.icon_name, width: 14, height: 14,
+                                                     foreground: item.tone == 5 ? @auroraCyan : (item.tone == 4 ? @feedbackError : (item.tone == 3 ? @feedbackWarning : (item.tone == 2 ? @feedbackSuccess : (item.tone == 1 ? @accent : @text)))))
+                                            }
+                                            if (item.has_label) {
+                                                Text(item.label, font: 12,
+                                                     foreground: item.tone == 4 ? @feedbackError : (item.tone == 3 ? @feedbackWarning : @text),
+                                                     maxLines: 1, overflow: .clip)
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
 
-                        for seam in state.blueprint_seams key seam.seam_id {
-                            InteractionTarget(x: seam.pos_x, y: seam.pos_y,
-                                              width: seam.seam_w, height: seam.seam_h,
-                                              action: actions.flip_seam(seam.parent_id),
-                                              gestureAction: "blueprint:drag-seam",
-                                              gestureThreshold: 3,
-                                              a11y.label: "Drag split ratio or click to flip axis") {
-                                Visual(preset: BlueprintSeamBadge) {
-                                    HStack(height: 22, align: .center, justify: .center) {
-                                        Icon(.swap, width: 12, height: 12,
-                                             foreground: @mutedText)
+                        // Center Slot: Dual-tone Date (muted) + Time (crisp semibold) from system.clock plugin.
+                        HStack(fitWidth: true, height: 24, anchor: .center, align: .center, spacing: 6) {
+                            for item in state.center_items key item.item_id {
+                                InteractionTarget(fitWidth: true, minWidth: 48, height: 24,
+                                                  action: actions.open_panel(item.item_id),
+                                                  tooltip: item.tooltip,
+                                                  a11y.role: .button,
+                                                  a11y.label: item.tooltip) {
+                                    Visual(preset: TopbarSlotItemSurface, paddingX: 9) {
+                                        HStack(fitWidth: true, height: 24, align: .center, spacing: 7) {
+                                            if (item.has_icon) {
+                                                Icon(item.icon_name, width: 14, height: 14, foreground: @mutedText)
+                                            }
+                                            if (item.has_sublabel) {
+                                                Text(item.sublabel, font: 12.5,
+                                                     fontWeight: .regular, foreground: @mutedText,
+                                                     maxLines: 1)
+                                            }
+                                            if (item.has_label) {
+                                                Text(item.label, font: 12.5,
+                                                     fontWeight: .semibold, foreground: @text,
+                                                     maxLines: 1)
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
-                    }
 
-                    Separator(height: 1, background: @hairlineDivider)
-
-                    // 4 Global Layout Presets.
-                    HStack(height: 58, spacing: 8) {
-                        InteractionTarget(flex: 1, height: 58,
-                                          action: actions.apply_preset("auto_bsp"),
-                                          a11y.label: "Auto BSP Preset") {
-                            Visual(preset: PresetTileSurface,
-                                   background: state.active_preset == "auto_bsp" ? @surfaceItemActive : @surfaceItem,
-                                   borderColor: state.active_preset == "auto_bsp" ? @accent : @subtleBorder) {
-                                VStack(height: 58, align: .center, justify: .center, spacing: 5) {
-                                    Icon(.layout_bsp, width: 20, height: 20,
-                                         foreground: state.active_preset == "auto_bsp" ? @text : @mutedText)
-                                    Text("Auto BSP", font: 11,
-                                         foreground: state.active_preset == "auto_bsp" ? @text : @mutedText)
-                                }
-                            }
-                        }
-                        InteractionTarget(flex: 1, height: 58,
-                                          action: actions.apply_preset("master_stack"),
-                                          a11y.label: "Master Stack Preset") {
-                            Visual(preset: PresetTileSurface,
-                                   background: state.active_preset == "master_stack" ? @surfaceItemActive : @surfaceItem,
-                                   borderColor: state.active_preset == "master_stack" ? @accent : @subtleBorder) {
-                                VStack(height: 58, align: .center, justify: .center, spacing: 5) {
-                                    Icon(.split_horizontal, width: 20, height: 20,
-                                         foreground: state.active_preset == "master_stack" ? @text : @mutedText)
-                                    Text("Master", font: 11,
-                                         foreground: state.active_preset == "master_stack" ? @text : @mutedText)
-                                }
-                            }
-                        }
-                        InteractionTarget(flex: 1, height: 58,
-                                          action: actions.apply_preset("columns"),
-                                          a11y.label: "Columns Preset") {
-                            Visual(preset: PresetTileSurface,
-                                   background: state.active_preset == "columns" ? @surfaceItemActive : @surfaceItem,
-                                   borderColor: state.active_preset == "columns" ? @accent : @subtleBorder) {
-                                VStack(height: 58, align: .center, justify: .center, spacing: 5) {
-                                    Icon(.layout_columns, width: 20, height: 20,
-                                         foreground: state.active_preset == "columns" ? @text : @mutedText)
-                                    Text("Columns", font: 11,
-                                         foreground: state.active_preset == "columns" ? @text : @mutedText)
-                                }
-                            }
-                        }
-                        InteractionTarget(flex: 1, height: 58,
-                                          action: actions.apply_preset("grid"),
-                                          a11y.label: "Grid Preset") {
-                            Visual(preset: PresetTileSurface,
-                                   background: state.active_preset == "grid" ? @surfaceItemActive : @surfaceItem,
-                                   borderColor: state.active_preset == "grid" ? @accent : @subtleBorder) {
-                                VStack(height: 58, align: .center, justify: .center, spacing: 5) {
-                                    Icon(.grid, width: 20, height: 20,
-                                         foreground: state.active_preset == "grid" ? @text : @mutedText)
-                                    Text("Grid", font: 11,
-                                         foreground: state.active_preset == "grid" ? @text : @mutedText)
-                                }
-                            }
-                        }
-                    }
-
-                    Separator(height: 1, background: @hairlineDivider)
-
-                    // Bottom Segmented Workspace Switcher (1 | 2 | 3 | +) + 50 : 50 Equalize Pill.
-                    HStack(height: 30, align: .center, justify: .spaceBetween) {
-                        Card(width: state.ws_bar_width, height: 30, background: @surfaceWell,
-                             cornerRadius: 8, borderWidth: 1, borderColor: @subtleBorder, clip: true) {
-                            HStack(height: 30, spacing: 0, align: .center) {
-                                for ws in state.workspaces key ws.ws_id {
-                                    HStack(width: 35, height: 30, spacing: 0, align: .center) {
-                                        InteractionTarget(width: 34, height: 30,
-                                                          action: actions.switch_workspace(ws.ws_id),
-                                                          a11y.label: "Switch to space ${ws.name}") {
-                                            Visual(preset: WorkspaceSegmentSurface,
-                                                   background: ws.active ? @surfaceItemActive : @none) {
-                                                VStack(height: 30, align: .stretch,
-                                                       justify: .spaceBetween) {
-                                                    Card(height: 2) {}
-                                                    HStack(height: 24, align: .center,
-                                                           justify: .center) {
-                                                        Text(ws.name, font: 12,
-                                                             foreground: ws.active ? @text : @mutedText)
+                        // Right Slot: System Health + 1px Vertical Hairline + Notification Bell & Circular Badge.
+                        HStack(fitWidth: true, height: 24, anchor: .right, align: .center,
+                               justify: .end, spacing: 6) {
+                            for item in state.right_items key item.item_id {
+                                HStack(fitWidth: true, height: 24, align: .center, spacing: 6) {
+                                    if (item.show_divider) {
+                                        Card(width: 1, height: 14, background: @hairlineDivider) {}
+                                    }
+                                    InteractionTarget(fitWidth: true, minWidth: 26, height: 24,
+                                                      action: actions.open_panel(item.item_id),
+                                                      tooltip: item.tooltip,
+                                                      a11y.role: .button,
+                                                      a11y.label: item.tooltip) {
+                                        Visual(preset: TopbarSlotItemSurface,
+                                               paddingX: item.has_badge ? 6 : 6,
+                                               cornerRadius: 8,
+                                               background: item.tone == 4 ? @dangerSurface : (item.tone == 3 ? @warningSurface : @none),
+                                               borderColor: item.tone == 4 ? @dangerBorder : (item.tone == 3 ? @warningBorder : @none)) {
+                                            HStack(fitWidth: true, height: 24, align: .center, spacing: 5) {
+                                                if (item.has_icon) {
+                                                    Icon(item.icon_name, width: 15, height: 15,
+                                                         foreground: item.tone == 4 ? @feedbackError : (item.tone == 3 ? @feedbackWarning : (item.has_badge ? @text : (item.tone == 2 ? @text : @mutedText))))
+                                                }
+                                                if (item.show_status_dot) {
+                                                    Card(width: 5, height: 5, cornerRadius: 2.5,
+                                                         background: item.tone == 4 ? @feedbackError : (item.tone == 3 ? @feedbackWarning : @feedbackSuccess)) {}
+                                                }
+                                                if (item.has_label) {
+                                                    Text(item.label, font: 11.5, fontWeight: .medium,
+                                                         foreground: item.tone == 4 ? @feedbackError : (item.tone == 3 ? @feedbackWarning : @text),
+                                                         maxLines: 1)
+                                                }
+                                                if (item.has_badge) {
+                                                    Card(fitWidth: true, minWidth: 16, height: 16,
+                                                         paddingX: 4, cornerRadius: 8,
+                                                         background: @accent,
+                                                         align: .center, justify: .center) {
+                                                        Text(item.badge_text, font: 10,
+                                                             fontWeight: .semibold,
+                                                             foreground: @controlPrimaryText)
                                                     }
-                                                    Card(height: 2,
-                                                         background: ws.active ? @accent : @none) {}
                                                 }
                                             }
                                         }
-                                        Card(width: 1, height: 30, background: @hairlineDivider) {}
                                     }
-                                }
-                                InteractionTarget(width: 34, height: 30,
-                                                  action: actions.add_workspace(),
-                                                  a11y.label: "New Space") {
-                                    Visual(preset: WorkspaceSegmentSurface) {
-                                        HStack(height: 30, align: .center, justify: .center) {
-                                            Text("+", font: 14, foreground: @mutedText)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        InteractionTarget(width: 86, height: 30,
-                                          action: actions.equalize_layout(),
-                                          a11y.label: "Equalize tile ratios 50 to 50") {
-                            Visual(preset: EqualizePillSurface) {
-                                HStack(height: 30, align: .center, justify: .center, spacing: 6) {
-                                    Icon(.sliders, width: 13, height: 13, foreground: @mutedText)
-                                    Text("50 : 50", font: 12, foreground: @text)
                                 }
                             }
                         }
@@ -326,119 +256,351 @@ app PrismTopBar {
                 }
             }
 
-            // Top-Center Prism AI & Command Lens Popover (opaque window surface, 6px below Aurora).
-            Popup(for: "open_ai_lens", width: 464, height: state.has_lens_query ? 318 : 196,
+            // Unified Declarative ShellPopover (anchors with V4 .notch neck, exact snug content height).
+            Popup(for: "open_panel", width: state.panel_width, height: state.panel_height,
                   material: "panel", placement: .below, anchorAlign: .center, arrow: .notch,
-                  background: @surfaceRaised, backdropBlur: 0,
-                  borderColor: @border, shadowBlur: 18, padding: 14,
-                  a11y.role: .dialog, a11y.label: "Prism AI and Command Lens") {
+                  dismissPolicy: .lightDismiss,
+                  background: @surfaceRaised, backdropBlur: 0, borderColor: @border,
+                  shadowBlur: 20, padding: 14,
+                  a11y.role: .dialog, a11y.label: state.panel_title) {
                 VStack(spacing: 10) {
-                    // Row 1: Integrated AI / Command Input + Super + Space Badge.
-                    HStack(height: 34, align: .center, spacing: 10) {
-                        Icon(.sparkle, width: 18, height: 18, foreground: @auroraBlue)
-                        TextField(state.lens_query, onEdit: actions.edit_lens_query(),
-                                  flex: 1, height: 28, padding: 4, font: 14,
-                                  foreground: @text,
-                                  placeholder: "Ask Prism AI or run a command...",
-                                  placeholderColor: @mutedText,
-                                  a11y.label: "Ask Prism AI or run a command")
-                        Card(width: 96, height: 24, paddingX: 8, background: @surfaceItem,
-                             cornerRadius: 6, borderWidth: 1, borderColor: @subtleBorder) {
-                            HStack(height: 24, align: .center, justify: .center) {
-                                Text("Super + Space", font: 11, foreground: @mutedText)
+                    // Popover Header
+                    HStack(height: state.has_panel_subtitle ? 36 : 24, align: .center,
+                           justify: .spaceBetween, spacing: 8) {
+                        VStack(flex: 1, height: state.has_panel_subtitle ? 36 : 24,
+                               justify: .center, spacing: 2) {
+                            Text(state.panel_title, font: 14.5, fontWeight: .semibold,
+                                 foreground: @text, maxLines: 1, ellipsis: true)
+                            if (state.has_panel_subtitle) {
+                                HStack(height: 16, align: .center, spacing: 6) {
+                                    if (state.panel_subtitle_ok) {
+                                        Card(width: 6, height: 6, cornerRadius: 3,
+                                             background: @feedbackSuccess) {}
+                                    }
+                                    Text(state.panel_subtitle, font: 11.5, foreground: @mutedText,
+                                         maxLines: 1, ellipsis: true)
+                                }
+                            }
+                        }
+
+                        if (state.has_panel_header_action) {
+                            InteractionTarget(fitWidth: true, minWidth: 62, height: 24,
+                                              action: actions.panel_header_action(),
+                                              a11y.role: .button,
+                                              a11y.label: state.panel_header_action_label) {
+                                Visual(preset: PanelHeaderActionSurface) {
+                                    Text(state.panel_header_action_label, font: 11.5,
+                                         fontWeight: .medium, foreground: @text)
+                                }
                             }
                         }
                     }
 
                     Separator(height: 1, background: @hairlineDivider)
 
-                    // Row 2: Live AI / MCP Activity Status Row.
-                    HStack(height: 22, align: .center, justify: .spaceBetween) {
-                        HStack(spacing: 8, align: .center) {
-                            Card(width: 8, height: 8, cornerRadius: 4,
-                                 background: state.ai_active ? @auroraCyan : @accent,
-                                 shadowBlur: state.ai_active ? 6 : 0,
-                                 shadowStyle: .outer,
-                                 shadowColor: @auroraCyan) {}
-                            Text(state.ai_status_text, font: 12, foreground: @text)
-                        }
-                        Text(state.lens_feedback, font: 12, foreground: @mutedText,
-                             overflow: .clip)
-                    }
-
-                    Separator(height: 1, background: @hairlineDivider)
-
-                    // Row 3: 4 Square Vertical Icon + Label Quick Action Tiles.
-                    HStack(height: 68, spacing: 10) {
-                        InteractionTarget(flex: 1, height: 68,
-                                          action: actions.run_quick_chip("auto_bsp"),
-                                          a11y.label: "Quick Auto BSP") {
-                            Visual(preset: LensQuickTileSurface,
-                                   background: state.active_preset == "auto_bsp" ? @surfaceItemActive : @surfaceItem,
-                                   borderColor: state.active_preset == "auto_bsp" ? @accent : @subtleBorder) {
-                                VStack(height: 68, align: .center, justify: .center, spacing: 6) {
-                                    Icon(.layout_bsp, width: 20, height: 20,
-                                         foreground: state.active_preset == "auto_bsp" ? @text : @mutedText)
-                                    Text("Auto BSP", font: 11,
-                                         foreground: state.active_preset == "auto_bsp" ? @text : @mutedText)
-                                }
-                            }
-                        }
-                        InteractionTarget(flex: 1, height: 68,
-                                          action: actions.run_quick_chip("master_stack"),
-                                          a11y.label: "Quick Master Stack") {
-                            Visual(preset: LensQuickTileSurface,
-                                   background: state.active_preset == "master_stack" ? @surfaceItemActive : @surfaceItem,
-                                   borderColor: state.active_preset == "master_stack" ? @accent : @subtleBorder) {
-                                VStack(height: 68, align: .center, justify: .center, spacing: 6) {
-                                    Icon(.sliders, width: 20, height: 20,
-                                         foreground: state.active_preset == "master_stack" ? @text : @mutedText)
-                                    Text("Master", font: 11,
-                                         foreground: state.active_preset == "master_stack" ? @text : @mutedText)
-                                }
-                            }
-                        }
-                        InteractionTarget(flex: 1, height: 68,
-                                          action: actions.run_quick_chip("flip_axis"),
-                                          a11y.label: "Quick Flip Split Axis") {
-                            Visual(preset: LensQuickTileSurface) {
-                                VStack(height: 68, align: .center, justify: .center, spacing: 6) {
-                                    Icon(.swap, width: 20, height: 20, foreground: @mutedText)
-                                    Text("Flip Axis", font: 11, foreground: @mutedText)
-                                }
-                            }
-                        }
-                        InteractionTarget(flex: 1, height: 68,
-                                          action: actions.run_quick_chip("screenshot"),
-                                          a11y.label: "Capture Desktop Screenshot") {
-                            Visual(preset: LensQuickTileSurface) {
-                                VStack(height: 68, align: .center, justify: .center, spacing: 6) {
-                                    Icon(.camera, width: 20, height: 20, foreground: @mutedText)
-                                    Text("Screenshot", font: 11, foreground: @mutedText)
-                                }
-                            }
-                        }
-                    }
-
-                    // Row 4: Filtered App & Command Results (expands only while typing a query).
-                    if (state.has_lens_query) {
-                        Separator(height: 1, background: @hairlineDivider)
-                        VStack(spacing: 4) {
-                            for item in state.lens_results key item.item_id {
-                                InteractionTarget(height: 32,
-                                                  action: actions.activate_lens_item(item.item_id),
-                                                  a11y.role: .listitem, a11y.label: item.title) {
-                                    Visual(preset: LensResultSurface) {
-                                        HStack(height: 32, align: .center, justify: .spaceBetween,
-                                               spacing: 8) {
-                                            HStack(height: 32, align: .center, spacing: 8, flex: 1,
-                                                   overflow: .clip) {
-                                                Icon(item.icon_name, width: 15, height: 15,
-                                                     foreground: @accent)
-                                                Text(item.title, font: 13, foreground: @text,
-                                                     overflow: .clip)
+                    // Declarative Controls Feed
+                    ScrollView(flex: 1) {
+                        VStack(spacing: 8) {
+                            for ctrl in state.panel_controls key ctrl.control_id {
+                                VStack(fitHeight: true, spacing: 0) {
+                                    // 0: Header
+                                    if (ctrl.kind == 0) {
+                                        HStack(height: 20, align: .center, justify: .spaceBetween) {
+                                            Text(ctrl.title, font: 11.5, fontWeight: .semibold,
+                                                 foreground: @mutedText)
+                                            if (ctrl.has_value) {
+                                                Text(ctrl.value_text, font: 11, foreground: @mutedText)
                                             }
-                                            Text(item.category, font: 11, foreground: @mutedText)
+                                        }
+                                    }
+
+                                    // 1: InfoRow
+                                    if (ctrl.kind == 1) {
+                                        HStack(height: 28, paddingX: 4, align: .center,
+                                               justify: .spaceBetween, spacing: 8) {
+                                            HStack(flex: 1, height: 28, align: .center, spacing: 8, overflow: .clip) {
+                                                if (ctrl.has_icon) {
+                                                    Icon(ctrl.icon_name, width: 14, height: 14,
+                                                         foreground: ctrl.tone == 5 ? @auroraCyan : (ctrl.tone == 4 ? @feedbackError : (ctrl.tone == 3 ? @feedbackWarning : (ctrl.tone == 2 ? @feedbackSuccess : (ctrl.tone == 1 ? @accent : @mutedText)))))
+                                                }
+                                                Text(ctrl.title, font: 12.5, foreground: @text,
+                                                     maxLines: 1, ellipsis: true)
+                                            }
+                                            if (ctrl.has_value) {
+                                                Text(ctrl.value_text, font: 12, fontWeight: .medium,
+                                                     foreground: ctrl.tone == 5 ? @auroraCyan : (ctrl.tone == 4 ? @feedbackError : (ctrl.tone == 3 ? @feedbackWarning : (ctrl.tone == 2 ? @feedbackSuccess : (ctrl.tone == 1 ? @accent : @mutedText)))),
+                                                     maxLines: 1)
+                                            }
+                                        }
+                                    }
+
+                                    // 2: ToggleRow (refined track + border + knob)
+                                    if (ctrl.kind == 2) {
+                                        Card(height: 52, paddingX: 12, paddingY: 8,
+                                             cornerRadius: @card_radius,
+                                             background: @surfaceItem, borderWidth: 1,
+                                             borderColor: @subtleBorder) {
+                                            HStack(height: 36, align: .center,
+                                                   justify: .spaceBetween, spacing: 10) {
+                                                HStack(flex: 1, height: 36, align: .center, spacing: 10) {
+                                                    if (ctrl.has_icon) {
+                                                        Icon(ctrl.icon_name, width: 16, height: 16,
+                                                             foreground: ctrl.checked ? @accent : @mutedText)
+                                                    }
+                                                    VStack(flex: 1, height: 36, justify: .center, spacing: 2) {
+                                                        Text(ctrl.title, font: 12.5, fontWeight: .semibold,
+                                                             foreground: @text, maxLines: 1, ellipsis: true)
+                                                        if (ctrl.has_subtitle) {
+                                                            Text(ctrl.subtitle, font: 11,
+                                                                 foreground: @mutedText,
+                                                                 maxLines: 1, ellipsis: true)
+                                                        }
+                                                    }
+                                                }
+                                                Toggle(checked: ctrl.checked,
+                                                       action: actions.panel_toggle(ctrl.control_id),
+                                                       width: 40, height: 22, cornerRadius: 11,
+                                                       background: @controlSecondary,
+                                                       borderWidth: 1,
+                                                       borderColor: ctrl.checked ? @accent : @controlOutline,
+                                                       foreground: @accent,
+                                                       a11y.label: ctrl.title)
+                                            }
+                                        }
+                                    }
+
+                                    // 5: ActionRow
+                                    if (ctrl.kind == 5) {
+                                        InteractionTarget(height: 48,
+                                                          action: actions.panel_click(ctrl.control_id),
+                                                          a11y.role: .button,
+                                                          a11y.label: ctrl.title) {
+                                            Visual(preset: PanelActionRowSurface, height: 48) {
+                                                HStack(height: 48, paddingX: 12,
+                                                       align: .center, justify: .spaceBetween, spacing: 8) {
+                                                    HStack(flex: 1, height: 36, align: .center, spacing: 10) {
+                                                        if (ctrl.has_icon) {
+                                                            Icon(ctrl.icon_name, width: 15, height: 15,
+                                                                 foreground: ctrl.tone == 4 ? @feedbackError : (ctrl.tone == 1 ? @accent : @text))
+                                                        }
+                                                        VStack(flex: 1, height: 36, justify: .center, spacing: 2) {
+                                                            Text(ctrl.title, font: 12.5, fontWeight: .medium,
+                                                                 foreground: ctrl.tone == 4 ? @feedbackError : @text,
+                                                                 maxLines: 1, ellipsis: true)
+                                                            if (ctrl.has_subtitle) {
+                                                                Text(ctrl.subtitle, font: 11,
+                                                                     foreground: @mutedText,
+                                                                     maxLines: 1, ellipsis: true)
+                                                            }
+                                                        }
+                                                    }
+                                                    if (ctrl.has_value) {
+                                                        Text(ctrl.value_text, font: 11.5, foreground: @mutedText)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // 6: NotificationRow (tight card + 3px vertical bar + circular semantic badge)
+                                    if (ctrl.kind == 6) {
+                                        Card(height: ctrl.has_opt0 ? 96 : (ctrl.has_subtitle ? 64 : 44),
+                                             cornerRadius: @card_radius,
+                                             background: @surfaceItem, borderWidth: 1,
+                                             borderColor: ctrl.tone == 4 ? @dangerBorder : (ctrl.tone == 3 ? @warningBorder : @subtleBorder),
+                                             clip: true) {
+                                            HStack(height: ctrl.has_opt0 ? 96 : (ctrl.has_subtitle ? 64 : 44),
+                                                   align: .stretch, spacing: 0) {
+                                                Card(width: 3,
+                                                     height: ctrl.has_opt0 ? 96 : (ctrl.has_subtitle ? 64 : 44),
+                                                     background: ctrl.tone == 4 ? @feedbackError : (ctrl.tone == 3 ? @feedbackWarning : (ctrl.tone == 2 ? @feedbackSuccess : @accent))) {}
+
+                                                VStack(flex: 1, paddingX: 10, paddingY: 8, spacing: 6) {
+                                                    HStack(height: ctrl.has_subtitle ? 48 : 28,
+                                                           align: .center, spacing: 9) {
+                                                        if (ctrl.has_icon) {
+                                                            Card(width: 22, height: 22, cornerRadius: 11,
+                                                                 background: ctrl.tone == 4 ? @dangerSurface : (ctrl.tone == 3 ? @warningSurface : (ctrl.tone == 2 ? @successSurface : @infoSurface)),
+                                                                 borderWidth: 1,
+                                                                 borderColor: ctrl.tone == 4 ? @dangerBorder : (ctrl.tone == 3 ? @warningBorder : (ctrl.tone == 2 ? @successBorder : @infoBorder)),
+                                                                 align: .center, justify: .center) {
+                                                                Icon(ctrl.icon_name, width: 12, height: 12,
+                                                                     foreground: ctrl.tone == 4 ? @feedbackError : (ctrl.tone == 3 ? @feedbackWarning : (ctrl.tone == 2 ? @feedbackSuccess : @accent)))
+                                                            }
+                                                        }
+                                                        VStack(flex: 1, height: ctrl.has_subtitle ? 44 : 20,
+                                                               justify: .center, spacing: 2) {
+                                                            HStack(height: 18, align: .center,
+                                                                   justify: .spaceBetween, spacing: 6) {
+                                                                Text(ctrl.title, flex: 1, font: 12.5,
+                                                                     fontWeight: .semibold,
+                                                                     foreground: @text,
+                                                                     maxLines: 1, ellipsis: true)
+                                                                if (ctrl.has_value) {
+                                                                    Text(ctrl.value_text, font: 10.5,
+                                                                         foreground: @mutedText)
+                                                                }
+                                                            }
+                                                            if (ctrl.has_subtitle) {
+                                                                Text(ctrl.subtitle, height: 22, font: 11.5,
+                                                                     lineHeight: 16,
+                                                                     foreground: @mutedText,
+                                                                     maxLines: 1, ellipsis: true)
+                                                            }
+                                                        }
+                                                        if (ctrl.can_dismiss) {
+                                                            InteractionTarget(width: 20, height: 20,
+                                                                              action: actions.panel_dismiss(ctrl.control_id),
+                                                                              a11y.role: .button,
+                                                                              a11y.label: "Dismiss") {
+                                                                Visual(preset: PanelCloseBtnSurface) {
+                                                                    Icon(.close, width: 11, height: 11,
+                                                                         foreground: @mutedText)
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+
+                                                    if (ctrl.has_opt0) {
+                                                        HStack(height: 26, align: .center,
+                                                               justify: .end, spacing: 6) {
+                                                            InteractionTarget(fitWidth: true, minWidth: 60,
+                                                                              height: 26,
+                                                                              action: actions.panel_option(ctrl.control_id, ctrl.opt0_id),
+                                                                              a11y.role: .button,
+                                                                              a11y.label: ctrl.opt0_label) {
+                                                                if (ctrl.opt0_primary) {
+                                                                    Visual(preset: PanelOptPrimarySurface) {
+                                                                        Text(ctrl.opt0_label, font: 11.5,
+                                                                             fontWeight: .medium,
+                                                                             foreground: @controlPrimaryText)
+                                                                    }
+                                                                }
+                                                                if (!ctrl.opt0_primary) {
+                                                                    Visual(preset: PanelOptSecondarySurface) {
+                                                                        Text(ctrl.opt0_label, font: 11.5,
+                                                                             fontWeight: .medium,
+                                                                             foreground: @text)
+                                                                    }
+                                                                }
+                                                            }
+                                                            if (ctrl.has_opt1) {
+                                                                InteractionTarget(fitWidth: true, minWidth: 60,
+                                                                                  height: 26,
+                                                                                  action: actions.panel_option(ctrl.control_id, ctrl.opt1_id),
+                                                                                  a11y.role: .button,
+                                                                                  a11y.label: ctrl.opt1_label) {
+                                                                    if (ctrl.opt1_primary) {
+                                                                        Visual(preset: PanelOptPrimarySurface) {
+                                                                            Text(ctrl.opt1_label, font: 11.5,
+                                                                                 fontWeight: .medium,
+                                                                                 foreground: @controlPrimaryText)
+                                                                        }
+                                                                    }
+                                                                    if (!ctrl.opt1_primary) {
+                                                                        Visual(preset: PanelOptSecondarySurface) {
+                                                                            Text(ctrl.opt1_label, font: 11.5,
+                                                                                 fontWeight: .medium,
+                                                                                 foreground: @text)
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // 7: Separator
+                                    if (ctrl.kind == 7) {
+                                        Separator(height: 1, background: @hairlineDivider)
+                                    }
+
+                                    // 8: EmptyState
+                                    if (ctrl.kind == 8) {
+                                        VStack(height: 86, align: .center,
+                                               justify: .center, spacing: 6) {
+                                            if (ctrl.has_icon) {
+                                                Icon(ctrl.icon_name, width: 22, height: 22,
+                                                     foreground: @mutedText)
+                                            }
+                                            Text(ctrl.title, font: 13, fontWeight: .medium,
+                                                 foreground: @text)
+                                            if (ctrl.has_subtitle) {
+                                                Text(ctrl.subtitle, font: 11.5, foreground: @mutedText,
+                                                     wrap: .word, textAlign: .center)
+                                            }
+                                        }
+                                    }
+
+                                    // 9: StatTiles (2-column frosted mini status cards)
+                                    if (ctrl.kind == 9) {
+                                        HStack(height: 64, spacing: 8) {
+                                            if (ctrl.has_opt0) {
+                                                Card(flex: 1, height: 64, paddingX: 11, paddingY: 9,
+                                                     cornerRadius: @card_radius,
+                                                     background: @surfaceItem, borderWidth: 1,
+                                                     borderColor: @subtleBorder) {
+                                                    VStack(height: 46, justify: .spaceBetween, spacing: 2) {
+                                                        Icon(ctrl.opt0_icon, width: 14, height: 14,
+                                                             foreground: ctrl.opt0_primary ? @text : @mutedText)
+                                                        VStack(height: 28, justify: .end, spacing: 1) {
+                                                            Text(ctrl.opt0_label, font: 10.5,
+                                                                 foreground: @mutedText, maxLines: 1)
+                                                            Text(ctrl.opt0_value, font: 12,
+                                                                 fontWeight: .semibold,
+                                                                 foreground: ctrl.opt0_primary ? @feedbackSuccess : @text,
+                                                                 maxLines: 1, ellipsis: true)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            if (ctrl.has_opt1) {
+                                                Card(flex: 1, height: 64, paddingX: 11, paddingY: 9,
+                                                     cornerRadius: @card_radius,
+                                                     background: @surfaceItem, borderWidth: 1,
+                                                     borderColor: @subtleBorder) {
+                                                    VStack(height: 46, justify: .spaceBetween, spacing: 2) {
+                                                        Icon(ctrl.opt1_icon, width: 14, height: 14,
+                                                             foreground: @text)
+                                                        VStack(height: 28, justify: .end, spacing: 1) {
+                                                            Text(ctrl.opt1_label, font: 10.5,
+                                                                 foreground: @mutedText, maxLines: 1)
+                                                            Text(ctrl.opt1_value, font: 12,
+                                                                 fontWeight: .semibold,
+                                                                 foreground: ctrl.opt1_primary ? @feedbackSuccess : @text,
+                                                                 maxLines: 1, ellipsis: true)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // 10: MetricBar (frosted telemetry card with sleek progress bar)
+                                    if (ctrl.kind == 10) {
+                                        Card(height: 44, paddingX: 11, paddingY: 8,
+                                             cornerRadius: @card_radius,
+                                             background: @surfaceItem, borderWidth: 1,
+                                             borderColor: @subtleBorder) {
+                                            VStack(height: 28, justify: .spaceBetween, spacing: 5) {
+                                                HStack(height: 17, align: .center,
+                                                       justify: .spaceBetween, spacing: 8) {
+                                                    Text(ctrl.title, font: 12, foreground: @text,
+                                                         maxLines: 1, ellipsis: true)
+                                                    if (ctrl.has_value) {
+                                                        Text(ctrl.value_text, font: 12,
+                                                             fontWeight: .semibold,
+                                                             foreground: @text, maxLines: 1)
+                                                    }
+                                                }
+                                                Progress(ctrl.progress_ratio, height: 5,
+                                                         cornerRadius: 2.5,
+                                                         background: @progressTrack,
+                                                         foreground: ctrl.tone == 4 ? @feedbackError : (ctrl.tone == 3 ? @feedbackWarning : (ctrl.tone == 2 ? @feedbackSuccess : @accent)))
+                                            }
                                         }
                                     }
                                 }

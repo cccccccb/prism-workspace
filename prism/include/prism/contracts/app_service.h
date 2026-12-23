@@ -38,6 +38,8 @@ extern "C" {
 #define PRISM_SVC_CAP_FS_GRANT_MINT "fs.grant.mint"
 #define PRISM_SVC_CAP_SERVICE_PROVIDE "service.provide"
 #define PRISM_SVC_CAP_SERVICE_REGISTER_SYSTEM "service.register_system"
+#define PRISM_SVC_CAP_SHELL_PROVIDE "shell.provide"
+#define PRISM_SVC_CAP_SHELL_HOST "shell.host"
 
 enum PrismSvcStatusV1 {
     PRISM_SVC_OK_V1 = 0,

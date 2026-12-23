@@ -110,6 +110,7 @@ void PrismDaemon::RegisterCoreModules()
     RegisterModule(CreateSystemService());
     RegisterModule(CreateAppsService(config_.app_roots, DynamicForwardAdapter{this}));
     RegisterModule(CreateFontsService());
+    RegisterModule(CreateShellService());
 }
 
 bool PrismDaemon::Start()
@@ -296,12 +297,24 @@ void PrismDaemon::AcceptClients()
         session->proc_start_ticks = ReadProcessStartTicks(session->peer.pid).value_or(0);
         session->trust_tier = ClassifyPeerTrust(
             session->peer.uid, ::getuid(), peer_exe, config_.trusted_authority_binaries,
-            config_.trusted_dev_binaries, config_.trusted_portal_binaries);
+            config_.trusted_dev_binaries, config_.trusted_portal_binaries,
+            config_.trusted_shell_plugin_binaries);
         BindAuthoritativeWorker(*session);
         if (!session->authoritative && session->trust_tier == PeerTrustTier::TrustedPortal) {
             session->peer.app_id = "prism.portal";
-            session->peer.capabilities = {PRISM_SVC_CAP_SERVICE_REGISTER_SYSTEM,
-                                          PRISM_SVC_CAP_FS_GRANT_MINT};
+            session->peer.capabilities = {
+                PRISM_SVC_CAP_SERVICE_REGISTER_SYSTEM, PRISM_SVC_CAP_FS_GRANT_MINT,
+                PRISM_SVC_CAP_SHELL_PROVIDE,           PRISM_SVC_CAP_SETTINGS_READ,
+                PRISM_SVC_CAP_SETTINGS_WRITE,          PRISM_SVC_CAP_SYSTEM_SETTINGS_WRITE};
+            session->peer.privileged = false;
+            session->authoritative = true;
+            session->context_locked = true;
+        } else if (!session->authoritative &&
+                   session->trust_tier == PeerTrustTier::TrustedShellPlugin) {
+            session->peer.app_id = "prism.shell_plugins";
+            session->peer.capabilities = {PRISM_SVC_CAP_SHELL_PROVIDE, PRISM_SVC_CAP_SYSTEM_INFO,
+                                          PRISM_SVC_CAP_SETTINGS_READ, PRISM_SVC_CAP_SETTINGS_WRITE,
+                                          PRISM_SVC_CAP_SYSTEM_SETTINGS_WRITE};
             session->peer.privileged = false;
             session->authoritative = true;
             session->context_locked = true;

@@ -47,11 +47,13 @@ static lumen::HostInspectReplyDto MakeErrorReply(std::string_view app_id, std::u
 static std::string SerializeReplyBounded(const lumen::HostInspectReplyDto &reply,
                                          std::string_view app_id, std::uint64_t instance_id)
 {
-    std::string encoded = nlohmann::json(reply).dump();
+    std::string encoded =
+        nlohmann::json(reply).dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
     if (encoded.size() + 1U > kMaxResponseBytes) {
         const auto fallback =
             MakeErrorReply(app_id, instance_id, "Inspect snapshot exceeded response size cap");
-        encoded = nlohmann::json(fallback).dump();
+        encoded =
+            nlohmann::json(fallback).dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
     }
 
     encoded.push_back('\n');

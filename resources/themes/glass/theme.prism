@@ -58,7 +58,7 @@ export document Default {
         D.Number("track_font", value: 16)
         D.Number("progress_radius", value: 3)
         D.Number("indicator_radius", value: 2)
-        D.Color("panelTint", value: #25314478)
+        D.Color("panelTint", value: #16202ECC)
         D.Color("windowTint", value: #172231E3)
         D.Color("cardTint", value: #111E3160)
         D.Color("controlTint", value: #ECF3FA18)

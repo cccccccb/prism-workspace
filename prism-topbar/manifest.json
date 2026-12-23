@@ -11,9 +11,8 @@
   "module": "topbar.so",
   "assets": "assets",
   "capabilities": [
-    "system.info",
-    "apps.read",
-    "apps.launch"
+    "shell.host",
+    "system.info"
   ],
   "sandbox": "system",
   "window": {
