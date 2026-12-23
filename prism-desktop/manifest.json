@@ -11,7 +11,13 @@
   },
   "module": "desktop.so",
   "assets": "assets",
-  "capabilities": [],
+  "capabilities": [
+    "settings.read",
+    "settings.write",
+    "apps.launch",
+    "file_chooser.use",
+    "fs.read"
+  ],
   "sandbox": "system",
   "window": {
     "width": 1280,

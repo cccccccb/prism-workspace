@@ -1,0 +1,44 @@
+pub preset DesktopMenuRowSurface {
+    height: 32
+    paddingX: 10
+    cornerRadius: 8
+    background: @none
+    align: .center
+    justify: .start
+
+    on hovered { background: @controlTint }
+    on pressed { background: @accentSoft }
+
+    motion (background): "control.feedback"
+}
+
+pub preset DesktopActionBtnSurface {
+    height: 26
+    paddingX: 10
+    cornerRadius: 7
+    background: @controlTint
+    borderWidth: 1
+    borderColor: @subtleBorder
+    align: .center
+    justify: .center
+
+    on hovered { background: @accentSoft borderColor: @infoBorder }
+    on pressed { background: @accentSoft scale: 0.96 }
+
+    motion (background, borderColor, scaleX, scaleY): "control.feedback"
+}
+
+pub preset DesktopWallpaperCardSurface {
+    width: 116
+    height: 70
+    cornerRadius: 9
+    background: @controlTint
+    borderWidth: 1.5
+    borderColor: @subtleBorder
+    clip: true
+
+    on hovered { borderColor: @accent scale: 1.03 }
+    on pressed { scale: 0.97 }
+
+    motion (borderColor, scaleX, scaleY): "control.feedback"
+}

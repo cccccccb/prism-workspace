@@ -177,6 +177,11 @@ bool ClientApplication::ReplaceBlueprint(runtime::UiLoadId load, runtime::Bluepr
     return true;
 }
 
+bool ClientApplication::HasPendingInstall() const noexcept
+{
+    return impl_ && impl_->install != nullptr;
+}
+
 bool ClientApplication::OpenPrepared(runtime::UiLoadId load,
                                      const runtime::PreparedComponent &prepared,
                                      runtime::LoadDiagnostic *diagnostic)

@@ -1,7 +1,183 @@
+use ./presets {
+    DesktopMenuRowSurface,
+    DesktopActionBtnSurface,
+    DesktopWallpaperCardSurface
+}
+
+pub struct ActiveWallpaper {
+    key: string
+    uri: string
+}
+
+pub struct WallpaperOption {
+    id: string
+    uri: string
+    selected: bool
+}
+
 app PrismDesktop {
+    state {
+        active_wallpaper: list<ActiveWallpaper> = []
+        wallpapers: list<WallpaperOption> = []
+        show_clock: bool = true
+        clock_time: string = "00:00"
+        clock_subtitle: string = ""
+        overview_active: bool = false
+    }
+
+    actions {
+        open_wallpaper_picker()
+        select_wallpaper(wallpaper_id: string)
+        browse_wallpaper()
+        new_workspace()
+        toggle_clock()
+        open_settings()
+    }
+
     layout {
         Card(background: @desktopFallback, a11y.role: .window, a11y.label: "Desktop") {
-            Image(asset("wallpapers/anime_girl.png"), fit: .cover)
+            // 1. Dynamic Full-Screen Wallpaper Canvas
+            for wp in state.active_wallpaper key wp.key {
+                Image(wp.uri, fit: .cover)
+            }
+
+            // 2. Minimal Optical Glass Ambient Clock (upper-left safe zone, hidden in Overview)
+            if (state.show_clock && !state.overview_active) {
+                Card(x: 36, y: 68, fitWidth: true, fitHeight: true,
+                     paddingX: 18, paddingY: 12, cornerRadius: 16,
+                     background: #0C152272, borderWidth: 1, borderColor: #FFFFFF1E) {
+                    VStack(fitWidth: true, fitHeight: true, spacing: 3) {
+                        Text(state.clock_time, font: 48, fontWeight: .light,
+                             foreground: #F5F9FFF5)
+                        Text(state.clock_subtitle, font: 13, fontWeight: .medium,
+                             foreground: #DCE6F4D8)
+                    }
+                }
+            }
+
+            // 3. Frosted-Glass Desktop Right-Click Context Menu (icon + short label only)
+            Popup(for: "context_menu", width: 204, minHeight: 170, maxHeight: 280,
+                  visible: !state.overview_active,
+                  material: "panel", placement: .atCursor, gap: 4,
+                  arrow: .none, dismissPolicy: .lightDismiss,
+                  borderColor: @border, shadowBlur: 20, padding: 6,
+                  a11y.role: .menu, a11y.label: "Desktop Menu") {
+                VStack(fitHeight: true, spacing: 2) {
+                    InteractionTarget(height: 32, action: actions.open_wallpaper_picker(),
+                                      a11y.role: .menuitem, a11y.label: "Wallpaper") {
+                        Visual(preset: DesktopMenuRowSurface) {
+                            HStack(height: 32, align: .center, spacing: 10) {
+                                Icon("image", width: 15, height: 15, foreground: @text)
+                                Text("Wallpaper", font: 12.5, fontWeight: .medium,
+                                     foreground: @text)
+                            }
+                        }
+                    }
+
+                    InteractionTarget(height: 32, action: actions.new_workspace(),
+                                      a11y.role: .menuitem, a11y.label: "New Workspace") {
+                        Visual(preset: DesktopMenuRowSurface) {
+                            HStack(height: 32, align: .center, spacing: 10) {
+                                Icon(.plus, width: 15, height: 15, foreground: @text)
+                                Text("New Workspace", font: 12.5, fontWeight: .medium,
+                                     foreground: @text)
+                            }
+                        }
+                    }
+
+                    InteractionTarget(height: 32, action: actions.toggle_clock(),
+                                      a11y.role: .menuitem, a11y.label: "Widgets") {
+                        Visual(preset: DesktopMenuRowSurface) {
+                            HStack(height: 32, align: .center, justify: .spaceBetween, spacing: 8) {
+                                HStack(fitWidth: true, height: 32, align: .center, spacing: 10) {
+                                    Icon(.grid, width: 15, height: 15, foreground: @text)
+                                    Text("Widgets", font: 12.5, fontWeight: .medium,
+                                         foreground: @text)
+                                }
+                                Card(width: 7, height: 7, cornerRadius: 3.5,
+                                     background: state.show_clock ? @accent : @progressTrack) {}
+                            }
+                        }
+                    }
+
+                    Card(height: 7, paddingY: 3) {
+                        Separator(height: 1, background: @hairlineDivider)
+                    }
+
+                    InteractionTarget(height: 32, action: actions.open_settings(),
+                                      a11y.role: .menuitem, a11y.label: "Display") {
+                        Visual(preset: DesktopMenuRowSurface) {
+                            HStack(height: 32, align: .center, spacing: 10) {
+                                Icon("monitor", width: 15, height: 15, foreground: @text)
+                                Text("Display", font: 12.5, fontWeight: .medium,
+                                     foreground: @text)
+                            }
+                        }
+                    }
+
+                    InteractionTarget(height: 32, action: actions.open_settings(),
+                                      a11y.role: .menuitem, a11y.label: "Settings") {
+                        Visual(preset: DesktopMenuRowSurface) {
+                            HStack(height: 32, align: .center, spacing: 10) {
+                                Icon(.settings, width: 15, height: 15, foreground: @text)
+                                Text("Settings", font: 12.5, fontWeight: .medium,
+                                     foreground: @text)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 4. Inline Frosted-Glass Wallpaper Quick-Picker
+            Popup(for: "wallpaper_picker", width: 396, minHeight: 196, maxHeight: 340,
+                  visible: !state.overview_active,
+                  material: "panel", placement: .center, gap: 0,
+                  arrow: .none, dismissPolicy: .lightDismiss,
+                  borderColor: @border, shadowBlur: 24, padding: 12,
+                  a11y.role: .dialog, a11y.label: "Wallpaper") {
+                VStack(fitHeight: true, spacing: 10) {
+                    HStack(height: 26, align: .center, justify: .spaceBetween) {
+                        HStack(fitWidth: true, height: 26, align: .center, spacing: 7) {
+                            Icon("image", width: 15, height: 15, foreground: @accent)
+                            Text("Wallpaper", font: 13, fontWeight: .semibold, foreground: @text)
+                        }
+                        InteractionTarget(fitWidth: true, height: 26,
+                                          action: actions.browse_wallpaper(),
+                                          tooltip: "Choose image",
+                                          a11y.role: .button, a11y.label: "Browse") {
+                            Visual(preset: DesktopActionBtnSurface) {
+                                HStack(fitWidth: true, height: 26, align: .center, spacing: 6) {
+                                    Icon(.folder, width: 13, height: 13, foreground: @text)
+                                    Text("Browse", font: 11.5, fontWeight: .medium,
+                                         foreground: @text)
+                                }
+                            }
+                        }
+                    }
+
+                    Grid(columns: 3, fitHeight: true, spacing: 8) {
+                        for wp in state.wallpapers key wp.id {
+                            InteractionTarget(width: 116, height: 70,
+                                              action: actions.select_wallpaper(wp.id),
+                                              a11y.role: .button, a11y.label: wp.id) {
+                                Visual(preset: DesktopWallpaperCardSurface,
+                                       borderWidth: wp.selected ? 2 : 1,
+                                       borderColor: wp.selected ? @accent : @subtleBorder) {
+                                    Image(wp.uri, fit: .cover)
+                                    if (wp.selected) {
+                                        Card(x: 94, y: 6, width: 16, height: 16, cornerRadius: 8,
+                                             background: @accent, align: .center,
+                                             justify: .center) {
+                                            Icon(.check, width: 10, height: 10,
+                                                 foreground: #0D1522FF)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

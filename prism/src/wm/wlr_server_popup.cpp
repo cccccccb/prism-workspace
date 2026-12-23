@@ -327,9 +327,10 @@ void WlrServer::RestorePopupFocus()
             ParentReady(*popup) &&
             (popup->native->seat == seat_ ||
              (popup->owner &&
-              (popup->owner->shell_role == static_cast<int>(contracts::WindowRole::TopBar) ||
+              (popup->owner->shell_role == static_cast<int>(contracts::WindowRole::Desktop) ||
+               popup->owner->shell_role == static_cast<int>(contracts::WindowRole::TopBar) ||
                popup->owner->shell_role == static_cast<int>(contracts::WindowRole::Dock))))) {
-            // TopBar and Dock shell popups (App Center / AI Lens / Blueprint) and grabbed popups
+            // Shell popups (Desktop context menu / TopBar / Dock) and grabbed popups
             // receive keyboard focus while open and cleanly return focus to focused_xdg_view_.
             wlr_seat_keyboard_enter(seat_, popup->native->base->surface, keyboard->keycodes,
                                     keyboard->num_keycodes, &keyboard->modifiers);

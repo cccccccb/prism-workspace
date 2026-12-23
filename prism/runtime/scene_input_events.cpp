@@ -74,6 +74,48 @@ Scene::HandleInputButton(const contracts::PointerButtonEvent &event,
     if (current == pointers.end() || current->inside) {
         MoveInputPointer(event.source, event.position, snapshot, submitted);
     }
+    if (event.button == contracts::PointerButton::Secondary) {
+        if (event.state == contracts::ButtonState::Pressed && root_) {
+            current = std::find_if(pointers.begin(), pointers.end(),
+                                   [&event](const InputState::Pointer &pointer) {
+                                       return pointer.source == event.source;
+                                   });
+            std::string target_popup;
+            if (current != pointers.end() && current->hovered) {
+                for (const auto *node = Find(current->hovered); node; node = Parent(*node)) {
+                    if (node->Content().action.empty()) {
+                        continue;
+                    }
+                    const std::string candidate = node->Content().action + ":context";
+                    for (const auto *child : Children(*root_)) {
+                        if (IsPopupKind(child->Content().kind) &&
+                            child->Content().popup_for == candidate &&
+                            child->Content().style.visible && IsEnabled(*child)) {
+                            target_popup = candidate;
+                            break;
+                        }
+                    }
+                    if (!target_popup.empty()) {
+                        break;
+                    }
+                }
+            }
+            if (target_popup.empty()) {
+                for (const auto *child : Children(*root_)) {
+                    if (IsPopupKind(child->Content().kind) &&
+                        child->Content().popup_for == "context_menu" &&
+                        child->Content().style.visible && IsEnabled(*child)) {
+                        target_popup = "context_menu";
+                        break;
+                    }
+                }
+            }
+            if (!target_popup.empty()) {
+                OpenPopupAt(target_popup, event.position, event.source.seat);
+            }
+        }
+        return std::nullopt;
+    }
     if (event.button != contracts::PointerButton::Primary) {
         return std::nullopt;
     }

@@ -1,6 +1,7 @@
 #include "client_application_p.hpp"
 
 #include <cmath>
+#include <cstdlib>
 
 namespace prism::sdk {
 contracts::ResourceId ClientApplication::Impl::RequestImage(std::set<std::uint64_t> &images,
@@ -18,7 +19,30 @@ contracts::ResourceId ClientApplication::Impl::RequestImage(std::set<std::uint64
         return id;
     }
     std::string path(image.uri);
-    if (!app.config.assets_root.empty()) {
+    constexpr std::string_view kUserWallpaperPrefix = "user-wallpaper:";
+    if (path.starts_with(kUserWallpaperPrefix)) {
+        const std::string_view filename =
+            std::string_view(path).substr(kUserWallpaperPrefix.size());
+        if (filename.empty() || filename.find('/') != std::string_view::npos ||
+            filename.find('\\') != std::string_view::npos || filename == "." || filename == "..") {
+            throw std::invalid_argument("Invalid user wallpaper filename");
+        }
+        std::filesystem::path data_home;
+        if (const char *xdg = std::getenv("XDG_DATA_HOME"); xdg && *xdg) {
+            data_home = xdg;
+        } else if (const char *home = std::getenv("HOME"); home && *home) {
+            data_home = std::filesystem::path(home) / ".local/share";
+        }
+        const auto root = std::filesystem::canonical(data_home / "prism/wallpapers");
+        const auto resolved = std::filesystem::canonical(root / filename);
+        auto a = root.begin(), b = resolved.begin();
+        for (; a != root.end() && b != resolved.end() && *a == *b; ++a, ++b) {
+        }
+        if (a != root.end() || !std::filesystem::is_regular_file(resolved)) {
+            throw std::invalid_argument("User wallpaper outside wallpaper directory");
+        }
+        path = resolved.string();
+    } else if (!app.config.assets_root.empty()) {
         const std::filesystem::path relative(path);
         if (relative.is_absolute() || path.find('\\') != std::string::npos) {
             throw std::invalid_argument("Invalid package image URI");

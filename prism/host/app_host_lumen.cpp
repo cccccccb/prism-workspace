@@ -166,8 +166,13 @@ bool AppHostLumenController::FlushPendingBlueprint(ClientApplication &frontend,
         return true;
     }
 
+    const bool must_rebuild = force_full_rebuild_ || pending_delta_.structure_changed;
+    if (must_rebuild && frontend.HasPendingInstall()) {
+        // Defer structural rebuild while an async image/scene install is still in flight.
+        return true;
+    }
+
     const lumen::BatchDelta delta = std::move(pending_delta_);
-    const bool must_rebuild = force_full_rebuild_ || delta.structure_changed;
     pending_delta_ = {};
     dirty_ = false;
     force_full_rebuild_ = false;
@@ -178,6 +183,11 @@ bool AppHostLumenController::FlushPendingBlueprint(ClientApplication &frontend,
             if (diagnostic) {
                 diagnostic->clear();
             }
+            return true;
+        }
+        if (frontend.HasPendingInstall()) {
+            dirty_ = true;
+            force_full_rebuild_ = true;
             return true;
         }
     }

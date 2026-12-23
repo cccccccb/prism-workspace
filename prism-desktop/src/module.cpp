@@ -1,14 +1,688 @@
 #include "desktop_contract.hpp"
 
+#include "prism/app/message_bus.hpp"
 #include "prism/app/module_adapter.hpp"
+#include "prism/app/module_support.hpp"
+#include "prism/contracts/app_control.h"
+#include "prism/protocols/apps.hpp"
+#include "prism/protocols/file_chooser.hpp"
+#include "prism/protocols/fs.hpp"
+#include "prism/protocols/settings.hpp"
+
+#include <nlohmann/json.hpp>
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <ctime>
+#include <dlfcn.h>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <string_view>
+#include <unistd.h>
+#include <vector>
 
 namespace prism::desktop {
 
+namespace {
+
+constexpr std::string_view kWallpaperKey = "system.desktop.wallpaper";
+constexpr std::string_view kShowClockKey = "system.desktop.show_clock";
+constexpr std::string_view kDefaultWallpaperUri = "wallpapers/anime_girl.png";
+constexpr std::string_view kUserWallpaperPrefix = "user-wallpaper:";
+constexpr std::size_t kMaxWallpaperBytes = 32U * 1024U * 1024U;
+
+std::filesystem::path ResolveAssetsRoot()
+{
+    Dl_info info{};
+    if (::dladdr(reinterpret_cast<const void *>(&ResolveAssetsRoot), &info) != 0 &&
+        info.dli_fname && *info.dli_fname) {
+        const auto candidate = std::filesystem::path(info.dli_fname).parent_path() / "assets";
+        std::error_code ec;
+        if (std::filesystem::is_directory(candidate, ec)) {
+            return candidate;
+        }
+    }
+    return "/usr/share/prism/apps/prism_desktop/assets";
+}
+
+std::filesystem::path ResolveUserWallpaperDir()
+{
+    if (const char *xdg = std::getenv("XDG_DATA_HOME"); xdg && *xdg) {
+        return std::filesystem::path(xdg) / "prism/wallpapers";
+    }
+    if (const char *home = std::getenv("HOME"); home && *home) {
+        return std::filesystem::path(home) / ".local/share/prism/wallpapers";
+    }
+    return "/tmp/prism_wallpapers";
+}
+
+bool HasPngExtension(const std::filesystem::path &path)
+{
+    std::string ext = path.extension().string();
+    for (char &ch : ext) {
+        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    }
+    return ext == ".png";
+}
+
+bool HasPngSignature(std::string_view bytes) noexcept
+{
+    static constexpr std::array<unsigned char, 8> kSig = {0x89, 'P',  'N',  'G',
+                                                          0x0D, 0x0A, 0x1A, 0x0A};
+    if (bytes.size() < kSig.size()) {
+        return false;
+    }
+    for (std::size_t i = 0; i < kSig.size(); ++i) {
+        if (static_cast<unsigned char>(bytes[i]) != kSig[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+std::uint64_t Fnv1a64(std::string_view data) noexcept
+{
+    std::uint64_t hash = 14695981039346656037ULL;
+    for (const unsigned char b : data) {
+        hash ^= b;
+        hash *= 1099511628211ULL;
+    }
+    return hash;
+}
+
+std::string SafeExtension(std::string_view name)
+{
+    const auto dot = name.rfind('.');
+    if (dot == std::string_view::npos) {
+        return ".png";
+    }
+    std::string ext(name.substr(dot));
+    for (char &ch : ext) {
+        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    }
+    if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".webp") {
+        return ext;
+    }
+    return ".png";
+}
+
+std::string UnwrapJsonString(std::string_view raw)
+{
+    const auto parsed = nlohmann::json::parse(raw, nullptr, false);
+    if (!parsed.is_discarded() && parsed.is_string()) {
+        return parsed.get<std::string>();
+    }
+    return std::string(raw);
+}
+
+bool ParseJsonBool(std::string_view raw, bool fallback)
+{
+    const auto parsed = nlohmann::json::parse(raw, nullptr, false);
+    if (!parsed.is_discarded() && parsed.is_boolean()) {
+        return parsed.get<bool>();
+    }
+    if (!parsed.is_discarded() && parsed.is_string()) {
+        const auto s = parsed.get<std::string>();
+        if (s == "true" || s == "1") {
+            return true;
+        }
+        if (s == "false" || s == "0") {
+            return false;
+        }
+    }
+    return fallback;
+}
+
+} // namespace
+
 class DesktopModule {
 public:
-    explicit DesktopModule(const PrismHostApiV1 *) noexcept
+    explicit DesktopModule(const PrismHostApiV1 *host) : host_(host), writer_(host), bus_(host)
     {
+        assets_root_ = ResolveAssetsRoot();
+        DiscoverWallpapers();
+
+        if (host_ &&
+            host_->struct_size >=
+                offsetof(PrismHostApiV1, subscribe_layout) + sizeof(host_->subscribe_layout) &&
+            host_->subscribe_layout) {
+            host_->subscribe_layout(host_->context, 1U);
+        }
+
+        ConnectServices();
+        UpdateClockAndSchedule();
+        PublishAll();
     }
+
+    void OnTypedAction(std::uint32_t action_id, std::span<const PrismValueV1> args)
+    {
+        switch (static_cast<LocalAction>(action_id)) {
+        case LocalAction::OpenWallpaperPicker:
+            if (!picker_loaded_) {
+                picker_loaded_ = true;
+                PublishWallpaperState();
+            }
+            TogglePopup("wallpaper_picker");
+            break;
+
+        case LocalAction::SelectWallpaper: {
+            SelectWallpaperPayload payload{};
+            if (ActionDecoder::DecodeSelectWallpaper(args, payload) &&
+                !payload.wallpaper_id.empty()) {
+                ApplyWallpaperSelection(std::string(payload.wallpaper_id), true);
+            }
+            break;
+        }
+
+        case LocalAction::BrowseWallpaper:
+            OpenCustomWallpaperChooser();
+            break;
+
+        case LocalAction::NewWorkspace:
+            TogglePopup("");
+            SendWorkspaceCommand(PRISM_WORKSPACE_CREATE_V1);
+            SendWorkspaceCommand(PRISM_WORKSPACE_ENTER_OVERVIEW_V1);
+            break;
+
+        case LocalAction::ToggleClock:
+            show_clock_ = !show_clock_;
+            PersistShowClock();
+            PublishClockState();
+            break;
+
+        case LocalAction::OpenSettings:
+            TogglePopup("");
+            LaunchApp("demo_settings");
+            break;
+
+        case LocalAction::Count:
+            break;
+        }
+    }
+
+    void OnServiceReply(const PrismServiceReplyV1 &reply)
+    {
+        bus_.OnServiceReply(reply);
+    }
+
+    void OnServiceEvent(const PrismServiceEventV1 &event)
+    {
+        bus_.OnServiceEvent(event);
+    }
+
+    void Tick(std::uint64_t)
+    {
+        UpdateClockAndSchedule();
+        PublishClockState();
+    }
+
+    void LayoutState(const PrismLayoutStateV1 &state)
+    {
+        std::string next_ws = active_workspace_;
+        for (std::size_t i = 0; i < state.workspaces_size; ++i) {
+            if (state.workspaces[i].active != 0U && state.workspaces[i].name &&
+                state.workspaces[i].name_size > 0U) {
+                next_ws.assign(state.workspaces[i].name, state.workspaces[i].name_size);
+                break;
+            }
+        }
+
+        bool next_overview = overview_active_;
+        const std::size_t overview_min =
+            offsetof(PrismLayoutStateV1, overview_active) + sizeof(state.overview_active);
+        if (state.struct_size >= overview_min) {
+            next_overview = (state.overview_active != 0U);
+        }
+
+        const bool changed = (next_ws != active_workspace_) || (next_overview != overview_active_);
+        active_workspace_ = std::move(next_ws);
+        overview_active_ = next_overview;
+        if (changed) {
+            FormatClockStrings();
+            PublishClockState();
+        }
+    }
+
+private:
+    struct WallpaperItem {
+        std::string id;
+        std::string uri;
+        std::string thumb_uri;
+    };
+
+    struct GetWallpaperCallback {
+        DesktopModule *module{nullptr};
+
+        void operator()(prism::app::ServiceResult<proto::settings::GetReply> r) const
+        {
+            if (module && r.Ok() && r.value.found && !r.value.entry.value_json.empty()) {
+                module->ApplyWallpaperSelection(UnwrapJsonString(r.value.entry.value_json), false);
+            }
+        }
+    };
+
+    struct GetClockCallback {
+        DesktopModule *module{nullptr};
+
+        void operator()(prism::app::ServiceResult<proto::settings::GetReply> r) const
+        {
+            if (module && r.Ok() && r.value.found) {
+                module->show_clock_ = ParseJsonBool(r.value.entry.value_json, true);
+                module->PublishClockState();
+            }
+        }
+    };
+
+    struct SettingsChangedCallback {
+        DesktopModule *module{nullptr};
+
+        void operator()(const proto::settings::ChangedEvent &ev, int) const
+        {
+            if (!module || ev.removed) {
+                return;
+            }
+            if (ev.key == kWallpaperKey) {
+                module->ApplyWallpaperSelection(UnwrapJsonString(ev.value_json), false);
+            } else if (ev.key == kShowClockKey) {
+                module->show_clock_ = ParseJsonBool(ev.value_json, true);
+                module->PublishClockState();
+            }
+        }
+    };
+
+    struct ChooserCallback {
+        DesktopModule *module{nullptr};
+
+        void operator()(prism::app::ServiceResult<proto::file_chooser::OpenReply> r) const
+        {
+            if (module && r.Ok() && r.value.accepted && !r.value.items.empty()) {
+                module->ImportGrantedWallpaper(r.value.items.front());
+            }
+        }
+    };
+
+    struct OpenFdCallback {
+        DesktopModule *module{nullptr};
+
+        void operator()(prism::app::ServiceResult<proto::fs::OpenFdReply> r) const
+        {
+            if (module) {
+                module->OnGrantedWallpaperFd(r.Ok(), r.attached_fd);
+            } else if (r.attached_fd >= 0) {
+                ::close(r.attached_fd);
+            }
+        }
+    };
+
+    struct IgnoreSetCallback {
+        void operator()(prism::app::ServiceResult<proto::settings::Set::Reply>) const noexcept
+        {
+        }
+    };
+
+    struct IgnoreLaunchCallback {
+        void operator()(prism::app::ServiceResult<proto::apps::LaunchReply>) const noexcept
+        {
+        }
+    };
+
+    void DiscoverWallpapers()
+    {
+        wallpapers_.clear();
+        const auto wp_dir = assets_root_ / "wallpapers";
+        std::error_code ec;
+        if (std::filesystem::is_directory(wp_dir, ec)) {
+            std::vector<std::filesystem::path> files;
+            for (const auto &entry : std::filesystem::directory_iterator(wp_dir, ec)) {
+                if (entry.is_regular_file(ec) && HasPngExtension(entry.path())) {
+                    files.push_back(entry.path());
+                }
+            }
+            std::sort(files.begin(), files.end());
+            std::vector<std::uint64_t> seen_hashes;
+            for (const auto &file : files) {
+                std::ifstream probe(file, std::ios::binary);
+                std::string sample(4096U, '\0');
+                probe.read(sample.data(), static_cast<std::streamsize>(sample.size()));
+                sample.resize(static_cast<std::size_t>(probe.gcount()));
+                const auto fsize = std::filesystem::file_size(file, ec);
+                const std::uint64_t sig =
+                    Fnv1a64(sample) ^ (static_cast<std::uint64_t>(fsize) * 1099511628211ULL);
+                if (std::find(seen_hashes.begin(), seen_hashes.end(), sig) != seen_hashes.end()) {
+                    continue;
+                }
+                seen_hashes.push_back(sig);
+
+                const std::string name = file.filename().string();
+                const auto thumb_file = wp_dir / "thumbs" / name;
+                const std::string uri = "wallpapers/" + name;
+                const std::string thumb = std::filesystem::is_regular_file(thumb_file, ec)
+                                              ? ("wallpapers/thumbs/" + name)
+                                              : uri;
+                wallpapers_.push_back({file.stem().string(), uri, thumb});
+            }
+        }
+
+        if (wallpapers_.empty()) {
+            wallpapers_.push_back({"anime_girl", std::string(kDefaultWallpaperUri),
+                                   std::string(kDefaultWallpaperUri)});
+        }
+
+        active_wallpaper_uri_ = wallpapers_.front().uri;
+        for (const auto &wp : wallpapers_) {
+            if (wp.id == "anime_girl") {
+                active_wallpaper_uri_ = wp.uri;
+                break;
+            }
+        }
+    }
+
+    std::string ResolveWallpaperUri(std::string_view id_or_uri) const
+    {
+        if (id_or_uri.empty()) {
+            return active_wallpaper_uri_;
+        }
+        if (id_or_uri.starts_with(kUserWallpaperPrefix)) {
+            const std::string_view fname = id_or_uri.substr(kUserWallpaperPrefix.size());
+            std::error_code ec;
+            if (!fname.empty() && fname.find('/') == std::string_view::npos &&
+                std::filesystem::is_regular_file(ResolveUserWallpaperDir() / fname, ec)) {
+                return std::string(id_or_uri);
+            }
+            return active_wallpaper_uri_;
+        }
+        for (const auto &wp : wallpapers_) {
+            if (wp.id == id_or_uri || wp.uri == id_or_uri) {
+                return wp.uri;
+            }
+        }
+        return active_wallpaper_uri_;
+    }
+
+    void ApplyWallpaperSelection(const std::string &id_or_uri, bool persist)
+    {
+        const std::string resolved = ResolveWallpaperUri(id_or_uri);
+        if (resolved.empty()) {
+            return;
+        }
+        active_wallpaper_uri_ = resolved;
+        ++wallpaper_rev_;
+        if (persist) {
+            PersistWallpaper();
+        }
+        PublishWallpaperState();
+    }
+
+    void ConnectServices()
+    {
+        if (!bus_.Available()) {
+            return;
+        }
+
+        proto::settings::Get wp_req;
+        wp_req.key = std::string(kWallpaperKey);
+        wp_get_call_ = bus_.Send(wp_req, GetWallpaperCallback{this});
+
+        proto::settings::Get clk_req;
+        clk_req.key = std::string(kShowClockKey);
+        clk_get_call_ = bus_.Send(clk_req, GetClockCallback{this});
+
+        proto::settings::WatchChanged watch;
+        watch.prefix = "system.desktop.";
+        settings_sub_ = bus_.Subscribe(watch, SettingsChangedCallback{this});
+    }
+
+    void PersistWallpaper()
+    {
+        if (!bus_.Available()) {
+            return;
+        }
+        proto::settings::Set req;
+        req.key = std::string(kWallpaperKey);
+        req.value_json = nlohmann::json(active_wallpaper_uri_).dump();
+        settings_set_call_ = bus_.Send(req, IgnoreSetCallback{});
+    }
+
+    void PersistShowClock()
+    {
+        if (!bus_.Available()) {
+            return;
+        }
+        proto::settings::Set req;
+        req.key = std::string(kShowClockKey);
+        req.value_json = show_clock_ ? "true" : "false";
+        settings_set_call_ = bus_.Send(req, IgnoreSetCallback{});
+    }
+
+    void OpenCustomWallpaperChooser()
+    {
+        if (!bus_.Available()) {
+            return;
+        }
+        TogglePopup("");
+
+        proto::file_chooser::Open req;
+        req.mode = proto::file_chooser::Mode::OpenFile;
+        req.title = "Choose Wallpaper";
+        req.accept_label = "Apply";
+        req.parent_window = bus_.ExportParentWindow();
+        req.max_items = 1U;
+        proto::file_chooser::FileFilter img_filter;
+        img_filter.label = "PNG Images (*.png)";
+        img_filter.globs = {"*.png"};
+        req.filters.push_back(std::move(img_filter));
+
+        chooser_call_ = bus_.Send(req, ChooserCallback{this});
+    }
+
+    void ImportGrantedWallpaper(const proto::file_chooser::GrantedFileItem &item)
+    {
+        if (item.grant_id.empty()) {
+            return;
+        }
+        pending_import_ext_ = SafeExtension(item.display_name);
+        proto::fs::OpenGrantedFd req;
+        req.grant_id = item.grant_id;
+        req.writable = false;
+        open_fd_call_ = bus_.Send(req, OpenFdCallback{this});
+    }
+
+    void OnGrantedWallpaperFd(bool ok, int fd)
+    {
+        if (fd < 0) {
+            return;
+        }
+        std::string bytes;
+        std::array<char, 16384> buf{};
+        while (bytes.size() < kMaxWallpaperBytes) {
+            const ssize_t n = ::read(fd, buf.data(), buf.size());
+            if (n <= 0) {
+                break;
+            }
+            bytes.append(buf.data(), static_cast<std::size_t>(n));
+        }
+        ::close(fd);
+        if (!ok || bytes.empty() || bytes.size() >= kMaxWallpaperBytes || !HasPngSignature(bytes)) {
+            return;
+        }
+
+        const auto dir = ResolveUserWallpaperDir();
+        std::error_code ec;
+        std::filesystem::create_directories(dir, ec);
+        if (ec) {
+            return;
+        }
+        char hex[24]{};
+        std::snprintf(hex, sizeof(hex), "%016llx", static_cast<unsigned long long>(Fnv1a64(bytes)));
+        const std::string filename = std::string("custom_") + hex + pending_import_ext_;
+        const auto tmp_path = dir / (filename + ".tmp");
+        const auto dst_path = dir / filename;
+        {
+            std::ofstream out(tmp_path, std::ios::binary | std::ios::trunc);
+            if (!out) {
+                return;
+            }
+            out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+            if (!out.good()) {
+                return;
+            }
+        }
+        std::filesystem::rename(tmp_path, dst_path, ec);
+        if (ec) {
+            return;
+        }
+        ApplyWallpaperSelection(std::string(kUserWallpaperPrefix) + filename, true);
+    }
+
+    void LaunchApp(std::string_view app_id)
+    {
+        if (bus_.Available()) {
+            proto::apps::Launch req;
+            req.app_id = std::string(app_id);
+            launch_call_ = bus_.Send(req, IgnoreLaunchCallback{});
+        } else if (host_ && host_->launch_app) {
+            host_->launch_app(host_->context, {app_id.data(), app_id.size()});
+        }
+    }
+
+    void TogglePopup(std::string_view popup_for)
+    {
+        if (host_ &&
+            host_->struct_size >=
+                offsetof(PrismHostApiV1, toggle_popup) + sizeof(host_->toggle_popup) &&
+            host_->toggle_popup) {
+            host_->toggle_popup(host_->context, {popup_for.data(), popup_for.size()});
+        }
+    }
+
+    void SendWorkspaceCommand(std::uint32_t op, std::int32_t delta = 0, std::string_view name = {})
+    {
+        if (!host_ ||
+            host_->struct_size <
+                offsetof(PrismHostApiV1, workspace_command) + sizeof(host_->workspace_command) ||
+            !host_->workspace_command) {
+            return;
+        }
+        PrismWorkspaceCommandV1 cmd{};
+        cmd.struct_size = sizeof(cmd);
+        cmd.op = op;
+        cmd.delta = delta;
+        cmd.workspace_name = name.data();
+        cmd.workspace_name_size = name.size();
+        (void)host_->workspace_command(host_->context, &cmd);
+    }
+
+    void FormatClockStrings()
+    {
+        const auto now = std::chrono::system_clock::now();
+        const std::time_t tt = std::chrono::system_clock::to_time_t(now);
+        std::tm local{};
+        ::localtime_r(&tt, &local);
+
+        char tbuf[16]{};
+        std::strftime(tbuf, sizeof(tbuf), "%H:%M", &local);
+        clock_time_ = tbuf;
+
+        char dbuf[48]{};
+        std::strftime(dbuf, sizeof(dbuf), "%a, %b %e", &local);
+        std::string date_str(dbuf);
+        const auto dbl = date_str.find("  ");
+        if (dbl != std::string::npos) {
+            date_str.erase(dbl, 1);
+        }
+        clock_subtitle_ = date_str + "  \xC2\xB7  Workspace " + active_workspace_;
+    }
+
+    void UpdateClockAndSchedule()
+    {
+        FormatClockStrings();
+        if (host_ && host_->schedule_tick) {
+            const auto now = std::chrono::system_clock::now();
+            const std::time_t tt = std::chrono::system_clock::to_time_t(now);
+            std::tm local{};
+            ::localtime_r(&tt, &local);
+            const std::uint64_t secs_left =
+                static_cast<std::uint64_t>(std::max(1, 60 - local.tm_sec));
+            host_->schedule_tick(host_->context, secs_left * 1000000000ULL);
+        }
+    }
+
+    void PublishWallpaperState()
+    {
+        const auto batch = writer_.Batch();
+        WriteWallpaperSlots();
+    }
+
+    void PublishClockState()
+    {
+        const auto batch = writer_.Batch();
+        writer_.SetShowClock(show_clock_);
+        writer_.SetClockTime(clock_time_);
+        writer_.SetClockSubtitle(clock_subtitle_);
+        writer_.SetOverviewActive(overview_active_);
+    }
+
+    void PublishAll()
+    {
+        const auto batch = writer_.Batch();
+        WriteWallpaperSlots();
+        writer_.SetShowClock(show_clock_);
+        writer_.SetClockTime(clock_time_);
+        writer_.SetClockSubtitle(clock_subtitle_);
+        writer_.SetOverviewActive(overview_active_);
+    }
+
+    void WriteWallpaperSlots()
+    {
+        active_wp_key_ = std::to_string(wallpaper_rev_) + ":" + active_wallpaper_uri_;
+        ActiveWallpaper active_row{};
+        active_row.key = active_wp_key_;
+        active_row.uri = active_wallpaper_uri_;
+        const std::array<ActiveWallpaper, 1> active_rows{active_row};
+        writer_.SetActiveWallpaper(active_rows);
+
+        wp_option_rows_.clear();
+        if (picker_loaded_) {
+            wp_option_rows_.reserve(wallpapers_.size());
+            for (const auto &wp : wallpapers_) {
+                WallpaperOption row{};
+                row.id = wp.id;
+                row.uri = wp.thumb_uri;
+                row.selected = (wp.uri == active_wallpaper_uri_);
+                wp_option_rows_.push_back(row);
+            }
+        }
+        writer_.SetWallpapers(wp_option_rows_);
+    }
+
+    const PrismHostApiV1 *host_{nullptr};
+    StateWriter writer_;
+    prism::app::MessageBus bus_;
+    prism::app::CallGuard wp_get_call_;
+    prism::app::CallGuard clk_get_call_;
+    prism::app::CallGuard settings_set_call_;
+    prism::app::CallGuard chooser_call_;
+    prism::app::CallGuard open_fd_call_;
+    prism::app::CallGuard launch_call_;
+    prism::app::ScopedSubscription settings_sub_;
+    std::filesystem::path assets_root_;
+    std::vector<WallpaperItem> wallpapers_;
+    std::string active_wallpaper_uri_;
+    std::string active_wp_key_;
+    std::string pending_import_ext_{".png"};
+    std::vector<WallpaperOption> wp_option_rows_;
+    std::uint64_t wallpaper_rev_{1};
+    bool picker_loaded_{false};
+    bool show_clock_{true};
+    bool overview_active_{false};
+    std::string active_workspace_{"1"};
+    std::string clock_time_{"00:00"};
+    std::string clock_subtitle_{"Workspace 1"};
 };
 
 } // namespace prism::desktop
