@@ -296,7 +296,7 @@ struct LayoutWork::Impl {
         measure.push_back({root});
     }
 
-    void FinishMeasurement()
+    void FinishMeasurement(const ShapeText &shaper)
     {
         phase = Phase::Place;
         if (current == root) {
@@ -305,6 +305,10 @@ struct LayoutWork::Impl {
         }
         auto &node = snapshot.Get(current);
         const bool tooltip = node.kind == Kind::Tooltip;
+        if (!tooltip && node.has_width_dependent_text && node.style.height <= 0.0 &&
+            node.intrinsic_size.width > 0.0) {
+            ReflowSubtreeForWidth(snapshot, current, node.intrinsic_size.width, shaper);
+        }
         const auto size = node.intrinsic_size;
         const auto anchor_rect =
             (!tooltip && node.popup_anchor_rect)
@@ -381,7 +385,7 @@ struct LayoutWork::Impl {
             break;
         case Phase::Measure:
             if (MeasureStep(snapshot, measure, shaper)) {
-                FinishMeasurement();
+                FinishMeasurement(shaper);
             }
             break;
         case Phase::Place:

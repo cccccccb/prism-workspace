@@ -38,8 +38,6 @@ public:
         return items_.size();
     }
 
-    static double EstimatePanelHeight(const proto::shell::ShellPanel &panel) noexcept;
-
 private:
     std::unordered_map<std::string, proto::shell::ShellItem> items_;
 };

@@ -78,6 +78,9 @@ PopupPlacement FinalPlacement(const SceneSnapshot &snapshot, const PopupSurfaceR
         !VisibleAnchorPoint(snapshot, request.trigger,
                             {body.x + *center, request.anchor.y + request.anchor.height / 2})) {
         placement.side = PopupSide::EdgePanel;
+        if (request.desired_body.height > 0 && window.height > request.desired_body.height) {
+            placement.bounds.height = request.desired_body.height;
+        }
         return placement;
     }
     placement.bounds = body;
@@ -246,8 +249,15 @@ PopupSurfacePlan PreparePopupSurfaceValues(const PopupSurfaceRequest &request,
         functional.y + functional.height > window.y + window.height) {
         throw std::invalid_argument("Child functional contour exceeds native window geometry");
     }
-    const Rect paint =
+    Rect paint =
         dialog ? DialogSurfacePaintBounds(snapshot, request.active_node) : PaintBounds(popup);
+    if (!dialog) {
+        const double left = std::min(paint.x, std::floor(window.x));
+        const double top = std::min(paint.y, std::floor(window.y));
+        const double right = std::max(paint.x + paint.width, std::ceil(window.x + window.width));
+        const double bottom = std::max(paint.y + paint.height, std::ceil(window.y + window.height));
+        paint = {left, top, right - left, bottom - top};
+    }
     if (!std::isfinite(paint.x) || !std::isfinite(paint.y) || !std::isfinite(paint.width) ||
         !std::isfinite(paint.height) || paint.width <= 0 || paint.height <= 0 ||
         paint.width > 4096 || paint.height > 4096) {

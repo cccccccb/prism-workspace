@@ -76,7 +76,6 @@ app PrismTopBar {
         has_panel_subtitle: bool = false
         panel_subtitle_ok: bool = false
         panel_width: number = 340
-        panel_height: number = 220
         panel_header_action_id: string = ""
         panel_header_action_label: string = ""
         has_panel_header_action: bool = false
@@ -224,11 +223,11 @@ app PrismTopBar {
                                                borderColor: item.tone == 4 ? @dangerBorder : (item.tone == 3 ? @warningBorder : @none)) {
                                             HStack(fitWidth: true, height: 24, align: .center, spacing: 5) {
                                                 if (item.has_icon) {
-                                                    Icon(item.icon_name, width: 15, height: 15,
+                                                    Icon(item.icon_name, width: 16, height: 16,
                                                          foreground: item.tone == 4 ? @feedbackError : (item.tone == 3 ? @feedbackWarning : (item.has_badge ? @text : (item.tone == 2 ? @text : @mutedText))))
                                                 }
                                                 if (item.show_status_dot) {
-                                                    Card(width: 5, height: 5, cornerRadius: 2.5,
+                                                    Card(width: 6, height: 6, cornerRadius: 3,
                                                          background: item.tone == 4 ? @feedbackError : (item.tone == 3 ? @feedbackWarning : @feedbackSuccess)) {}
                                                 }
                                                 if (item.has_label) {
@@ -256,8 +255,8 @@ app PrismTopBar {
                 }
             }
 
-            // Unified Declarative ShellPopover (anchors with V4 .notch neck, exact snug content height).
-            Popup(for: "open_panel", width: state.panel_width, height: state.panel_height,
+            // Unified Declarative ShellPopover (content-driven auto-height, symmetric padding).
+            Popup(for: "open_panel", width: state.panel_width, minHeight: 112, maxHeight: 440,
                   material: "panel", placement: .below, anchorAlign: .center, arrow: .notch,
                   dismissPolicy: .lightDismiss,
                   background: @surfaceRaised, backdropBlur: 0, borderColor: @border,
@@ -265,14 +264,14 @@ app PrismTopBar {
                   a11y.role: .dialog, a11y.label: state.panel_title) {
                 VStack(spacing: 10) {
                     // Popover Header
-                    HStack(height: state.has_panel_subtitle ? 36 : 24, align: .center,
+                    HStack(fitHeight: true, align: .center,
                            justify: .spaceBetween, spacing: 8) {
-                        VStack(flex: 1, height: state.has_panel_subtitle ? 36 : 24,
+                        VStack(flex: 1, fitHeight: true,
                                justify: .center, spacing: 2) {
                             Text(state.panel_title, font: 14.5, fontWeight: .semibold,
                                  foreground: @text, maxLines: 1, ellipsis: true)
                             if (state.has_panel_subtitle) {
-                                HStack(height: 16, align: .center, spacing: 6) {
+                                HStack(fitHeight: true, align: .center, spacing: 6) {
                                     if (state.panel_subtitle_ok) {
                                         Card(width: 6, height: 6, cornerRadius: 3,
                                              background: @feedbackSuccess) {}
@@ -300,12 +299,13 @@ app PrismTopBar {
 
                     // Declarative Controls Feed
                     ScrollView(flex: 1) {
-                        VStack(spacing: 8) {
+                        VStack(fitHeight: true, spacing: 8) {
                             for ctrl in state.panel_controls key ctrl.control_id {
                                 VStack(fitHeight: true, spacing: 0) {
                                     // 0: Header
                                     if (ctrl.kind == 0) {
-                                        HStack(height: 20, align: .center, justify: .spaceBetween) {
+                                        HStack(fitHeight: true, paddingY: 2, align: .center,
+                                               justify: .spaceBetween) {
                                             Text(ctrl.title, font: 11.5, fontWeight: .semibold,
                                                  foreground: @mutedText)
                                             if (ctrl.has_value) {
@@ -316,9 +316,10 @@ app PrismTopBar {
 
                                     // 1: InfoRow
                                     if (ctrl.kind == 1) {
-                                        HStack(height: 28, paddingX: 4, align: .center,
-                                               justify: .spaceBetween, spacing: 8) {
-                                            HStack(flex: 1, height: 28, align: .center, spacing: 8, overflow: .clip) {
+                                        HStack(fitHeight: true, paddingX: 4, paddingY: 3,
+                                               align: .center, justify: .spaceBetween, spacing: 8) {
+                                            HStack(flex: 1, fitHeight: true, align: .center,
+                                                   spacing: 8, overflow: .clip) {
                                                 if (ctrl.has_icon) {
                                                     Icon(ctrl.icon_name, width: 14, height: 14,
                                                          foreground: ctrl.tone == 5 ? @auroraCyan : (ctrl.tone == 4 ? @feedbackError : (ctrl.tone == 3 ? @feedbackWarning : (ctrl.tone == 2 ? @feedbackSuccess : (ctrl.tone == 1 ? @accent : @mutedText)))))
@@ -334,20 +335,22 @@ app PrismTopBar {
                                         }
                                     }
 
-                                    // 2: ToggleRow (refined track + border + knob)
+                                    // 2: ToggleRow (content-hugging symmetric padding + refined switch)
                                     if (ctrl.kind == 2) {
-                                        Card(height: 52, paddingX: 12, paddingY: 8,
+                                        Card(fitHeight: true, paddingX: 12, paddingY: 10,
                                              cornerRadius: @card_radius,
                                              background: @surfaceItem, borderWidth: 1,
                                              borderColor: @subtleBorder) {
-                                            HStack(height: 36, align: .center,
+                                            HStack(fitHeight: true, align: .center,
                                                    justify: .spaceBetween, spacing: 10) {
-                                                HStack(flex: 1, height: 36, align: .center, spacing: 10) {
+                                                HStack(flex: 1, fitHeight: true, align: .center,
+                                                       spacing: 10) {
                                                     if (ctrl.has_icon) {
                                                         Icon(ctrl.icon_name, width: 16, height: 16,
                                                              foreground: ctrl.checked ? @accent : @mutedText)
                                                     }
-                                                    VStack(flex: 1, height: 36, justify: .center, spacing: 2) {
+                                                    VStack(flex: 1, fitHeight: true,
+                                                           justify: .center, spacing: 2) {
                                                         Text(ctrl.title, font: 12.5, fontWeight: .semibold,
                                                              foreground: @text, maxLines: 1, ellipsis: true)
                                                         if (ctrl.has_subtitle) {
@@ -371,19 +374,21 @@ app PrismTopBar {
 
                                     // 5: ActionRow
                                     if (ctrl.kind == 5) {
-                                        InteractionTarget(height: 48,
+                                        InteractionTarget(fitHeight: true,
                                                           action: actions.panel_click(ctrl.control_id),
                                                           a11y.role: .button,
                                                           a11y.label: ctrl.title) {
-                                            Visual(preset: PanelActionRowSurface, height: 48) {
-                                                HStack(height: 48, paddingX: 12,
+                                            Visual(preset: PanelActionRowSurface, fitHeight: true) {
+                                                HStack(fitHeight: true, paddingX: 12, paddingY: 10,
                                                        align: .center, justify: .spaceBetween, spacing: 8) {
-                                                    HStack(flex: 1, height: 36, align: .center, spacing: 10) {
+                                                    HStack(flex: 1, fitHeight: true, align: .center,
+                                                           spacing: 10) {
                                                         if (ctrl.has_icon) {
                                                             Icon(ctrl.icon_name, width: 15, height: 15,
                                                                  foreground: ctrl.tone == 4 ? @feedbackError : (ctrl.tone == 1 ? @accent : @text))
                                                         }
-                                                        VStack(flex: 1, height: 36, justify: .center, spacing: 2) {
+                                                        VStack(flex: 1, fitHeight: true,
+                                                               justify: .center, spacing: 2) {
                                                             Text(ctrl.title, font: 12.5, fontWeight: .medium,
                                                                  foreground: ctrl.tone == 4 ? @feedbackError : @text,
                                                                  maxLines: 1, ellipsis: true)
@@ -402,22 +407,21 @@ app PrismTopBar {
                                         }
                                     }
 
-                                    // 6: NotificationRow (tight card + 3px vertical bar + circular semantic badge)
+                                    // 6: NotificationRow (content-hugging + stretching 3px semantic bar)
                                     if (ctrl.kind == 6) {
-                                        Card(height: ctrl.has_opt0 ? 96 : (ctrl.has_subtitle ? 64 : 44),
+                                        Card(fitHeight: true,
                                              cornerRadius: @card_radius,
                                              background: @surfaceItem, borderWidth: 1,
                                              borderColor: ctrl.tone == 4 ? @dangerBorder : (ctrl.tone == 3 ? @warningBorder : @subtleBorder),
                                              clip: true) {
-                                            HStack(height: ctrl.has_opt0 ? 96 : (ctrl.has_subtitle ? 64 : 44),
-                                                   align: .stretch, spacing: 0) {
+                                            HStack(fitHeight: true, align: .stretch, spacing: 0) {
                                                 Card(width: 3,
-                                                     height: ctrl.has_opt0 ? 96 : (ctrl.has_subtitle ? 64 : 44),
                                                      background: ctrl.tone == 4 ? @feedbackError : (ctrl.tone == 3 ? @feedbackWarning : (ctrl.tone == 2 ? @feedbackSuccess : @accent))) {}
 
-                                                VStack(flex: 1, paddingX: 10, paddingY: 8, spacing: 6) {
-                                                    HStack(height: ctrl.has_subtitle ? 48 : 28,
-                                                           align: .center, spacing: 9) {
+                                                VStack(flex: 1, fitHeight: true,
+                                                       paddingX: 10, paddingY: 10, spacing: 6) {
+                                                    HStack(fitHeight: true, align: .center,
+                                                           spacing: 9) {
                                                         if (ctrl.has_icon) {
                                                             Card(width: 22, height: 22, cornerRadius: 11,
                                                                  background: ctrl.tone == 4 ? @dangerSurface : (ctrl.tone == 3 ? @warningSurface : (ctrl.tone == 2 ? @successSurface : @infoSurface)),
@@ -428,9 +432,9 @@ app PrismTopBar {
                                                                      foreground: ctrl.tone == 4 ? @feedbackError : (ctrl.tone == 3 ? @feedbackWarning : (ctrl.tone == 2 ? @feedbackSuccess : @accent)))
                                                             }
                                                         }
-                                                        VStack(flex: 1, height: ctrl.has_subtitle ? 44 : 20,
+                                                        VStack(flex: 1, fitHeight: true,
                                                                justify: .center, spacing: 2) {
-                                                            HStack(height: 18, align: .center,
+                                                            HStack(fitHeight: true, align: .center,
                                                                    justify: .spaceBetween, spacing: 6) {
                                                                 Text(ctrl.title, flex: 1, font: 12.5,
                                                                      fontWeight: .semibold,
@@ -442,8 +446,7 @@ app PrismTopBar {
                                                                 }
                                                             }
                                                             if (ctrl.has_subtitle) {
-                                                                Text(ctrl.subtitle, height: 22, font: 11.5,
-                                                                     lineHeight: 16,
+                                                                Text(ctrl.subtitle, font: 11.5,
                                                                      foreground: @mutedText,
                                                                      maxLines: 1, ellipsis: true)
                                                             }
@@ -520,7 +523,7 @@ app PrismTopBar {
 
                                     // 8: EmptyState
                                     if (ctrl.kind == 8) {
-                                        VStack(height: 86, align: .center,
+                                        VStack(fitHeight: true, paddingY: 18, align: .center,
                                                justify: .center, spacing: 6) {
                                             if (ctrl.has_icon) {
                                                 Icon(ctrl.icon_name, width: 22, height: 22,
@@ -535,18 +538,19 @@ app PrismTopBar {
                                         }
                                     }
 
-                                    // 9: StatTiles (2-column frosted mini status cards)
+                                    // 9: StatTiles (2-column frosted mini status cards, symmetric padding)
                                     if (ctrl.kind == 9) {
-                                        HStack(height: 64, spacing: 8) {
+                                        HStack(fitHeight: true, align: .stretch, spacing: 8) {
                                             if (ctrl.has_opt0) {
-                                                Card(flex: 1, height: 64, paddingX: 11, paddingY: 9,
+                                                Card(flex: 1, fitHeight: true,
+                                                     paddingX: 11, paddingY: 10,
                                                      cornerRadius: @card_radius,
                                                      background: @surfaceItem, borderWidth: 1,
                                                      borderColor: @subtleBorder) {
-                                                    VStack(height: 46, justify: .spaceBetween, spacing: 2) {
+                                                    VStack(fitHeight: true, spacing: 8) {
                                                         Icon(ctrl.opt0_icon, width: 14, height: 14,
                                                              foreground: ctrl.opt0_primary ? @text : @mutedText)
-                                                        VStack(height: 28, justify: .end, spacing: 1) {
+                                                        VStack(fitHeight: true, spacing: 2) {
                                                             Text(ctrl.opt0_label, font: 10.5,
                                                                  foreground: @mutedText, maxLines: 1)
                                                             Text(ctrl.opt0_value, font: 12,
@@ -558,14 +562,15 @@ app PrismTopBar {
                                                 }
                                             }
                                             if (ctrl.has_opt1) {
-                                                Card(flex: 1, height: 64, paddingX: 11, paddingY: 9,
+                                                Card(flex: 1, fitHeight: true,
+                                                     paddingX: 11, paddingY: 10,
                                                      cornerRadius: @card_radius,
                                                      background: @surfaceItem, borderWidth: 1,
                                                      borderColor: @subtleBorder) {
-                                                    VStack(height: 46, justify: .spaceBetween, spacing: 2) {
+                                                    VStack(fitHeight: true, spacing: 8) {
                                                         Icon(ctrl.opt1_icon, width: 14, height: 14,
                                                              foreground: @text)
-                                                        VStack(height: 28, justify: .end, spacing: 1) {
+                                                        VStack(fitHeight: true, spacing: 2) {
                                                             Text(ctrl.opt1_label, font: 10.5,
                                                                  foreground: @mutedText, maxLines: 1)
                                                             Text(ctrl.opt1_value, font: 12,
@@ -579,14 +584,14 @@ app PrismTopBar {
                                         }
                                     }
 
-                                    // 10: MetricBar (frosted telemetry card with sleek progress bar)
+                                    // 10: MetricBar (frosted telemetry card, symmetric padding)
                                     if (ctrl.kind == 10) {
-                                        Card(height: 44, paddingX: 11, paddingY: 8,
+                                        Card(fitHeight: true, paddingX: 11, paddingY: 10,
                                              cornerRadius: @card_radius,
                                              background: @surfaceItem, borderWidth: 1,
                                              borderColor: @subtleBorder) {
-                                            VStack(height: 28, justify: .spaceBetween, spacing: 5) {
-                                                HStack(height: 17, align: .center,
+                                            VStack(fitHeight: true, spacing: 7) {
+                                                HStack(fitHeight: true, align: .center,
                                                        justify: .spaceBetween, spacing: 8) {
                                                     Text(ctrl.title, font: 12, foreground: @text,
                                                          maxLines: 1, ellipsis: true)

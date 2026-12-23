@@ -492,7 +492,6 @@ private:
 
         const double width = static_cast<double>(
             std::clamp<std::uint32_t>(panel.width > 0U ? panel.width : 340U, 240U, 520U));
-        const double height = ShellHostModel::EstimatePanelHeight(panel);
         const bool subtitle_ok = (panel.subtitle == "All systems nominal");
 
         const auto batch = writer_.Batch();
@@ -502,7 +501,6 @@ private:
         writer_.SetHasPanelSubtitle(!panel.subtitle.empty());
         writer_.SetPanelSubtitleOk(subtitle_ok);
         writer_.SetPanelWidth(width);
-        writer_.SetPanelHeight(height);
         writer_.SetPanelHeaderActionId(panel.header_action_id);
         writer_.SetPanelHeaderActionLabel(panel.header_action_label);
         writer_.SetHasPanelHeaderAction(!panel.header_action_id.empty() &&

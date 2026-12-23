@@ -153,16 +153,19 @@ bool PopupSurfaceController::PopulatePopupGeometry(const SceneSnapshot &snapshot
         return false;
     }
     request.anchor = prepared.popup_placement->effective_anchor;
-    request.desired_body = {prepared.style.width, prepared.style.height};
+    const double desired_w = std::ceil(prepared.style.width > 0.0 ? prepared.style.width
+                                                                  : prepared.intrinsic_size.width);
+    const double desired_h = std::ceil(
+        prepared.style.height > 0.0 ? prepared.style.height : prepared.intrinsic_size.height);
+    request.desired_body = {desired_w, desired_h};
     const double neck =
-        prepared.contour_spec ? contracts::PanelNeckHeight(*prepared.contour_spec) : 0;
-    request.desired_geometry = {request.desired_body.width, request.desired_body.height + neck};
+        prepared.contour_spec ? contracts::PanelNeckHeight(*prepared.contour_spec) : 0.0;
     request.gap = prepared.style.popup_gap;
 
     auto align = static_cast<contracts::PopupAnchorAlignment>(prepared.style.popup_anchor_align);
     if (prepared.contour_spec && align == contracts::PopupAnchorAlignment::Center) {
         const double anchor_center = request.anchor.x + request.anchor.width / 2.0;
-        const double half_desired = request.desired_geometry.width / 2.0;
+        const double half_desired = request.desired_body.width / 2.0;
         if (anchor_center < half_desired + 14.0) {
             align = contracts::PopupAnchorAlignment::Start;
         } else if (parent_window_geometry.width - anchor_center < half_desired + 14.0) {
@@ -170,6 +173,31 @@ bool PopupSurfaceController::PopulatePopupGeometry(const SceneSnapshot &snapshot
         }
     }
     request.anchor_alignment = align;
+
+    double effective_neck = 0.0;
+    if (prepared.contour_spec && neck > 0.0 &&
+        (prepared.popup_placement->side == PopupSide::Below ||
+         prepared.popup_placement->side == PopupSide::Above)) {
+        double body_x = request.anchor.x;
+        if (align == contracts::PopupAnchorAlignment::Center) {
+            body_x = request.anchor.x + (request.anchor.width - request.desired_body.width) / 2.0;
+        } else if (align == contracts::PopupAnchorAlignment::End) {
+            body_x = request.anchor.x + request.anchor.width - request.desired_body.width;
+        }
+        const double max_x = std::max(parent_window_geometry.x, parent_window_geometry.x +
+                                                                    parent_window_geometry.width -
+                                                                    request.desired_body.width);
+        body_x = std::clamp(body_x, parent_window_geometry.x, max_x);
+        const double left = request.anchor.x - body_x;
+        if (contracts::PanelAttachmentCenter(request.desired_body, *prepared.contour_spec,
+                                             left + request.anchor.width / 2.0, left,
+                                             left + request.anchor.width)
+                .has_value()) {
+            effective_neck = neck;
+        }
+    }
+    request.desired_geometry = {request.desired_body.width,
+                                request.desired_body.height + effective_neck};
 
     switch (prepared.popup_placement->side) {
     case PopupSide::Above:

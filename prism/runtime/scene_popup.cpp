@@ -13,11 +13,13 @@ void Scene::ValidatePopupNode(const Node &value, GlobalValidation &state) const
         }
         return;
     }
+    const auto &style = node->Content().style;
+    const bool valid_width = style.width > 0 || style.max_width > 0;
+    const bool valid_height = style.height > 0 || style.max_height > 0;
     if (Parent(*node) != root_ || node->Content().popup_for.empty() ||
-        !state.popup_anchors.insert(node->Content().popup_for).second ||
-        node->Content().style.width <= 0 || node->Content().style.height <= 0 ||
-        !node->Content().action.empty() || !node->Content().region.empty()) {
-        throw std::invalid_argument("Popup requires a unique anchor action and explicit size");
+        !state.popup_anchors.insert(node->Content().popup_for).second || !valid_width ||
+        !valid_height || !node->Content().action.empty() || !node->Content().region.empty()) {
+        throw std::invalid_argument("Popup requires a unique anchor action and bounded size");
     }
     for (const auto &binding : node->Content().descriptor->bindings) {
         if (binding.target == DslProperty::PopupFor) {
@@ -94,9 +96,13 @@ bool Scene::OpenPopup(contracts::NodeId anchor_id, std::uint64_t seat)
         return false;
     }
     const auto &style = popup->Content().style;
+    const double desired_w =
+        style.width > 0.0 ? style.width : (style.min_width > 0.0 ? style.min_width : 1.0);
+    const double desired_h =
+        style.height > 0.0 ? style.height : (style.min_height > 0.0 ? style.min_height : 1.0);
     PopupPlacementRequest request{root_->layout.bounds,
                                   placement_anchor->layout.bounds,
-                                  {style.width, style.height},
+                                  {desired_w, desired_h},
                                   0.0,
                                   0.0,
                                   8.0,
@@ -170,11 +176,15 @@ bool Scene::OpenPopupAt(std::string_view popup_for, contracts::LogicalPoint poin
         std::clamp(point.y, avail.y, std::max(avail.y, avail.y + avail.height - 1.0));
     const contracts::LogicalRect anchor_rect{clamped_x, clamped_y, 1.0, 1.0};
     const auto &style = popup->Content().style;
+    const double desired_w =
+        style.width > 0.0 ? style.width : (style.min_width > 0.0 ? style.min_width : 1.0);
+    const double desired_h =
+        style.height > 0.0 ? style.height : (style.min_height > 0.0 ? style.min_height : 1.0);
     const auto placement_mode = style.popup_placement == ui::PopupPlacement::Auto
                                     ? ui::PopupPlacement::AtCursor
                                     : style.popup_placement;
     PopupPlacementRequest request{
-        avail,           anchor_rect,    {style.width, style.height}, 0.0, 0.0, 8.0,
+        avail,           anchor_rect,    {desired_w, desired_h},  0.0, 0.0, 8.0,
         style.popup_gap, placement_mode, style.popup_anchor_align};
     if (!PlacePopup(request)) {
         return false;

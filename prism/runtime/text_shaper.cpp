@@ -3,6 +3,7 @@
 #include <fontconfig/fontconfig.h>
 #include <ft2build.h>
 #include FT_FREETYPE_H
+#include FT_TRUETYPE_TABLES_H
 #include <hb-ft.h>
 
 #include <algorithm>
@@ -205,6 +206,36 @@ bool DecodeUtf8Next(std::string_view text, std::size_t &offset, std::uint32_t &o
 bool IsControlOrSpace(std::uint32_t cp) noexcept
 {
     return cp <= 0x20U || cp == 0x7FU;
+}
+
+double ComputeOpticalBaseline(FT_Face face, double raw_ascent, double raw_descent) noexcept
+{
+    if (!face || !face->size || raw_ascent <= 0.0) {
+        return raw_ascent;
+    }
+
+    const auto *os2 = static_cast<const TT_OS2 *>(FT_Get_Sfnt_Table(face, FT_SFNT_OS2));
+    if (!os2 || os2->version < 2U || os2->sCapHeight <= 0) {
+        return raw_ascent;
+    }
+
+    const FT_Fixed y_scale = face->size->metrics.y_scale;
+    const double cap_height = static_cast<double>(FT_MulFix(os2->sCapHeight, y_scale)) / 64.0;
+    if (!std::isfinite(cap_height) || cap_height <= 0.0 || cap_height > raw_ascent) {
+        return raw_ascent;
+    }
+
+    const double typo_ascent =
+        os2->sTypoAscender > 0 ? static_cast<double>(FT_MulFix(os2->sTypoAscender, y_scale)) / 64.0
+                               : cap_height;
+    const double min_baseline = std::max(cap_height, typo_ascent);
+    if (min_baseline > raw_ascent) {
+        return raw_ascent;
+    }
+
+    const double line_height = raw_ascent + raw_descent;
+    const double ideal_baseline = (line_height + cap_height) / 2.0;
+    return std::clamp(ideal_baseline, min_baseline, raw_ascent);
 }
 
 bool MatchWithFontconfig(FcConfig *cfg, const contracts::FontSpec &spec, std::uint32_t codepoint,
@@ -546,8 +577,11 @@ ShapedText TextShaper::Shape(std::string_view text, const contracts::FontSpec &s
         return {};
     }
 
-    const double base_ascent = primary_it->second.ft_face->size->metrics.ascender / 64.0;
-    const double base_descent = -primary_it->second.ft_face->size->metrics.descender / 64.0;
+    const double raw_ascent = primary_it->second.ft_face->size->metrics.ascender / 64.0;
+    const double raw_descent = -primary_it->second.ft_face->size->metrics.descender / 64.0;
+    const double base_ascent =
+        ComputeOpticalBaseline(primary_it->second.ft_face, raw_ascent, raw_descent);
+    const double base_descent = std::max(0.0, (raw_ascent + raw_descent) - base_ascent);
 
     ShapedText result;
     result.ascent = base_ascent;
@@ -567,8 +601,11 @@ ShapedText TextShaper::Shape(std::string_view text, const contracts::FontSpec &s
             continue;
         }
 
-        const double run_ascent = face_it->second.ft_face->size->metrics.ascender / 64.0;
-        const double run_descent = -face_it->second.ft_face->size->metrics.descender / 64.0;
+        const double span_raw_ascent = face_it->second.ft_face->size->metrics.ascender / 64.0;
+        const double span_raw_descent = -face_it->second.ft_face->size->metrics.descender / 64.0;
+        const double run_ascent =
+            ComputeOpticalBaseline(face_it->second.ft_face, span_raw_ascent, span_raw_descent);
+        const double run_descent = std::max(0.0, (span_raw_ascent + span_raw_descent) - run_ascent);
         max_ascent = std::max(max_ascent, run_ascent);
         max_descent = std::max(max_descent, run_descent);
 
@@ -603,8 +640,10 @@ ShapedText TextShaper::Shape(contracts::ResourceId id, std::string_view text, do
         return {};
     }
 
-    const double ascent = entry->second.ft_face->size->metrics.ascender / 64.0;
-    const double descent = -entry->second.ft_face->size->metrics.descender / 64.0;
+    const double raw_ascent = entry->second.ft_face->size->metrics.ascender / 64.0;
+    const double raw_descent = -entry->second.ft_face->size->metrics.descender / 64.0;
+    const double ascent = ComputeOpticalBaseline(entry->second.ft_face, raw_ascent, raw_descent);
+    const double descent = std::max(0.0, (raw_ascent + raw_descent) - ascent);
     double cursor_x = 0.0;
 
     ShapedText result;

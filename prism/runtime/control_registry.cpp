@@ -274,13 +274,16 @@ void LayoutBoxChildren(LayoutContext &ctx, SnapshotNode &node)
             ReflowSubtreeForWidth(ctx.snapshot, child_id, reflow_limit, ctx.shaper);
         }
         const auto &child = ctx.snapshot.Get(child_id);
-        const double w =
-            style.x && style.width > 0.0
-                ? style.width
-                : std::min(side_limit, style.width > 0.0 ? style.width
-                                       : (style.fit_width || IsHorizontalAnchor(style.anchor))
-                                           ? child.intrinsic_size.width
-                                           : style.ClampWidth(available_w));
+        const bool shrink_text_width = child.kind == Kind::Text &&
+                                       style.text_align == contracts::TextAlign::Start &&
+                                       style.text_wrap == contracts::TextWrap::None;
+        const double w = style.x && style.width > 0.0
+                             ? style.width
+                             : std::min(side_limit, style.width > 0.0 ? style.width
+                                                    : (style.fit_width || shrink_text_width ||
+                                                       IsHorizontalAnchor(style.anchor))
+                                                        ? child.intrinsic_size.width
+                                                        : style.ClampWidth(available_w));
         const double h =
             style.y && style.height > 0.0
                 ? style.height
