@@ -329,8 +329,24 @@ private:
 
     void ValidatePresentation(const PreparedNode &node, bool visual, bool target)
     {
-        if (!node.state_rules.empty() && (!visual || !target)) {
-            Error(node.line, "state requires a Visual subtree inside an InteractionTarget");
+        if (!node.state_rules.empty()) {
+            if (!target) {
+                Error(node.line, "state requires an enclosing InteractionTarget");
+            }
+            if (node.kind != Kind::Visual) {
+                for (const auto &rule : node.state_rules) {
+                    for (const auto &assignment : rule.properties) {
+                        if (ui::MetaOf(assignment.id).Has(ui::PropFlags::VisualOnlyTransform)) {
+                            Error(node.line, "transform state properties require Visual");
+                        }
+                    }
+                    for (const auto &ref : rule.theme_refs) {
+                        if (ui::MetaOf(ref.target).Has(ui::PropFlags::VisualOnlyTransform)) {
+                            Error(node.line, "transform state properties require Visual");
+                        }
+                    }
+                }
+            }
         }
         if (!visual) {
             return;

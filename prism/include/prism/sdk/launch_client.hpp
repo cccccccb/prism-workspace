@@ -21,7 +21,8 @@ public:
                          contracts::LaunchMode mode = contracts::LaunchMode::ActivateOrCreate);
     std::uint64_t SubscribeInstances();
     std::vector<contracts::InstanceUpdate> TakeInstanceUpdates();
-    std::uint64_t SelectTheme(std::string id, std::string color_scheme = {});
+    std::uint64_t SelectTheme(std::string id, std::string color_scheme = {},
+                              std::string motion_id = {});
     std::vector<contracts::ThemeEvent> TakeThemeEvents();
     bool Cancel(contracts::RequestId request);
     std::vector<contracts::LaunchEvent> Pump(int timeout_ms);

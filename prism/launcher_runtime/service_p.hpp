@@ -28,12 +28,19 @@ struct Owner {
     std::uint64_t endpoint{}, request{};
 };
 
+struct ThemeRequestKey {
+    std::string id;
+    std::string color_scheme;
+    std::string motion_id;
+    bool operator==(const ThemeRequestKey &) const = default;
+};
+
 struct Endpoint {
     std::unique_ptr<launch::Stream> stream;
     std::map<std::uint64_t, std::uint64_t> requests;
     std::uint64_t partial_since{}, subscription{};
     std::map<std::uint64_t, contracts::ThemeEvent> theme_requests;
-    std::map<std::uint64_t, std::pair<std::string, std::string>> theme_ids;
+    std::map<std::uint64_t, ThemeRequestKey> theme_ids;
 };
 
 struct Job {
@@ -90,6 +97,7 @@ struct Service::Impl {
     std::uint64_t session{}, opened_at{};
     launch::LayoutSnapshotCache layout_snapshot;
     ThemeSnapshot theme, committed_theme;
+    std::string motion_override, committed_motion_override;
     bool theme_ready{};
     std::shared_ptr<runtime::SessionTaskBudget> load_budget;
     detail::PrismdAuthorityClient authority;
@@ -98,6 +106,7 @@ struct Service::Impl {
         Owner owner;
         std::uint64_t request{}, deadline{};
         ThemeSnapshot previous;
+        std::string previous_motion_override;
         std::set<pid_t> pending;
         bool wm_pending{}, rollback{};
         std::string detail;

@@ -292,6 +292,7 @@ bool ClientApplication::ApplyNodePatches(std::span<const runtime::NodePatch> pat
     if (!app.scene->ApplyNodePatches(patches)) {
         return false;
     }
+    app.SyncAnimationSampling();
     app.InvalidateQueuedFrame();
     app.QueueRenderUpdate(false);
     return true;

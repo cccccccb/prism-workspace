@@ -405,19 +405,23 @@ struct Scene::AnimationState {
     struct Track {
         Track(const animation::AnimationClock &clock, contracts::NodeId node_id,
               DslProperty property_id, PropertyValue from_value, PropertyValue target_value)
-            : node(node_id), property(property_id), from(std::move(from_value)),
-              target(std::move(target_value)), presented(from), progress(clock)
+            : node(node_id), property(property_id),
+              value_space(std::holds_alternative<double>(from_value) &&
+                          std::holds_alternative<double>(target_value)),
+              from(std::move(from_value)), target(std::move(target_value)), presented(from),
+              progress(clock)
         {
         }
 
         contracts::NodeId node;
         DslProperty property;
+        bool value_space{false};
         PropertyValue from;
         PropertyValue target;
         PropertyValue presented;
         animation::ScalarTimeline progress;
 
-        PropertyValue Interpolate(double progress_value) const;
+        PropertyValue Evaluate(const animation::MotionSample &sample) const;
     };
 
     explicit AnimationState(const animation::AnimationClock &value) : clock(value)

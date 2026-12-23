@@ -266,7 +266,9 @@ bool SurfaceGeometry::SubmittedFrame(bool success)
     }
     submitted_ = candidate_;
     submitted_source_ = source_;
-    submitted_style_ = view_->presentation->decoration;
+    if (view_->presentation) {
+        submitted_style_ = view_->presentation->decoration;
+    }
     return candidate_.state != animation::MotionState::Running && source_.width == view_->width &&
            source_.height == view_->height;
 }

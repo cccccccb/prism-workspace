@@ -164,7 +164,7 @@ contracts::ThemeApplied WlrServer::InstallTheme(const contracts::ThemeSnapshot &
         return applied;
     }
     group_geometry_.reset();
-    surface_geometry_.reset();
+    ClearSurfaceGeometries();
 
     theme_ = ThemeGeometry::FromTheme(*next);
     const auto deco_spec = decoration::TilingDecorationSpec::FromTheme(*next);

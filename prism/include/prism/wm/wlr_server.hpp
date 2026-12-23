@@ -539,10 +539,29 @@ private:
         std::uint64_t expires_ns{};
     };
 
+    struct HighlightMotionParams {
+        float attack_rate{8.5f};
+        float decay_rate{5.5f};
+        float phase_speed{2.4f};
+        bool instant{false};
+    };
+
     HighlightSlot &HighlightSlotFor(HighlightSource source) noexcept;
+    HighlightMotionParams ResolveHighlightMotion() const noexcept;
     std::array<const Window *, 3> ResolveHighlightedWindows() const noexcept;
-    bool StepViewHighlight(WlrXdgView &view, const std::array<const Window *, 3> &targets, float dt,
+    bool StepViewHighlight(WlrXdgView &view, const std::array<const Window *, 3> &targets,
+                           const HighlightMotionParams &params, float dt,
                            bool &any_active) const noexcept;
+
+    static constexpr std::size_t kMaxSurfaceGeometries = 8;
+    SurfaceGeometry *FindSurfaceGeometry(const WlrXdgView *view) const noexcept;
+    SurfaceGeometry *FindSurfaceGeometryForSurface(wlr_surface *surface) const noexcept;
+    SurfaceGeometry *FindSurfaceGeometryForNode(const wlr_scene_node *node) const noexcept;
+    bool HasSurfaceGeometries() const noexcept;
+    bool SurfaceGeometriesNeedFrame() const noexcept;
+    void RestoreSurfaceGeometries() noexcept;
+    void EraseSurfaceGeometry(const WlrXdgView *view) noexcept;
+    void ClearSurfaceGeometries() noexcept;
 
     std::array<HighlightSlot, 3> highlight_slots_{};
     std::uint64_t highlight_last_tick_ns_{0};
@@ -550,7 +569,7 @@ private:
     std::uint64_t ai_lens_toggle_seq_{0};
     std::uint64_t ai_activity_expires_ns_{0};
     std::string ai_activity_label_;
-    std::unique_ptr<SurfaceGeometry> surface_geometry_;
+    std::vector<std::unique_ptr<SurfaceGeometry>> surface_geometries_;
     std::unique_ptr<GroupSurfaceGeometry> group_geometry_;
     bool arranging_group_transition_{};
 

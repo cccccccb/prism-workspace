@@ -217,7 +217,8 @@ struct Reader {
 void CheckRequest(const ThemeRequest &r)
 {
     Check(r.request && (r.id.empty() || Identifier(r.id)) &&
-              (r.color_scheme.empty() || IsPaletteIdentifier(r.color_scheme)),
+              (r.color_scheme.empty() || IsPaletteIdentifier(r.color_scheme)) &&
+              (r.motion_id.empty() || Identifier(r.motion_id)),
           "Invalid theme request");
 }
 
@@ -225,21 +226,11 @@ void CheckEvent(const ThemeEvent &e)
 {
     Check(e.generation && Identifier(e.id) && !e.name.empty() && e.name.size() <= 256 &&
               Utf8(e.name) && static_cast<unsigned>(e.status) <= 2 &&
-              IsPaletteIdentifier(e.color_scheme),
+              IsPaletteIdentifier(e.color_scheme) &&
+              (e.motion_id.empty() || Identifier(e.motion_id)) &&
+              (e.motion_override.empty() || Identifier(e.motion_override)),
           "Invalid theme event");
     Check(e.detail.size() <= 2048 && Utf8(e.detail), "Invalid theme detail");
-}
-
-void SchemeExtension(Writer &w, std::string_view scheme)
-{
-    w.U(1, 1);
-    w.Text(scheme);
-}
-
-std::string SchemeExtension(Reader &r)
-{
-    Check(r.U(1) == 1, "Unsupported theme selector extension");
-    return r.Text();
 }
 
 void EncodeMaterial(Writer &w, const ThemeMaterial &m)
@@ -660,9 +651,8 @@ std::vector<std::uint8_t> EncodeThemeRequest(const ThemeRequest &v)
     Writer w;
     w.U(v.request, 8);
     w.Text(v.id);
-    if (!v.color_scheme.empty()) {
-        SchemeExtension(w, v.color_scheme);
-    }
+    w.Text(v.color_scheme);
+    w.Text(v.motion_id);
     return w.bytes;
 }
 
@@ -672,9 +662,8 @@ ThemeRequest DecodeThemeRequest(std::span<const std::uint8_t> b)
     ThemeRequest v;
     v.request = r.U(8);
     v.id = r.Text();
-    if (r.at < b.size()) {
-        v.color_scheme = SchemeExtension(r);
-    }
+    v.color_scheme = r.Text();
+    v.motion_id = r.Text();
     r.Done();
     CheckRequest(v);
     return v;
@@ -690,9 +679,9 @@ std::vector<std::uint8_t> EncodeThemeEvent(const ThemeEvent &v)
     w.Text(v.id);
     w.Text(v.name);
     w.Text(v.detail);
-    if (v.color_scheme != "dark") {
-        SchemeExtension(w, v.color_scheme);
-    }
+    w.Text(v.color_scheme);
+    w.Text(v.motion_id);
+    w.Text(v.motion_override);
     return w.bytes;
 }
 
@@ -706,9 +695,9 @@ ThemeEvent DecodeThemeEvent(std::span<const std::uint8_t> b)
     v.id = r.Text();
     v.name = r.Text();
     v.detail = r.Text();
-    if (r.at < b.size()) {
-        v.color_scheme = SchemeExtension(r);
-    }
+    v.color_scheme = r.Text();
+    v.motion_id = r.Text();
+    v.motion_override = r.Text();
     r.Done();
     CheckEvent(v);
     return v;

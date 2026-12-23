@@ -77,9 +77,7 @@ contracts::MotionSet LoadMotionForRoots(std::span<const std::filesystem::path> t
     motion_roots.reserve(theme_roots.size() + 3);
     for (const auto &root : theme_roots) {
         if (!root.empty()) {
-            const auto norm = root.lexically_normal();
-            const auto base = norm.filename().empty() ? norm.parent_path() : norm;
-            motion_roots.push_back(base.parent_path() / "motions");
+            motion_roots.push_back(SiblingMotionsRoot(root));
         }
     }
     for (const auto &fallback : DefaultMotionSearchRoots()) {

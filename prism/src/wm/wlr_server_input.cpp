@@ -473,10 +473,8 @@ WlrXdgView *WlrServer::UpdateXdgPointerFocus(uint32_t time_msec)
             return owner;
         }
         auto *group_motion = group_geometry_ ? group_geometry_->ForSurface(focused) : nullptr;
-        const bool moving = surface_geometry_ && focused &&
-                            wlr_surface_get_root_surface(focused) ==
-                                surface_geometry_->View()->toplevel->base->surface;
-        auto *motion = moving ? surface_geometry_.get() : group_motion;
+        auto *surface_motion = FindSurfaceGeometryForSurface(focused);
+        auto *motion = surface_motion ? surface_motion : group_motion;
         if (motion ? motion->Position(focused, cursor_->x, cursor_->y, sx, sy)
                    : SurfacePosition(scene_, focused, cursor_->x, cursor_->y, sx, sy)) {
             wlr_seat_pointer_notify_motion(seat_, time_msec, sx, sy);
@@ -489,13 +487,13 @@ WlrXdgView *WlrServer::UpdateXdgPointerFocus(uint32_t time_msec)
     struct wlr_surface *surface = nullptr;
     for (auto *tree : {chrome_tree_, windows_tree_, background_tree_}) {
         wlr_scene_node *node{};
-        if (tree == windows_tree_ && (surface_geometry_ || group_geometry_)) {
+        if (tree == windows_tree_ && (HasSurfaceGeometries() || group_geometry_)) {
             wlr_scene_node *child;
             wl_list_for_each_reverse(child, &tree->children, link)
             {
                 auto *motion = group_geometry_ ? group_geometry_->ForNode(child) : nullptr;
-                if (surface_geometry_ && child == &surface_geometry_->View()->scene_tree->node) {
-                    motion = surface_geometry_.get();
+                if (auto *surface_motion = FindSurfaceGeometryForNode(child)) {
+                    motion = surface_motion;
                 }
                 if (motion) {
                     surface = motion->Hit(cursor_->x, cursor_->y, sx, sy);

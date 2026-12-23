@@ -82,7 +82,7 @@ void WlrServer::ArrangeGroupTransition()
     if (motion) {
         motion->Restore();
     }
-    surface_geometry_.reset();
+    ClearSurfaceGeometries();
     arranging_group_transition_ = true;
     ArrangeXdgViews();
     arranging_group_transition_ = false;

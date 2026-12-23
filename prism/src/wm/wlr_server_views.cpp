@@ -187,9 +187,7 @@ void WlrServer::HandleXdgUnmap(WlrXdgView *view)
     if (group_geometry_ && group_geometry_->ForView(view)) {
         group_geometry_.reset();
     }
-    if (surface_geometry_ && surface_geometry_->View() == view) {
-        surface_geometry_.reset();
-    }
+    EraseSurfaceGeometry(view);
 
     if (!view->dialog) {
         layout_controls_.Revoke({view->instance});
@@ -224,9 +222,7 @@ void WlrServer::HandleXdgDestroy(WlrXdgView *view)
     if (group_geometry_ && group_geometry_->ForView(view)) {
         group_geometry_.reset();
     }
-    if (surface_geometry_ && surface_geometry_->View() == view) {
-        surface_geometry_.reset();
-    }
+    EraseSurfaceGeometry(view);
     if (!view->dialog) {
         layout_controls_.Revoke({view->instance});
     }
@@ -259,9 +255,13 @@ void WlrServer::SetXdgFullscreen(WlrXdgView *view, bool enabled)
     }
     CloseXdgPopups(view);
     group_geometry_.reset();
-    auto motion = std::move(surface_geometry_);
-    if (motion && motion->View() != view) {
-        motion.reset();
+    std::unique_ptr<SurfaceGeometry> motion;
+    for (auto it = surface_geometries_.begin(); it != surface_geometries_.end(); ++it) {
+        if (*it && (*it)->View() == view) {
+            motion = std::move(*it);
+            surface_geometries_.erase(it);
+            break;
+        }
     }
     wlr_box committed{};
     wlr_xdg_surface_get_geometry(view->toplevel->base, &committed);
@@ -304,7 +304,10 @@ void WlrServer::SetXdgFullscreen(WlrXdgView *view, bool enabled)
                                         view->fullscreen, false)
                           .style,
                       *spec);
-        surface_geometry_ = std::move(motion);
+        if (surface_geometries_.size() >= kMaxSurfaceGeometries) {
+            surface_geometries_.erase(surface_geometries_.begin());
+        }
+        surface_geometries_.push_back(std::move(motion));
         wlr_scene_node_raise_to_top(&view->scene_tree->node);
         ScheduleFrames(FrameReason::Layout);
     }
@@ -332,9 +335,7 @@ void WlrServer::ArrangeXdgViews()
     if (group_geometry_) {
         group_geometry_->Restore();
     }
-    if (surface_geometry_) {
-        surface_geometry_->Restore();
-    }
+    RestoreSurfaceGeometries();
     if (!compositor_) {
         return;
     }
@@ -454,9 +455,8 @@ void WlrServer::ArrangeXdgViews()
     if (group_geometry_ && !group_geometry_->ValidTarget()) {
         group_geometry_.reset();
     }
-    if (surface_geometry_ && !surface_geometry_->ValidTarget()) {
-        surface_geometry_.reset();
-    }
+    std::erase_if(surface_geometries_,
+                  [](const auto &motion) { return !motion || !motion->ValidTarget(); });
     InvalidateLayoutSnapshot();
     UpdateXdgPointerFocus(static_cast<uint32_t>(core::CurrentTimeNs() / 1000000));
     InvalidateEffects();
@@ -534,9 +534,6 @@ void WlrServer::FocusXdgView(WlrXdgView *view)
     if (group_geometry_ && focused_xdg_view_ != view) {
         group_geometry_.reset();
     }
-    if (surface_geometry_ && surface_geometry_->View() != view) {
-        surface_geometry_.reset();
-    }
     const auto node = compositor_->GetTreeEngine().FindViewForWindow(owner->managed);
     if (!node) {
         return;
@@ -549,6 +546,7 @@ void WlrServer::FocusXdgView(WlrXdgView *view)
         }
         const auto other_node = compositor_->GetTreeEngine().FindViewForWindow(other->managed);
         if (other_node && other_node->GetWorkspace() == node->GetWorkspace()) {
+            EraseSurfaceGeometry(other.get());
             other->fullscreen = false;
             other->managed->SetFullscreen(false);
             wlr_xdg_toplevel_set_fullscreen(other->toplevel, false);
@@ -588,6 +586,86 @@ void WlrServer::FocusXdgView(WlrXdgView *view)
         wlr_seat_keyboard_notify_enter(seat_, view->toplevel->base->surface, keyboard->keycodes,
                                        keyboard->num_keycodes, &keyboard->modifiers);
     }
+}
+
+SurfaceGeometry *WlrServer::FindSurfaceGeometry(const WlrXdgView *view) const noexcept
+{
+    if (!view) {
+        return nullptr;
+    }
+    for (const auto &motion : surface_geometries_) {
+        if (motion && motion->View() == view) {
+            return motion.get();
+        }
+    }
+    return nullptr;
+}
+
+SurfaceGeometry *WlrServer::FindSurfaceGeometryForSurface(wlr_surface *surface) const noexcept
+{
+    if (!surface || surface_geometries_.empty()) {
+        return nullptr;
+    }
+    auto *root = wlr_surface_get_root_surface(surface);
+    for (const auto &motion : surface_geometries_) {
+        if (motion && motion->View() && motion->View()->toplevel &&
+            motion->View()->toplevel->base->surface == root) {
+            return motion.get();
+        }
+    }
+    return nullptr;
+}
+
+SurfaceGeometry *WlrServer::FindSurfaceGeometryForNode(const wlr_scene_node *node) const noexcept
+{
+    if (!node || surface_geometries_.empty()) {
+        return nullptr;
+    }
+    for (const auto &motion : surface_geometries_) {
+        if (motion && motion->View() && motion->View()->scene_tree &&
+            &motion->View()->scene_tree->node == node) {
+            return motion.get();
+        }
+    }
+    return nullptr;
+}
+
+bool WlrServer::HasSurfaceGeometries() const noexcept
+{
+    return !surface_geometries_.empty();
+}
+
+bool WlrServer::SurfaceGeometriesNeedFrame() const noexcept
+{
+    for (const auto &motion : surface_geometries_) {
+        if (motion && motion->NeedsFrame()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void WlrServer::RestoreSurfaceGeometries() noexcept
+{
+    for (const auto &motion : surface_geometries_) {
+        if (motion) {
+            motion->Restore();
+        }
+    }
+}
+
+void WlrServer::EraseSurfaceGeometry(const WlrXdgView *view) noexcept
+{
+    if (!view || surface_geometries_.empty()) {
+        return;
+    }
+    std::erase_if(surface_geometries_,
+                  [view](const auto &motion) { return !motion || motion->View() == view; });
+}
+
+void WlrServer::ClearSurfaceGeometries() noexcept
+{
+    surface_geometries_.clear();
 }
 
 } // namespace prism::wm

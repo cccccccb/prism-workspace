@@ -2,17 +2,53 @@
 #include "prism/core/logging.hpp"
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace prism::layout {
+namespace {
+
+animation::MotionSpec OverviewSpringSpec() noexcept
+{
+    auto spring = animation::SpringSpec::FromResponse(320.0, 0.95);
+    spring.position_epsilon = 1e-3;
+    spring.velocity_epsilon = 5e-3;
+    spring.max_duration_ns = 1'500'000'000ULL;
+    return animation::MotionSpec::FromSpring(spring);
+}
+
+} // namespace
+
+void MissionControlStrategy::StepClock::Advance(float dt_seconds) noexcept
+{
+    if (!std::isfinite(dt_seconds) || dt_seconds <= 0.0f) {
+        return;
+    }
+    const double clamped = std::min(static_cast<double>(dt_seconds), 1.0);
+    const auto delta_ns = static_cast<std::uint64_t>(std::llround(clamped * 1'000'000'000.0));
+    if (now_ns_ > std::numeric_limits<std::uint64_t>::max() - delta_ns) {
+        now_ns_ = std::numeric_limits<std::uint64_t>::max();
+    } else {
+        now_ns_ += delta_ns;
+    }
+}
 
 MissionControlStrategy::MissionControlStrategy(std::unique_ptr<LayoutStrategy> base_strategy)
-    : base_strategy_(std::move(base_strategy))
+    : base_strategy_(std::move(base_strategy)), timeline_(clock_)
 {
 }
 
 void MissionControlStrategy::SetOverview(bool enabled)
 {
     target_progress_ = enabled ? 1.0f : 0.0f;
+    const std::uint64_t now_ns = clock_.NowNs();
+    const auto spec = OverviewSpringSpec();
+    if (timeline_.State() == animation::MotionState::Idle) {
+        timeline_.StartAt(progress_, target_progress_, 0.0, spec, now_ns);
+    } else if (timeline_.State() == animation::MotionState::Running) {
+        timeline_.RetargetAt(target_progress_, spec, now_ns);
+    } else {
+        timeline_.RestartAt(progress_, target_progress_, 0.0, spec, now_ns);
+    }
     PRISM_LOG_INFO("LAYOUT-MC", "Mission Control overview %s (target_progress: %.1f)",
                    enabled ? "ENGAGED" : "DISENGAGED", target_progress_);
 }
@@ -28,21 +64,13 @@ void MissionControlStrategy::StepPhysics(float dt)
         base_strategy_->StepPhysics(dt);
     }
 
-    // Step spring physics for overview transition
-    while (dt > 0.0f) {
-        float step = std::min(dt, 0.01f);
-        float diff = target_progress_ - progress_;
-        velocity_ += diff * stiffness_ * step;
-        velocity_ *= std::max(0.0f, 1.0f - damping_ * step);
-        progress_ += velocity_ * step;
-        dt -= step;
+    if (timeline_.State() != animation::MotionState::Running) {
+        return;
     }
 
-    // Stable boundary clamping
-    if (std::abs(target_progress_ - progress_) < 0.001f && std::abs(velocity_) < 0.005f) {
-        progress_ = target_progress_;
-        velocity_ = 0.0f;
-    }
+    clock_.Advance(dt);
+    const auto sample = timeline_.SampleAt(clock_.NowNs());
+    progress_ = static_cast<float>(sample.value);
 }
 
 void MissionControlStrategy::CalculateLayout(core::Rect screen_bounds, core::Rect &win_a,
@@ -81,7 +109,7 @@ void MissionControlStrategy::CalculateMultiLayout(core::Rect screen_bounds, size
     std::vector<core::Rect> overview_bounds(count);
 
     float top_margin = 110.0f;    // Reserved for top Spaces bar & window title tags
-    float bottom_margin = 130.0f; // Reserved for macOS Floating Dock
+    float bottom_margin = 130.0f; // Reserved for Floating Dock
     float side_margin = 80.0f;
     float gap = 50.0f;
 

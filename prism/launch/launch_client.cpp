@@ -119,15 +119,16 @@ std::vector<contracts::InstanceUpdate> LaunchClient::TakeInstanceUpdates()
     return result;
 }
 
-std::uint64_t LaunchClient::SelectTheme(std::string id, std::string color_scheme)
+std::uint64_t LaunchClient::SelectTheme(std::string id, std::string color_scheme,
+                                        std::string motion_id)
 {
     if (!Connect() || !next_request_) {
         return 0;
     }
     const auto request = next_request_++;
     try {
-        if (!stream_->Queue(launch::EncodeMessage(
-                contracts::ThemeRequest{request, std::move(id), std::move(color_scheme)}))) {
+        if (!stream_->Queue(launch::EncodeMessage(contracts::ThemeRequest{
+                request, std::move(id), std::move(color_scheme), std::move(motion_id)}))) {
             return 0;
         }
         stream_->Flush();

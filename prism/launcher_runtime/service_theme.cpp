@@ -1,4 +1,5 @@
 #include "prism/theme/compiler.hpp"
+#include "prism/theme/motion_compiler.hpp"
 #include "service_p.hpp"
 #include <array>
 #include <iostream>
@@ -10,6 +11,8 @@ using detail::Now;
 using detail::Require;
 
 namespace {
+constexpr std::string_view kMotionFollowTheme = "theme";
+
 bool SameShellGeometry(const ThemeSnapshot &a, const ThemeSnapshot &b) noexcept
 {
     constexpr std::array<std::string_view, 5> kGeometryTokens = {
@@ -29,7 +32,7 @@ bool SameThemeAppearance(const ThemeSnapshot &a, const ThemeSnapshot &b) noexcep
            a.contrast == b.contrast && a.icon_theme == b.icon_theme && a.numbers == b.numbers &&
            a.colors == b.colors && a.strings == b.strings && a.gradients == b.gradients &&
            a.materials == b.materials && a.normal == b.normal && a.focused == b.focused &&
-           a.fullscreen == b.fullscreen;
+           a.fullscreen == b.fullscreen && a.motion == b.motion;
 }
 } // namespace
 
@@ -42,7 +45,9 @@ ThemeEvent Service::Impl::ThemeResult(std::uint64_t request, ThemeStatus status,
             committed_theme.id,
             committed_theme.name,
             std::move(detail),
-            committed_theme.color_scheme};
+            committed_theme.color_scheme,
+            committed_theme.motion.id,
+            committed_motion_override};
 }
 
 void Service::Impl::DeliverTheme(Owner owner, const ThemeEvent &event)
@@ -104,13 +109,15 @@ void Service::Impl::FinishTheme()
     auto t = std::move(*theme_transaction);
     theme_transaction.reset();
     committed_theme = theme;
+    committed_motion_override = motion_override;
 
     DeliverTheme(t.owner,
                  ThemeResult(t.request, t.rollback ? ThemeStatus::Rejected : ThemeStatus::Applied,
                              t.detail));
     PublishThemeToHosts();
     std::cout << "theme applied id=" << theme.id << " scheme=" << theme.color_scheme
-              << " generation=" << theme.generation << " rollback=" << t.rollback << std::endl;
+              << " motion=" << theme.motion.id << " generation=" << theme.generation
+              << " rollback=" << t.rollback << std::endl;
 }
 
 void Service::Impl::RollbackTheme(std::string detail)
@@ -136,6 +143,7 @@ void Service::Impl::RollbackTheme(std::string detail)
     Require(next, "Theme generation exhausted");
     theme = t.previous;
     theme.generation = next;
+    motion_override = t.previous_motion_override;
 
     SendWmTheme();
     for (auto &[pid, worker] : workers) {
@@ -180,9 +188,10 @@ void Service::Impl::SelectTheme(Owner owner, const ThemeRequest &request)
     Require(!endpoint->requests.contains(request.request) &&
                 endpoint->subscription != request.request,
             "Theme request ID reused");
+    const detail::ThemeRequestKey request_key{request.id, request.color_scheme, request.motion_id};
     if (auto identity = endpoint->theme_ids.find(request.request);
         identity != endpoint->theme_ids.end()) {
-        Require(identity->second == std::pair{request.id, request.color_scheme},
+        Require(identity->second == request_key,
                 "Theme replay ID refers to another appearance request");
         if (auto prior = endpoint->theme_requests.find(request.request);
             prior != endpoint->theme_requests.end()) {
@@ -195,8 +204,8 @@ void Service::Impl::SelectTheme(Owner owner, const ThemeRequest &request)
         endpoint->theme_ids.erase(endpoint->theme_requests.begin()->first);
         endpoint->theme_requests.erase(endpoint->theme_requests.begin());
     }
-    endpoint->theme_ids.emplace(request.request, std::pair{request.id, request.color_scheme});
-    if (request.id.empty() && request.color_scheme.empty()) {
+    endpoint->theme_ids.emplace(request.request, request_key);
+    if (request.id.empty() && request.color_scheme.empty() && request.motion_id.empty()) {
         DeliverTheme(owner, ThemeResult(request.request, ThemeStatus::Current));
         return;
     }
@@ -206,12 +215,25 @@ void Service::Impl::SelectTheme(Owner owner, const ThemeRequest &request)
         return;
     }
 
+    std::string next_motion_override = committed_motion_override;
+    if (!request.motion_id.empty()) {
+        next_motion_override =
+            request.motion_id == kMotionFollowTheme ? std::string{} : request.motion_id;
+    }
+
     ThemeSnapshot candidate;
     try {
         const auto roots = prism::theme::DefaultThemeSearchRoots(config.themes_root);
         candidate = prism::theme::LoadThemeFromRoots(
             roots, request.id.empty() ? committed_theme.id : request.id, theme.generation + 1,
             request.color_scheme.empty() ? committed_theme.color_scheme : request.color_scheme);
+        if (!next_motion_override.empty()) {
+            const auto motion_roots = prism::theme::DefaultMotionSearchRoots(
+                prism::theme::SiblingMotionsRoot(config.themes_root));
+            candidate.motion =
+                prism::theme::LoadMotionFromRoots(motion_roots, next_motion_override);
+            contracts::ValidateTheme(candidate);
+        }
     } catch (const std::exception &e) {
         DeliverTheme(owner, ThemeResult(request.request, ThemeStatus::Rejected, e.what()));
         return;
@@ -226,6 +248,8 @@ void Service::Impl::SelectTheme(Owner owner, const ThemeRequest &request)
         return;
     }
     if (SameThemeAppearance(candidate, committed_theme)) {
+        committed_motion_override = next_motion_override;
+        motion_override = next_motion_override;
         DeliverTheme(owner, ThemeResult(request.request, ThemeStatus::Applied));
         return;
     }
@@ -234,10 +258,12 @@ void Service::Impl::SelectTheme(Owner owner, const ThemeRequest &request)
     t.owner = owner;
     t.request = request.request;
     t.previous = committed_theme;
+    t.previous_motion_override = committed_motion_override;
     t.deadline = Now() + 5000000000ULL;
     t.wm_pending = control != nullptr;
     theme_transaction = std::move(t);
     theme = std::move(candidate);
+    motion_override = std::move(next_motion_override);
 
     SendWmTheme();
     for (auto &[pid, worker] : workers) {

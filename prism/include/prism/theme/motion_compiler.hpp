@@ -29,6 +29,7 @@ contracts::MotionSet LoadMotionFromRoots(std::span<const std::filesystem::path> 
 std::vector<MotionDescriptor> ListMotions(std::span<const std::filesystem::path> roots);
 std::vector<std::filesystem::path>
 DefaultMotionSearchRoots(const std::filesystem::path &primary_root = {});
+std::filesystem::path SiblingMotionsRoot(const std::filesystem::path &themes_root);
 std::filesystem::path DefaultMotionRoot();
 
 } // namespace prism::theme

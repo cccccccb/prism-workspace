@@ -1,4 +1,5 @@
 #include "app_host_p.hpp"
+#include "prism/theme/motion_compiler.hpp"
 
 namespace prism::sdk {
 using namespace host_detail;
@@ -205,7 +206,9 @@ bool AppHost::Impl::StartBusiness()
                                                 theme.id,
                                                 theme.name,
                                                 {},
-                                                theme.color_scheme});
+                                                theme.color_scheme,
+                                                theme.motion.id,
+                                                {}});
     }
     return true;
 }
@@ -234,13 +237,24 @@ void AppHost::Impl::DrainLaunches()
     for (const auto &event : launches->TakeThemeEvents()) {
         if (event.status != contracts::ThemeStatus::Rejected) {
             std::string diagnostic;
-            if (!owner->ApplyTheme(theme::LoadThemeFromRoots(theme::DefaultThemeSearchRoots(),
-                                                             event.id, event.generation,
-                                                             event.color_scheme),
-                                   &diagnostic)) {
+            bool applied = false;
+            try {
+                auto loaded = theme::LoadThemeFromRoots(theme::DefaultThemeSearchRoots(), event.id,
+                                                        event.generation, event.color_scheme);
+                if (!event.motion_id.empty() && loaded.motion.id != event.motion_id) {
+                    loaded.motion = theme::LoadMotionFromRoots(theme::DefaultMotionSearchRoots(),
+                                                               event.motion_id);
+                    contracts::ValidateTheme(loaded);
+                }
+                applied = owner->ApplyTheme(std::move(loaded), &diagnostic);
+            } catch (const std::exception &error) {
+                diagnostic = error.what();
+            }
+            if (!applied) {
                 business->Deliver(contracts::ThemeEvent{
                     event.request, owner->ThemeGeneration(), contracts::ThemeStatus::Rejected,
-                    event.id, event.name, std::move(diagnostic), event.color_scheme});
+                    event.id, event.name, std::move(diagnostic), event.color_scheme,
+                    event.motion_id, event.motion_override});
                 continue;
             }
         }

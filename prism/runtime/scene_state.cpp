@@ -105,8 +105,24 @@ void Scene::ValidateInteractionNode(const Node &node, const Node *&owner, bool &
         }
         owner = &node;
     }
-    if (!node.Content().descriptor->state_rules.empty() && (!decorative || !owner)) {
-        throw std::invalid_argument("State rules require Visual and an enclosing target");
+    if (!node.Content().descriptor->state_rules.empty()) {
+        if (!owner) {
+            throw std::invalid_argument("State rules require an enclosing InteractionTarget");
+        }
+        if (node.Content().kind != Kind::Visual) {
+            for (const auto &rule : node.Content().descriptor->state_rules) {
+                for (const auto &assignment : rule.properties) {
+                    if (ui::MetaOf(assignment.id).Has(ui::PropFlags::VisualOnlyTransform)) {
+                        throw std::invalid_argument("Transform state rules require Visual");
+                    }
+                }
+                for (const auto &ref : rule.theme_refs) {
+                    if (ui::MetaOf(ref.target).Has(ui::PropFlags::VisualOnlyTransform)) {
+                        throw std::invalid_argument("Transform state rules require Visual");
+                    }
+                }
+            }
+        }
     }
     if (decorative && !node.Content().region.empty()) {
         throw std::invalid_argument("Visual cannot contain an asynchronous region");

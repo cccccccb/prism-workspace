@@ -14,9 +14,11 @@ namespace {
 
 constexpr std::uint64_t kDefaultAiHighlightTtlMs = 1800;
 constexpr std::uint64_t kMaxHighlightTtlMs = 15000;
-constexpr float kRimPhaseSpeedRadPerSec = 2.4f;
-constexpr float kRimAttackPerSec = 8.5f;
-constexpr float kRimDecayPerSec = 5.5f;
+constexpr float kDefaultRimPhaseSpeedRadPerSec = 2.4f;
+constexpr float kDefaultRimAttackPerSec = 8.5f;
+constexpr float kDefaultRimDecayPerSec = 5.5f;
+constexpr float kRimDecayFactor = 0.65f;
+constexpr float kMinFadeDurationSec = 0.016f;
 constexpr float kRimEpsilon = 0.001f;
 
 enum class HighlightAction : std::uint8_t { ClearAll, ClearSource, SetTarget };
@@ -202,24 +204,71 @@ std::array<const Window *, 3> WlrServer::ResolveHighlightedWindows() const noexc
     return targets;
 }
 
+WlrServer::HighlightMotionParams WlrServer::ResolveHighlightMotion() const noexcept
+{
+    HighlightMotionParams params{kDefaultRimAttackPerSec, kDefaultRimDecayPerSec,
+                                 kDefaultRimPhaseSpeedRadPerSec, false};
+    if (!theme_snapshot_) {
+        return params;
+    }
+    const auto &motion = theme_snapshot_->motion;
+    if (contracts::IsReducedMotion(motion)) {
+        return {0.0f, 0.0f, 0.0f, true};
+    }
+
+    params.phase_speed = static_cast<float>(std::clamp(motion.highlight_phase_speed, 0.0, 20.0));
+    const contracts::MotionTransition *spec = contracts::FindMotion(motion, "highlight.fade");
+    if (!spec) {
+        spec = contracts::FindMotion(motion, "control.feedback");
+    }
+    if (!spec) {
+        spec = contracts::FindMotion(motion, "panel.visibility");
+    }
+    if (!spec) {
+        return params;
+    }
+
+    if (contracts::IsInstantTransition(*spec)) {
+        params.instant = true;
+        return params;
+    }
+
+    const double ms = spec->kind == contracts::MotionKind::Spring
+                          ? spec->response_ms
+                          : static_cast<double>(spec->duration_ms);
+    const float duration_sec = std::max(kMinFadeDurationSec, static_cast<float>(ms / 1000.0));
+    params.attack_rate = 1.0f / duration_sec;
+    params.decay_rate = kRimDecayFactor / duration_sec;
+    return params;
+}
+
 bool WlrServer::StepViewHighlight(WlrXdgView &view, const std::array<const Window *, 3> &targets,
-                                  float dt, bool &any_active) const noexcept
+                                  const HighlightMotionParams &params, float dt,
+                                  bool &any_active) const noexcept
 {
     const bool targeted = MatchesHighlightedWindow(view, targets);
     const float prev_intensity = view.prism_rim_intensity;
     const float prev_phase = view.prism_rim_phase;
 
-    if (targeted) {
-        view.prism_rim_intensity = std::min(1.0f, prev_intensity + dt * kRimAttackPerSec);
+    if (params.instant) {
+        view.prism_rim_intensity = targeted ? 1.0f : 0.0f;
+    } else if (targeted) {
+        view.prism_rim_intensity = std::min(1.0f, prev_intensity + dt * params.attack_rate);
     } else {
-        view.prism_rim_intensity = std::max(0.0f, prev_intensity - dt * kRimDecayPerSec);
+        view.prism_rim_intensity = std::max(0.0f, prev_intensity - dt * params.decay_rate);
     }
 
     if (view.prism_rim_intensity > kRimEpsilon) {
         view.prism_rim_phase = highlight_phase_;
-        any_active = true;
     } else {
         view.prism_rim_intensity = 0.0f;
+    }
+
+    const bool still_fading = (targeted && view.prism_rim_intensity < 1.0f - kRimEpsilon) ||
+                              (!targeted && view.prism_rim_intensity > kRimEpsilon);
+    const bool still_rotating = view.prism_rim_intensity > kRimEpsilon && params.phase_speed > 0.0f;
+    if (still_fading || still_rotating) {
+        any_active = true;
     }
 
     const bool intensity_changed = std::abs(view.prism_rim_intensity - prev_intensity) > 1e-4f;
@@ -306,6 +355,7 @@ void WlrServer::ClearAllWindowHighlights()
 bool WlrServer::AdvanceWindowHighlights(std::uint64_t now_ns)
 {
     bool has_target = false;
+    bool has_expiring_timer = false;
     bool ai_expired = false;
     for (std::size_t i = 0; i < highlight_slots_.size(); ++i) {
         auto &slot = highlight_slots_[i];
@@ -316,6 +366,7 @@ bool WlrServer::AdvanceWindowHighlights(std::uint64_t now_ns)
             }
         }
         has_target |= (slot.node_id != 0);
+        has_expiring_timer |= (slot.expires_ns != 0);
     }
 
     if (ai_activity_expires_ns_ && now_ns >= ai_activity_expires_ns_) {
@@ -323,6 +374,7 @@ bool WlrServer::AdvanceWindowHighlights(std::uint64_t now_ns)
         ai_activity_label_.clear();
         ai_expired = true;
     }
+    has_expiring_timer |= (ai_activity_expires_ns_ != 0);
     if (ai_expired) {
         InvalidateLayoutSnapshot();
     }
@@ -337,7 +389,7 @@ bool WlrServer::AdvanceWindowHighlights(std::uint64_t now_ns)
 
     if (!has_target && !any_visible_rim) {
         highlight_last_tick_ns_ = 0;
-        return false;
+        return has_expiring_timer;
     }
 
     float dt = 1.0f / 60.0f;
@@ -346,18 +398,21 @@ bool WlrServer::AdvanceWindowHighlights(std::uint64_t now_ns)
     }
     highlight_last_tick_ns_ = now_ns;
 
-    constexpr float kTwoPi = 2.0f * std::numbers::pi_v<float>;
-    highlight_phase_ = std::fmod(highlight_phase_ + dt * kRimPhaseSpeedRadPerSec, kTwoPi);
+    const HighlightMotionParams params = ResolveHighlightMotion();
+    if (params.phase_speed > 0.0f) {
+        constexpr float kTwoPi = 2.0f * std::numbers::pi_v<float>;
+        highlight_phase_ = std::fmod(highlight_phase_ + dt * params.phase_speed, kTwoPi);
+    }
 
     bool any_changed = false;
-    bool any_active = false;
+    bool any_active = has_expiring_timer;
     const auto targets = ResolveHighlightedWindows();
 
     for (auto &view : xdg_views_) {
         if (!view || view->shell_role || view->dialog) {
             continue;
         }
-        any_changed |= StepViewHighlight(*view, targets, dt, any_active);
+        any_changed |= StepViewHighlight(*view, targets, params, dt, any_active);
     }
 
     if (any_changed) {

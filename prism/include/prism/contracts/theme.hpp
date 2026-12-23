@@ -100,11 +100,13 @@ void ValidateTheme(const ThemeSnapshot &);
 std::vector<std::uint8_t> EncodeTheme(const ThemeSnapshot &);
 ThemeSnapshot DecodeTheme(std::span<const std::uint8_t>);
 
-// Empty id and scheme query; either nonempty selector preserves the other axis.
+// Empty id, color_scheme and motion_id query; any nonempty selector updates that axis.
+// motion_id == "theme" clears an active motion override and follows the theme's motion pack.
 struct ThemeRequest {
     std::uint64_t request{};
     std::string id;
     std::string color_scheme{};
+    std::string motion_id{};
 };
 // Received by clients after the WM and every participating host have acknowledged installation.
 enum class ThemeStatus : std::uint8_t { Current, Applied, Rejected };
@@ -114,6 +116,8 @@ struct ThemeEvent {
     ThemeStatus status{ThemeStatus::Current};
     std::string id, name, detail;
     std::string color_scheme{"dark"};
+    std::string motion_id{};
+    std::string motion_override{};
 };
 
 struct ThemeApplied {

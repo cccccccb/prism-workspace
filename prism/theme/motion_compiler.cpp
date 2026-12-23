@@ -245,6 +245,16 @@ DefaultMotionSearchRoots(const std::filesystem::path &primary_root)
     return roots;
 }
 
+std::filesystem::path SiblingMotionsRoot(const std::filesystem::path &themes_root)
+{
+    if (themes_root.empty()) {
+        return {};
+    }
+    const auto norm = themes_root.lexically_normal();
+    const auto base = norm.filename().empty() ? norm.parent_path() : norm;
+    return base.parent_path() / "motions";
+}
+
 std::filesystem::path DefaultMotionRoot()
 {
     const auto executable = std::filesystem::canonical("/proc/self/exe");

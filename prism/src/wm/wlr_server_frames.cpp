@@ -91,7 +91,7 @@ void WlrServer::HandleOutputCommit(const void *data)
         ClearDialogPresentations();
         CloseXdgPopups();
         group_geometry_.reset();
-        surface_geometry_.reset();
+        ClearSurfaceGeometries();
         ArrangeXdgViews();
     }
 }
@@ -103,9 +103,7 @@ void WlrServer::HandleNewSurface(wlr_surface *surface)
 
 void WlrServer::HandleSurfaceCommit(wlr_surface *surface)
 {
-    if (surface_geometry_) {
-        surface_geometry_->Restore();
-    }
+    RestoreSurfaceGeometries();
     if (group_geometry_) {
         group_geometry_->Restore();
     }
@@ -227,7 +225,7 @@ void WlrServer::HandleNewOutput(struct wlr_output *output)
                    output->name, output->width, output->height, output->refresh / 1000.0f);
 
     group_geometry_.reset();
-    surface_geometry_.reset();
+    ClearSurfaceGeometries();
     outputs_.push_back(std::move(wlr_out));
     ArrangeXdgViews();
 
@@ -240,7 +238,7 @@ void WlrServer::RemoveOutput(WlrOutput *output)
 {
     ClearDialogPresentations();
     group_geometry_.reset();
-    surface_geometry_.reset();
+    ClearSurfaceGeometries();
     for (auto it = outputs_.begin(); it != outputs_.end(); ++it) {
         if (it->get() == output) {
             PRISM_LOG_INFO("WLR-OUTPUT", "Output removed: %s", output->wlr_output->name);
@@ -298,11 +296,28 @@ void WlrServer::HandleOutputFrame(WlrOutput *output)
     const auto frame_start = core::CurrentTimeNs();
     // A backend event may precede the queued idle pass. Resolve pending effects
     // here once, then evaluate the output's actual damage again.
-    if (surface_geometry_ && surface_geometry_->NeedsFrame()) {
-        if (!surface_geometry_->Prepare()) {
-            surface_geometry_.reset();
+    if (HasSurfaceGeometries()) {
+        bool touched = false;
+        for (auto it = surface_geometries_.begin(); it != surface_geometries_.end();) {
+            auto &motion = *it;
+            if (!motion) {
+                it = surface_geometries_.erase(it);
+                continue;
+            }
+            if (!motion->NeedsFrame()) {
+                ++it;
+                continue;
+            }
+            touched = true;
+            if (!motion->Prepare()) {
+                it = surface_geometries_.erase(it);
+            } else {
+                ++it;
+            }
         }
-        InvalidateEffects();
+        if (touched) {
+            InvalidateEffects();
+        }
     }
     if (group_geometry_ && group_geometry_->NeedsFrame()) {
         if (!group_geometry_->Prepare()) {
@@ -312,9 +327,9 @@ void WlrServer::HandleOutputFrame(WlrOutput *output)
     }
     const bool highlight_active = AdvanceWindowHighlights(frame_start);
     const bool effects_updated = PrepareDialogPresentations();
-    const bool motion_active =
-        highlight_active || (surface_geometry_ && surface_geometry_->NeedsFrame()) ||
-        (group_geometry_ && group_geometry_->NeedsFrame()) || DialogPresentationsNeedFrame();
+    const bool motion_active = highlight_active || SurfaceGeometriesNeedFrame() ||
+                               (group_geometry_ && group_geometry_->NeedsFrame()) ||
+                               DialogPresentationsNeedFrame();
     // The headless backend can emit periodic frame events while idle. Damage
     // and needs_frame are the same wlroots 0.18 gates used by scene commit.
     // Callback-only commits set needs_frame through wlr_scene_surface.
@@ -394,10 +409,18 @@ void WlrServer::HandleOutputFrame(WlrOutput *output)
         if (commit_ok && commit_sequence == output->wlr_output->commit_seq) {
             ++frame_work_.scene_commit_noops;
         }
-        if (surface_geometry_) {
+        if (HasSurfaceGeometries()) {
             const bool submitted = commit_ok && commit_sequence != output->wlr_output->commit_seq;
-            if (surface_geometry_->SubmittedFrame(submitted)) {
-                surface_geometry_.reset();
+            bool finished_any = false;
+            for (auto it = surface_geometries_.begin(); it != surface_geometries_.end();) {
+                if (!*it || (*it)->SubmittedFrame(submitted)) {
+                    it = surface_geometries_.erase(it);
+                    finished_any = true;
+                } else {
+                    ++it;
+                }
+            }
+            if (finished_any) {
                 InvalidateEffects();
             }
             UpdateXdgPointerFocus(static_cast<std::uint32_t>(core::CurrentTimeNs() / 1000000));
@@ -433,7 +456,7 @@ void WlrServer::HandleOutputFrame(WlrOutput *output)
 
     frame_cpu_.Record((core::CurrentTimeNs() - frame_start) / 1e6);
 
-    if (motion_active || (surface_geometry_ && surface_geometry_->NeedsFrame()) ||
+    if (motion_active || SurfaceGeometriesNeedFrame() ||
         (group_geometry_ && group_geometry_->NeedsFrame()) || DialogPresentationsNeedFrame()) {
         wlr_output_schedule_frame(output->wlr_output);
     }
@@ -575,7 +598,7 @@ void WlrServer::HandleEffectsIdle(void *data)
 {
     auto *server = static_cast<WlrServer *>(data);
     server->effects_idle_ = nullptr;
-    if (server->surface_geometry_ || server->group_geometry_) {
+    if (server->HasSurfaceGeometries() || server->group_geometry_) {
         server->ScheduleFrames(FrameReason::Layout);
     } else {
         if (server->window_projections_.empty() && server->dialog_exits_.empty()) {

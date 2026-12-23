@@ -71,7 +71,7 @@ void WlrServer::ReconcileDialogPresentations()
 
     if (projection_theme_generation_ != theme_snapshot_->generation || outputs_.size() != 1 ||
         (outputs_.size() == 1 && outputs_.front()->wlr_output->scale != 1) || group_geometry_ ||
-        surface_geometry_) {
+        HasSurfaceGeometries()) {
         // Material/environment changes return to Native. Existing dialogs do
         // not replay entrance merely because the user changed the theme.
         ClearDialogPresentations();
@@ -95,7 +95,7 @@ void WlrServer::ReconcileDialogPresentations()
                       [parent](const DialogExit &exit) { return exit.parent == parent; });
         const std::size_t required = window_projections_.contains(parent) ? 1 : 2;
         if (contracts::IsInstantTransition(spec) || outputs_.size() != 1 ||
-            outputs_.front()->wlr_output->scale != 1 || group_geometry_ || surface_geometry_ ||
+            outputs_.front()->wlr_output->scale != 1 || group_geometry_ || HasSurfaceGeometries() ||
             window_projections_.size() + required > 4) {
             continue;
         }

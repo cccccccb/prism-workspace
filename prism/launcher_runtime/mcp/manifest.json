@@ -70,7 +70,7 @@
     },
     {
       "name": "prism_window_control",
-      "description": "Control prism-wm focus, swap, workspace, move_workspace, layout, fold, fullscreen, close, or switch global theme/color_scheme with verified acknowledgement. Supports targeting a specific window deterministically via node_id, instance_id, or app_id for focus, close, move_workspace, and fullscreen.",
+      "description": "Control prism-wm focus, swap, workspace, move_workspace, layout, fold, fullscreen, close, or switch global theme/color_scheme/motion pack with verified acknowledgement. Supports targeting a specific window deterministically via node_id, instance_id, or app_id for focus, close, move_workspace, and fullscreen.",
       "summary_template": "Executed window control '{{command}}'.",
       "next_suggested_tools": [
         "prism_get_window_tree() to verify updated focus and layout"
@@ -80,12 +80,12 @@
         "properties": {
           "op": {
             "type": "string",
-            "enum": ["focus", "swap", "workspace", "move_workspace", "layout", "preset", "equalize", "flip_axis", "highlight", "fold", "fullscreen", "close", "get_theme", "set_theme", "set_color_scheme", "list_themes"],
-            "description": "Window, spatial layout preset, prism highlight, or theme operation to perform."
+            "enum": ["focus", "swap", "workspace", "move_workspace", "layout", "preset", "equalize", "flip_axis", "highlight", "fold", "fullscreen", "close", "get_theme", "set_theme", "set_color_scheme", "list_themes", "set_motion", "list_motions"],
+            "description": "Window, spatial layout preset, prism highlight, theme, or motion pack operation to perform."
           },
           "value": {
             "type": "string",
-            "description": "Operation argument (e.g. left/right/up/down, splith/splitv, auto_bsp/master/columns/rows/grid, ai/blueprint/clear, workspace name, on/off/toggle, theme id like glass/square/translucent/transparent, or palette id like dark/light/high-contrast-dark). Optional for focus/highlight when node_id/instance_id/app_id is provided."
+            "description": "Operation argument (e.g. left/right/up/down, splith/splitv, auto_bsp/master/columns/rows/grid, ai/blueprint/clear, workspace name, on/off/toggle, theme id like glass/square/translucent/transparent, palette id like dark/light/high-contrast-dark, or motion pack id like prism/subtle/instant/theme). Optional for focus/highlight when node_id/instance_id/app_id is provided."
           },
           "node_id": {
             "type": "integer",

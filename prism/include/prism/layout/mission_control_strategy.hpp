@@ -1,15 +1,17 @@
 #pragma once
 
+#include "prism/animation/timeline.hpp"
 #include "prism/layout/layout_strategy.hpp"
+#include <cstdint>
 #include <memory>
 #include <vector>
 
 namespace prism::layout {
 
 /**
- * @brief macOS Mission Control Overview Strategy (Strategy Pattern & Decorator Pattern)
+ * @brief Mission Control Overview Strategy backed by prism::animation::ScalarTimeline.
  *        Fluidly morphs between normal workspace tiling and an organized, scaled overview grid
- *        using damped harmonic spring physics.
+ *        using closed-form damped harmonic spring physics.
  */
 class MissionControlStrategy : public LayoutStrategy {
 public:
@@ -52,12 +54,24 @@ public:
     }
 
 private:
+    class StepClock final : public animation::AnimationClock {
+    public:
+        std::uint64_t NowNs() const noexcept override
+        {
+            return now_ns_;
+        }
+
+        void Advance(float dt_seconds) noexcept;
+
+    private:
+        std::uint64_t now_ns_{0};
+    };
+
     std::unique_ptr<LayoutStrategy> base_strategy_;
+    StepClock clock_;
+    animation::ScalarTimeline timeline_;
     float progress_{0.0f}; // 0.0 = Base Layout (Split/Full), 1.0 = Mission Control Overview
     float target_progress_{0.0f};
-    float velocity_{0.0f};
-    float stiffness_{240.0f}; // Mac-tuned fast-response spring
-    float damping_{18.0f};    // Critical damping for zero overshoot
 };
 
 } // namespace prism::layout

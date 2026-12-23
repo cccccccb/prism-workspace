@@ -303,7 +303,7 @@ void WlrServer::Stop()
     }
     ClearDialogPresentations(true);
     group_geometry_.reset();
-    surface_geometry_.reset();
+    ClearSurfaceGeometries();
     if (wl_display_) {
         wl_display_destroy_clients(wl_display_);
     }

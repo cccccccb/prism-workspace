@@ -166,11 +166,22 @@ struct Scene::NodePatchApplier {
         return true;
     }
 
-    void CommitOne(const ResolvedPatch &entry, Dirty &affected, bool &input_affected)
+    void CommitOne(const ResolvedPatch &entry, std::uint64_t now, Dirty &affected,
+                   bool &input_affected)
     {
         Node *node = scene.EditNode(entry.node_id);
         if (!node) {
             return;
+        }
+
+        const bool animatable_patch =
+            scene.animation_state_ && !node->Content().descriptor->transitions.empty() &&
+            (entry.kind == PatchKind::ThemeValue || entry.kind == PatchKind::Literal) &&
+            ui::MetaOf(entry.prop).Has(ui::PropFlags::Animatable) &&
+            !scene.IsStateProperty(*node, entry.prop);
+        std::optional<PropertyValue> previous_value;
+        if (animatable_patch) {
+            previous_value = scene.CurrentProperty(*node, entry.prop);
         }
 
         auto &content = node->EditContent();
@@ -180,12 +191,18 @@ struct Scene::NodePatchApplier {
 
         switch (entry.kind) {
         case PatchKind::InlineGradient:
+            if (scene.animation_state_) {
+                scene.animation_state_->tracks.erase({node->id.index, entry.prop});
+            }
             content.authored.ClearThemeRef(entry.prop);
             content.authored.MarkExplicit(entry.prop);
             content.gradient_specs.push_back(entry.gradient_spec);
             Scene::PropertyBinder::AssignGradient(content.style, entry.prop, entry.gradient);
             break;
         case PatchKind::ThemeGradient:
+            if (scene.animation_state_) {
+                scene.animation_state_->tracks.erase({node->id.index, entry.prop});
+            }
             content.authored.SetThemeRef(entry.theme_ref);
             Scene::PropertyBinder::AssignGradient(content.style, entry.prop, entry.gradient);
             break;
@@ -203,22 +220,34 @@ struct Scene::NodePatchApplier {
             break;
         }
 
+        if (previous_value && *previous_value != entry.literal) {
+            try {
+                (void)scene.RetargetPresentation(*node, entry.prop, *previous_value, entry.literal,
+                                                 now);
+            } catch (const std::bad_alloc &) {
+                if (scene.animation_state_) {
+                    scene.animation_state_->tracks.erase({node->id.index, entry.prop});
+                }
+            }
+        }
+
         ++node->revision;
         affected = affected | entry.affects;
         input_affected = input_affected || AffectsInputGeometry(entry.prop, entry.affects);
     }
 
-    void Finalize(Dirty affected, bool input_affected)
+    void Finalize(std::uint64_t now, Dirty affected, bool input_affected)
     {
         scene.node_records_->Seal();
         if (input_affected) {
             scene.ReconcileInput();
+            scene.CancelHiddenAnimations();
             scene.hit_geometry_dirty_ = true;
             scene.input_dirty_ = true;
             scene.input_snapshot_dirty_ = true;
         }
         scene.state_styles_dirty_ = true;
-        scene.ResolveStateTargets(scene.AnimationNowNs(), false);
+        scene.ResolveStateTargets(now, true);
         ++scene.transaction_revision_;
         scene.Invalidate(affected != Dirty::None ? affected : Dirty::Paint);
     }
@@ -236,13 +265,14 @@ bool Scene::ApplyNodePatches(std::span<const NodePatch> patches)
         return false;
     }
 
+    const std::uint64_t now = AnimationNowNs();
     Dirty affected = Dirty::None;
     bool input_affected = false;
     for (const auto &entry : resolved) {
-        applier.CommitOne(entry, affected, input_affected);
+        applier.CommitOne(entry, now, affected, input_affected);
     }
 
-    applier.Finalize(affected, input_affected);
+    applier.Finalize(now, affected, input_affected);
     return true;
 }
 

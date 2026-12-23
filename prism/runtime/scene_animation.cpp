@@ -34,6 +34,7 @@ std::uint8_t LinearToSrgb(double value)
 
 contracts::Color BlendColor(contracts::Color from, contracts::Color target, double progress)
 {
+    progress = std::clamp(progress, 0.0, 1.0);
     const double from_alpha = static_cast<double>(from.a) / 255.0;
     const double target_alpha = static_cast<double>(target.a) / 255.0;
     const double alpha = std::lerp(from_alpha, target_alpha, progress);
@@ -49,6 +50,12 @@ contracts::Color BlendColor(contracts::Color from, contracts::Color target, doub
 
     return {component(from.r, target.r), component(from.g, target.g), component(from.b, target.b),
             static_cast<std::uint8_t>(std::lround(std::clamp(alpha, 0.0, 1.0) * 255.0))};
+}
+
+double ClampScalarProperty(DslProperty property, double value) noexcept
+{
+    const auto &meta = ui::MetaOf(property);
+    return std::clamp(value, meta.min_value, meta.max_value);
 }
 
 animation::MotionSpec ResolveMotion(const TransitionSpec &spec,
@@ -81,21 +88,25 @@ std::uint64_t AddSaturated(std::uint64_t start, std::uint64_t offset)
 }
 } // namespace
 
-PropertyValue Scene::AnimationState::Track::Interpolate(double progress_value) const
+PropertyValue Scene::AnimationState::Track::Evaluate(const animation::MotionSample &sample) const
 {
-    if (progress_value <= 0.0) {
-        return from;
-    }
-    if (progress_value >= 1.0) {
+    if (sample.state == animation::MotionState::Finished || !std::isfinite(sample.value)) {
         return target;
     }
 
-    if (std::holds_alternative<double>(from)) {
-        return std::lerp(std::get<double>(from), std::get<double>(target), progress_value);
+    if (value_space) {
+        return ClampScalarProperty(property, sample.value);
+    }
+
+    if (sample.value <= 0.0) {
+        return from;
+    }
+    if (sample.value >= 1.0) {
+        return target;
     }
     if (std::holds_alternative<contracts::Color>(from)) {
         return BlendColor(std::get<contracts::Color>(from), std::get<contracts::Color>(target),
-                          progress_value);
+                          sample.value);
     }
     return target;
 }
@@ -143,25 +154,41 @@ bool Scene::RetargetPresentation(Node &node, DslProperty property, const Propert
         return false;
     }
 
-    const auto *spec = FindTransition(node.Content().descriptor->transitions, property);
-    if (!spec) {
-        return false;
-    }
-    const auto motion = ResolveMotion(*spec, theme_);
-    if (motion.IsInstant()) {
-        return false;
-    }
-
     const AnimationState::Key key{node.id.index, property};
     auto found = animation_state_->tracks.find(key);
     if (found != animation_state_->tracks.end() && found->second->node != node.id) {
         animation_state_->tracks.erase(found);
         found = animation_state_->tracks.end();
     }
+
+    const auto *spec = FindTransition(node.Content().descriptor->transitions, property);
+    if (!spec) {
+        if (found != animation_state_->tracks.end()) {
+            animation_state_->tracks.erase(found);
+        }
+        return false;
+    }
+    const auto motion = ResolveMotion(*spec, theme_);
+    if (motion.IsInstant()) {
+        if (found != animation_state_->tracks.end()) {
+            animation_state_->tracks.erase(found);
+        }
+        return false;
+    }
+
     PropertyValue visual = previous;
+    double raw_scalar = 0.0;
+    double current_velocity = 0.0;
+    bool scalar_clamped = false;
     if (found != animation_state_->tracks.end()) {
         auto &old = *found->second;
-        visual = old.Interpolate(old.progress.SampleAt(now).value);
+        const auto sample = old.progress.SampleAt(now);
+        visual = old.Evaluate(sample);
+        raw_scalar = sample.value;
+        current_velocity = sample.velocity;
+        if (old.value_space && std::holds_alternative<double>(visual)) {
+            scalar_clamped = std::abs(raw_scalar - std::get<double>(visual)) > 1e-9;
+        }
         if (old.presented != visual) {
             old.presented = visual;
             ++node.revision;
@@ -169,7 +196,11 @@ bool Scene::RetargetPresentation(Node &node, DslProperty property, const Propert
             RecordAnimationSample(now);
         }
     }
-    if (visual == target) {
+
+    const bool scalar_pair =
+        std::holds_alternative<double>(visual) && std::holds_alternative<double>(target);
+    if (visual == target &&
+        (!scalar_pair || scalar_clamped || std::abs(current_velocity) <= 1e-6)) {
         if (found != animation_state_->tracks.end()) {
             animation_state_->tracks.erase(found);
         }
@@ -179,7 +210,11 @@ bool Scene::RetargetPresentation(Node &node, DslProperty property, const Propert
     if (found == animation_state_->tracks.end()) {
         auto track = std::make_unique<AnimationState::Track>(animation_state_->clock, node.id,
                                                              property, visual, target);
-        if (!track->progress.StartAt(0.0, 1.0, 0.0, motion, now)) {
+        const bool started =
+            track->value_space ? track->progress.StartAt(std::get<double>(visual),
+                                                         std::get<double>(target), 0.0, motion, now)
+                               : track->progress.StartAt(0.0, 1.0, 0.0, motion, now);
+        if (!started) {
             return false;
         }
         animation_state_->tracks.emplace(key, std::move(track));
@@ -188,7 +223,20 @@ bool Scene::RetargetPresentation(Node &node, DslProperty property, const Propert
         track.from = visual;
         track.target = target;
         track.presented = visual;
-        track.progress.RestartAt(0.0, 1.0, 0.0, motion, now);
+        track.value_space = scalar_pair;
+        if (track.value_space) {
+            const double target_d = std::get<double>(target);
+            const auto result =
+                scalar_clamped
+                    ? track.progress.RestartAt(std::get<double>(visual), target_d, 0.0, motion, now)
+                    : track.progress.RetargetAt(target_d, motion, now);
+            if (!result.accepted || track.progress.State() != animation::MotionState::Running) {
+                animation_state_->tracks.erase(found);
+                return false;
+            }
+        } else {
+            track.progress.RestartAt(0.0, 1.0, 0.0, motion, now);
+        }
     }
     return true;
 }
@@ -211,7 +259,7 @@ bool Scene::AdvanceAnimations(std::uint64_t now)
         }
 
         const auto sample = track.progress.SampleAt(now);
-        const auto visual = track.Interpolate(sample.value);
+        const auto visual = track.Evaluate(sample);
         if (track.presented != visual) {
             track.presented = visual;
             ++node->revision;

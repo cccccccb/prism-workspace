@@ -121,8 +121,7 @@ void WlrServer::HandleNewXdgPopup(wlr_xdg_popup *native)
     auto *record = popup.get();
     xdg_popups_.push_back(std::move(popup));
 
-    if (!parent || !ParentReady(*record) ||
-        (surface_geometry_ && surface_geometry_->View() == owner) ||
+    if (!parent || !ParentReady(*record) || FindSurfaceGeometry(owner) != nullptr ||
         (group_geometry_ && group_geometry_->ForView(owner))) {
         DismissXdgPopup(record);
         return;
@@ -160,7 +159,7 @@ void WlrServer::ConfigureXdgPopup(WlrXdgPopup *popup)
     if (!popup || popup->dismiss_idle || !ParentReady(*popup) ||
         !DialogInputAllowed(popup->owner) ||
         (popup->native->seat && popup->native->seat != seat_) ||
-        (surface_geometry_ && surface_geometry_->View() == popup->owner) ||
+        FindSurfaceGeometry(popup->owner) != nullptr ||
         (group_geometry_ && group_geometry_->ForView(popup->owner))) {
         DismissXdgPopup(popup);
         return;

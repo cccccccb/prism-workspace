@@ -1,5 +1,6 @@
 #include "prism/sdk/launch_client.hpp"
 #include "prism/theme/compiler.hpp"
+#include "prism/theme/motion_compiler.hpp"
 #include <chrono>
 #include <cstdint>
 #include <cstring>
@@ -35,14 +36,21 @@ struct ThemeReply {
     std::string id;
     std::string name;
     std::string color_scheme;
+    std::string motion_id;
+    std::string motion_override;
     std::string detail;
 };
 
 void to_json(nlohmann::json &json, const ThemeReply &reply)
 {
-    json = {
-        {"status", reply.status}, {"generation", reply.generation},     {"id", reply.id},
-        {"name", reply.name},     {"color_scheme", reply.color_scheme}, {"detail", reply.detail}};
+    json = {{"status", reply.status},
+            {"generation", reply.generation},
+            {"id", reply.id},
+            {"name", reply.name},
+            {"color_scheme", reply.color_scheme},
+            {"motion_id", reply.motion_id},
+            {"motion_override", reply.motion_override},
+            {"detail", reply.detail}};
 }
 
 struct PaletteSummary {
@@ -97,6 +105,41 @@ int HandleListThemes()
     std::cout << nlohmann::json(summaries).dump() << '\n';
     return 0;
 }
+
+struct MotionSummary {
+    std::string id;
+    std::string extends_id;
+    bool reduced_motion{false};
+    std::vector<std::string> transitions;
+    std::vector<std::string> choreographies;
+    std::string source_root;
+};
+
+void to_json(nlohmann::json &json, const MotionSummary &m)
+{
+    json = {{"id", m.id},
+            {"extends", m.extends_id},
+            {"reduced_motion", m.reduced_motion},
+            {"transitions", m.transitions},
+            {"choreographies", m.choreographies},
+            {"source_root", m.source_root}};
+}
+
+int HandleListMotions()
+{
+    const auto roots = prism::theme::DefaultMotionSearchRoots();
+    auto motions = prism::theme::ListMotions(roots);
+    std::vector<MotionSummary> summaries;
+    summaries.reserve(motions.size());
+    for (auto &m : motions) {
+        summaries.push_back({std::move(m.id),
+                             m.extends_id ? std::move(*m.extends_id) : std::string{},
+                             m.reduced_motion, std::move(m.transitions),
+                             std::move(m.choreographies), m.source_root.string()});
+    }
+    std::cout << nlohmann::json(summaries).dump() << '\n';
+    return 0;
+}
 } // namespace
 
 static void PrintUsage(const char *prog)
@@ -125,9 +168,14 @@ static void PrintUsage(const char *prog)
         << "  set_theme <id>                 Apply a DSL theme through the unified runtime\n"
         << "  set_color_scheme <palette>      Apply a global color palette (e.g. dark, light, "
            "high-contrast-dark)\n"
-        << "  get_theme                       Query the applied theme and generation\n"
+        << "  set_motion <id|theme>           Override the active motion pack (or 'theme' to "
+           "follow the theme)\n"
+        << "  get_theme                       Query the applied theme, palette, motion and "
+           "generation\n"
         << "  list_themes                     List available themes and palettes across XDG and "
            "system roots\n"
+        << "  list_motions                    List available motion packs across XDG and system "
+           "roots\n"
         << "  fold [window_index]             Trigger smooth kinetic fold/unfold on tile "
            "(roll-up)\n"
         << "  fullscreen, monocle [win_index] Toggle kinetic fullscreen expansion / restore\n"
@@ -244,9 +292,13 @@ int main(int argc, char *argv[])
     if (cmd_args.front() == "list_themes") {
         return HandleListThemes();
     }
+    if (cmd_args.front() == "list_motions") {
+        return HandleListMotions();
+    }
 
     if (cmd_args.front() == "set_theme" || cmd_args.front() == "theme" ||
-        cmd_args.front() == "get_theme" || cmd_args.front() == "set_color_scheme") {
+        cmd_args.front() == "get_theme" || cmd_args.front() == "set_color_scheme" ||
+        cmd_args.front() == "set_motion") {
         const bool query = cmd_args.front() == "get_theme" ||
                            (cmd_args.front() == "theme" && cmd_args.size() == 1);
         if (cmd_args.size() != (query ? 1u : 2u)) {
@@ -255,8 +307,10 @@ int main(int argc, char *argv[])
         }
         prism::sdk::LaunchClient client(custom_sock);
         const bool scheme = cmd_args.front() == "set_color_scheme";
-        const auto request = client.SelectTheme(query || scheme ? std::string{} : cmd_args[1],
-                                                scheme ? cmd_args[1] : std::string{});
+        const bool motion = cmd_args.front() == "set_motion";
+        const auto request = client.SelectTheme(
+            query || scheme || motion ? std::string{} : cmd_args[1],
+            scheme ? cmd_args[1] : std::string{}, motion ? cmd_args[1] : std::string{});
         if (!request) {
             std::cerr << "Cannot connect to the theme owner (launcher socket)\n";
             return 1;
@@ -272,6 +326,7 @@ int main(int argc, char *argv[])
                                                                                : "applied";
                     std::cout << nlohmann::json(ThemeReply{status, event.generation, event.id,
                                                            event.name, event.color_scheme,
+                                                           event.motion_id, event.motion_override,
                                                            event.detail})
                                      .dump()
                               << '\n';

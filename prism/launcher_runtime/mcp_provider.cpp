@@ -74,6 +74,8 @@ enum class WindowControlOp {
     SetTheme,
     SetColorScheme,
     ListThemes,
+    SetMotion,
+    ListMotions,
 };
 
 enum class WindowControlCategory {
@@ -113,7 +115,7 @@ struct WindowControlOpSpec {
     bool supports_target;
 };
 
-constexpr std::array<WindowControlOpSpec, 16> kControlOps = {{
+constexpr std::array<WindowControlOpSpec, 18> kControlOps = {{
     {WindowControlOp::Focus, "focus", WindowControlCategory::WmDirect, WmCommand::Focus, true,
      true},
     {WindowControlOp::Swap, "swap", WindowControlCategory::WmDirect, WmCommand::Swap, true, false},
@@ -143,6 +145,10 @@ constexpr std::array<WindowControlOpSpec, 16> kControlOps = {{
     {WindowControlOp::SetColorScheme, "set_color_scheme", WindowControlCategory::Theme,
      WmCommand::None, true, false},
     {WindowControlOp::ListThemes, "list_themes", WindowControlCategory::Theme, WmCommand::None,
+     false, false},
+    {WindowControlOp::SetMotion, "set_motion", WindowControlCategory::Theme, WmCommand::None, true,
+     false},
+    {WindowControlOp::ListMotions, "list_motions", WindowControlCategory::Theme, WmCommand::None,
      false, false},
 }};
 
@@ -202,19 +208,6 @@ std::string_view MilestoneName(prism::contracts::LaunchMilestone value) noexcept
     return "Unknown";
 }
 
-std::string_view ThemeStatusName(prism::contracts::ThemeStatus status) noexcept
-{
-    switch (status) {
-    case prism::contracts::ThemeStatus::Current:
-        return "current";
-    case prism::contracts::ThemeStatus::Applied:
-        return "applied";
-    case prism::contracts::ThemeStatus::Rejected:
-        return "rejected";
-    }
-    return "unknown";
-}
-
 class ScopedFd {
 public:
     explicit ScopedFd(int fd) noexcept : fd_(fd)
@@ -251,31 +244,12 @@ struct LaunchOutcome {
     std::string detail;
 };
 
-struct ThemeOutcome {
-    bool ok{false};
-    std::string status;
-    std::uint64_t generation{0};
-    std::string id;
-    std::string name;
-    std::string color_scheme;
-    std::string detail;
-};
-
 struct WmOverviewDto {
     bool connected{false};
     nlohmann::json outputs = nlohmann::json::object();
     nlohmann::json tree = nlohmann::json::object();
     nlohmann::json status = nlohmann::json::object();
     std::string error;
-};
-
-struct ThemeOverviewDto {
-    bool connected{false};
-    std::string id;
-    std::string name;
-    std::string color_scheme;
-    std::uint64_t generation{0};
-    std::vector<prism::launcher::mcp_detail::ThemeDescriptorDto> available_themes;
 };
 
 struct WindowTreeResultDto {
@@ -293,27 +267,15 @@ struct LaunchAppResultDto {
     nlohmann::json window_tree = nlohmann::json::object();
 };
 
-struct ThemeControlResultDto {
-    std::string status;
-    std::uint64_t generation{0};
-    std::string id;
-    std::string name;
-    std::string color_scheme;
-};
-
 struct WmCommandResultDto {
     std::string command;
     nlohmann::json wm_reply = nlohmann::json::object();
 };
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(WmOverviewDto, connected, outputs, tree, status, error)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(ThemeOverviewDto, connected, id, name, color_scheme, generation,
-                                   available_themes)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(WindowTreeResultDto, outputs, tree)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(LaunchAppResultDto, app_id, instance_id, pid, milestone,
                                    launch_ms, detail, window_tree)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(ThemeControlResultDto, status, generation, id, name,
-                                   color_scheme)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(WmCommandResultDto, command, wm_reply)
 
 class WmMcpProvider {
@@ -347,7 +309,7 @@ public:
         const auto outputs = QueryWm(WmCommand::GetOutputs);
         const auto tree = QueryWm(WmCommand::GetTree);
         const auto status = QueryWm(WmCommand::GetStatus);
-        const auto theme = QueryOrSetTheme({}, {});
+        const auto theme = prism::launcher::mcp_detail::QueryOrSetTheme(launch_socket_, {}, {}, {});
 
         const WmOverviewDto wm_dto{
             outputs.ok,
@@ -356,10 +318,16 @@ public:
             status.ok ? status.data : nlohmann::json::object(),
             outputs.ok ? std::string{} : outputs.error,
         };
-        const ThemeOverviewDto theme_dto{
-            theme.ok,         theme.id,
-            theme.name,       theme.color_scheme,
-            theme.generation, prism::launcher::mcp_detail::CollectAvailableThemes(themes_root_),
+        const prism::launcher::mcp_detail::ThemeOverviewDto theme_dto{
+            theme.ok,
+            theme.id,
+            theme.name,
+            theme.color_scheme,
+            theme.motion_id,
+            theme.motion_override,
+            theme.generation,
+            prism::launcher::mcp_detail::CollectAvailableThemes(themes_root_),
+            prism::launcher::mcp_detail::CollectAvailableMotions(themes_root_),
         };
 
         prism::mcp::ProviderOverviewReplyDto reply;
@@ -533,42 +501,6 @@ private:
         }
     }
 
-    ThemeOutcome QueryOrSetTheme(std::string_view theme_id, std::string_view color_scheme) const
-    {
-        ThemeOutcome outcome;
-        try {
-            prism::sdk::LaunchClient client(launch_socket_);
-            const auto req = client.SelectTheme(std::string(theme_id), std::string(color_scheme));
-            if (req == 0) {
-                outcome.detail = "Cannot connect to prism-launcher theme controller";
-                return outcome;
-            }
-
-            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(8);
-            while (client.Connected() && std::chrono::steady_clock::now() < deadline) {
-                client.Pump(50);
-                for (const auto &ev : client.TakeThemeEvents()) {
-                    if (ev.request == req) {
-                        outcome.status = std::string(ThemeStatusName(ev.status));
-                        outcome.generation = ev.generation;
-                        outcome.id = ev.id;
-                        outcome.name = ev.name;
-                        outcome.color_scheme = ev.color_scheme;
-                        outcome.detail = ev.detail;
-                        outcome.ok = (ev.status != prism::contracts::ThemeStatus::Rejected);
-                        return outcome;
-                    }
-                }
-            }
-
-            outcome.detail = "Timed out waiting for theme acknowledgement";
-            return outcome;
-        } catch (const std::exception &error) {
-            outcome.detail = error.what();
-            return outcome;
-        }
-    }
-
     prism::mcp::ProviderInvokeReplyDto GetWindowTree() const
     {
         const auto outputs = QueryWm(WmCommand::GetOutputs);
@@ -674,21 +606,32 @@ private:
                 return prism::mcp::MakeProviderOk(nlohmann::json(dto), true,
                                                   {{"command", std::string(spec->name)}});
             }
+            if (spec->op == WindowControlOp::ListMotions) {
+                const prism::launcher::mcp_detail::MotionListResultDto dto{
+                    prism::launcher::mcp_detail::CollectAvailableMotions(themes_root_)};
+                return prism::mcp::MakeProviderOk(nlohmann::json(dto), true,
+                                                  {{"command", std::string(spec->name)}});
+            }
             std::string_view tid;
             std::string_view scheme;
+            std::string_view motion_id;
             if (spec->op == WindowControlOp::SetTheme) {
                 tid = value;
             } else if (spec->op == WindowControlOp::SetColorScheme) {
                 scheme = value;
+            } else if (spec->op == WindowControlOp::SetMotion) {
+                motion_id = value;
             }
 
-            const auto res = QueryOrSetTheme(tid, scheme);
+            const auto res = prism::launcher::mcp_detail::QueryOrSetTheme(launch_socket_, tid,
+                                                                          scheme, motion_id);
             if (!res.ok) {
                 return prism::mcp::MakeProviderError(std::string(kErrThemeRejected), res.detail);
             }
 
-            const ThemeControlResultDto dto{res.status, res.generation, res.id, res.name,
-                                            res.color_scheme};
+            const prism::launcher::mcp_detail::ThemeControlResultDto dto{
+                res.status,    res.generation,     res.id, res.name, res.color_scheme,
+                res.motion_id, res.motion_override};
             const std::string cmd =
                 value.empty() ? std::string(spec->name) : (std::string(spec->name) + " " + value);
             return prism::mcp::MakeProviderOk(nlohmann::json(dto), true, {{"command", cmd}});
