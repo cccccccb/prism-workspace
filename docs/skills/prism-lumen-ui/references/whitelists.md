@@ -22,7 +22,7 @@
 - **尺寸与布局**：`width`、`height`、`fitWidth`、`fitHeight`、`minWidth`、`maxWidth`、`minHeight`、`maxHeight`、`x`、`y`、`flex`、`spacing`、`padding`、`paddingX`、`paddingY`、`inset`、`columns`、`rowHeight`、`align`、`justify`、`anchor`、`overflow`、`clip`、`visible`
 - **外观与材质**：`material`（`"window"` / `"card"` / `"panel"` / `"control"`）、`background`、`foreground`、`cornerRadius`、`borderWidth`、`borderColor`、`shadowBlur`、`shadowX`、`shadowY`、`shadowSpread`、`shadowStyle`（`.normal` / `.outer`）、`shadowColor`、`innerShadowBlur`、`innerShadowY`、`innerShadowColor`、`backdropBlur`、`opacity`
 - **变换（放 `Visual` 上）**：`translateX`、`translateY`、`scaleX`、`scaleY`、`scale`（简写，自动展开为 `scaleX`+`scaleY`）、`originX`、`originY`
-- **文本与媒体**：`text`、`placeholder`、`placeholderColor`、`font`（数字字号）、`lineHeight`、`fontFamily`（字符串，如 `"sans"` / `"serif"` / `"mono"` / `"cjk"` / `"emoji"` 或具体字体族名）、`fontWeight`、`fontStyle`、`letterSpacing`、`textAlign`、`wrap`、`maxLines`、`ellipsis`、`icon`、`src`（`asset("...")`）、`stream`、`fit`
+- **文本与媒体**：`text`、`placeholder`、`placeholderColor`、`font`（数字字号）、`lineHeight`、`fontFamily`（字符串或主题字体 Token，如 `@font_ui` / `@font_mono` / `@font_serif`、`"sans"` / `"serif"` / `"mono"` / `"cjk"` / `"emoji"` 或具体字体族名）、`fontWeight`、`fontStyle`、`letterSpacing`、`textAlign`、`wrap`、`maxLines`、`ellipsis`、`icon`、`src`（`asset("...")`）、`stream`、`fit`
 - **表单与滑块/滚动**：`value`、`checked`、`enabled`、`selectedKey`、`optionKey`、`minimum`、`maximum`、`step`、`sliderPart`、`scrollSpeed`、`scrollPart`、`inputShape`
 - **事件与动作**：`action`（点击激活）、`onEdit`（文本实时编辑）、`onChange`（连续值预览，如滑块拖动中）、`onCommit`（值提交 / `TextField` 回车确认）、`onHover`（别名 `onHoverEnter`，指针进入）、`onHoverLeave`（指针离开）、`gestureAction`、`gestureThreshold`
 - **浮层与提示**：`for`、`placement`、`anchorAlign`、`gap`、`arrow`、`dismissPolicy`、`backdrop`、`tooltip`、`tooltipDelayMs`
@@ -47,15 +47,18 @@
 
 ---
 
-## 4. 合法主题 `@token` 白名单（适配全部 4 套内置主题与明/暗双配色）
+## 4. 合法主题 `@token` 白名单（适配全部内置主题与开放色板）
 
 ### 颜色 Token（用于 `background` / `foreground` / `borderColor` / `shadowColor`）
 - 文本与前景：`@text`、`@mutedText`、`@onAccent`
-- 强调与交互：`@accent`、`@accentSoft`、`@hover`、`@hoverSubtle`、`@pressedSubtle`、`@focus`、`@none`（全透明）
+- 强调与交互：`@accent`、`@accentSoft`、`@paletteRose`、`@paletteCyan`、`@paletteAmber`、`@hover`、`@hoverSubtle`、`@pressedSubtle`、`@focus`、`@none`（全透明）
 - 容器与边线：`@windowTint`、`@panelTint`、`@cardTint`、`@controlTint`、`@surfaceRaised`、`@surfaceWell`、`@surfaceWellBorder`、`@surfaceItem`、`@surfaceItemHover`、`@surfaceItemActive`、`@border`、`@subtleBorder`、`@divider`、`@hairlineDivider`
 - 按钮与控件：`@controlPrimary`、`@controlPrimaryHover`、`@controlPrimaryPressed`、`@controlPrimaryText`、`@controlSecondary`、`@controlOutline`、`@controlDisabled`、`@controlDisabledText`、`@controlField`、`@controlDanger`、`@controlDangerHover`、`@controlDangerPressed`、`@controlDangerText`
 - 语义反馈（弹窗/通知/状态徽章）：`@feedbackSuccess`、`@successSurface`、`@successBorder`、`@feedbackWarning`、`@warningSurface`、`@warningBorder`、`@feedbackError`、`@dangerSurface`、`@dangerBorder`、`@infoSurface`、`@infoBorder`
 - 进度与阴影：`@progressTrack`、`@toggleKnob`、`@shadow`、`@innerShadow`、`@inactiveIndicator`
+
+### 字符串 Token（用于 `fontFamily`）
+- 字体族：`@font_ui`（界面正文）、`@font_mono`（代码/等宽）、`@font_serif`（衬线）
 
 ### 数值 Token（用于 `font` / `padding` / `cornerRadius` / `width` / `height` / `shadowBlur`）
 - 字号：`@font_heading`（20）、`@font_title`（18）、`@font_body`（14）、`@font_caption`（11）、`@status_font`（12）

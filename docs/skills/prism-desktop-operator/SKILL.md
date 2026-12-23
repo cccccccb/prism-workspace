@@ -25,7 +25,7 @@ description: Operate, inspect, diagnose, and automate the live Prism desktop env
 | ❌ 错误做法（自作聪明 / 凭经验瞎猜） | ✅ 唯一正确做法 |
 | :--- | :--- |
 | 盲猜应用名：`app_id="notepad"` / `"settings"` / `"player"` | 先从 `prism_get_overview()` 的 `result.installed_apps[*].app_id` 读取精确 ID（如 `prism_notepad`、`demo_settings`、`demo_player`） |
-| 乱编 `prism_window_control` 的 `op`：`op="split"` / `"theme"` / `"tile"` / `"kill"` | `op` 只接受 **11 个固定值**：`focus` / `swap` / `workspace` / `move_workspace` / `layout` / `fold` / `fullscreen` / `close` / `get_theme` / `set_theme` / `set_color_scheme` |
+| 乱编 `prism_window_control` 的 `op`：`op="split"` / `"theme"` / `"tile"` / `"kill"` | `op` 只接受 **12 个固定值**：`focus` / `swap` / `workspace` / `move_workspace` / `layout` / `fold` / `fullscreen` / `close` / `get_theme` / `list_themes` / `set_theme` / `set_color_scheme` |
 | 乱编 `layout` 的 `value`：`value="tabbed"` / `"grid"` / `"floating"` | `layout` 只接受 `splith`（水平分屏）或 `splitv`（垂直分屏） |
 | 反复重试 `op="fold"` | 当前原生 BSP 窗口尚未实现 `fold`（调用会返回 `wm_command_failed`），不要死循环重试 |
 | 盲猜应用内 `action` 名或参数类型直接调 `prism_invoke_app_action` | **必须先调 `prism_inspect_app_ui(instance_id=...)`** 读取精确 `actions[*].name` 与 `params[*].type`（例如 `demo_settings` 的 `select_page` 接收 `number` 索引而非字符串） |
@@ -55,7 +55,7 @@ description: Operate, inspect, diagnose, and automate the live Prism desktop env
 - 触发应用内动作：`prism_invoke_app_action(instance_id=<id>, action="<精确动作名>", args=[...])`
 - 实时热重载 UI：`prism_lumen_hot_reload(instance_id=<id>, source=... | file_path=...)`（保留 `StateStore`，冲突自动回滚）
 - 截取实时画面：`prism_capture_screenshot(delivery="file" | "inline" | "both", max_width=...)`（默认 `"file"` 零 Base64 开销落盘返回 `file_path`；远端纯 MCP 视觉模型传 `"inline"`）
-- 控窗口 / 切主题 / 关窗：`prism_window_control(op="<11个枚举之一>", value="<精确值>", node_id|instance_id|app_id=...)`（`focus`/`close`/`move_workspace`/`fullscreen` 支持按 `node_id`/`instance_id`/`app_id` 精准指定目标窗口）
+- 控窗口 / 切主题 / 关窗：`prism_window_control(op="<12个枚举之一>", value="<精确值>", node_id|instance_id|app_id=...)`（`focus`/`close`/`move_workspace`/`fullscreen` 支持按 `node_id`/`instance_id`/`app_id` 精准指定目标窗口；`list_themes` 可查全部可用主题与色板）
 - 通用输入与剪贴板：`prism_input_pointer(op=..., x=..., y=...)` / `prism_input_keyboard(op=..., text|key=..., modifiers=[...])` / `prism_clipboard_get()` / `prism_clipboard_set(text=...)`
 - 读写沙箱配置：`prism_settings_get(key=...)` / `prism_settings_set(key=..., value_json=...)`
 - 读写沙箱文件：`prism_fs_list(path=".")` / `prism_fs_read(path=...)` / `prism_fs_write(path=..., content=...)`

@@ -1,9 +1,9 @@
 pub preset NavItem {
-    height: 36
     paddingX: 12
-    cornerRadius: 8
+    cornerRadius: @control_state_radius
     background: @none
     align: .center
+    justify: .start
 
     on hovered { background: @hover }
     on pressed { background: @accentSoft }
@@ -13,10 +13,11 @@ pub preset NavItem {
 }
 
 pub preset ActionChip {
-    height: 32
     paddingX: 12
-    cornerRadius: 8
+    cornerRadius: @control_state_radius
     background: @controlTint
+    borderWidth: 1
+    borderColor: @border
     align: .center
     justify: .center
 
@@ -28,6 +29,6 @@ pub preset ActionChip {
 
 pub preset MetricCard {
     padding: 14
-    cornerRadius: 12
+    cornerRadius: @card_radius
     material: "card"
 }

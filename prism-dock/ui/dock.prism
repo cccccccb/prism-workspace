@@ -49,7 +49,7 @@ app PrismDock {
                             IconButton(.music, action: actions.launch_app("demo_player"),
                                        width: @dock_icon_size, height: @dock_icon_size,
                                        padding: @dock_icon_padding, material: "dockTile",
-                                       foreground: @musicAccent, a11y.label: "Music Player")
+                                       foreground: @paletteRose, a11y.label: "Music Player")
                             Icon(state.music_feedback_icon, width: @dock_feedback_size,
                                  height: @dock_feedback_size, anchor: .right,
                                  visible: state.music_feedback_visible, foreground: @appCenter)
@@ -60,7 +60,7 @@ app PrismDock {
                             IconButton(.settings, action: actions.launch_app("demo_settings"),
                                        width: @dock_icon_size, height: @dock_icon_size,
                                        padding: @dock_icon_padding, material: "dockTile",
-                                       foreground: @settingsAccent, a11y.label: "Settings")
+                                       foreground: @paletteCyan, a11y.label: "Settings")
                             Icon(state.settings_feedback_icon, width: @dock_feedback_size,
                                  height: @dock_feedback_size, anchor: .right,
                                  visible: state.settings_feedback_visible, foreground: @appCenter)
@@ -89,7 +89,7 @@ app PrismDock {
                             Card(width: @dock_icon_size, height: @dock_icon_size,
                                  padding: @dock_icon_padding, material: "dockTile",
                                  align: .center, justify: .center) {
-                                Icon(.music, foreground: @musicAccent)
+                                Icon(.music, foreground: @paletteRose)
                             }
                             Visual(preset: DockIndicator)
                         }
@@ -102,7 +102,7 @@ app PrismDock {
                             Card(width: @dock_icon_size, height: @dock_icon_size,
                                  padding: @dock_icon_padding, material: "dockTile",
                                  align: .center, justify: .center) {
-                                Icon(.settings, foreground: @settingsAccent)
+                                Icon(.settings, foreground: @paletteCyan)
                             }
                             Visual(preset: DockIndicator)
                         }

@@ -2,6 +2,12 @@ import Prism.Theme as D;
 
 export document Default {
     D.Theme("glass", name: "Prism Glass", motion: "prism", iconTheme: "prism-default") {
+        // Typography families
+        D.String("font_ui", value: "sans")
+        D.String("font_mono", value: "mono")
+        D.String("font_serif", value: "serif")
+
+        // Shell and BSP layout metrics
         D.Number("topbar_height", value: 30)
         D.Number("shell_top_height", value: 52)
         D.Number("topbar_inset", value: 14)
@@ -62,8 +68,9 @@ export document Default {
         D.Color("mutedText", value: #BBC7D8FF)
         D.Color("accent", value: #83B9FFFF)
         D.Color("accentSoft", value: #84B9FF20)
-        D.Color("musicAccent", value: #FF7196FF)
-        D.Color("settingsAccent", value: #65BDE6FF)
+        D.Color("paletteRose", value: #FF7196FF)
+        D.Color("paletteCyan", value: #65BDE6FF)
+        D.Color("paletteAmber", value: #F2B45AFF)
         D.Color("shadow", value: #03081170)
         D.Color("innerShadow", value: #02081248)
         D.Color("progressTrack", value: #DBE7F130)
@@ -90,10 +97,8 @@ export document Default {
         D.Number("control_shadow_blur", value: 5)
         D.Number("local_shadow_y", value: 2)
         D.Number("local_inner_shadow_blur", value: 2)
-        D.Number("album_shadow_blur", value: 12)
         D.Color("dockTileTint", value: #F4F7FDEB)
         D.Color("dockTileBorder", value: #FFFFFFA0)
-        D.Color("albumTint", value: #15243EBC)
         D.Color("indicator", value: #E9F1FFFF)
         D.Color("appCenter", value: #344865FF)
         D.Number("dock_feedback_size", value: 12)
@@ -127,6 +132,7 @@ export document Default {
         D.Color("auroraPearl", value: #F4F8FFFF)
         D.Color("auroraViolet", value: #B49BFFFF)
         D.Gradient("auroraSpectrum", value: "linear(90deg, @auroraCyan 0%, @auroraBlue 34%, @auroraPearl 56%, @auroraViolet 100%)")
+
         // Interface-system control recipes; opt-in, independent of application accents.
         D.Number("space_xs", value: 4)
         D.Number("space_sm", value: 8)
@@ -175,7 +181,8 @@ export document Default {
         D.Color("controlDangerPressed", value: #BE4048FF)
         D.Color("controlDangerText", value: #FFFFFFFF)
         D.Color("controlField", value: #172231FF)
-        D.Palette("light") {
+
+        D.Palette("light", polarity: "light", contrast: "normal") {
             D.Color("controlPrimary", value: #2F6EC3FF)
             D.Color("controlPrimaryHover", value: #255EACFF)
             D.Color("controlPrimaryPressed", value: #1D4C8FFF)
@@ -232,8 +239,9 @@ export document Default {
             D.Color("mutedText", value: #45566AFF)
             D.Color("accent", value: #2F6EC3FF)
             D.Color("accentSoft", value: #3E78C326)
-            D.Color("musicAccent", value: #CF3860FF)
-            D.Color("settingsAccent", value: #28688AFF)
+            D.Color("paletteRose", value: #CF3860FF)
+            D.Color("paletteCyan", value: #28688AFF)
+            D.Color("paletteAmber", value: #B4690EFF)
             D.Color("shadow", value: #182A3B38)
             D.Color("innerShadow", value: #32475B24)
             D.Color("progressTrack", value: #30465F30)
@@ -246,7 +254,6 @@ export document Default {
             D.Color("toggleKnob", value: #FFFFFFFF)
             D.Color("dockTileTint", value: #F5F7F9EB)
             D.Color("dockTileBorder", value: #FFFFFFA0)
-            D.Color("albumTint", value: #CDD9E7A8)
             D.Color("indicator", value: #25384EFF)
             D.Color("appCenter", value: #344865FF)
             D.Color("auroraCyan", value: #1DA8D8FF)
@@ -254,6 +261,80 @@ export document Default {
             D.Color("auroraPearl", value: #6A8FE0FF)
             D.Color("auroraViolet", value: #7B5CE0FF)
         }
+
+        D.Palette("high-contrast-dark", polarity: "dark", contrast: "high") {
+            D.Number("blur_radius", value: 0)
+            D.Number("window_border_width", value: 2)
+            D.Number("panel_border_width", value: 2)
+            D.Number("control_focus_width", value: 3)
+
+            D.Color("windowTint", value: #080C12FF)
+            D.Color("panelTint", value: #0D131DFF)
+            D.Color("cardTint", value: #121A27FF)
+            D.Color("controlTint", value: #1B2638FF)
+            D.Color("surfaceRaised", value: #121A27FF)
+            D.Color("surfaceWell", value: #05080DFF)
+            D.Color("surfaceWellBorder", value: #A8C7E8FF)
+            D.Color("surfaceItem", value: #151F2FFF)
+            D.Color("surfaceItemHover", value: #22324AFF)
+            D.Color("surfaceItemActive", value: #1F4578FF)
+            D.Color("surfaceItemTarget", value: #275490FF)
+            D.Color("surfaceBadge", value: #0D131DFF)
+            D.Color("surfaceBadgeBorder", value: #D4E6FAFF)
+            D.Color("border", value: #D4E6FAFF)
+            D.Color("subtleBorder", value: #9BB7D6FF)
+            D.Color("divider", value: #B8CFE8FF)
+            D.Color("hairlineDivider", value: #8AA7C7FF)
+            D.Color("text", value: #FFFFFFFF)
+            D.Color("mutedText", value: #DCE8F7FF)
+            D.Color("accent", value: #7CC4FFFF)
+            D.Color("accentSoft", value: #7CC4FF40)
+            D.Color("paletteRose", value: #FF94B2FF)
+            D.Color("paletteCyan", value: #7CE4FFFF)
+            D.Color("paletteAmber", value: #FFD26AFF)
+            D.Color("onAccent", value: #05080DFF)
+            D.Color("hover", value: #FFFFFF38)
+            D.Color("hoverSubtle", value: #FFFFFF2A)
+            D.Color("pressedSubtle", value: #FFFFFF44)
+            D.Color("focus", value: #FFE066FF)
+            D.Color("indicator", value: #FFFFFFFF)
+            D.Color("progressTrack", value: #8FA8C680)
+            D.Color("controlPrimary", value: #7CC4FFFF)
+            D.Color("controlPrimaryHover", value: #A8DAFFFF)
+            D.Color("controlPrimaryPressed", value: #58AEEFFF)
+            D.Color("controlPrimaryText", value: #05080DFF)
+            D.Color("controlDisabled", value: #1C2532FF)
+            D.Color("controlDisabledText", value: #B6C6D8FF)
+            D.Color("controlSecondary", value: #1E2B3FFF)
+            D.Color("controlOutline", value: #D4E6FAFF)
+            D.Color("controlFocus", value: #FFE066FF)
+            D.Color("controlField", value: #05080DFF)
+            D.Color("feedbackSuccess", value: #6EF2B8FF)
+            D.Color("successSurface", value: #0B2E20FF)
+            D.Color("successBorder", value: #6EF2B8FF)
+            D.Color("feedbackWarning", value: #FFD26AFF)
+            D.Color("infoSurface", value: #0D2747FF)
+            D.Color("infoBorder", value: #7CC4FFFF)
+            D.Color("warningSurface", value: #382605FF)
+            D.Color("warningBorder", value: #FFD26AFF)
+            D.Color("controlWarning", value: #FFD26AFF)
+            D.Color("controlWarningHover", value: #FFE294FF)
+            D.Color("controlWarningText", value: #05080DFF)
+            D.Color("feedbackError", value: #FF8A8AFF)
+            D.Color("controlError", value: #FF8A8AFF)
+            D.Color("dangerSurface", value: #3D1016FF)
+            D.Color("dangerSurfaceHover", value: #541720FF)
+            D.Color("dangerBorder", value: #FF8A8AFF)
+            D.Color("controlDanger", value: #FF6B73FF)
+            D.Color("controlDangerHover", value: #FF8A90FF)
+            D.Color("controlDangerPressed", value: #E64E56FF)
+            D.Color("controlDangerText", value: #05080DFF)
+
+            D.Material("panel", blur: 0, borderWidth: 2)
+            D.Material("card", borderWidth: 2)
+            D.Material("control", borderWidth: 2)
+        }
+
         D.Material("window", tint: "@windowTint", radius: "@window_radius", blur: "@blur_radius",
                  borderWidth: 0, border: "@none", shadowBlur: 0, shadowY: 0, shadow: "@none",
                  innerShadowBlur: "@local_inner_shadow_blur", innerShadowY: "@inner_shadow_y", innerShadow: "@innerShadow", inputShape: "bounds")
@@ -270,12 +351,7 @@ export document Default {
         D.Material("control", tint: "@controlTint", radius: "@control_radius", blur: 0,
                  borderWidth: 1, border: "@border", shadowBlur: "@control_shadow_blur", shadowY: "@local_shadow_y", shadow: "@shadow",
                  innerShadowBlur: "@local_inner_shadow_blur", innerShadowY: "@inner_shadow_y", innerShadow: "@innerShadow", inputShape: "bounds")
-        D.Material("dockTile", tint: "@dockTileTint", radius: "@control_radius", blur: 0,
-                 borderWidth: 1, border: "@dockTileBorder", shadowBlur: "@control_shadow_blur", shadowY: "@local_shadow_y", shadow: "@shadow",
-                 innerShadowBlur: "@local_inner_shadow_blur", innerShadowY: "@inner_shadow_y", innerShadow: "@innerShadow", inputShape: "bounds")
-        D.Material("album", tint: "@albumTint", radius: "@card_radius", blur: 0,
-                 borderWidth: 1, border: "@border", shadowBlur: "@album_shadow_blur", shadowY: "@local_shadow_y", shadow: "@shadow",
-                 innerShadowBlur: "@local_inner_shadow_blur", innerShadowY: "@inner_shadow_y", innerShadow: "@innerShadow", inputShape: "bounds")
+        D.Material("dockTile", extends: "control", tint: "@dockTileTint", border: "@dockTileBorder")
         D.Decoration("normal", shape: "window", enabled: true,
                    borderWidth: "@window_border_width", border: "@border",
                    shadowBlur: "@shadow_radius", shadowY: "@shadow_offset_y", shadow: "@shadow")
