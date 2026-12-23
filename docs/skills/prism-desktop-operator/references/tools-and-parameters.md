@@ -105,7 +105,7 @@
 - **返回 `result`**：`app_id`、`instance_id`、`pid`、`milestone`（如 `"FirstPresented"` / `"Activated"`）、`launch_ms`、`detail`、`window_tree`
 - **验收标准**：`ok == true && verified == true`
 
-### 3.2 `prism_window_control`（严格 12 枚举白名单 + 精准窗口定位）
+### 3.2 `prism_window_control`（严格枚举白名单 + 精准窗口定位）
 
 - **可选精准定位参数**（适用于 `"focus"`、`"close"`、`"move_workspace"`、`"fullscreen"`，优先级 `node_id > instance_id > app_id`，无需依赖当前焦点）：
   - `node_id`（integer，可选）：来自 `prism_get_window_tree()` 的精确 BSP 节点 `id`
@@ -122,10 +122,12 @@
 | `"fullscreen"` | 可选 | `"on"` / `"off"` / `"toggle"`（留空默认切换） | 切换当前聚焦窗口或指定目标窗口全屏；无目标时返回 `no_change` |
 | `"close"` | 不填 | 留空 | 向当前聚焦窗口或指定目标窗口发送关闭请求；无目标时返回 `no_change` |
 | `"fold"` | 不填 | 留空 | ⚠️ 当前原生 BSP 窗口未实现，调用会返回 `wm_command_failed`，勿重试 |
-| `"get_theme"` | 不填 | 留空 | 查询当前主题与色板，返回 `status`/`generation`/`id`/`name`/`color_scheme` |
+| `"get_theme"` | 不填 | 留空 | 查询当前主题、色板与动效包，返回 `status`/`generation`/`id`/`name`/`color_scheme`/`motion_id`/`motion_override` |
 | `"list_themes"` | 不填 | 留空 | 扫描 XDG 用户目录与系统目录，返回全部可用主题 `id`/`name`/`extends_id`/`motion_id`/`icon_theme`/`source_root` 与 `palettes[*]`（`id`/`polarity`/`contrast`） |
 | `"set_theme"` | **必填** | `list_themes` 返回的任意主题 ID（内置：`"glass"` / `"square"` / `"translucent"` / `"transparent"`，支持 XDG 自定义主题） | 切换全局主题；成功返回 `status: "applied"` 且 `generation` 递增 |
 | `"set_color_scheme"` | **必填** | 当前主题支持的任意色板 ID（如 `"dark"` / `"light"` / `"high-contrast-dark"` 等） | 切换全局命名色板 |
+| `"list_motions"` | 不填 | 留空 | 扫描 XDG 用户目录与系统目录，返回全部可用动效包 `id`/`extends_id`/`reduced_motion`/`transitions`/`choreographies`/`source_root` |
+| `"set_motion"` | **必填** | `list_motions` 返回的任意动效包 ID（内置：`"prism"` / `"subtle"` / `"instant"`，支持 XDG 自定义动效包）或 `"theme"`（清空覆盖、恢复跟随当前主题默认动效） | 独立切换全局动效包；成功返回 `status: "applied"`、`motion_id` 与 `motion_override` |
 
 ### 3.5 `prism_input_pointer`（通过单点守护进程 `prism-inputd` 注入虚拟鼠标）
 - **入参**：

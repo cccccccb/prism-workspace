@@ -288,7 +288,7 @@ void WlrServer::SetXdgFullscreen(WlrXdgView *view, bool enabled)
         FocusXdgView(view);
     }
     ArrangeXdgViews();
-    const auto *spec = theme_snapshot_
+    const auto *spec = (theme_snapshot_ && !contracts::IsReducedMotion(theme_snapshot_->motion))
                            ? contracts::FindMotion(theme_snapshot_->motion, "window.geometry")
                            : nullptr;
     if (spec && !contracts::IsInstantTransition(*spec) && view->mapped && view->visible &&

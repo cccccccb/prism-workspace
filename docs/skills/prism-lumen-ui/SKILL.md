@@ -38,7 +38,7 @@ Lumen **不是** CSS、不是 SwiftUI、不是 Flutter、不是 QML、也不是 
 | 写空壳 `Slider(...) {}` | `Slider` **必须**写齐 3 个 `Visual` 子节点：`sliderPart: .track`、`sliderPart: .fill`、`sliderPart: .thumb` |
 | 编造不存在的图标：`.home`、`.edit`、`.star`、`.bell`、`.menu` | 使用 [whitelists.md](references/whitelists.md) 中的 `.名称` 内置枚举图标，或直接传主题符号图标名（如 `Icon("warning")`、`Icon("info")`、`Icon("trash")`），无匹配图标用文字按钮 |
 | 编造不存在的 Token：`@spacing_md`、`@bg`、`@primary`、`@gray` | 只能使用 [whitelists.md](references/whitelists.md) 中的真实颜色/数值 `@token` |
-| 把 `scale`/`translate`/`opacity` 变换或 `background` 过渡写到不支持该属性的 `Text` 上，或把 2 条设置项用 `flex: 1` 拉成巨型空卡片 | 变换类（`opacity`/`scale`/`translateX/Y`）挂在 `Visual` 上；`background`/`cornerRadius`/`borderWidth`/`borderColor` 状态与过渡可挂在任何允许该属性的容器或 `Visual` 上；`foreground` 挂 `Text`/`Icon`/`Progress`/`Toggle`；设置页按自然高度排布，超出才用 `ScrollView(flex: 1)` |
+| 把 `scale`/`translate`/`opacity` 变换或 `background` 过渡写到不支持该属性的 `Text` 上，或把 2 条设置项用 `flex: 1` 拉成巨型空卡片 | 变换类（`opacity`/`scale`/`translateX/Y`）挂在 `Visual` 上；非变换外观属性（`background`/`foreground`/`cornerRadius`/`borderWidth`/`borderColor`/`shadow*`/`innerShadow*`）的 `on <state>` 状态规则与 `motion(...)` 过渡可直接挂在 `InteractionTarget` 内部任意允许该属性的容器或控件上，无需额外套 `Visual`；设置页按自然高度排布，超出才用 `ScrollView(flex: 1)` |
 
 ---
 

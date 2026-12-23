@@ -1,25 +1,19 @@
 import Prism.Motion as D;
 
 export document Default {
-    D.MotionSet("crisp") {
-        D.Timing("spatial", durationMs: 140, easing: "easeInOutCubic")
-        D.Timing("feedback", durationMs: 80, easing: "easeOutCubic")
-        D.Timing("taskEnter", durationMs: 110, easing: "easeOutCubic")
-        D.Timing("taskExit", durationMs: 90, easing: "easeInCubic")
+    D.MotionSet("crisp", extends: "prism", highlightPhaseSpeed: 1.8) {
+        D.Spring("spatial", responseMs: 220, dampingRatio: 0.94)
+        D.Timing("feedback", durationMs: 80, easing: "cubic-bezier(0.2, 0.0, 0.0, 1.0)")
+        D.Timing("highlightFade", durationMs: 90, easing: "cubic-bezier(0.2, 0.0, 0.0, 1.0)")
+        D.Spring("taskEnter", responseMs: 200, dampingRatio: 0.95)
+        D.Timing("taskExit", durationMs: 90, easing: "cubic-bezier(0.4, 0.0, 1.0, 1.0)")
 
-        D.Transition("group.geometry", timing: "spatial")
-        D.Transition("window.geometry", timing: "spatial")
-        D.Transition("panel.visibility", timing: "feedback")
-        D.Transition("control.feedback", timing: "feedback")
-        D.Transition("task.open", timing: "taskEnter")
-        D.Transition("task.close", timing: "taskExit")
-
-        D.TaskPresentation {
-            D.PanelHidden(translateX: 0, translateY: 6, scale: 0.99,
-                          originX: 0.5, originY: 1, opacity: 0)
-            D.OwnerOpen(translateX: 0, translateY: -2, scale: 0.99,
-                        originX: 0.5, originY: 0.5, opacity: 0.96)
-            D.PanelProjection(rotateX: 6, distance: 1200)
+        D.Choreography("dialog.modal") {
+            D.EnterPose(translateX: 0, translateY: 8, scale: 0.99,
+                        originX: 0.5, originY: 1, opacity: 0)
+            D.BackgroundPose(translateX: 0, translateY: -2, scale: 0.99,
+                             originX: 0.5, originY: 0.5, opacity: 0.96)
+            D.Projection(rotateX: 8, distance: 1200)
         }
     }
 }

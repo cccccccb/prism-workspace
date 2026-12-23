@@ -1,16 +1,11 @@
 import Prism.Motion as D;
 
 export document Default {
-    D.MotionSet("instant", reducedMotion: true, highlightPhaseSpeed: 0) {
+    D.MotionSet("instant", extends: "prism", reducedMotion: true) {
         D.Timing("spatial", durationMs: 0, easing: "linear")
         D.Timing("feedback", durationMs: 0, easing: "linear")
+        D.Timing("highlightFade", durationMs: 0, easing: "linear")
         D.Timing("taskEnter", durationMs: 0, easing: "linear")
         D.Timing("taskExit", durationMs: 0, easing: "linear")
-        D.Transition("group.geometry", timing: "spatial")
-        D.Transition("window.geometry", timing: "spatial")
-        D.Transition("panel.visibility", timing: "feedback")
-        D.Transition("control.feedback", timing: "feedback")
-        D.Transition("task.open", timing: "taskEnter")
-        D.Transition("task.close", timing: "taskExit")
     }
 }

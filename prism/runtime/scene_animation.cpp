@@ -61,6 +61,9 @@ double ClampScalarProperty(DslProperty property, double value) noexcept
 animation::MotionSpec ResolveMotion(const TransitionSpec &spec,
                                     const std::optional<contracts::ThemeSnapshot> &theme)
 {
+    if (theme && contracts::IsReducedMotion(theme->motion)) {
+        return animation::MotionSpec{};
+    }
     if (!spec.motion.empty() && theme) {
         const auto *entry = contracts::FindMotion(theme->motion, spec.motion);
         if (entry) {

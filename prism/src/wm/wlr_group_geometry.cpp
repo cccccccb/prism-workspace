@@ -12,6 +12,9 @@ bool GroupSurfaceGeometry::Start(const contracts::LayoutSnapshot &before,
                                  std::span<WlrXdgView *const> views,
                                  const contracts::ThemeSnapshot &theme)
 {
+    if (contracts::IsReducedMotion(theme.motion)) {
+        return false;
+    }
     const auto *spec = contracts::FindMotion(theme.motion, "group.geometry");
     auto from = BuildGroupGeometry(before), target = BuildGroupGeometry(after);
     if (!spec || contracts::IsInstantTransition(*spec) || !from || !target ||

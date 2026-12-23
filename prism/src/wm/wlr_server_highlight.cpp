@@ -216,7 +216,7 @@ WlrServer::HighlightMotionParams WlrServer::ResolveHighlightMotion() const noexc
         return {0.0f, 0.0f, 0.0f, true};
     }
 
-    params.phase_speed = static_cast<float>(std::clamp(motion.highlight_phase_speed, 0.0, 20.0));
+    params.phase_speed = static_cast<float>(std::clamp(motion.highlight_phase_speed, 0.0, 12.0));
     const contracts::MotionTransition *spec = contracts::FindMotion(motion, "highlight.fade");
     if (!spec) {
         spec = contracts::FindMotion(motion, "control.feedback");

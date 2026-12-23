@@ -90,8 +90,8 @@
 - **`a11y.role`**：`.window` | `.toolbar` | `.button` | `.tab` | `.textbox` | `.list` | `.listitem` | `.toggle` | `.slider` | `.status` | `.dialog` | `.menu` | `.menuitem` | `.heading`
 - **`on <trigger>`（共 7 个）**：`hovered`、`pressed`、`focused`、`focusVisible`、`dragging`、`selected`、`disabled`
 - **`focusRing { ... }` 合法字段（共 4 个）**：`cornerRadius`、`borderWidth`、`borderColor`、`motion`
-- **内置 `motion` 名称（共 6 个，加双引号）**：`"control.feedback"`（按钮/控件最常用）、`"panel.visibility"`、`"window.geometry"`、`"group.geometry"`、`"task.open"`、`"task.close"`
-- **状态覆写与过渡支持**：凡当前控件允许且带可覆写/可插值标记的外观属性（包括 `background`、`foreground`、`cornerRadius`、`borderWidth`、`borderColor`、`shadowBlur`、`shadowY`、`shadowColor`、`opacity`、`translateX/Y`、`scaleX/Y`）均可直接在 `preset` 的 `on <trigger>` 与 `motion(...)` 中使用
+- **内置 `motion` 名称（共 7 个，加双引号）**：`"control.feedback"`（按钮/控件最常用）、`"panel.visibility"`、`"highlight.fade"`、`"window.geometry"`、`"group.geometry"`、`"task.open"`、`"task.close"`
+- **状态覆写与过渡支持**：凡当前控件允许且带可覆写/可插值标记的外观属性（包括 `background`、`foreground`、`cornerRadius`、`borderWidth`、`borderColor`、`shadowBlur`、`shadowX`、`shadowY`、`shadowSpread`、`shadowColor`、`innerShadowBlur`、`innerShadowY`、`innerShadowColor`、`value`、`opacity`、`translateX/Y`、`scaleX/Y`）均支持 `motion(...)` 过渡（含状态驱动增量补丁触发）；非变换外观属性的 `on <trigger>` 规则可直接挂在 `InteractionTarget` 内部容器/控件上，无需强制外包 `Visual`（变换类 `opacity`/`translateX/Y`/`scaleX/Y` 仍要求 `Visual`）
 - **架构禁用项**：**不存在** `@viewport.width` / `@viewport.height`（窗口宽高全部由 Wayland 合成器 BSP 布局统一计算，客户端不允许读取窗口尺寸）
 - **合法基础类型（共 7 个 + 列表）**：`string`、`number`、`bool`、`color`、`icon`、`asset`、`ActionRef`、`list<T>`
 

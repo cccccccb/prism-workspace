@@ -1,15 +1,17 @@
 import Prism.Motion as D;
 
 export document Default {
-    D.MotionSet("prism") {
-        D.Timing("spatial", durationMs: 240, easing: "easeInOutCubic")
-        D.Timing("feedback", durationMs: 120, easing: "easeOutCubic")
-        D.Timing("taskEnter", durationMs: 180, easing: "easeOutCubic")
-        D.Timing("taskExit", durationMs: 140, easing: "easeInCubic")
+    D.MotionSet("prism", highlightPhaseSpeed: 2.4) {
+        D.Spring("spatial", responseMs: 300, dampingRatio: 0.90)
+        D.Timing("feedback", durationMs: 120, easing: "cubic-bezier(0.2, 0.0, 0.0, 1.0)")
+        D.Timing("highlightFade", durationMs: 140, easing: "cubic-bezier(0.2, 0.0, 0.0, 1.0)")
+        D.Spring("taskEnter", responseMs: 260, dampingRatio: 0.92)
+        D.Timing("taskExit", durationMs: 140, easing: "cubic-bezier(0.4, 0.0, 1.0, 1.0)")
         D.Transition("group.geometry", timing: "spatial")
         D.Transition("window.geometry", timing: "spatial")
         D.Transition("panel.visibility", timing: "feedback")
         D.Transition("control.feedback", timing: "feedback")
+        D.Transition("highlight.fade", timing: "highlightFade")
         D.Transition("task.open", timing: "taskEnter")
         D.Transition("task.close", timing: "taskExit")
         D.Choreography("dialog.modal") {

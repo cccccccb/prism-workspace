@@ -84,25 +84,59 @@ D.Material("window",
 
 ---
 
-## 2. 动效文件（`resources/motions/<id>/motion.prism`）精确白名单
+## 2. 动效文件（`motion.prism`）精确白名单
 
-### 2.1 合法 `easing`（仅 4 个，区分大小写）
-- `"linear"`
-- `"easeInCubic"`
-- `"easeOutCubic"`
-- `"easeInOutCubic"`
+支持分层目录发现：`$XDG_DATA_HOME/prism/motions/<id>/motion.prism` > 系统 `share/prism/motions/<id>/motion.prism`，并支持 `extends: "<base_id>"` 稀疏继承（深度 ≤ 8，自动检测循环）。
 
-### 2.2 6 个标准命名过渡（必须全部映射到已定义的 `D.Timing`）
-| 过渡名 | 适用场景 | 推荐时长范围 |
+### 2.1 `D.MotionSet` 根参数
+```prism
+D.MotionSet("<id>", extends: "prism", reducedMotion: false, highlightPhaseSpeed: 2.4) { ... }
+```
+- `id`（必填）：不含 `.`，与目录名完全一致。
+- `extends`（可选）：继承已有动效包的全部 `D.Timing` / `D.Spring` / `D.Transition` / `D.Choreography`，只需覆写差异项。
+- `reducedMotion`（可选，bool，默认 `false`）：为 `true` 时全局启用减弱动效，并强制冻结光环旋转（`highlightPhaseSpeed = 0`）。
+- `highlightPhaseSpeed`（可选，number，范围 `[0, 12]`，默认 `2.4` rad/s）：WM 窗口高光环旋转角速度；`reducedMotion: true` 时强制归零。
+
+### 2.2 时序曲线声明（`D.Timing` 与 `D.Spring` 共用命名空间）
+- **时长缓动 `D.Timing`**：
+  ```prism
+  D.Timing("feedback", durationMs: 120, delayMs: 0, easing: "cubic-bezier(0.2, 0.0, 0.0, 1.0)")
+  ```
+  - `durationMs`：`0..10000` 整数毫秒（`0` 表示瞬时归位）。
+  - `delayMs`（可选）：`0..5000` 整数毫秒。
+  - `easing`：支持 4 个命名缓动（`"linear"`、`"easeInCubic"`、`"easeOutCubic"`、`"easeInOutCubic"`）以及 CSS 风格 `"cubic-bezier(x1, y1, x2, y2)"`（`x1, x2 ∈ [0, 1]`，`y1, y2 ∈ [-4, 4]`）。
+- **物理弹簧 `D.Spring`**（统一闭式解析解，支持自然过冲与中途打断速度连续继承）：
+  ```prism
+  D.Spring("spatial", responseMs: 300, dampingRatio: 0.90, delayMs: 0, maxDurationMs: 3000)
+  ```
+  - `responseMs`（必填）：`[10, 5000]` 毫秒（自动换算角频率 $\omega = 2\pi / (\text{responseMs} / 1000)$）。
+  - `dampingRatio`（必填）：`[0.1, 10.0]`（`< 1` 有弹性过冲，`= 1` 临界阻尼，`> 1` 过阻尼）。
+  - `delayMs`（可选）：`0..5000` 整数毫秒。
+  - `maxDurationMs`（可选）：`50..15000` 整数毫秒，安全收敛上限（默认 `3000`）。
+
+### 2.3 7 个标准语义过渡（`D.Transition("<name>", timing: "<timing_or_spring>")`）
+| 过渡名 | 适用场景 | 内置 `prism` 基准 |
 | :--- | :--- | :--- |
-| `"group.geometry"` | WM 窗口组几何变动 | 160–240 ms（`instant` 为 0） |
-| `"window.geometry"` | 单个窗口平铺/位置变动 | 160–240 ms |
-| `"panel.visibility"` | 浮层/面板显隐 | 90–140 ms |
-| `"control.feedback"` | 按钮/交互控件悬停、按下、焦点环 | 80–120 ms |
-| `"task.open"` | 共享任务弹窗打开 | 120–180 ms |
-| `"task.close"` | 共享任务弹窗关闭 | 100–140 ms |
+| `"group.geometry"` | WM 窗口组几何变动 | `spatial`（Spring 300ms / 0.90） |
+| `"window.geometry"` | 单个窗口全屏/恢复几何变动 | `spatial`（Spring 300ms / 0.90） |
+| `"panel.visibility"` | 浮层/面板显隐 | `feedback`（120ms cubic-bezier） |
+| `"control.feedback"` | 按钮/交互控件悬停、按下、焦点与阴影过渡 | `feedback`（120ms cubic-bezier） |
+| `"highlight.fade"` | WM 窗口聚焦/AI 高光环淡入淡出 | `highlightFade`（140ms cubic-bezier） |
+| `"task.open"` | 模态弹窗打开 | `taskEnter`（Spring 260ms / 0.92） |
+| `"task.close"` | 模态弹窗关闭 | `taskExit`（140ms cubic-bezier） |
 
-### 2.3 规则约束
-- `D.MotionSet("<id>")` 的 `id` 不能包含 `.`，且须与所在目录名一致。
-- `D.Timing("<name>", durationMs: <int>, easing: "<4选1>")`：`durationMs` 为 `0..10000` 整数，最多 64 条且不能重名。
-- `D.TaskPresentation` 若出现，内部必须恰好包含 `D.PanelHidden`、`D.OwnerOpen`、`D.PanelProjection` 各 1 个（不可缺、不可重复）。
+### 2.4 开放命名编排 `D.Choreography("<name>")`
+替代已移除的 `D.TaskPresentation`（最多 32 条编排；弹窗投影使用 `"dialog.modal"`）：
+```prism
+D.Choreography("dialog.modal") {
+    D.EnterPose(translateX: 0, translateY: 14, scale: 0.98, originX: 0.5, originY: 1, opacity: 0)
+    D.BackgroundPose(translateX: 0, translateY: -4, scale: 0.98, originX: 0.5, originY: 0.5, opacity: 0.92)
+    D.Projection(rotateX: 16, distance: 900)
+}
+```
+- 每个 `D.Choreography` 内部必须恰好包含 `D.EnterPose`、`D.BackgroundPose`、`D.Projection` 各 1 个。
+- `EnterPose.opacity` 固定为 `0`；`scale` 范围 `[0.5, 1.5]`；`translateX/Y` 范围 `[-512, 512]`；`originX/Y` 与 `BackgroundPose.opacity` 范围 `[0, 1]`；`rotateX` 范围 `[-45, 45]`；`distance` 范围 `[256, 8192]`。
+
+### 2.5 运行时独立控制
+- CLI：`prism-msg list_motions`、`prism-msg set_motion <id|theme>`、`prism-msg get_theme`
+- MCP：`prism_window_control(op="list_motions")`、`prism_window_control(op="set_motion", value="<id|theme>")`、`prism_get_overview().result.theme`（含 `motion_id`、`motion_override`、`available_motions`）
