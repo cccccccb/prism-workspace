@@ -1,123 +1,1098 @@
-preset DockIndicator {
-    width: @dock_indicator_width
-    height: @indicator_height
-    cornerRadius: @indicator_radius
-    background: @indicator
+use ./presets {
+    DockNavBtnSurface,
+    DockAiPillSurface,
+    DockAppSquircle,
+    DockRunningBar,
+    DockMatrixCellSurface,
+    DockPagerBtnSurface,
+    DockFooterIconBtnSurface,
+    DockPanelPageBtnSurface,
+    DockSliderIconBtnSurface,
+    DockIconTileSurface,
+    DockPanelBtnSurface,
+    DockControlCardSurface,
+    DockActionRowSurface,
+    DockOptPrimarySurface,
+    DockOptSecondarySurface,
+    DockAppGridTile
+}
 
-    on hovered      { scaleX: 1.15 }
-    on pressed      { scaleX: 0.90 }
-    on focusVisible { background: @accent }
+pub struct DockAppEntry {
+    app_id: string
+    name: string
+    icon: string
+    accent_kind: number
+    running: bool
+    pinned: bool
+    launching: bool
+}
 
-    motion (scaleX, background): "control.feedback"
+pub struct DockMatrixCell {
+    item_id: string
+    icon: string
+    has_icon: bool
+    label: string
+    tooltip: string
+    tone: number
+    active: bool
+    has_panel: bool
+    has_attention: bool
+}
+
+pub struct PanelPageDot {
+    page_key: string
+    active: bool
+}
+
+pub struct DockPluginItem {
+    item_id: string
+    icon: string
+    has_icon: bool
+    label: string
+    has_label: bool
+    tooltip: string
+    tone: number
+    active: bool
+    has_panel: bool
+    show_divider: bool
+}
+
+pub struct DockPanelRow {
+    control_id: string
+    kind: number
+    icon_name: string
+    has_icon: bool
+    title: string
+    subtitle: string
+    has_subtitle: bool
+    value_text: string
+    has_value: bool
+    checked: bool
+    number_value: number
+    min_value: number
+    max_value: number
+    progress_ratio: number
+    tone: number
+    has_opt0: bool
+    opt0_id: string
+    opt0_label: string
+    opt0_value: string
+    opt0_icon: string
+    opt0_selected: bool
+    opt0_has_progress: bool
+    opt0_progress: number
+    opt0_has_chevron: bool
+    has_opt1: bool
+    opt1_id: string
+    opt1_label: string
+    opt1_value: string
+    opt1_icon: string
+    opt1_selected: bool
+    opt1_has_progress: bool
+    opt1_progress: number
+    opt1_has_chevron: bool
+    has_opt2: bool
+    opt2_id: string
+    opt2_label: string
+    opt2_value: string
+    opt2_icon: string
+    opt2_selected: bool
+}
+
+pub struct AiLensAction {
+    action_id: string
+    icon: string
+    title: string
+    subtitle: string
+    badge: string
 }
 
 app PrismDock {
     state {
-        music_visible: bool = false
-        settings_visible: bool = false
-        notepad_visible: bool = false
-        running_visible: bool = false
-        music_feedback_icon: string = "refresh"
-        music_feedback_visible: bool = false
-        settings_feedback_icon: string = "refresh"
-        settings_feedback_visible: bool = false
-        notepad_feedback_icon: string = "refresh"
-        notepad_feedback_visible: bool = false
+        // Center Capsule dynamic app catalog
+        pinned_apps: list<DockAppEntry> = []
+        running_unpinned_apps: list<DockAppEntry> = []
+        has_unpinned_running: bool = false
+
+        // Left Capsule App Center & AI Lens
+        app_search_query: string = ""
+        catalog_apps: list<DockAppEntry> = []
+        catalog_count_label: string = ""
+        ai_query: string = ""
+        ai_active: bool = false
+        ai_actions: list<AiLensAction> = []
+        left_plugin_items: list<DockPluginItem> = []
+
+        // Right Capsule unified 2x4 breathing plugin matrix (Control Center entry + 3rd-party plugins)
+        has_matrix: bool = false
+        has_matrix_row1: bool = false
+        has_matrix_pages: bool = false
+        has_folded_attention: bool = false
+        matrix_row0: list<DockMatrixCell> = []
+        matrix_row1: list<DockMatrixCell> = []
+
+        // Right Capsule standalone trigger (Power)
+        right_panel_items: list<DockPluginItem> = []
+
+        // Shared Right Plugin Popover (Control Center / Compact Power / 3rd-party plugins)
+        has_panel_header: bool = false
+        panel_title: string = ""
+        panel_subtitle: string = ""
+        has_panel_subtitle: bool = false
+        panel_width: number = 292
+        panel_header_action_label: string = ""
+        has_panel_header_action: bool = false
+        has_panel_footer: bool = false
+        has_panel_pages: bool = false
+        panel_page_dots: list<PanelPageDot> = []
+        has_panel_footer_action: bool = false
+        panel_footer_action_icon: string = "settings"
+        panel_footer_action_tooltip: string = "Settings"
+        panel_controls: list<DockPanelRow> = []
     }
 
     actions {
         launch_app(app_id: string)
+        toggle_pin(app_id: string)
+        open_app_center()
+        open_workspaces()
+        open_ai_lens()
+        edit_app_search(text: string)
+        edit_ai_query(text: string)
+        run_ai_action(action_id: string)
+        click_matrix_item(item_id: string)
+        page_matrix(delta: number)
+        open_right_panel(item_id: string)
+        panel_header_action()
+        panel_footer_action()
+        panel_page(direction: string)
+        panel_click(control_id: string)
+        panel_option(control_id: string, option_id: string)
+        panel_slider(control_id: string, value: number)
     }
 
     layout {
-        Card(height: @shell_bottom_height, padding: @dock_bottom_inset,
-             a11y.role: .toolbar, a11y.label: "Dock") {
-            HStack(height: @dock_height, anchor: .center, spacing: @dock_group_spacing,
-                   paddingX: @dock_padding, paddingY: @dock_padding_y, align: .center,
-                   justify: .center, material: "panel") {
-                VStack(width: @dock_icon_size, height: @dock_slot_height, align: .center) {
-                    Card(width: @dock_icon_size, height: @dock_icon_size,
-                         padding: @dock_icon_padding, material: "dockTile", align: .center,
-                         justify: .center) {
-                        Icon(.grid, width: @icon_size, height: @icon_size, foreground: @appCenter)
+        Card(height: @shell_bottom_height, paddingY: @dock_bottom_inset,
+             a11y.role: .toolbar, a11y.label: "Prism Dock") {
+            HStack(fitWidth: true, height: @dock_height, anchor: .center,
+                   spacing: @dock_group_spacing, align: .center) {
+
+                // =========================================================
+                // 1. LEFT CAPSULE: OS Navigation + Native System Prism AI
+                // =========================================================
+                Card(fitWidth: true, height: @dock_height, paddingX: @dock_padding,
+                     paddingY: @dock_padding_y, cornerRadius: 14,
+                     material: "panel", shadowBlur: @dock_shadow_blur,
+                     shadowY: @dock_shadow_y, shadowColor: @dockShadow) {
+                    HStack(fitWidth: true, height: 36, align: .center, spacing: 6) {
+                        InteractionTarget(width: 30, height: 30,
+                                          action: actions.open_app_center(),
+                                          tooltip: "Applications",
+                                          a11y.role: .button, a11y.label: "Applications") {
+                            Visual(preset: DockNavBtnSurface) {
+                                Icon(.grid, width: 16, height: 16, foreground: @text)
+                            }
+                        }
+
+                        InteractionTarget(width: 30, height: 30,
+                                          action: actions.open_workspaces(),
+                                          tooltip: "Workspaces",
+                                          a11y.role: .button, a11y.label: "Workspaces") {
+                            Visual(preset: DockNavBtnSurface) {
+                                Icon("layout-bsp", width: 16, height: 16, foreground: @text)
+                            }
+                        }
+
+                        for item in state.left_plugin_items key item.item_id {
+                            InteractionTarget(width: 30, height: 30,
+                                              action: actions.open_right_panel(item.item_id),
+                                              tooltip: item.tooltip,
+                                              a11y.role: .button, a11y.label: item.tooltip) {
+                                Visual(preset: DockNavBtnSurface) {
+                                    if (item.has_icon) {
+                                        Icon(item.icon, width: 16, height: 16, foreground: @text)
+                                    }
+                                }
+                            }
+                        }
+
+                        Card(width: 1, height: @dock_separator_height,
+                             background: @hairlineDivider) {}
+
+                        InteractionTarget(fitWidth: true, height: 30,
+                                          action: actions.open_ai_lens(),
+                                          tooltip: "Prism AI",
+                                          a11y.role: .button, a11y.label: "Prism AI") {
+                            Visual(preset: DockAiPillSurface,
+                                   borderColor: state.ai_active ? @auroraCyan : @aiPillBorder,
+                                   shadowBlur: state.ai_active ? 10 : 0,
+                                   shadowStyle: .outer, shadowColor: @auroraBlue) {
+                                HStack(fitWidth: true, height: 30, align: .center, spacing: 5) {
+                                    Image(asset("prism_logo_aurora.png"),
+                                          width: 14, height: 14, fit: .contain)
+                                    Text("AI", font: 11.5, fontWeight: .semibold,
+                                         foreground: @text)
+                                }
+                            }
+                        }
                     }
                 }
-                Separator(width: 1, height: @dock_separator_height, background: @divider)
-                HStack(height: @dock_slot_height, spacing: @dock_spacing, align: .center) {
-                    VStack(width: @dock_icon_size, height: @dock_slot_height, align: .center) {
-                        Card(width: @dock_icon_size, height: @dock_icon_size, justify: .end) {
-                            IconButton(.music, action: actions.launch_app("demo_player"),
-                                       width: @dock_icon_size, height: @dock_icon_size,
-                                       padding: @dock_icon_padding, material: "dockTile",
-                                       foreground: @paletteRose, a11y.label: "Music Player")
-                            Icon(state.music_feedback_icon, width: @dock_feedback_size,
-                                 height: @dock_feedback_size, anchor: .right,
-                                 visible: state.music_feedback_visible, foreground: @appCenter)
+
+                // =========================================================
+                // 2. CENTER CAPSULE (THE HERO): Pinned | Running Apps
+                // =========================================================
+                Card(fitWidth: true, height: @dock_height, paddingX: 10,
+                     paddingY: 4, cornerRadius: 14,
+                     material: "panel", shadowBlur: @dock_shadow_blur,
+                     shadowY: @dock_shadow_y, shadowColor: @dockShadow) {
+                    HStack(fitWidth: true, height: @dock_slot_height, align: .center,
+                           spacing: @dock_spacing) {
+                        for entry in state.pinned_apps key entry.app_id {
+                            InteractionTarget(width: @dock_icon_size, height: @dock_slot_height,
+                                              action: actions.launch_app(entry.app_id),
+                                              tooltip: entry.name,
+                                              a11y.role: .button, a11y.label: entry.name) {
+                                VStack(width: @dock_icon_size, height: @dock_slot_height,
+                                       align: .center, justify: .center,
+                                       spacing: @dock_indicator_gap) {
+                                    Visual(preset: DockAppSquircle,
+                                           background: entry.accent_kind == 1 ? @appTileRose : (entry.accent_kind == 2 ? @appTileCyan : (entry.accent_kind == 3 ? @appTileIce : (entry.accent_kind == 4 ? @appTileEmerald : (entry.accent_kind == 5 ? @appTileViolet : @appTileNeutral))))) {
+                                        Icon(entry.icon, width: 18, height: 18,
+                                             foreground: @appTileGlyph)
+                                    }
+                                    Visual(preset: DockRunningBar,
+                                           opacity: entry.running ? 1.0 : 0.0)
+                                }
+                            }
                         }
-                    }
-                    VStack(width: @dock_icon_size, height: @dock_slot_height, align: .center) {
-                        Card(width: @dock_icon_size, height: @dock_icon_size, justify: .end) {
-                            IconButton(.settings, action: actions.launch_app("demo_settings"),
-                                       width: @dock_icon_size, height: @dock_icon_size,
-                                       padding: @dock_icon_padding, material: "dockTile",
-                                       foreground: @paletteCyan, a11y.label: "Settings")
-                            Icon(state.settings_feedback_icon, width: @dock_feedback_size,
-                                 height: @dock_feedback_size, anchor: .right,
-                                 visible: state.settings_feedback_visible, foreground: @appCenter)
+
+                        if (state.has_unpinned_running) {
+                            Card(width: 1, height: @dock_separator_height,
+                                 background: @subtleBorder) {}
                         }
-                    }
-                    VStack(width: @dock_icon_size, height: @dock_slot_height, align: .center) {
-                        Card(width: @dock_icon_size, height: @dock_icon_size, justify: .end) {
-                            IconButton(.document, action: actions.launch_app("prism_notepad"),
-                                       width: @dock_icon_size, height: @dock_icon_size,
-                                       padding: @dock_icon_padding, material: "dockTile",
-                                       foreground: @accent, a11y.label: "Notepad")
-                            Icon(state.notepad_feedback_icon, width: @dock_feedback_size,
-                                 height: @dock_feedback_size, anchor: .right,
-                                 visible: state.notepad_feedback_visible, foreground: @appCenter)
+
+                        for entry in state.running_unpinned_apps key entry.app_id {
+                            InteractionTarget(width: @dock_icon_size, height: @dock_slot_height,
+                                              action: actions.launch_app(entry.app_id),
+                                              tooltip: entry.name,
+                                              a11y.role: .button, a11y.label: entry.name) {
+                                VStack(width: @dock_icon_size, height: @dock_slot_height,
+                                       align: .center, justify: .center,
+                                       spacing: @dock_indicator_gap) {
+                                    Visual(preset: DockAppSquircle,
+                                           background: entry.accent_kind == 1 ? @appTileRose : (entry.accent_kind == 2 ? @appTileCyan : (entry.accent_kind == 3 ? @appTileIce : (entry.accent_kind == 4 ? @appTileEmerald : (entry.accent_kind == 5 ? @appTileViolet : @appTileNeutral))))) {
+                                        Icon(entry.icon, width: 18, height: 18,
+                                             foreground: @appTileGlyph)
+                                    }
+                                    Visual(preset: DockRunningBar, opacity: 1.0)
+                                }
+                            }
                         }
                     }
                 }
-                Separator(width: 1, height: @dock_separator_height,
-                          visible: state.running_visible, background: @divider)
-                HStack(height: @dock_slot_height, spacing: @dock_spacing, align: .center,
-                       justify: .center, visible: state.running_visible) {
-                    InteractionTarget(width: @dock_icon_size, height: @dock_slot_height,
-                                      action: actions.launch_app("demo_player"),
-                                      visible: state.music_visible, a11y.label: "Running Music") {
-                        VStack(spacing: @dock_indicator_gap, align: .center) {
-                            Card(width: @dock_icon_size, height: @dock_icon_size,
-                                 padding: @dock_icon_padding, material: "dockTile",
-                                 align: .center, justify: .center) {
-                                Icon(.music, foreground: @paletteRose)
+
+                // =========================================================
+                // 3. RIGHT CAPSULE: Breathing 2x4 Plugin & Control Matrix + Pager + Power
+                // =========================================================
+                Card(fitWidth: true, height: @dock_height, paddingX: 8,
+                     paddingY: 4, cornerRadius: 14,
+                     material: "panel", shadowBlur: @dock_shadow_blur,
+                     shadowY: @dock_shadow_y, shadowColor: @dockShadow) {
+                    HStack(fitWidth: true, height: 40, align: .center, spacing: 7) {
+                        if (state.has_matrix) {
+                            VStack(fitWidth: true, height: 39, justify: .center, spacing: 3) {
+                                HStack(fitWidth: true, height: 18, align: .center, spacing: 4) {
+                                    for cell in state.matrix_row0 key cell.item_id {
+                                        if (cell.has_panel) {
+                                            InteractionTarget(width: 22, height: 18,
+                                                              action: actions.open_right_panel(cell.item_id),
+                                                              tooltip: cell.tooltip,
+                                                              a11y.role: .button,
+                                                              a11y.label: cell.tooltip) {
+                                                Visual(preset: DockMatrixCellSurface,
+                                                       background: cell.active ? @dockMatrixCellActive : @dockMatrixCell,
+                                                       borderColor: cell.active ? @infoBorder : @dockMatrixBorder) {
+                                                    if (cell.has_icon) {
+                                                        Icon(cell.icon, width: 12, height: 12,
+                                                             foreground: cell.active ? @accent : @mutedText)
+                                                    }
+                                                    if (!cell.has_icon) {
+                                                        Text(cell.label, font: 8.5,
+                                                             fontWeight: .semibold,
+                                                             foreground: cell.active ? @accent : @text)
+                                                    }
+                                                    if (cell.has_attention) {
+                                                        Card(x: 15, y: 1, width: 5, height: 5,
+                                                             cornerRadius: 2.5,
+                                                             background: @feedbackWarning) {}
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        if (!cell.has_panel) {
+                                            InteractionTarget(width: 22, height: 18,
+                                                              action: actions.click_matrix_item(cell.item_id),
+                                                              tooltip: cell.tooltip,
+                                                              a11y.role: .button,
+                                                              a11y.label: cell.tooltip) {
+                                                Visual(preset: DockMatrixCellSurface,
+                                                       background: cell.active ? @dockMatrixCellActive : @dockMatrixCell,
+                                                       borderColor: cell.active ? @infoBorder : @dockMatrixBorder) {
+                                                    if (cell.has_icon) {
+                                                        Icon(cell.icon, width: 12, height: 12,
+                                                             foreground: cell.active ? @accent : @mutedText)
+                                                    }
+                                                    if (!cell.has_icon) {
+                                                        Text(cell.label, font: 8.5,
+                                                             fontWeight: .semibold,
+                                                             foreground: cell.active ? @accent : @text)
+                                                    }
+                                                    if (cell.has_attention) {
+                                                        Card(x: 15, y: 1, width: 5, height: 5,
+                                                             cornerRadius: 2.5,
+                                                             background: @feedbackWarning) {}
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if (state.has_matrix_row1) {
+                                    HStack(fitWidth: true, height: 18, align: .center, spacing: 4) {
+                                        for cell in state.matrix_row1 key cell.item_id {
+                                            if (cell.has_panel) {
+                                                InteractionTarget(width: 22, height: 18,
+                                                                  action: actions.open_right_panel(cell.item_id),
+                                                                  tooltip: cell.tooltip,
+                                                                  a11y.role: .button,
+                                                                  a11y.label: cell.tooltip) {
+                                                    Visual(preset: DockMatrixCellSurface,
+                                                           background: cell.active ? @dockMatrixCellActive : @dockMatrixCell,
+                                                           borderColor: cell.active ? @infoBorder : @dockMatrixBorder) {
+                                                        if (cell.has_icon) {
+                                                            Icon(cell.icon, width: 12, height: 12,
+                                                                 foreground: cell.active ? @accent : @mutedText)
+                                                        }
+                                                        if (!cell.has_icon) {
+                                                            Text(cell.label, font: 8.5,
+                                                                 fontWeight: .semibold,
+                                                                 foreground: cell.active ? @accent : @text)
+                                                        }
+                                                        if (cell.has_attention) {
+                                                            Card(x: 15, y: 1, width: 5, height: 5,
+                                                                 cornerRadius: 2.5,
+                                                                 background: @feedbackWarning) {}
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            if (!cell.has_panel) {
+                                                InteractionTarget(width: 22, height: 18,
+                                                                  action: actions.click_matrix_item(cell.item_id),
+                                                                  tooltip: cell.tooltip,
+                                                                  a11y.role: .button,
+                                                                  a11y.label: cell.tooltip) {
+                                                    Visual(preset: DockMatrixCellSurface,
+                                                           background: cell.active ? @dockMatrixCellActive : @dockMatrixCell,
+                                                           borderColor: cell.active ? @infoBorder : @dockMatrixBorder) {
+                                                        if (cell.has_icon) {
+                                                            Icon(cell.icon, width: 12, height: 12,
+                                                                 foreground: cell.active ? @accent : @mutedText)
+                                                        }
+                                                        if (!cell.has_icon) {
+                                                            Text(cell.label, font: 8.5,
+                                                                 fontWeight: .semibold,
+                                                                 foreground: cell.active ? @accent : @text)
+                                                        }
+                                                        if (cell.has_attention) {
+                                                            Card(x: 15, y: 1, width: 5, height: 5,
+                                                                 cornerRadius: 2.5,
+                                                                 background: @feedbackWarning) {}
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
-                            Visual(preset: DockIndicator)
+                        }
+
+                        // Vertical page switcher when > 8 DockRight plugins + top-right folded-alert cue
+                        if (state.has_matrix_pages) {
+                            VStack(width: 16, height: 39, justify: .center, spacing: 3) {
+                                InteractionTarget(width: 16, height: 18,
+                                                  action: actions.page_matrix(-1),
+                                                  tooltip: state.has_folded_attention ? "Previous page (alert)" : "Previous page",
+                                                  a11y.role: .button,
+                                                  a11y.label: "Previous plugin page") {
+                                    Visual(preset: DockPagerBtnSurface,
+                                           borderColor: state.has_folded_attention ? @warningBorder : @dockMatrixBorder) {
+                                        Icon("chevron-up", width: 10, height: 10,
+                                             foreground: @mutedText)
+                                        if (state.has_folded_attention) {
+                                            Card(x: 10, y: 1, width: 5, height: 5,
+                                                 cornerRadius: 2.5,
+                                                 background: @feedbackWarning) {}
+                                        }
+                                    }
+                                }
+                                InteractionTarget(width: 16, height: 18,
+                                                  action: actions.page_matrix(1),
+                                                  tooltip: "Next page",
+                                                  a11y.role: .button,
+                                                  a11y.label: "Next plugin page") {
+                                    Visual(preset: DockPagerBtnSurface) {
+                                        Icon("chevron", width: 10, height: 10,
+                                             foreground: @mutedText)
+                                    }
+                                }
+                            }
+                        }
+
+                        // Standalone Right triggers (declared by plugins via standalone=true)
+                        for item in state.right_panel_items key item.item_id {
+                            HStack(fitWidth: true, height: 38, align: .center, spacing: 6) {
+                                if (item.show_divider) {
+                                    Card(width: 1, height: @dock_separator_height,
+                                         background: @hairlineDivider) {}
+                                }
+                                InteractionTarget(width: 30, height: 38,
+                                                  align: .center, justify: .center,
+                                                  action: actions.open_right_panel(item.item_id),
+                                                  tooltip: item.tooltip,
+                                                  a11y.role: .button, a11y.label: item.tooltip) {
+                                    Visual(preset: DockNavBtnSurface) {
+                                        if (item.has_icon) {
+                                            Icon(item.icon, width: 16, height: 16,
+                                                 foreground: item.tone == 4 ? @dockPowerTint : (item.tone == 1 ? @accent : @text))
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
-                    InteractionTarget(width: @dock_icon_size, height: @dock_slot_height,
-                                      action: actions.launch_app("demo_settings"),
-                                      visible: state.settings_visible,
-                                      a11y.label: "Running Settings") {
-                        VStack(spacing: @dock_indicator_gap, align: .center) {
-                            Card(width: @dock_icon_size, height: @dock_icon_size,
-                                 padding: @dock_icon_padding, material: "dockTile",
-                                 align: .center, justify: .center) {
-                                Icon(.settings, foreground: @paletteCyan)
-                            }
-                            Visual(preset: DockIndicator)
+                }
+            }
+
+            // =====================================================================
+            // POPOVER 1: PURE APP CENTER (Frosted Glass — search + icon grid)
+            // =====================================================================
+            Popup(for: "open_app_center", width: 344, minHeight: 132, maxHeight: 400,
+                  material: "panel", placement: .above, anchorAlign: .start, gap: 19,
+                  arrow: .none, dismissPolicy: .lightDismiss,
+                  borderColor: @border, shadowBlur: 20, padding: 12,
+                  a11y.role: .dialog, a11y.label: "Applications") {
+                VStack(spacing: 10) {
+                    Card(height: 32, paddingX: 10, cornerRadius: 9,
+                         background: @cardTint, borderWidth: 1, borderColor: @subtleBorder) {
+                        HStack(height: 32, align: .center, spacing: 8) {
+                            Icon(.search, width: 14, height: 14, foreground: @mutedText)
+                            TextField(state.app_search_query,
+                                      onEdit: actions.edit_app_search(),
+                                      flex: 1, height: 24, paddingX: 6, paddingY: 2,
+                                      cornerRadius: 6, font: 12.5,
+                                      foreground: @text,
+                                      placeholder: "Search",
+                                      a11y.label: "Search applications")
                         }
                     }
-                    InteractionTarget(width: @dock_icon_size, height: @dock_slot_height,
-                                      action: actions.launch_app("prism_notepad"),
-                                      visible: state.notepad_visible,
-                                      a11y.label: "Running Notepad") {
-                        VStack(spacing: @dock_indicator_gap, align: .center) {
-                            Card(width: @dock_icon_size, height: @dock_icon_size,
-                                 padding: @dock_icon_padding, material: "dockTile",
-                                 align: .center, justify: .center) {
-                                Icon(.document, foreground: @accent)
+
+                    ScrollView(flex: 1) {
+                        Grid(columns: 4, fitHeight: true, spacing: 6) {
+                            for entry in state.catalog_apps key entry.app_id {
+                                InteractionTarget(fitHeight: true,
+                                                  action: actions.launch_app(entry.app_id),
+                                                  tooltip: entry.name,
+                                                  a11y.role: .button, a11y.label: entry.name) {
+                                    Visual(preset: DockAppGridTile, fitHeight: true,
+                                           paddingX: 4, paddingY: 6) {
+                                        VStack(fitHeight: true, align: .center, spacing: 6) {
+                                            Card(width: 40, height: 40, cornerRadius: 11,
+                                                 borderWidth: 1, borderColor: @appTileBorder,
+                                                 align: .center, justify: .center,
+                                                 background: entry.accent_kind == 1 ? @appTileRose : (entry.accent_kind == 2 ? @appTileCyan : (entry.accent_kind == 3 ? @appTileIce : (entry.accent_kind == 4 ? @appTileEmerald : (entry.accent_kind == 5 ? @appTileViolet : @appTileNeutral))))) {
+                                                Icon(entry.icon, width: 20, height: 20,
+                                                     foreground: @appTileGlyph)
+                                            }
+                                            Text(entry.name, font: 11, fontWeight: .medium,
+                                                 foreground: @text, maxLines: 1, ellipsis: true,
+                                                 textAlign: .center)
+                                        }
+                                    }
+                                }
                             }
-                            Visual(preset: DockIndicator)
+                        }
+                    }
+                }
+            }
+
+            // =====================================================================
+            // POPOVER 2: WORKSPACES (Minimal frosted glass visual stub)
+            // =====================================================================
+            Popup(for: "open_workspaces", width: 184, minHeight: 74, maxHeight: 120,
+                  material: "panel", placement: .above, anchorAlign: .start, gap: 19,
+                  arrow: .none, dismissPolicy: .lightDismiss,
+                  borderColor: @border, shadowBlur: 20, padding: 12,
+                  a11y.role: .dialog, a11y.label: "Workspaces") {
+                VStack(fitHeight: true, align: .center, spacing: 10) {
+                    HStack(fitWidth: true, fitHeight: true, align: .center, spacing: 7) {
+                        Icon("layout-bsp", width: 15, height: 15, foreground: @accent)
+                        Text("Workspace 1", font: 12.5, fontWeight: .semibold,
+                             foreground: @text)
+                    }
+                    HStack(fitWidth: true, height: 6, align: .center, spacing: 6) {
+                        Card(width: 22, height: 4, cornerRadius: 2,
+                             background: @auroraSpectrum) {}
+                        Card(width: 6, height: 4, cornerRadius: 2,
+                             background: @progressTrack) {}
+                        Card(width: 6, height: 4, cornerRadius: 2,
+                             background: @progressTrack) {}
+                    }
+                }
+            }
+
+            // =====================================================================
+            // POPOVER 3: PRISM AI LENS (Frosted glass Spotlight + 2x2 shortcuts)
+            // =====================================================================
+            Popup(for: "open_ai_lens", width: 312, minHeight: 132, maxHeight: 280,
+                  material: "panel", placement: .above, anchorAlign: .start, gap: 19,
+                  arrow: .none, dismissPolicy: .lightDismiss,
+                  borderColor: @aiPillBorder, shadowBlur: 22, padding: 12,
+                  a11y.role: .dialog, a11y.label: "Prism AI") {
+                VStack(spacing: 10) {
+                    Card(height: 34, paddingX: 10, cornerRadius: 9,
+                         background: @cardTint, borderWidth: 1, borderColor: @aiPillBorder) {
+                        HStack(height: 34, align: .center, spacing: 8) {
+                            Image(asset("prism_logo_aurora.png"), width: 15, height: 15,
+                                  fit: .contain)
+                            TextField(state.ai_query, onEdit: actions.edit_ai_query(),
+                                      flex: 1, height: 24, paddingX: 6, paddingY: 2,
+                                      cornerRadius: 6, font: 12.5,
+                                      foreground: @text,
+                                      placeholder: "Ask Prism AI",
+                                      a11y.label: "Ask Prism AI")
+                            Card(width: 6, height: 6, cornerRadius: 3,
+                                 background: @feedbackSuccess) {}
+                        }
+                    }
+
+                    Grid(columns: 2, fitHeight: true, spacing: 6) {
+                        for act in state.ai_actions key act.action_id {
+                            InteractionTarget(fitHeight: true,
+                                              action: actions.run_ai_action(act.action_id),
+                                              a11y.role: .button, a11y.label: act.title) {
+                                Visual(preset: DockActionRowSurface, fitHeight: true) {
+                                    HStack(fitHeight: true, paddingX: 10, paddingY: 9,
+                                           align: .center, spacing: 9) {
+                                        Card(width: 26, height: 26, cornerRadius: 7,
+                                             background: @accentSoft, align: .center,
+                                             justify: .center) {
+                                            Icon(act.icon, width: 14, height: 14,
+                                                 foreground: @auroraCyan)
+                                        }
+                                        Text(act.title, font: 12, fontWeight: .semibold,
+                                             foreground: @text, maxLines: 1, ellipsis: true)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // =====================================================================
+            // POPOVER 4: DYNAMIC PLUGIN POPOVER (Frosted Glass, Cursor-Centered Anchor)
+            // =====================================================================
+            Popup(for: "open_right_panel", width: state.panel_width, minHeight: 84, maxHeight: 420,
+                  material: "panel", placement: .above, anchorAlign: .center, gap: 15,
+                  arrow: .none, dismissPolicy: .lightDismiss,
+                  borderColor: @border, shadowBlur: 20, padding: 10,
+                  a11y.role: .dialog, a11y.label: "Panel") {
+                VStack(spacing: 8) {
+                    if (state.has_panel_header) {
+                        VStack(fitHeight: true, spacing: 8) {
+                            HStack(fitHeight: true, align: .center, justify: .spaceBetween,
+                                   spacing: 8) {
+                                VStack(flex: 1, fitHeight: true, justify: .center, spacing: 2) {
+                                    Text(state.panel_title, font: 13.5, fontWeight: .semibold,
+                                         foreground: @text, maxLines: 1, ellipsis: true)
+                                    if (state.has_panel_subtitle) {
+                                        Text(state.panel_subtitle, font: 11, foreground: @mutedText,
+                                             maxLines: 1, ellipsis: true)
+                                    }
+                                }
+                                if (state.has_panel_header_action) {
+                                    InteractionTarget(fitWidth: true, minWidth: 56, height: 24,
+                                                      action: actions.panel_header_action(),
+                                                      a11y.role: .button,
+                                                      a11y.label: state.panel_header_action_label) {
+                                        Visual(preset: DockPanelBtnSurface) {
+                                            Text(state.panel_header_action_label, font: 11,
+                                                 fontWeight: .medium, foreground: @text)
+                                        }
+                                    }
+                                }
+                            }
+                            Separator(height: 1, background: @hairlineDivider)
+                        }
+                    }
+
+                    ScrollView(flex: 1) {
+                        VStack(fitHeight: true, spacing: 6) {
+                            for ctrl in state.panel_controls key ctrl.control_id {
+                                VStack(fitHeight: true, spacing: 0) {
+                                    // 0: Header
+                                    if (ctrl.kind == 0) {
+                                        HStack(fitHeight: true, paddingY: 2, align: .center,
+                                               justify: .spaceBetween) {
+                                            Text(ctrl.title, font: 11.5, fontWeight: .semibold,
+                                                 foreground: @mutedText)
+                                            if (ctrl.has_value) {
+                                                Text(ctrl.value_text, font: 11,
+                                                     foreground: @mutedText)
+                                            }
+                                        }
+                                    }
+
+                                    // 1: InfoRow (for third-party plugin summaries)
+                                    if (ctrl.kind == 1) {
+                                        Card(fitHeight: true, paddingX: 10, paddingY: 8,
+                                             cornerRadius: @card_radius,
+                                             background: @controlTint, borderWidth: 1,
+                                             borderColor: @subtleBorder) {
+                                            HStack(fitHeight: true, align: .center,
+                                                   justify: .spaceBetween, spacing: 8) {
+                                                HStack(flex: 1, fitHeight: true, align: .center,
+                                                       spacing: 8) {
+                                                    if (ctrl.has_icon) {
+                                                        Icon(ctrl.icon_name, width: 14, height: 14,
+                                                             foreground: @mutedText)
+                                                    }
+                                                    Text(ctrl.title, font: 12, fontWeight: .medium,
+                                                         foreground: @text, maxLines: 1,
+                                                         ellipsis: true)
+                                                }
+                                                if (ctrl.has_value) {
+                                                    Text(ctrl.value_text, font: 11.5,
+                                                         foreground: @mutedText)
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // 3: SliderRow (Single-row tactile icon + slider + compact value)
+                                    if (ctrl.kind == 3) {
+                                        Card(height: 36, paddingX: 8,
+                                             cornerRadius: @card_radius,
+                                             background: @controlTint, borderWidth: 1,
+                                             borderColor: @subtleBorder) {
+                                            HStack(height: 36, align: .center, spacing: 7) {
+                                                if (ctrl.has_icon) {
+                                                    InteractionTarget(width: 24, height: 24,
+                                                                      action: actions.panel_click(ctrl.control_id),
+                                                                      tooltip: ctrl.title,
+                                                                      a11y.role: .button,
+                                                                      a11y.label: ctrl.title) {
+                                                        Visual(preset: DockSliderIconBtnSurface) {
+                                                            Icon(ctrl.icon_name, width: 14,
+                                                                 height: 14,
+                                                                 foreground: ctrl.tone == 3 ? @feedbackWarning : @accent)
+                                                        }
+                                                    }
+                                                }
+                                                Slider(value: ctrl.number_value,
+                                                       minimum: ctrl.min_value,
+                                                       maximum: ctrl.max_value,
+                                                       onCommit: actions.panel_slider(ctrl.control_id),
+                                                       flex: 1, height: 18,
+                                                       a11y.label: ctrl.title) {
+                                                    Visual(sliderPart: .track, height: 5,
+                                                           cornerRadius: 2.5,
+                                                           background: @progressTrack)
+                                                    Visual(sliderPart: .fill, height: 5,
+                                                           cornerRadius: 2.5,
+                                                           background: ctrl.tone == 3 ? @feedbackWarning : @accent)
+                                                    Visual(sliderPart: .thumb, width: 12,
+                                                           height: 12, cornerRadius: 6,
+                                                           background: @toggleKnob)
+                                                }
+                                                if (ctrl.has_value) {
+                                                    Text(ctrl.value_text, font: 11,
+                                                         fontWeight: .semibold,
+                                                         foreground: @mutedText)
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // 5: ActionRow (Fallback for 3rd-party plugins)
+                                    if (ctrl.kind == 5) {
+                                        InteractionTarget(fitHeight: true,
+                                                          action: actions.panel_click(ctrl.control_id),
+                                                          a11y.role: .button,
+                                                          a11y.label: ctrl.title) {
+                                            Visual(preset: DockActionRowSurface,
+                                                   fitHeight: true,
+                                                   background: ctrl.tone == 4 ? @dangerSurface : @surfaceItem,
+                                                   borderColor: ctrl.tone == 4 ? @dangerBorder : (ctrl.tone == 3 ? @warningBorder : @subtleBorder)) {
+                                                HStack(fitHeight: true, paddingX: 10, paddingY: 7,
+                                                       align: .center, spacing: 9) {
+                                                    if (ctrl.has_icon) {
+                                                        Icon(ctrl.icon_name, width: 14, height: 14,
+                                                             foreground: ctrl.tone == 4 ? @feedbackError : (ctrl.tone == 3 ? @feedbackWarning : @text))
+                                                    }
+                                                    Text(ctrl.title, font: 12.5,
+                                                         fontWeight: .medium,
+                                                         foreground: ctrl.tone == 4 ? @feedbackError : @text,
+                                                         maxLines: 1, ellipsis: true)
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // 7: Separator
+                                    if (ctrl.kind == 7) {
+                                        Separator(height: 1, background: @hairlineDivider)
+                                    }
+
+                                    // 10: MetricBar (Visual progress card, clickable e.g. Audio level)
+                                    if (ctrl.kind == 10) {
+                                        InteractionTarget(fitHeight: true,
+                                                          action: actions.panel_click(ctrl.control_id),
+                                                          a11y.role: .button,
+                                                          a11y.label: ctrl.title) {
+                                            Visual(preset: DockActionRowSurface, fitHeight: true) {
+                                                HStack(fitHeight: true, paddingX: 9, paddingY: 8,
+                                                       align: .center, spacing: 9) {
+                                                    if (ctrl.has_icon) {
+                                                        Card(width: 26, height: 26,
+                                                             cornerRadius: 7,
+                                                             background: ctrl.checked ? @accentSoft : @hoverSubtle,
+                                                             align: .center, justify: .center) {
+                                                            Icon(ctrl.icon_name, width: 14,
+                                                                 height: 14,
+                                                                 foreground: ctrl.checked ? @accent : @mutedText)
+                                                        }
+                                                    }
+                                                    VStack(flex: 1, fitHeight: true, spacing: 5) {
+                                                        HStack(fitHeight: true, align: .center,
+                                                               justify: .spaceBetween, spacing: 6) {
+                                                            Text(ctrl.title, font: 11.5,
+                                                                 fontWeight: .semibold,
+                                                                 foreground: @text, maxLines: 1,
+                                                                 ellipsis: true)
+                                                            if (ctrl.has_value) {
+                                                                Text(ctrl.value_text, font: 11,
+                                                                     fontWeight: .semibold,
+                                                                     foreground: ctrl.checked ? @accent : @mutedText)
+                                                            }
+                                                        }
+                                                        Progress(ctrl.progress_ratio, height: 5,
+                                                                 cornerRadius: 2.5,
+                                                                 background: @progressTrack,
+                                                                 foreground: ctrl.tone == 4 ? @feedbackError : (ctrl.tone == 3 ? @feedbackWarning : (ctrl.tone == 2 ? @feedbackSuccess : @accent)))
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // 11: ToggleGrid (2-col Bento tiles with optional progress bar & vector chevron)
+                                    if (ctrl.kind == 11) {
+                                        HStack(fitHeight: true, align: .stretch, spacing: 6) {
+                                            if (ctrl.has_opt0) {
+                                                InteractionTarget(flex: 1, fitHeight: true,
+                                                                  action: actions.panel_option(ctrl.control_id, ctrl.opt0_id),
+                                                                  a11y.role: .button,
+                                                                  a11y.label: ctrl.opt0_label) {
+                                                    Visual(preset: DockControlCardSurface,
+                                                           fitHeight: true,
+                                                           paddingX: 8, paddingY: 8,
+                                                           background: ctrl.opt0_selected ? @accentSoft : @controlTint,
+                                                           borderColor: ctrl.opt0_selected ? @infoBorder : @subtleBorder) {
+                                                        HStack(fitHeight: true, align: .center,
+                                                               spacing: 8) {
+                                                            Card(width: 28, height: 28,
+                                                                 cornerRadius: 8,
+                                                                 background: ctrl.opt0_selected ? @accentSoft : @hoverSubtle,
+                                                                 align: .center,
+                                                                 justify: .center) {
+                                                                Icon(ctrl.opt0_icon, width: 15,
+                                                                     height: 15,
+                                                                     foreground: ctrl.opt0_selected ? @accent : @mutedText)
+                                                            }
+                                                            VStack(flex: 1, fitHeight: true,
+                                                                   spacing: ctrl.opt0_has_progress ? 4 : 1) {
+                                                                HStack(fitHeight: true,
+                                                                       align: .center,
+                                                                       justify: .spaceBetween,
+                                                                       spacing: 4) {
+                                                                    Text(ctrl.opt0_label,
+                                                                         font: 11.5,
+                                                                         fontWeight: .semibold,
+                                                                         foreground: @text,
+                                                                         maxLines: 1,
+                                                                         ellipsis: true)
+                                                                    if (ctrl.opt0_has_progress) {
+                                                                        Text(ctrl.opt0_value,
+                                                                             font: 10,
+                                                                             fontWeight: .semibold,
+                                                                             foreground: ctrl.opt0_selected ? @accent : @mutedText)
+                                                                    }
+                                                                }
+                                                                if (ctrl.opt0_has_progress) {
+                                                                    Progress(ctrl.opt0_progress,
+                                                                             height: 4,
+                                                                             cornerRadius: 2,
+                                                                             background: @progressTrack,
+                                                                             foreground: ctrl.opt0_selected ? @accent : @mutedText)
+                                                                }
+                                                                if (!ctrl.opt0_has_progress) {
+                                                                    Text(ctrl.opt0_value,
+                                                                         font: 10.5,
+                                                                         foreground: @mutedText,
+                                                                         maxLines: 1,
+                                                                         ellipsis: true)
+                                                                }
+                                                            }
+                                                            if (ctrl.opt0_has_chevron) {
+                                                                Icon("arrow-right", width: 13,
+                                                                     height: 13,
+                                                                     foreground: @mutedText)
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            if (ctrl.has_opt1) {
+                                                InteractionTarget(flex: 1, fitHeight: true,
+                                                                  action: actions.panel_option(ctrl.control_id, ctrl.opt1_id),
+                                                                  a11y.role: .button,
+                                                                  a11y.label: ctrl.opt1_label) {
+                                                    Visual(preset: DockControlCardSurface,
+                                                           fitHeight: true,
+                                                           paddingX: 8, paddingY: 8,
+                                                           background: ctrl.opt1_selected ? @accentSoft : @controlTint,
+                                                           borderColor: ctrl.opt1_selected ? @infoBorder : @subtleBorder) {
+                                                        HStack(fitHeight: true, align: .center,
+                                                               spacing: 8) {
+                                                            Card(width: 28, height: 28,
+                                                                 cornerRadius: 8,
+                                                                 background: ctrl.opt1_selected ? @accentSoft : @hoverSubtle,
+                                                                 align: .center,
+                                                                 justify: .center) {
+                                                                Icon(ctrl.opt1_icon, width: 15,
+                                                                     height: 15,
+                                                                     foreground: ctrl.opt1_selected ? @accent : @mutedText)
+                                                            }
+                                                            VStack(flex: 1, fitHeight: true,
+                                                                   spacing: ctrl.opt1_has_progress ? 4 : 1) {
+                                                                HStack(fitHeight: true,
+                                                                       align: .center,
+                                                                       justify: .spaceBetween,
+                                                                       spacing: 4) {
+                                                                    Text(ctrl.opt1_label,
+                                                                         font: 11.5,
+                                                                         fontWeight: .semibold,
+                                                                         foreground: @text,
+                                                                         maxLines: 1,
+                                                                         ellipsis: true)
+                                                                    if (ctrl.opt1_has_progress) {
+                                                                        Text(ctrl.opt1_value,
+                                                                             font: 10,
+                                                                             fontWeight: .semibold,
+                                                                             foreground: ctrl.opt1_selected ? @accent : @mutedText)
+                                                                    }
+                                                                }
+                                                                if (ctrl.opt1_has_progress) {
+                                                                    Progress(ctrl.opt1_progress,
+                                                                             height: 4,
+                                                                             cornerRadius: 2,
+                                                                             background: @progressTrack,
+                                                                             foreground: ctrl.opt1_selected ? @accent : @mutedText)
+                                                                }
+                                                                if (!ctrl.opt1_has_progress) {
+                                                                    Text(ctrl.opt1_value,
+                                                                         font: 10.5,
+                                                                         foreground: @mutedText,
+                                                                         maxLines: 1,
+                                                                         ellipsis: true)
+                                                                }
+                                                            }
+                                                            if (ctrl.opt1_has_chevron) {
+                                                                Icon("arrow-right", width: 13,
+                                                                     height: 13,
+                                                                     foreground: @mutedText)
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // 12: IconRow (Compact 2- or 3-tile icon-first grid for Power & quick actions)
+                                    if (ctrl.kind == 12) {
+                                        HStack(fitHeight: true, align: .stretch, spacing: 6) {
+                                            if (ctrl.has_opt0) {
+                                                InteractionTarget(flex: 1, fitHeight: true,
+                                                                  action: actions.panel_option(ctrl.control_id, ctrl.opt0_id),
+                                                                  a11y.role: .button,
+                                                                  a11y.label: ctrl.opt0_label) {
+                                                    Visual(preset: DockIconTileSurface,
+                                                           fitHeight: true, paddingX: 4,
+                                                           paddingY: 9,
+                                                           background: ctrl.opt0_value == "danger" ? @dangerSurface : (ctrl.opt0_value == "warning" ? @warningSurface : @controlTint),
+                                                           borderColor: ctrl.opt0_value == "danger" ? @dangerBorder : (ctrl.opt0_value == "warning" ? @warningBorder : @subtleBorder)) {
+                                                        VStack(fitHeight: true, align: .center,
+                                                               spacing: 5) {
+                                                            Icon(ctrl.opt0_icon, width: 16,
+                                                                 height: 16,
+                                                                 foreground: ctrl.opt0_value == "danger" ? @feedbackError : (ctrl.opt0_value == "warning" ? @feedbackWarning : @text))
+                                                            Text(ctrl.opt0_label, font: 10.5,
+                                                                 fontWeight: .medium,
+                                                                 foreground: ctrl.opt0_value == "danger" ? @feedbackError : (ctrl.opt0_value == "warning" ? @feedbackWarning : @text),
+                                                                 maxLines: 1, ellipsis: true,
+                                                                 textAlign: .center)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            if (ctrl.has_opt1) {
+                                                InteractionTarget(flex: 1, fitHeight: true,
+                                                                  action: actions.panel_option(ctrl.control_id, ctrl.opt1_id),
+                                                                  a11y.role: .button,
+                                                                  a11y.label: ctrl.opt1_label) {
+                                                    Visual(preset: DockIconTileSurface,
+                                                           fitHeight: true, paddingX: 4,
+                                                           paddingY: 9,
+                                                           background: ctrl.opt1_value == "danger" ? @dangerSurface : (ctrl.opt1_value == "warning" ? @warningSurface : @controlTint),
+                                                           borderColor: ctrl.opt1_value == "danger" ? @dangerBorder : (ctrl.opt1_value == "warning" ? @warningBorder : @subtleBorder)) {
+                                                        VStack(fitHeight: true, align: .center,
+                                                               spacing: 5) {
+                                                            Icon(ctrl.opt1_icon, width: 16,
+                                                                 height: 16,
+                                                                 foreground: ctrl.opt1_value == "danger" ? @feedbackError : (ctrl.opt1_value == "warning" ? @feedbackWarning : @text))
+                                                            Text(ctrl.opt1_label, font: 10.5,
+                                                                 fontWeight: .medium,
+                                                                 foreground: ctrl.opt1_value == "danger" ? @feedbackError : (ctrl.opt1_value == "warning" ? @feedbackWarning : @text),
+                                                                 maxLines: 1, ellipsis: true,
+                                                                 textAlign: .center)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            if (ctrl.has_opt2) {
+                                                InteractionTarget(flex: 1, fitHeight: true,
+                                                                  action: actions.panel_option(ctrl.control_id, ctrl.opt2_id),
+                                                                  a11y.role: .button,
+                                                                  a11y.label: ctrl.opt2_label) {
+                                                    Visual(preset: DockIconTileSurface,
+                                                           fitHeight: true, paddingX: 4,
+                                                           paddingY: 9,
+                                                           background: ctrl.opt2_value == "danger" ? @dangerSurface : (ctrl.opt2_value == "warning" ? @warningSurface : @controlTint),
+                                                           borderColor: ctrl.opt2_value == "danger" ? @dangerBorder : (ctrl.opt2_value == "warning" ? @warningBorder : @subtleBorder)) {
+                                                        VStack(fitHeight: true, align: .center,
+                                                               spacing: 5) {
+                                                            Icon(ctrl.opt2_icon, width: 16,
+                                                                 height: 16,
+                                                                 foreground: ctrl.opt2_value == "danger" ? @feedbackError : (ctrl.opt2_value == "warning" ? @feedbackWarning : @text))
+                                                            Text(ctrl.opt2_label, font: 10.5,
+                                                                 fontWeight: .medium,
+                                                                 foreground: ctrl.opt2_value == "danger" ? @feedbackError : (ctrl.opt2_value == "warning" ? @feedbackWarning : @text),
+                                                                 maxLines: 1, ellipsis: true,
+                                                                 textAlign: .center)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // 13: ConfirmCard (Standalone confirmation — replaces menu cleanly)
+                                    if (ctrl.kind == 13) {
+                                        VStack(fitHeight: true, paddingX: 2, paddingY: 6,
+                                               align: .center, spacing: 11) {
+                                            Card(width: 42, height: 42, cornerRadius: 21,
+                                                 background: ctrl.tone == 4 ? @dangerSurface : @warningSurface,
+                                                 borderWidth: 1,
+                                                 borderColor: ctrl.tone == 4 ? @dangerBorder : @warningBorder,
+                                                 align: .center, justify: .center) {
+                                                Icon(ctrl.icon_name, width: 18, height: 18,
+                                                     foreground: ctrl.tone == 4 ? @feedbackError : @feedbackWarning)
+                                            }
+                                            Text(ctrl.title, font: 13.5, fontWeight: .semibold,
+                                                 foreground: @text, textAlign: .center)
+                                            HStack(height: 28, align: .center, spacing: 8) {
+                                                if (ctrl.has_opt0) {
+                                                    InteractionTarget(flex: 1, height: 28,
+                                                                      action: actions.panel_option(ctrl.control_id, ctrl.opt0_id),
+                                                                      a11y.role: .button,
+                                                                      a11y.label: ctrl.opt0_label) {
+                                                        Visual(preset: DockOptSecondarySurface,
+                                                               height: 28) {
+                                                            Text(ctrl.opt0_label, font: 11.5,
+                                                                 fontWeight: .medium,
+                                                                 foreground: @text)
+                                                        }
+                                                    }
+                                                }
+                                                if (ctrl.has_opt1) {
+                                                    InteractionTarget(flex: 1, height: 28,
+                                                                      action: actions.panel_option(ctrl.control_id, ctrl.opt1_id),
+                                                                      a11y.role: .button,
+                                                                      a11y.label: ctrl.opt1_label) {
+                                                        Visual(preset: DockOptPrimarySurface,
+                                                               height: 28,
+                                                               background: ctrl.tone == 4 ? @controlDanger : @controlWarning) {
+                                                            Text(ctrl.opt1_label, font: 11.5,
+                                                                 fontWeight: .semibold,
+                                                                 foreground: ctrl.tone == 4 ? @controlDangerText : @controlWarningText)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Centered Pill PageIndicator + Right Settings Icon
+                    if (state.has_panel_footer) {
+                        Card(height: 26) {
+                            if (state.has_panel_pages) {
+                                HStack(fitWidth: true, height: 26, anchor: .center,
+                                       align: .center, spacing: 5) {
+                                    for dot in state.panel_page_dots key dot.page_key {
+                                        InteractionTarget(width: dot.active ? 22 : 10, height: 18,
+                                                          align: .center, justify: .center,
+                                                          action: actions.panel_page(dot.page_key),
+                                                          a11y.role: .button,
+                                                          a11y.label: "Page") {
+                                            Visual(preset: DockPanelPageBtnSurface,
+                                                   width: dot.active ? 18 : 6, height: 4,
+                                                   cornerRadius: 2,
+                                                   background: dot.active ? @auroraSpectrum : @progressTrack) {}
+                                        }
+                                    }
+                                }
+                            }
+                            if (state.has_panel_footer_action) {
+                                InteractionTarget(width: 26, height: 26, anchor: .right,
+                                                  action: actions.panel_footer_action(),
+                                                  tooltip: state.panel_footer_action_tooltip,
+                                                  a11y.role: .button,
+                                                  a11y.label: state.panel_footer_action_tooltip) {
+                                    Visual(preset: DockFooterIconBtnSurface) {
+                                        Icon(state.panel_footer_action_icon, width: 14,
+                                             height: 14, foreground: @text)
+                                    }
+                                }
+                            }
                         }
                     }
                 }

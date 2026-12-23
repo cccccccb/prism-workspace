@@ -2,7 +2,9 @@
   "format_version": 1,
   "runtime_abi": 1,
   "app_id": "prism_notepad",
-  "name": "Notepad",
+  "name": "Notes",
+  "icon": "document",
+  "accent": "ice",
   "version": "0.1.0",
   "ui": {
     "entry": "app.prism",

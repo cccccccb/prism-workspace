@@ -1,0 +1,217 @@
+pub preset DockNavBtnSurface {
+    width: 30
+    height: 30
+    cornerRadius: 8
+    background: @none
+    align: .center
+    justify: .center
+
+    on hovered { background: @hover scale: 1.06 }
+    on pressed { scale: 0.93 }
+
+    motion (background, scaleX, scaleY): "control.feedback"
+}
+
+pub preset DockAiPillSurface {
+    height: 30
+    paddingX: 9
+    cornerRadius: 9
+    background: @aiPillSurface
+    borderWidth: 1
+    borderColor: @aiPillBorder
+    align: .center
+    justify: .center
+
+    on hovered { scale: 1.05 shadowBlur: 10 shadowColor: @auroraBlue }
+    on pressed { scale: 0.95 }
+
+    motion (scaleX, scaleY, shadowBlur, borderColor): "control.feedback"
+}
+
+pub preset DockAppSquircle {
+    width: @dock_icon_size
+    height: @dock_icon_size
+    cornerRadius: 9
+    borderWidth: 1
+    borderColor: @appTileBorder
+    align: .center
+    justify: .center
+
+    on hovered { scale: 1.10 translateY: -2.5 }
+    on pressed { scale: 0.93 translateY: 0 }
+
+    motion (scaleX, scaleY, translateY): "control.feedback"
+}
+
+pub preset DockRunningBar {
+    width: @dock_indicator_width
+    height: @dock_indicator_height
+    cornerRadius: 1.5
+    background: @accent
+
+    on hovered { scaleX: 1.2 }
+
+    motion (scaleX, opacity, background): "control.feedback"
+}
+
+pub preset DockMatrixCellSurface {
+    width: 22
+    height: 18
+    cornerRadius: 5
+    borderWidth: 1
+    align: .center
+    justify: .center
+
+    on hovered { scale: 1.08 }
+    on pressed { scale: 0.92 }
+
+    motion (background, borderColor, scaleX, scaleY): "control.feedback"
+}
+
+pub preset DockPagerBtnSurface {
+    width: 16
+    height: 18
+    cornerRadius: 4.5
+    background: @dockMatrixCell
+    borderWidth: 1
+    borderColor: @dockMatrixBorder
+    align: .center
+    justify: .center
+
+    on hovered { background: @hover scale: 1.06 }
+    on pressed { scale: 0.92 }
+
+    motion (background, scaleX, scaleY): "control.feedback"
+}
+
+pub preset DockFooterIconBtnSurface {
+    width: 26
+    height: 26
+    cornerRadius: 7
+    background: @controlTint
+    borderWidth: 1
+    borderColor: @subtleBorder
+    align: .center
+    justify: .center
+
+    on hovered { background: @hover scale: 1.05 }
+    on pressed { scale: 0.94 }
+
+    motion (background, scaleX, scaleY): "control.feedback"
+}
+
+pub preset DockPanelPageBtnSurface {
+    height: 4
+    cornerRadius: 2
+
+    on hovered { scaleX: 1.15 scaleY: 1.25 }
+    on pressed { scale: 0.90 }
+
+    motion (width, background, scaleX, scaleY): "control.feedback"
+}
+
+pub preset DockSliderIconBtnSurface {
+    width: 24
+    height: 24
+    cornerRadius: 6
+    background: @none
+    align: .center
+    justify: .center
+
+    on hovered { background: @hover scale: 1.06 }
+    on pressed { scale: 0.92 }
+
+    motion (background, scaleX, scaleY): "control.feedback"
+}
+
+pub preset DockIconTileSurface {
+    cornerRadius: 9
+    borderWidth: 1
+    align: .center
+    justify: .center
+
+    on hovered { scale: 1.03 }
+    on pressed { scale: 0.95 }
+
+    motion (background, borderColor, scaleX, scaleY): "control.feedback"
+}
+
+pub preset DockPanelBtnSurface {
+    height: 24
+    paddingX: 10
+    cornerRadius: 12
+    background: @surfaceItem
+    borderWidth: 1
+    borderColor: @subtleBorder
+    align: .center
+    justify: .center
+
+    on hovered { background: @surfaceItemHover }
+    on pressed { scale: 0.96 }
+
+    motion (background, scaleX, scaleY): "control.feedback"
+}
+
+pub preset DockControlCardSurface {
+    cornerRadius: @card_radius
+    borderWidth: 1
+
+    on hovered { scale: 1.015 }
+    on pressed { scale: 0.97 }
+
+    motion (background, borderColor, scaleX, scaleY): "control.feedback"
+}
+
+pub preset DockActionRowSurface {
+    cornerRadius: @card_radius
+    background: @controlTint
+    borderWidth: 1
+    borderColor: @subtleBorder
+
+    on hovered { background: @hover }
+    on pressed { scale: 0.98 }
+
+    motion (background, scaleX, scaleY): "control.feedback"
+}
+
+pub preset DockOptPrimarySurface {
+    height: 24
+    paddingX: 10
+    cornerRadius: 6
+    background: @controlDanger
+    align: .center
+    justify: .center
+
+    on hovered { background: @controlDangerHover }
+    on pressed { scale: 0.96 }
+
+    motion (background, scaleX, scaleY): "control.feedback"
+}
+
+pub preset DockOptSecondarySurface {
+    height: 24
+    paddingX: 10
+    cornerRadius: 6
+    background: @controlSecondary
+    borderWidth: 1
+    borderColor: @controlOutline
+    align: .center
+    justify: .center
+
+    on hovered { background: @hover }
+    on pressed { scale: 0.96 }
+
+    motion (background, scaleX, scaleY): "control.feedback"
+}
+
+pub preset DockAppGridTile {
+    cornerRadius: 10
+    background: @none
+    align: .center
+    justify: .center
+
+    on hovered { background: @hoverSubtle scale: 1.03 }
+    on pressed { scale: 0.96 }
+
+    motion (background, scaleX, scaleY): "control.feedback"
+}

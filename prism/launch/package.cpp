@@ -204,8 +204,18 @@ void from_json(const Json &json, ManifestWindow &window)
 
 void from_json(const Json &json, ManifestDocument &document)
 {
-    Keys(json, {"format_version", "runtime_abi", "app_id", "name", "version", "frontend", "ui",
-                "module", "assets", "capabilities", "sandbox", "window"});
+    Keys(json,
+         {"format_version", "runtime_abi", "app_id", "name", "version", "frontend", "ui", "module",
+          "assets", "capabilities", "sandbox", "window", "icon", "accent", "hidden"});
+    if (json.contains("icon")) {
+        (void)Text(json, "icon");
+    }
+    if (json.contains("accent")) {
+        (void)Text(json, "accent");
+    }
+    if (json.contains("hidden")) {
+        Require(json.at("hidden").is_boolean(), "Manifest hidden must be a boolean");
+    }
     Require(json.at("format_version").is_number_unsigned() &&
                 json.at("format_version") == contracts::kAppPackageVersion,
             "Unsupported package format");

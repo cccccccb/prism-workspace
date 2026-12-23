@@ -22,10 +22,13 @@ struct ManifestSummaryDto {
     std::string name;
     std::string version;
     std::vector<std::string> capabilities;
+    std::string icon;
+    std::string accent;
+    bool hidden{false};
 };
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ManifestSummaryDto, app_id, name, version,
-                                                capabilities)
+                                                capabilities, icon, accent, hidden)
 
 static bool TryParseManifest(const std::filesystem::path &manifest_path,
                              proto::apps::InstalledApp &out)
@@ -51,6 +54,9 @@ static bool TryParseManifest(const std::filesystem::path &manifest_path,
         out.version = summary.version;
         out.has_lumen_ui = parsed.contains("ui");
         out.capabilities = summary.capabilities;
+        out.icon = summary.icon;
+        out.accent = summary.accent;
+        out.hidden = summary.hidden;
         return true;
     } catch (...) {
         return false;

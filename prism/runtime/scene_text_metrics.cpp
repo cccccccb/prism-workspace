@@ -34,7 +34,8 @@ void Scene::ApplyResolvedLayoutNode(const SnapshotNode &item)
         return;
     }
     const bool shape_changed = view->layout.Shape() != item.shaped;
-    if (view->layout.bounds == item.bounds && view->layout.scroll_offset == item.scroll_offset &&
+    if (view->layout.bounds == item.bounds && view->layout.measured_size == item.intrinsic_size &&
+        view->layout.scroll_offset == item.scroll_offset &&
         view->layout.scroll_content_height == item.scroll_content_height && !shape_changed) {
         return;
     }
@@ -44,6 +45,7 @@ void Scene::ApplyResolvedLayoutNode(const SnapshotNode &item)
         node->layout.SetShape(item.shaped);
     }
     node->layout.bounds = item.bounds;
+    node->layout.measured_size = item.intrinsic_size;
     node->layout.scroll_offset = item.scroll_offset;
     node->layout.scroll_content_height = item.scroll_content_height;
 }

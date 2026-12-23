@@ -199,22 +199,42 @@ bool PopupSurfaceController::PopulatePopupGeometry(const SceneSnapshot &snapshot
     request.desired_geometry = {request.desired_body.width,
                                 request.desired_body.height + effective_neck};
 
-    switch (prepared.popup_placement->side) {
-    case PopupSide::Above:
+    switch (prepared.style.popup_placement) {
+    case ui::PopupPlacement::Above:
         request.placement_preference = contracts::PopupPlacementPreference::Above;
         break;
-    case PopupSide::Left:
+    case ui::PopupPlacement::Below:
+        request.placement_preference = contracts::PopupPlacementPreference::Below;
+        break;
+    case ui::PopupPlacement::Left:
         request.placement_preference = contracts::PopupPlacementPreference::Left;
         break;
-    case PopupSide::Right:
+    case ui::PopupPlacement::Right:
         request.placement_preference = contracts::PopupPlacementPreference::Right;
         break;
-    case PopupSide::Center:
+    case ui::PopupPlacement::Center:
         request.placement_preference = contracts::PopupPlacementPreference::Center;
         break;
-    case PopupSide::Below:
-    case PopupSide::EdgePanel:
-        request.placement_preference = contracts::PopupPlacementPreference::Below;
+    case ui::PopupPlacement::Auto:
+    case ui::PopupPlacement::AtCursor:
+        switch (prepared.popup_placement->side) {
+        case PopupSide::Above:
+            request.placement_preference = contracts::PopupPlacementPreference::Above;
+            break;
+        case PopupSide::Left:
+            request.placement_preference = contracts::PopupPlacementPreference::Left;
+            break;
+        case PopupSide::Right:
+            request.placement_preference = contracts::PopupPlacementPreference::Right;
+            break;
+        case PopupSide::Center:
+            request.placement_preference = contracts::PopupPlacementPreference::Center;
+            break;
+        case PopupSide::Below:
+        case PopupSide::EdgePanel:
+            request.placement_preference = contracts::PopupPlacementPreference::Below;
+            break;
+        }
         break;
     }
 
@@ -524,7 +544,9 @@ SnapshotNode Scene::CaptureSnapshotNode(std::size_t index, SnapshotMode mode) co
     item.interaction = State(node->id);
     item.presentation = node->Content().presentation;
     item.image = node->Content().image;
-    item.intrinsic_size = node->Content().intrinsic_size;
+    item.intrinsic_size = (mode == SnapshotMode::Resolved && node->Content().kind != Kind::Image)
+                              ? node->layout.measured_size
+                              : node->Content().intrinsic_size;
     item.image_ready = node->Content().image_ready;
     item.bounds = node->layout.bounds;
     item.presentation_scope_override = node->Content().presentation_scope_override;

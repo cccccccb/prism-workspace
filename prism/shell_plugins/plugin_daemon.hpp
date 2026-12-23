@@ -1,5 +1,6 @@
 #pragma once
 
+#include "shell_plugin.hpp"
 #include "system_probes.hpp"
 #include "wm_status_client.hpp"
 
@@ -11,24 +12,38 @@
 #include <cstdint>
 #include <deque>
 #include <filesystem>
+#include <memory>
 #include <string>
+#include <vector>
 
 namespace prism::shell_plugins {
+
+class ControlCenterPlugin;
 
 struct PluginDaemonConfig {
     std::filesystem::path prismd_socket;
 };
 
-class PluginDaemon {
+class PluginDaemon final : public IPluginHost {
 public:
     explicit PluginDaemon(PluginDaemonConfig config);
-    ~PluginDaemon();
+    ~PluginDaemon() override;
 
     PluginDaemon(const PluginDaemon &) = delete;
     PluginDaemon &operator=(const PluginDaemon &) = delete;
 
     int Run();
     void Stop() noexcept;
+
+    // IPluginHost
+    void RegisterShellItem(const proto::shell::ShellItem &item) override;
+    void UpdateShellItem(const proto::shell::ShellItem &item) override;
+    void UpdateShellPanel(const proto::shell::ShellPanel &panel) override;
+    std::uint64_t CallService(svc::ServiceId service_id, std::uint32_t method_id,
+                              const std::vector<std::uint8_t> &payload) override;
+    void WriteSystemSetting(std::string_view key, std::string_view value_json) override;
+    void LaunchInstalledApp(std::string_view app_id) override;
+    void NotifyControlCenterChanged() override;
 
 private:
     struct AiHistoryEntry {
@@ -59,7 +74,11 @@ private:
     svc::ServiceClientConnection client_;
     std::atomic<bool> running_{false};
 
+    std::vector<std::unique_ptr<IShellPlugin>> plugins_;
+    ControlCenterPlugin *control_center_{nullptr};
+
     std::uint64_t actions_sub_id_{0};
+    std::uint64_t settings_sub_id_{0};
     std::uint64_t sys_info_req_id_{0};
     std::uint64_t sys_telemetry_req_id_{0};
 

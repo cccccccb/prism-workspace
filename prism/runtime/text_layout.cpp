@@ -433,6 +433,9 @@ TextLayoutResult AssembleLines(std::vector<ShapedLine> &lines,
         out.shaped.width = std::max(out.shaped.width, line.shaped.width);
         out.shaped.height += line_h;
     }
+    if (style.align != contracts::TextAlign::Start && style.max_width > 0.0) {
+        out.shaped.width = std::max(out.shaped.width, align_width);
+    }
     return out;
 }
 

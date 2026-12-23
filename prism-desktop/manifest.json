@@ -3,6 +3,7 @@
   "runtime_abi": 1,
   "app_id": "prism_desktop",
   "name": "Prism Desktop",
+  "hidden": true,
   "version": "0.1.0",
   "ui": {
     "entry": "ui/desktop.prism",

@@ -40,6 +40,9 @@ service prism.shell {
         EmptyState = 8,
         StatTiles = 9,
         MetricBar = 10,
+        ToggleGrid = 11,
+        IconRow = 12,
+        ConfirmCard = 13,
     }
 
     enum SlotEventKind : u8 {
@@ -58,10 +61,13 @@ service prism.shell {
         sublabel: string;
         tooltip: string;
         badge_count: u32 = 0;
+        attention: bool = false;
+        standalone: bool = false;
         tone: Tone = Tone.Normal;
         active: bool = false;
         visible: bool = true;
         has_panel: bool = false;
+        panel_target_id: string;
         panel_title: string;
         panel_width: u32 = 340;
     }
@@ -72,6 +78,8 @@ service prism.shell {
         value: string;
         icon: string;
         selected: bool = false;
+        progress: f64 = -1.0;
+        has_chevron: bool = false;
     }
 
     struct PanelControl {
@@ -97,6 +105,12 @@ service prism.shell {
         width: u32 = 340;
         header_action_id: string;
         header_action_label: string;
+        footer_action_id: string;
+        footer_action_icon: string;
+        footer_action_tooltip: string;
+        page_index: u32 = 0;
+        page_count: u32 = 1;
+        page_label: string;
         controls: list<PanelControl>;
     }
 

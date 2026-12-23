@@ -21,7 +21,7 @@ constexpr std::size_t kMaxOptionsPerControl = 8U;
 constexpr std::size_t kMaxIdLen = 64U;
 constexpr std::size_t kMaxTextLen = 256U;
 constexpr std::size_t kMaxSubtitleLen = 480U;
-constexpr std::uint32_t kMinPanelWidth = 220U;
+constexpr std::uint32_t kMinPanelWidth = 180U;
 constexpr std::uint32_t kMaxPanelWidth = 560U;
 
 bool ValidIdentifier(std::string_view value) noexcept
@@ -61,7 +61,7 @@ bool ValidTone(proto::shell::Tone tone) noexcept
 bool ValidControlKind(proto::shell::ControlKind kind) noexcept
 {
     return static_cast<std::uint8_t>(kind) <=
-           static_cast<std::uint8_t>(proto::shell::ControlKind::MetricBar);
+           static_cast<std::uint8_t>(proto::shell::ControlKind::ConfirmCard);
 }
 
 std::uint32_t SlotBit(proto::shell::Slot slot) noexcept
@@ -83,7 +83,7 @@ bool ValidShellItem(const proto::shell::ShellItem &item) noexcept
 
     if (item.icon.size() > kMaxIdLen || item.label.size() > kMaxTextLen ||
         item.sublabel.size() > kMaxTextLen || item.tooltip.size() > kMaxTextLen ||
-        item.panel_title.size() > kMaxTextLen) {
+        item.panel_target_id.size() > kMaxIdLen || item.panel_title.size() > kMaxTextLen) {
         return false;
     }
 
@@ -95,6 +95,8 @@ bool ValidShellPanel(const proto::shell::ShellPanel &panel) noexcept
     if (!ValidIdentifier(panel.item_id) || panel.title.size() > kMaxTextLen ||
         panel.subtitle.size() > kMaxTextLen || panel.header_action_id.size() > kMaxIdLen ||
         panel.header_action_label.size() > kMaxTextLen ||
+        panel.footer_action_id.size() > kMaxIdLen || panel.footer_action_icon.size() > kMaxIdLen ||
+        panel.footer_action_tooltip.size() > kMaxTextLen || panel.page_label.size() > kMaxTextLen ||
         panel.controls.size() > kMaxControlsPerPanel) {
         return false;
     }

@@ -3,6 +3,7 @@
   "runtime_abi": 1,
   "app_id": "prism_dock",
   "name": "Prism Dock",
+  "hidden": true,
   "version": "0.1.0",
   "ui": {
     "entry": "ui/dock.prism",
@@ -12,11 +13,15 @@
   "assets": "assets",
   "capabilities": [
     "apps.read",
-    "apps.launch"
+    "apps.launch",
+    "shell.host",
+    "settings.read",
+    "settings.write",
+    "system.info"
   ],
   "sandbox": "system",
   "window": {
-    "width": 620,
-    "height": 100
+    "width": 1040,
+    "height": 72
   }
 }

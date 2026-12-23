@@ -1,5 +1,17 @@
 #include "plugin_daemon.hpp"
 
+#include "plugins/control_center_plugin.hpp"
+#include "plugins/input_dnd_plugin.hpp"
+#include "plugins/network_plugin.hpp"
+#include "plugins/power_plugin.hpp"
+#include "plugins/volume_plugin.hpp"
+
+#include "prism/protocols/apps.hpp"
+#include "prism/protocols/audio.hpp"
+#include "prism/protocols/settings.hpp"
+
+#include <nlohmann/json.hpp>
+
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
@@ -55,6 +67,18 @@ std::string FormatLoad(double load1, double load5)
 
 PluginDaemon::PluginDaemon(PluginDaemonConfig config) : config_(std::move(config))
 {
+    auto volume = std::make_unique<VolumePlugin>();
+    auto network = std::make_unique<NetworkPlugin>();
+    auto input_dnd = std::make_unique<InputDndPlugin>();
+    auto control_center = std::make_unique<ControlCenterPlugin>(*volume, *network, *input_dnd);
+    auto power = std::make_unique<PowerPlugin>();
+
+    control_center_ = control_center.get();
+    plugins_.push_back(std::move(volume));
+    plugins_.push_back(std::move(network));
+    plugins_.push_back(std::move(input_dnd));
+    plugins_.push_back(std::move(control_center));
+    plugins_.push_back(std::move(power));
 }
 
 PluginDaemon::~PluginDaemon()
@@ -68,9 +92,71 @@ void PluginDaemon::Stop() noexcept
     running_.store(false);
 }
 
+void PluginDaemon::RegisterShellItem(const proto::shell::ShellItem &item)
+{
+    SendShellRegister(item);
+}
+
+void PluginDaemon::UpdateShellItem(const proto::shell::ShellItem &item)
+{
+    SendShellUpdate(item);
+}
+
+void PluginDaemon::UpdateShellPanel(const proto::shell::ShellPanel &panel)
+{
+    SendShellPanel(panel);
+}
+
+std::uint64_t PluginDaemon::CallService(svc::ServiceId service_id, std::uint32_t method_id,
+                                        const std::vector<std::uint8_t> &payload)
+{
+    if (!client_.Connected()) {
+        return 0;
+    }
+    const std::uint64_t req_id = client_.SendCall(
+        service_id, method_id, payload, static_cast<std::uint8_t>(svc::FrameFlags::JsonDto));
+    (void)client_.Flush();
+    return req_id;
+}
+
+void PluginDaemon::WriteSystemSetting(std::string_view key, std::string_view value_json)
+{
+    if (!client_.Connected() || key.empty()) {
+        return;
+    }
+    proto::settings::Set req;
+    req.key.assign(key);
+    req.value_json.assign(value_json);
+    (void)client_.SendCall(
+        proto::settings::kServiceId, static_cast<std::uint32_t>(proto::settings::Method::Set),
+        proto::EncodeDto(req), static_cast<std::uint8_t>(svc::FrameFlags::JsonDto));
+    (void)client_.Flush();
+}
+
+void PluginDaemon::LaunchInstalledApp(std::string_view app_id)
+{
+    if (!client_.Connected() || app_id.empty()) {
+        return;
+    }
+    proto::apps::Launch req;
+    req.app_id.assign(app_id);
+    (void)client_.SendCall(
+        proto::apps::kServiceId, static_cast<std::uint32_t>(proto::apps::Method::Launch),
+        proto::EncodeDto(req), static_cast<std::uint8_t>(svc::FrameFlags::JsonDto));
+    (void)client_.Flush();
+}
+
+void PluginDaemon::NotifyControlCenterChanged()
+{
+    if (control_center_) {
+        control_center_->PublishPanel(*this);
+    }
+}
+
 bool PluginDaemon::ConnectAndRegister()
 {
     actions_sub_id_ = 0;
+    settings_sub_id_ = 0;
     sys_info_req_id_ = 0;
     sys_telemetry_req_id_ = 0;
     last_clock_label_.clear();
@@ -88,6 +174,12 @@ bool PluginDaemon::ConnectAndRegister()
         proto::shell::kServiceId, static_cast<std::uint32_t>(proto::shell::Topic::ActionEvents),
         watch_actions, static_cast<std::uint8_t>(svc::FrameFlags::JsonDto));
 
+    proto::settings::WatchChanged watch_settings;
+    watch_settings.prefix = "system.";
+    settings_sub_id_ = client_.SendSubscribe(
+        proto::settings::kServiceId, static_cast<std::uint32_t>(proto::settings::Topic::Changed),
+        proto::EncodeDto(watch_settings), static_cast<std::uint8_t>(svc::FrameFlags::JsonDto));
+
     net_status_ = ProbeNetwork();
     power_status_ = ProbePower();
     wm_status_ = QueryWmStatus();
@@ -97,6 +189,9 @@ bool PluginDaemon::ConnectAndRegister()
     RefreshClock(true);
     PublishAiItemAndPanel(true);
     PublishStatusItemAndPanel(true);
+    for (auto &plugin : plugins_) {
+        plugin->OnConnect(*this);
+    }
     RequestSystemQueries();
 
     return client_.Flush();
@@ -105,9 +200,14 @@ bool PluginDaemon::ConnectAndRegister()
 void PluginDaemon::OnServiceReply(const svc::Frame &frame)
 {
     if (frame.header.status_code != static_cast<std::uint32_t>(svc::Status::Ok)) {
-        std::cerr << "prism-shell-plugins: service call failed (service=" << frame.header.service_id
-                  << ", method=" << frame.header.method_id
-                  << ", status=" << frame.header.status_code << ")\n";
+        const bool optional_audio_absent =
+            frame.header.service_id == static_cast<std::uint32_t>(proto::audio::kServiceId) &&
+            frame.header.status_code == static_cast<std::uint32_t>(svc::Status::NotFound);
+        if (!optional_audio_absent) {
+            std::cerr << "prism-shell-plugins: service call failed (service="
+                      << frame.header.service_id << ", method=" << frame.header.method_id
+                      << ", status=" << frame.header.status_code << ")\n";
+        }
         return;
     }
 
@@ -127,6 +227,13 @@ void PluginDaemon::OnServiceReply(const svc::Frame &frame)
             has_sys_telemetry_ = true;
             PublishStatusItemAndPanel(false);
         }
+        return;
+    }
+
+    for (auto &plugin : plugins_) {
+        if (plugin->OnServiceReply(*this, frame)) {
+            return;
+        }
     }
 }
 
@@ -137,11 +244,27 @@ void PluginDaemon::OnServiceEvent(const svc::Frame &frame)
         if (proto::DecodeDto(frame.payload, ev)) {
             HandleShellAction(ev);
         }
+        return;
+    }
+
+    if (settings_sub_id_ != 0U && frame.header.req_id == settings_sub_id_) {
+        proto::settings::ChangedEvent ev;
+        if (proto::DecodeDto(frame.payload, ev)) {
+            for (auto &plugin : plugins_) {
+                plugin->OnSettingChanged(*this, ev.key, ev.value_json);
+            }
+        }
     }
 }
 
 void PluginDaemon::HandleShellAction(const proto::shell::ActionEvent &ev)
 {
+    for (auto &plugin : plugins_) {
+        if (plugin->OnAction(*this, ev)) {
+            return;
+        }
+    }
+
     if (ev.item_id == kClockItemId && ev.action == "opened") {
         RequestSystemQueries();
         PublishClockPanel();

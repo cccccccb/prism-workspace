@@ -5,5 +5,11 @@ prism_add_lumen_app(
     ENTRY_PRISM ui/dock.prism
     CONTRACT_NAMESPACE prism::dock
     CONTRACT_HEADER dock_contract.hpp
-    SOURCES src/module.cpp
+    SOURCES
+        src/dock_models.cpp
+        src/module.cpp
+)
+
+target_link_libraries(prism_dock_module PRIVATE
+    nlohmann_json::nlohmann_json
 )

@@ -312,9 +312,11 @@ void PrismDaemon::AcceptClients()
         } else if (!session->authoritative &&
                    session->trust_tier == PeerTrustTier::TrustedShellPlugin) {
             session->peer.app_id = "prism.shell_plugins";
-            session->peer.capabilities = {PRISM_SVC_CAP_SHELL_PROVIDE, PRISM_SVC_CAP_SYSTEM_INFO,
-                                          PRISM_SVC_CAP_SETTINGS_READ, PRISM_SVC_CAP_SETTINGS_WRITE,
-                                          PRISM_SVC_CAP_SYSTEM_SETTINGS_WRITE};
+            session->peer.capabilities = {
+                PRISM_SVC_CAP_SHELL_PROVIDE,         PRISM_SVC_CAP_SYSTEM_INFO,
+                PRISM_SVC_CAP_SETTINGS_READ,         PRISM_SVC_CAP_SETTINGS_WRITE,
+                PRISM_SVC_CAP_SYSTEM_SETTINGS_WRITE, PRISM_SVC_CAP_APPS_LAUNCH,
+                PRISM_SVC_CAP_AUDIO_CONTROL};
             session->peer.privileged = false;
             session->authoritative = true;
             session->context_locked = true;

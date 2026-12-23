@@ -8,6 +8,9 @@ service prism.apps {
         version: string;
         has_lumen_ui: bool = false;
         capabilities: list<string>;
+        icon: string;
+        accent: string;
+        hidden: bool = false;
     }
 
     struct ListInstalledReply {

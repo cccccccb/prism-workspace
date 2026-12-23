@@ -3,6 +3,7 @@
   "runtime_abi": 1,
   "app_id": "prism_topbar",
   "name": "Prism TopBar",
+  "hidden": true,
   "version": "0.1.0",
   "ui": {
     "entry": "ui/topbar.prism",
