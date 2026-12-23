@@ -1,13 +1,8 @@
+#include "prism/animation/motion_adapter.hpp"
 #include "wlr_surface_projection_p.hpp"
 
 namespace prism::wm {
 namespace {
-animation::DurationSpec Duration(const contracts::MotionTransition &spec)
-{
-    return {std::uint64_t(spec.duration_ms) * 1'000'000, 0,
-            static_cast<animation::Easing>(spec.easing)};
-}
-
 struct SurfaceOffset {
     wlr_surface *wanted{};
     int x{}, y{};
@@ -79,7 +74,7 @@ bool SurfaceProjection::Start(WlrXdgView *view, SurfaceEffects *, SurfaceProject
         !view->scene_tree->node.parent || !view->toplevel || !view->toplevel->base ||
         !view->toplevel->base->surface || !view->toplevel->base->surface->buffer ||
         !ValidSurfaceProjectionPose(from) || !ValidSurfaceProjectionPose(target) ||
-        !spec.duration_ms || !s.Initialize()) {
+        contracts::IsInstantTransition(spec) || !s.Initialize()) {
         return false;
     }
 
@@ -99,7 +94,7 @@ bool SurfaceProjection::Start(WlrXdgView *view, SurfaceEffects *, SurfaceProject
     s.Connect(s.output_sample, &s.proxy->events.output_sample, Impl::Sample);
     s.Connect(s.frame_done, &s.proxy->events.frame_done, Impl::Frame);
     s.Connect(s.proxy_destroy, &s.proxy->node.events.destroy, Impl::ProxyGone);
-    s.timeline.StartDurationAt(0, 1, Duration(spec), s.clock.NowNs());
+    s.timeline.StartAt(0.0, 1.0, 0.0, animation::ToMotionSpec(spec), s.clock.NowNs());
     s.submitted_state = animation::MotionState::Running;
     s.dirty = true;
     return true;
@@ -119,7 +114,8 @@ bool SurfaceProjection::Retarget(SurfaceProjectionPose target,
     s.sampled = false;
     s.submitted_state = animation::MotionState::Running;
     s.dirty = true;
-    return s.timeline.RestartDurationAt(0, 1, Duration(spec), s.clock.NowNs()).accepted;
+    return s.timeline.RestartAt(0.0, 1.0, 0.0, animation::ToMotionSpec(spec), s.clock.NowNs())
+        .accepted;
 }
 
 void SurfaceProjection::Freeze()

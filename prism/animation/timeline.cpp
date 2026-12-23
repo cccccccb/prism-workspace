@@ -1,5 +1,6 @@
 #include "prism/animation/timeline.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <exception>
 #include <limits>
@@ -19,14 +20,74 @@ MonotonicTimeNs SaturatingAdd(MonotonicTimeNs first, MonotonicTimeNs second) noe
     return first + second;
 }
 
-bool ValidEasing(Easing easing) noexcept
+double BezierCoord(double p1, double p2, double t) noexcept
 {
-    switch (easing) {
+    return (((1.0 - 3.0 * p2 + 3.0 * p1) * t + (3.0 * p2 - 6.0 * p1)) * t + 3.0 * p1) * t;
+}
+
+double BezierDerivative(double p1, double p2, double t) noexcept
+{
+    return (3.0 * (1.0 - 3.0 * p2 + 3.0 * p1) * t + 2.0 * (3.0 * p2 - 6.0 * p1)) * t + 3.0 * p1;
+}
+
+double SolveBezierT(const CubicBezierSpec &bezier, double x) noexcept
+{
+    if (x <= 0.0) {
+        return 0.0;
+    }
+    if (x >= 1.0) {
+        return 1.0;
+    }
+
+    double t = x;
+    for (int i = 0; i < 8; ++i) {
+        const double err = BezierCoord(bezier.x1, bezier.x2, t) - x;
+        if (std::abs(err) < 1e-7) {
+            return std::clamp(t, 0.0, 1.0);
+        }
+        const double dx = BezierDerivative(bezier.x1, bezier.x2, t);
+        if (std::abs(dx) < 1e-9) {
+            break;
+        }
+        t = std::clamp(t - err / dx, 0.0, 1.0);
+    }
+
+    double lo = 0.0;
+    double hi = 1.0;
+    t = x;
+    for (int i = 0; i < 20; ++i) {
+        const double value = BezierCoord(bezier.x1, bezier.x2, t);
+        if (std::abs(value - x) < 1e-7) {
+            return t;
+        }
+        if (x > value) {
+            lo = t;
+        } else {
+            hi = t;
+        }
+        t = 0.5 * (lo + hi);
+    }
+    return t;
+}
+
+bool ValidBezier(const CubicBezierSpec &bezier) noexcept
+{
+    return std::isfinite(bezier.x1) && std::isfinite(bezier.y1) && std::isfinite(bezier.x2) &&
+           std::isfinite(bezier.y2) && bezier.x1 >= 0.0 && bezier.x1 <= 1.0 && bezier.x2 >= 0.0 &&
+           bezier.x2 <= 1.0 && bezier.y1 >= -4.0 && bezier.y1 <= 4.0 && bezier.y2 >= -4.0 &&
+           bezier.y2 <= 4.0;
+}
+
+bool ValidDurationSpec(const DurationSpec &spec) noexcept
+{
+    switch (spec.easing) {
     case Easing::Linear:
     case Easing::EaseInCubic:
     case Easing::EaseOutCubic:
     case Easing::EaseInOutCubic:
         return true;
+    case Easing::CubicBezier:
+        return ValidBezier(spec.bezier);
     }
 
     return false;
@@ -53,9 +114,9 @@ bool SpringSettled(double offset, double velocity, const SpringSpec &spec) noexc
            std::hypot(offset, velocity_distance) <= spec.position_epsilon;
 }
 
-double Ease(Easing easing, double progress) noexcept
+double Ease(const DurationSpec &spec, double progress) noexcept
 {
-    switch (easing) {
+    switch (spec.easing) {
     case Easing::Linear:
         return progress;
     case Easing::EaseInCubic:
@@ -70,14 +131,16 @@ double Ease(Easing easing, double progress) noexcept
         }
 
         return 1.0 - 4.0 * (1.0 - progress) * (1.0 - progress) * (1.0 - progress);
+    case Easing::CubicBezier:
+        return EvaluateCubicBezier(spec.bezier, progress);
     }
 
     return progress;
 }
 
-double EaseDerivative(Easing easing, double progress) noexcept
+double EaseDerivative(const DurationSpec &spec, double progress) noexcept
 {
-    switch (easing) {
+    switch (spec.easing) {
     case Easing::Linear:
         return 1.0;
     case Easing::EaseInCubic:
@@ -90,6 +153,8 @@ double EaseDerivative(Easing easing, double progress) noexcept
         }
 
         return 12.0 * (1.0 - progress) * (1.0 - progress);
+    case Easing::CubicBezier:
+        return EvaluateCubicBezierDerivative(spec.bezier, progress);
     }
 
     return 1.0;
@@ -113,8 +178,8 @@ MotionSample DurationValue(double from, double target, const DurationSpec &spec,
 
     const double progress = static_cast<double>(active_ns) / static_cast<double>(spec.duration_ns);
     const double delta = target - from;
-    const double value = from + delta * Ease(spec.easing, progress);
-    const double velocity = delta * EaseDerivative(spec.easing, progress) * kNanosecondsPerSecond /
+    const double value = from + delta * Ease(spec, progress);
+    const double velocity = delta * EaseDerivative(spec, progress) * kNanosecondsPerSecond /
                             static_cast<double>(spec.duration_ns);
 
     if (!std::isfinite(value) || !std::isfinite(velocity)) {
@@ -127,7 +192,12 @@ MotionSample DurationValue(double from, double target, const DurationSpec &spec,
 MotionSample SpringValue(double from, double target, double initial_velocity,
                          const SpringSpec &spec, MonotonicTimeNs elapsed_ns) noexcept
 {
-    if (elapsed_ns == 0) {
+    if (elapsed_ns < spec.delay_ns) {
+        return {from, 0.0, MotionState::Running, {}};
+    }
+
+    const MonotonicTimeNs active_ns = elapsed_ns - spec.delay_ns;
+    if (active_ns == 0) {
         if (SpringSettled(from - target, initial_velocity, spec)) {
             return {target, 0.0, MotionState::Finished, {}};
         }
@@ -135,18 +205,26 @@ MotionSample SpringValue(double from, double target, double initial_velocity,
         return {from, initial_velocity, MotionState::Running, {}};
     }
 
-    if (elapsed_ns >= spec.max_duration_ns) {
+    if (active_ns >= spec.max_duration_ns) {
         return {target, 0.0, MotionState::Finished, {}};
     }
 
     const double displacement = from - target;
-    const double seconds = static_cast<double>(elapsed_ns) / kNanosecondsPerSecond;
+    const double seconds = static_cast<double>(active_ns) / kNanosecondsPerSecond;
     const double frequency = spec.angular_frequency_rad_per_sec;
     const double damping = spec.damping_ratio;
     double offset = 0.0;
     double velocity = 0.0;
 
-    if (damping < 1.0) {
+    constexpr double kCriticalDampingEps = 1e-6;
+    if (std::abs(damping - 1.0) <= kCriticalDampingEps) {
+        const double slope = initial_velocity + frequency * displacement;
+        const double envelope = std::exp(-frequency * seconds);
+        const double line = displacement + slope * seconds;
+
+        offset = envelope * line;
+        velocity = envelope * (slope - frequency * line);
+    } else if (damping < 1.0) {
         const double decay = damping * frequency;
         const double oscillation = frequency * std::sqrt(1.0 - damping * damping);
         const double sine_factor = (initial_velocity + decay * displacement) / oscillation;
@@ -158,13 +236,6 @@ MotionSample SpringValue(double from, double target, double initial_velocity,
         offset = envelope * wave;
         velocity = envelope * (-decay * wave - displacement * oscillation * sine +
                                sine_factor * oscillation * cosine);
-    } else if (damping == 1.0) {
-        const double slope = initial_velocity + frequency * displacement;
-        const double envelope = std::exp(-frequency * seconds);
-        const double line = displacement + slope * seconds;
-
-        offset = envelope * line;
-        velocity = envelope * (slope - frequency * line);
     } else {
         const double root = std::sqrt(damping * damping - 1.0);
         const double slow_rate = -frequency * (damping - root);
@@ -193,6 +264,30 @@ MotionSample SpringValue(double from, double target, double initial_velocity,
 
 } // namespace
 
+double EvaluateCubicBezier(const CubicBezierSpec &bezier, double x) noexcept
+{
+    if (x <= 0.0) {
+        return 0.0;
+    }
+    if (x >= 1.0) {
+        return 1.0;
+    }
+    const double t = SolveBezierT(bezier, x);
+    return BezierCoord(bezier.y1, bezier.y2, t);
+}
+
+double EvaluateCubicBezierDerivative(const CubicBezierSpec &bezier, double x) noexcept
+{
+    const double clamped = std::clamp(x, 0.0, 1.0);
+    const double t = SolveBezierT(bezier, clamped);
+    const double dx = BezierDerivative(bezier.x1, bezier.x2, t);
+    const double dy = BezierDerivative(bezier.y1, bezier.y2, t);
+    if (std::abs(dx) < 1e-6) {
+        return 0.0;
+    }
+    return std::clamp(dy / dx, -1000.0, 1000.0);
+}
+
 MonotonicTimeNs SystemAnimationClock::NowNs() const noexcept
 {
     timespec now{};
@@ -215,7 +310,7 @@ bool ScalarTimeline::CanStart() const noexcept
 }
 
 void ScalarTimeline::Initialize(double from, double target, double velocity, Kind kind,
-                                DurationSpec duration, SpringSpec spring,
+                                const DurationSpec &duration, const SpringSpec &spring,
                                 MonotonicTimeNs now) noexcept
 {
     ++generation_;
@@ -240,7 +335,7 @@ bool ScalarTimeline::StartDurationAt(double from, double target, DurationSpec sp
 {
     if (!CanStart() || generation_ == std::numeric_limits<std::uint64_t>::max() ||
         !std::isfinite(from) || !std::isfinite(target) || !std::isfinite(target - from) ||
-        !ValidEasing(spec.easing)) {
+        !ValidDurationSpec(spec)) {
         return false;
     }
 
@@ -267,6 +362,15 @@ bool ScalarTimeline::StartSpringAt(double from, double target, double initial_ve
     Initialize(from, target, initial_velocity, Kind::Spring, {}, spec, now);
 
     return true;
+}
+
+bool ScalarTimeline::StartAt(double from, double target, double initial_velocity,
+                             const MotionSpec &spec, MonotonicTimeNs now)
+{
+    if (spec.kind == MotionKind::Spring) {
+        return StartSpringAt(from, target, initial_velocity, spec.spring, now);
+    }
+    return StartDurationAt(from, target, spec.duration, now);
 }
 
 MotionSample ScalarTimeline::EvaluateAt(MonotonicTimeNs now) const noexcept
@@ -323,9 +427,21 @@ RetargetResult ScalarTimeline::RestartDuration(double from, double target, Durat
 RetargetResult ScalarTimeline::RestartDurationAt(double from, double target, DurationSpec spec,
                                                  MonotonicTimeNs now)
 {
+    return RestartAt(from, target, 0.0, MotionSpec::FromDuration(spec), now);
+}
+
+RetargetResult ScalarTimeline::RestartAt(double from, double target, double initial_velocity,
+                                         const MotionSpec &spec, MonotonicTimeNs now)
+{
     if (state_ == MotionState::Idle || generation_ == std::numeric_limits<std::uint64_t>::max() ||
         !std::isfinite(from) || !std::isfinite(target) || !std::isfinite(target - from) ||
-        !ValidEasing(spec.easing)) {
+        !std::isfinite(initial_velocity)) {
+        return {};
+    }
+    if (spec.kind == MotionKind::Duration && !ValidDurationSpec(spec.duration)) {
+        return {};
+    }
+    if (spec.kind == MotionKind::Spring && !ValidSpring(spec.spring)) {
         return {};
     }
 
@@ -336,7 +452,9 @@ RetargetResult ScalarTimeline::RestartDurationAt(double from, double target, Dur
     }
 
     const bool was_paused = state_ == MotionState::Paused;
-    Initialize(from, target, 0.0, Kind::Duration, spec, {}, now);
+    const Kind next_kind = spec.kind == MotionKind::Spring ? Kind::Spring : Kind::Duration;
+    Initialize(from, target, next_kind == Kind::Spring ? initial_velocity : 0.0, next_kind,
+               spec.duration, spec.spring, now);
     if (was_paused) {
         state_ = MotionState::Paused;
         pause_ns_ = now;
@@ -345,8 +463,8 @@ RetargetResult ScalarTimeline::RestartDurationAt(double from, double target, Dur
     return {true, terminal};
 }
 
-RetargetResult ScalarTimeline::Retarget(double target, Kind kind, DurationSpec duration,
-                                        SpringSpec spring, MonotonicTimeNs now)
+RetargetResult ScalarTimeline::Retarget(double target, Kind kind, const DurationSpec &duration,
+                                        const SpringSpec &spring, MonotonicTimeNs now)
 {
     const MotionSample previous = SampleAt(now);
     if (target == target_) {
@@ -358,7 +476,8 @@ RetargetResult ScalarTimeline::Retarget(double target, Kind kind, DurationSpec d
         terminal = TerminalEvent{generation_, TerminalReason::Superseded};
     }
 
-    if (target == previous.value) {
+    if (target == previous.value &&
+        (kind == Kind::Duration || std::abs(previous.velocity) <= spring.velocity_epsilon)) {
         state_ = MotionState::Finished;
         target_ = target;
 
@@ -385,7 +504,7 @@ RetargetResult ScalarTimeline::RetargetDurationAt(double target, DurationSpec sp
 {
     if (state_ == MotionState::Idle || generation_ == std::numeric_limits<std::uint64_t>::max() ||
         !std::isfinite(target) || !std::isfinite(target - EvaluateAt(now).value) ||
-        !ValidEasing(spec.easing)) {
+        !ValidDurationSpec(spec)) {
         return {};
     }
 
@@ -406,6 +525,15 @@ RetargetResult ScalarTimeline::RetargetSpringAt(double target, SpringSpec spec, 
     }
 
     return Retarget(target, Kind::Spring, {}, spec, now);
+}
+
+RetargetResult ScalarTimeline::RetargetAt(double target, const MotionSpec &spec,
+                                          MonotonicTimeNs now)
+{
+    if (spec.kind == MotionKind::Spring) {
+        return RetargetSpringAt(target, spec.spring, now);
+    }
+    return RetargetDurationAt(target, spec.duration, now);
 }
 
 std::optional<TerminalEvent> ScalarTimeline::Pause()
@@ -468,7 +596,7 @@ std::optional<MonotonicTimeNs> ScalarTimeline::CompletionDeadlineNs() const noex
         return SaturatingAdd(SaturatingAdd(start_ns_, duration_.delay_ns), duration_.duration_ns);
     }
 
-    return SaturatingAdd(start_ns_, spring_.max_duration_ns);
+    return SaturatingAdd(SaturatingAdd(start_ns_, spring_.delay_ns), spring_.max_duration_ns);
 }
 
 MotionState ScalarTimeline::State() const noexcept

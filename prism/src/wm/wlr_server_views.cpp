@@ -291,7 +291,8 @@ void WlrServer::SetXdgFullscreen(WlrXdgView *view, bool enabled)
     const auto *spec = theme_snapshot_
                            ? contracts::FindMotion(theme_snapshot_->motion, "window.geometry")
                            : nullptr;
-    if (spec && spec->duration_ms && view->mapped && view->visible && outputs_.size() == 1) {
+    if (spec && !contracts::IsInstantTransition(*spec) && view->mapped && view->visible &&
+        outputs_.size() == 1) {
         if (!motion) {
             motion = std::make_unique<SurfaceGeometry>(view);
         }

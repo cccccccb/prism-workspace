@@ -79,6 +79,30 @@ bool SameTopology(const GroupGeometryLayout &a, const GroupGeometryLayout &b)
     }
     return true;
 }
+
+bool ValidEdgesForMembers(const std::vector<GroupEdge> &edges,
+                          const std::vector<GroupMember> &members) noexcept
+{
+    for (const auto &member : members) {
+        const double left = Find(edges, member.left.id)->position + member.left.offset;
+        const double right = Find(edges, member.right.id)->position + member.right.offset;
+        const double top = Find(edges, member.top.id)->position + member.top.offset;
+        const double bottom = Find(edges, member.bottom.id)->position + member.bottom.offset;
+        if (left >= right || top >= bottom) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void InterpolateEdgesInPlace(const std::vector<GroupEdge> &from,
+                             const std::vector<GroupEdge> &target, double progress,
+                             std::vector<GroupEdge> &out) noexcept
+{
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        out[i].position = std::round(std::lerp(from[i].position, target[i].position, progress));
+    }
+}
 } // namespace
 
 GroupGeometryTimeline::GroupGeometryTimeline(const AnimationClock &clock) noexcept
@@ -124,13 +148,13 @@ bool GroupGeometryTimeline::Reset(GroupGeometryLayout layout)
     return true;
 }
 
-bool GroupGeometryTimeline::Retarget(GroupGeometryLayout target, DurationSpec spec,
+bool GroupGeometryTimeline::Retarget(GroupGeometryLayout target, const MotionSpec &spec,
                                      MonotonicTimeNs now)
 {
     if (!submitted_.serial || !Normalize(target) || !SameTopology(target_, target)) {
         return false;
     }
-    if (!progress_.RestartDurationAt(0, 1, spec, now).accepted) {
+    if (!progress_.RestartAt(0.0, 1.0, 0.0, spec, now).accepted) {
         return false;
     }
 
@@ -148,9 +172,13 @@ GroupGeometryFrame GroupGeometryTimeline::Prepare(MonotonicTimeNs now)
     }
     const auto sample = progress_.SampleAt(now);
     auto edges = target_.edges;
-    for (std::size_t i = 0; i < edges.size(); ++i) {
-        edges[i].position =
-            std::round(std::lerp(from_[i].position, edges[i].position, sample.value));
+    if (sample.state != MotionState::Finished) {
+        InterpolateEdgesInPlace(from_, target_.edges, sample.value, edges);
+        if ((sample.value < 0.0 || sample.value > 1.0) &&
+            !ValidEdgesForMembers(edges, target_.members)) {
+            InterpolateEdgesInPlace(from_, target_.edges, std::clamp(sample.value, 0.0, 1.0),
+                                    edges);
+        }
     }
 
     candidate_ = Frame(std::move(edges), sample.state);
@@ -176,5 +204,29 @@ const GroupGeometryFrame &GroupGeometryTimeline::Submitted() const noexcept
 bool GroupGeometryTimeline::NeedsFrame() const noexcept
 {
     return pending_;
+}
+
+bool ValidEdgesForMembers(const std::vector<GroupEdge> &edges,
+                          const std::vector<GroupMember> &members) noexcept
+{
+    for (const auto &member : members) {
+        const double left = Find(edges, member.left.id)->position + member.left.offset;
+        const double right = Find(edges, member.right.id)->position + member.right.offset;
+        const double top = Find(edges, member.top.id)->position + member.top.offset;
+        const double bottom = Find(edges, member.bottom.id)->position + member.bottom.offset;
+        if (left >= right || top >= bottom) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void InterpolateEdgesInPlace(const std::vector<GroupEdge> &from,
+                             const std::vector<GroupEdge> &target, double progress,
+                             std::vector<GroupEdge> &out) noexcept
+{
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        out[i].position = std::round(std::lerp(from[i].position, target[i].position, progress));
+    }
 }
 } // namespace prism::animation

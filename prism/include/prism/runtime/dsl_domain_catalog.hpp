@@ -21,11 +21,12 @@ enum class DomainStrategy {
     ThemeDecoration,
     MotionSet,
     MotionTiming,
+    MotionSpring,
     MotionTransition,
-    MotionTaskPresentation,
-    MotionPanelHidden,
-    MotionOwnerOpen,
-    MotionPanelProjection
+    MotionChoreography,
+    MotionEnterPose,
+    MotionBackgroundPose,
+    MotionProjection
 };
 enum class DomainFieldRole {
     Layout,
@@ -65,7 +66,13 @@ enum class DomainFieldRole {
     Shape,
     Enabled,
     DurationMs,
+    DelayMs,
     Easing,
+    ResponseMs,
+    DampingRatio,
+    MaxDurationMs,
+    ReducedMotion,
+    HighlightPhaseSpeed,
     Timing,
     TranslateX,
     TranslateY,

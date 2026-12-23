@@ -1,4 +1,5 @@
 #include "wlr_surface_geometry.hpp"
+#include "prism/animation/motion_adapter.hpp"
 #include "wlr_server_internal.hpp"
 
 namespace prism::wm {
@@ -22,26 +23,28 @@ contracts::ThemeDecoration VisibleStyle(contracts::ThemeDecoration style)
 
 contracts::Color Mix(contracts::Color a, contracts::Color b, double t)
 {
-    return {std::uint8_t(std::lround(std::lerp(a.r, b.r, t))),
-            std::uint8_t(std::lround(std::lerp(a.g, b.g, t))),
-            std::uint8_t(std::lround(std::lerp(a.b, b.b, t))),
-            std::uint8_t(std::lround(std::lerp(a.a, b.a, t)))};
+    const double u = std::clamp(t, 0.0, 1.0);
+    return {std::uint8_t(std::clamp(std::lround(std::lerp(a.r, b.r, u)), 0L, 255L)),
+            std::uint8_t(std::clamp(std::lround(std::lerp(a.g, b.g, u)), 0L, 255L)),
+            std::uint8_t(std::clamp(std::lround(std::lerp(a.b, b.b, u)), 0L, 255L)),
+            std::uint8_t(std::clamp(std::lround(std::lerp(a.a, b.a, u)), 0L, 255L))};
 }
 
 contracts::ThemeDecoration Mix(contracts::ThemeDecoration a, contracts::ThemeDecoration b, double t)
 {
-    if (t >= 1) {
+    if (t >= 1.0) {
         return b;
     }
+    const double u = std::clamp(t, 0.0, 1.0);
     a = VisibleStyle(a);
     b = VisibleStyle(b);
     return {a.enabled || b.enabled,
-            std::lerp(a.radius, b.radius, t),
-            std::lerp(a.border_width, b.border_width, t),
-            Mix(a.border, b.border, t),
-            std::lerp(a.shadow_blur, b.shadow_blur, t),
-            std::lerp(a.shadow_y, b.shadow_y, t),
-            Mix(a.shadow, b.shadow, t)};
+            std::lerp(a.radius, b.radius, u),
+            std::lerp(a.border_width, b.border_width, u),
+            Mix(a.border, b.border, u),
+            std::lerp(a.shadow_blur, b.shadow_blur, u),
+            std::lerp(a.shadow_y, b.shadow_y, u),
+            Mix(a.shadow, b.shadow, u)};
 }
 
 struct SurfaceOffset {
@@ -152,13 +155,12 @@ void SurfaceGeometry::Start(contracts::LogicalRect from, contracts::LogicalRect 
 {
     Restore();
     const auto now = clock_.NowNs();
-    const animation::DurationSpec duration{std::uint64_t(spec.duration_ms) * 1'000'000, 0,
-                                           static_cast<animation::Easing>(spec.easing)};
+    const auto motion_spec = animation::ToMotionSpec(spec);
     geometry_.Reset(from);
-    geometry_.Retarget(target, duration, now);
+    geometry_.Retarget(target, motion_spec, now);
     geometry_.Sample(now);
     decoration_.Cancel();
-    decoration_.StartDurationAt(0, 1, duration, now);
+    decoration_.StartAt(0.0, 1.0, 0.0, motion_spec, now);
     from_style_ = submitted_style_ = from_style;
     target_style_ = target_style;
     if (submitted_.bounds.width <= 0) {

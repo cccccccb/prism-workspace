@@ -53,7 +53,7 @@ public:
     bool Reset(GroupGeometryLayout layout);
     // Same identities, references, axes and fixed gaps only. Other changes require Reset.
     // Reversal starts from the last accepted frame, never an unsubmitted candidate.
-    bool Retarget(GroupGeometryLayout target, DurationSpec spec, MonotonicTimeNs now);
+    bool Retarget(GroupGeometryLayout target, const MotionSpec &spec, MonotonicTimeNs now);
     GroupGeometryFrame Prepare(MonotonicTimeNs now);
     // Call only after the whole output transaction succeeds. Stale serials fail.
     bool Accept(std::uint64_t serial);

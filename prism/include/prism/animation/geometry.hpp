@@ -15,7 +15,7 @@ class GeometryTimeline {
 public:
     explicit GeometryTimeline(const AnimationClock &clock) noexcept;
     bool Reset(contracts::LogicalRect bounds);
-    bool Retarget(contracts::LogicalRect target, DurationSpec spec, MonotonicTimeNs now);
+    bool Retarget(contracts::LogicalRect target, const MotionSpec &spec, MonotonicTimeNs now);
     GeometrySample Sample(MonotonicTimeNs now);
     contracts::LogicalRect Target() const noexcept;
     bool Running() const noexcept;

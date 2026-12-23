@@ -3,6 +3,7 @@
 #include "prism/contracts/motion.hpp"
 #include "prism/contracts/projective.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <numbers>
 #include <optional>
@@ -11,7 +12,7 @@ namespace prism::wm {
 
 struct SurfaceProjectionPose {
     contracts::MotionPose2D plane;
-    contracts::TaskMotionGeometry::PanelProjection projection;
+    contracts::MotionProjection3D projection;
     bool operator==(const SurfaceProjectionPose &) const = default;
 };
 
@@ -35,13 +36,18 @@ inline SurfaceProjectionPose MixSurfaceProjectionPose(const SurfaceProjectionPos
 {
     const auto &a = from.plane;
     const auto &b = to.plane;
-    return {{std::lerp(a.translate_x, b.translate_x, progress),
-             std::lerp(a.translate_y, b.translate_y, progress),
-             std::lerp(a.scale, b.scale, progress), std::lerp(a.origin_x, b.origin_x, progress),
-             std::lerp(a.origin_y, b.origin_y, progress),
-             std::lerp(a.opacity, b.opacity, progress)},
-            {std::lerp(from.projection.rotate_x_degrees, to.projection.rotate_x_degrees, progress),
-             std::lerp(from.projection.distance, to.projection.distance, progress)}};
+    const double unit = std::clamp(progress, 0.0, 1.0);
+    return {{std::clamp(std::lerp(a.translate_x, b.translate_x, progress), -16384.0, 16384.0),
+             std::clamp(std::lerp(a.translate_y, b.translate_y, progress), -16384.0, 16384.0),
+             std::clamp(std::lerp(a.scale, b.scale, progress), 0.01, 4.0),
+             std::clamp(std::lerp(a.origin_x, b.origin_x, unit), 0.0, 1.0),
+             std::clamp(std::lerp(a.origin_y, b.origin_y, unit), 0.0, 1.0),
+             std::clamp(std::lerp(a.opacity, b.opacity, unit), 0.0, 1.0)},
+            {std::clamp(std::lerp(from.projection.rotate_x_degrees, to.projection.rotate_x_degrees,
+                                  progress),
+                        -45.0, 45.0),
+             std::clamp(std::lerp(from.projection.distance, to.projection.distance, unit), 256.0,
+                        8192.0)}};
 }
 
 // Uses the same pivot/front-plane convention as the client subtree projection.

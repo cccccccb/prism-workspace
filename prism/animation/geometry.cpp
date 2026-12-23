@@ -1,4 +1,5 @@
 #include "prism/animation/geometry.hpp"
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
@@ -37,20 +38,19 @@ bool GeometryTimeline::Reset(contracts::LogicalRect bounds)
 
 contracts::LogicalRect GeometryTimeline::Evaluate(double progress) const noexcept
 {
-    if (progress >= 1) {
+    if (!std::isfinite(progress)) {
         return target_;
-    }
-    if (progress <= 0) {
-        return from_;
     }
     const auto left = std::lerp(from_.x, target_.x, progress);
     const auto top = std::lerp(from_.y, target_.y, progress);
     const auto right = std::lerp(from_.x + from_.width, target_.x + target_.width, progress);
     const auto bottom = std::lerp(from_.y + from_.height, target_.y + target_.height, progress);
-    return {left, top, right - left, bottom - top};
+    const double width = std::max(1.0, right - left);
+    const double height = std::max(1.0, bottom - top);
+    return {left, top, width, height};
 }
 
-bool GeometryTimeline::Retarget(contracts::LogicalRect target, DurationSpec spec,
+bool GeometryTimeline::Retarget(contracts::LogicalRect target, const MotionSpec &spec,
                                 MonotonicTimeNs now)
 {
     if (!initialized_ || !Valid(target)) {
@@ -60,7 +60,7 @@ bool GeometryTimeline::Retarget(contracts::LogicalRect target, DurationSpec spec
         return true;
     }
     const auto current = Running() ? Evaluate(progress_.PreviewAt(now).value) : target_;
-    if (!progress_.RestartDurationAt(0, 1, spec, now).accepted) {
+    if (!progress_.RestartAt(0.0, 1.0, 0.0, spec, now).accepted) {
         return false;
     }
     from_ = current;
@@ -74,10 +74,12 @@ GeometrySample GeometryTimeline::Sample(MonotonicTimeNs now)
         throw std::logic_error("GeometryTimeline requires an initial rectangle");
     }
     const auto sample = progress_.SampleAt(now);
-    return {sample.state == MotionState::Idle || sample.state == MotionState::Cancelled
-                ? target_
-                : Evaluate(sample.value),
-            progress_.Generation(), sample.state};
+    const auto bounds = sample.state == MotionState::Idle ||
+                                sample.state == MotionState::Cancelled ||
+                                sample.state == MotionState::Finished
+                            ? target_
+                            : Evaluate(sample.value);
+    return {bounds, progress_.Generation(), sample.state};
 }
 
 contracts::LogicalRect GeometryTimeline::Target() const noexcept

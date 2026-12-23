@@ -1,4 +1,5 @@
 #include "wlr_group_geometry.hpp"
+#include "prism/animation/motion_adapter.hpp"
 #include "wlr_server_internal.hpp"
 
 namespace prism::wm {
@@ -13,7 +14,7 @@ bool GroupSurfaceGeometry::Start(const contracts::LayoutSnapshot &before,
 {
     const auto *spec = contracts::FindMotion(theme.motion, "group.geometry");
     auto from = BuildGroupGeometry(before), target = BuildGroupGeometry(after);
-    if (!spec || !spec->duration_ms || !from || !target ||
+    if (!spec || contracts::IsInstantTransition(*spec) || !from || !target ||
         before.topology_revision != after.topology_revision) {
         return false;
     }
@@ -32,9 +33,8 @@ bool GroupSurfaceGeometry::Start(const contracts::LayoutSnapshot &before,
             return false;
         }
     }
-    const animation::DurationSpec duration{std::uint64_t(spec->duration_ms) * 1'000'000, 0,
-                                           static_cast<animation::Easing>(spec->easing)};
-    if (!timeline_.Retarget(*target, duration, clock_.NowNs())) {
+    const auto motion_spec = animation::ToMotionSpec(*spec);
+    if (!timeline_.Retarget(*target, motion_spec, clock_.NowNs())) {
         return false;
     }
 
@@ -56,8 +56,9 @@ bool GroupSurfaceGeometry::Start(const contracts::LayoutSnapshot &before,
             surface = members_.back().surface.get();
         }
         const auto style = ResolveDecoration(&theme, node->focused, false, false).style;
-        surface->Start(window.bounds, node->target_bounds, style, style,
-                       {"group.geometry", 0, spec->easing});
+        contracts::MotionTransition instant_spec;
+        instant_spec.name = "group.geometry";
+        surface->Start(window.bounds, node->target_bounds, style, style, instant_spec);
     }
     return true;
 }

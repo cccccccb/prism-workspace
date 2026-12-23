@@ -1,3 +1,4 @@
+#include "prism/animation/motion_adapter.hpp"
 #include "prism/runtime/scene_snapshot.hpp"
 #include "scene_p.hpp"
 #include <algorithm>
@@ -50,17 +51,17 @@ contracts::Color BlendColor(contracts::Color from, contracts::Color target, doub
             static_cast<std::uint8_t>(std::lround(std::clamp(alpha, 0.0, 1.0) * 255.0))};
 }
 
-animation::DurationSpec Duration(const TransitionSpec &spec,
-                                 const std::optional<contracts::ThemeSnapshot> &theme)
+animation::MotionSpec ResolveMotion(const TransitionSpec &spec,
+                                    const std::optional<contracts::ThemeSnapshot> &theme)
 {
     if (!spec.motion.empty() && theme) {
         const auto *entry = contracts::FindMotion(theme->motion, spec.motion);
         if (entry) {
-            return {static_cast<std::uint64_t>(entry->duration_ms) * 1'000'000, 0,
-                    static_cast<animation::Easing>(entry->easing)};
+            return animation::ToMotionSpec(*entry);
         }
     }
-    return {static_cast<std::uint64_t>(spec.duration_ms) * 1'000'000, 0, spec.easing};
+    return animation::MotionSpec::FromDuration(
+        {static_cast<std::uint64_t>(spec.duration_ms) * 1'000'000, 0, spec.easing, {}});
 }
 
 const TransitionSpec *FindTransition(const std::vector<TransitionSpec> &transitions,
@@ -143,7 +144,11 @@ bool Scene::RetargetPresentation(Node &node, DslProperty property, const Propert
     }
 
     const auto *spec = FindTransition(node.Content().descriptor->transitions, property);
-    if (!spec || !Duration(*spec, theme_).duration_ns) {
+    if (!spec) {
+        return false;
+    }
+    const auto motion = ResolveMotion(*spec, theme_);
+    if (motion.IsInstant()) {
         return false;
     }
 
@@ -174,7 +179,7 @@ bool Scene::RetargetPresentation(Node &node, DslProperty property, const Propert
     if (found == animation_state_->tracks.end()) {
         auto track = std::make_unique<AnimationState::Track>(animation_state_->clock, node.id,
                                                              property, visual, target);
-        if (!track->progress.StartDurationAt(0.0, 1.0, Duration(*spec, theme_), now)) {
+        if (!track->progress.StartAt(0.0, 1.0, 0.0, motion, now)) {
             return false;
         }
         animation_state_->tracks.emplace(key, std::move(track));
@@ -183,7 +188,7 @@ bool Scene::RetargetPresentation(Node &node, DslProperty property, const Propert
         track.from = visual;
         track.target = target;
         track.presented = visual;
-        track.progress.RestartDurationAt(0.0, 1.0, Duration(*spec, theme_), now);
+        track.progress.RestartAt(0.0, 1.0, 0.0, motion, now);
     }
     return true;
 }
@@ -251,7 +256,7 @@ bool Scene::HasPresentationTransition(const Node &node, DslProperty property) co
         return false;
     }
     const auto *spec = FindTransition(node.Content().descriptor->transitions, property);
-    return spec && Duration(*spec, theme_).duration_ns > 0;
+    return spec && !ResolveMotion(*spec, theme_).IsInstant();
 }
 
 void Scene::ApplyPresentation(const Node &node, SnapshotNode &snapshot) const

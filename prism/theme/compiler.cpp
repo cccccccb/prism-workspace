@@ -70,33 +70,22 @@ std::vector<LoadedThemeLayer> LoadThemeChain(std::span<const std::filesystem::pa
     return reversed;
 }
 
-author_detail::PreparedAuthor LoadMotionForRoots(std::span<const std::filesystem::path> theme_roots,
-                                                 std::string_view motion_id)
+contracts::MotionSet LoadMotionForRoots(std::span<const std::filesystem::path> theme_roots,
+                                        std::string_view motion_id)
 {
     std::vector<std::filesystem::path> motion_roots;
+    motion_roots.reserve(theme_roots.size() + 3);
     for (const auto &root : theme_roots) {
-        std::error_code ec;
-        const auto canonical = std::filesystem::canonical(root, ec);
-        if (!ec) {
-            motion_roots.push_back(canonical.parent_path() / "motions");
+        if (!root.empty()) {
+            const auto norm = root.lexically_normal();
+            const auto base = norm.filename().empty() ? norm.parent_path() : norm;
+            motion_roots.push_back(base.parent_path() / "motions");
         }
     }
-    std::error_code ec;
-    const auto fallback = DefaultThemeRoot().parent_path() / "motions";
-    if (std::filesystem::is_directory(fallback, ec)) {
+    for (const auto &fallback : DefaultMotionSearchRoots()) {
         motion_roots.push_back(fallback);
     }
-
-    const auto found = FindPackageRoot(motion_roots, motion_id, "motion.prism");
-    if (!found) {
-        throw std::invalid_argument("MotionSet package not found: " + std::string(motion_id));
-    }
-    auto prepared = author_detail::PreparePackage(*found, motion_id, runtime::FrontendKind::Motion);
-    const auto &motion = std::get<runtime::MotionDefinition>(prepared.candidate.Payload());
-    if (motion.Value().id != motion_id) {
-        throw std::invalid_argument("Motion package ID does not match its directory");
-    }
-    return prepared;
+    return LoadMotionFromRoots(motion_roots, motion_id);
 }
 
 void AppendUniqueDir(std::vector<std::filesystem::path> &out, const std::filesystem::path &dir)
@@ -148,18 +137,16 @@ contracts::ThemeSnapshot LoadThemeFromRoots(std::span<const std::filesystem::pat
     const compiler::SourceOrigin origin{{}, chain.back().prepared.candidate.Source().source_path};
     const runtime::ThemeDomainHandler handler(origin);
     const auto meta = handler.InspectChain(defs);
-    const auto motion_prepared = LoadMotionForRoots(roots, meta.motion_id);
-    const auto &motion = std::get<runtime::MotionDefinition>(motion_prepared.candidate.Payload());
+    const auto motion = LoadMotionForRoots(roots, meta.motion_id);
 
     for (const auto &layer : chain) {
         layer.prepared.Verify();
     }
-    motion_prepared.Verify();
 
     if (defs.size() == 1) {
-        return handler.Compile(*defs.front(), generation, color_scheme, &motion.Value());
+        return handler.Compile(*defs.front(), generation, color_scheme, &motion);
     }
-    return handler.CompileChain(defs, generation, color_scheme, &motion.Value());
+    return handler.CompileChain(defs, generation, color_scheme, &motion);
 }
 
 contracts::ThemeSnapshot LoadTheme(const std::filesystem::path &root, std::string_view id,

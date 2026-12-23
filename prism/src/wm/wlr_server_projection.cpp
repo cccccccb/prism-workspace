@@ -2,16 +2,17 @@
 
 namespace prism::wm {
 namespace {
+constexpr std::string_view kDialogChoreography = "dialog.modal";
+
 contracts::MotionTransition Transition(const contracts::MotionSet &motion, bool opening)
 {
     const auto *value = contracts::FindMotion(motion, opening ? "task.open" : "task.close");
     return value ? *value : contracts::MotionTransition{};
 }
 
-SurfaceProjectionPose Hidden(const contracts::TaskMotionGeometry &geometry)
+SurfaceProjectionPose Hidden(const contracts::MotionChoreography &choreo)
 {
-    return {geometry.panel_hidden,
-            geometry.panel_projection.value_or(contracts::TaskMotionGeometry::PanelProjection{})};
+    return {choreo.enter_pose, choreo.projection.value_or(contracts::MotionProjection3D{})};
 }
 } // namespace
 
@@ -54,7 +55,10 @@ void WlrServer::ReconcileDialogPresentations()
         CloseDialogPresentation(dialog, !dialog->mapped);
     }
 
-    if (!theme_snapshot_ || !theme_snapshot_->motion.task_geometry) {
+    const auto *choreography =
+        theme_snapshot_ ? contracts::FindChoreography(theme_snapshot_->motion, kDialogChoreography)
+                        : nullptr;
+    if (!theme_snapshot_ || !choreography || contracts::IsReducedMotion(theme_snapshot_->motion)) {
         ClearDialogPresentations();
         for (const auto &item : xdg_views_) {
             auto *dialog = item.get();
@@ -76,7 +80,7 @@ void WlrServer::ReconcileDialogPresentations()
 
     const auto &motion = theme_snapshot_->motion;
     const auto spec = Transition(motion, true);
-    const auto &geometry = *motion.task_geometry;
+    const auto &geometry = *choreography;
     for (const auto &item : xdg_views_) {
         auto *dialog = item.get();
         auto *parent = dialog->dialog_parent;
@@ -90,8 +94,9 @@ void WlrServer::ReconcileDialogPresentations()
         std::erase_if(dialog_exits_,
                       [parent](const DialogExit &exit) { return exit.parent == parent; });
         const std::size_t required = window_projections_.contains(parent) ? 1 : 2;
-        if (!spec.duration_ms || outputs_.size() != 1 || outputs_.front()->wlr_output->scale != 1 ||
-            group_geometry_ || surface_geometry_ || window_projections_.size() + required > 4) {
+        if (contracts::IsInstantTransition(spec) || outputs_.size() != 1 ||
+            outputs_.front()->wlr_output->scale != 1 || group_geometry_ || surface_geometry_ ||
+            window_projections_.size() + required > 4) {
             continue;
         }
 
@@ -106,7 +111,7 @@ void WlrServer::ReconcileDialogPresentations()
         }
         window_projections_[dialog] = std::move(panel);
 
-        const SurfaceProjectionPose owner{geometry.owner_open, {}};
+        const SurfaceProjectionPose owner{geometry.background_pose, {}};
         auto existing = window_projections_.find(parent);
         if (existing != window_projections_.end()) {
             if (!existing->second->Retarget(owner, spec)) {
@@ -143,10 +148,14 @@ void WlrServer::CloseDialogPresentation(WlrXdgView *view, bool exiting)
         } else if (panel != window_projections_.end()) {
             auto projection = std::move(panel->second);
             window_projections_.erase(panel);
-            if (exiting && theme_snapshot_ && theme_snapshot_->motion.task_geometry &&
-                spec.duration_ms) {
+            const auto *exit_choreo =
+                theme_snapshot_
+                    ? contracts::FindChoreography(theme_snapshot_->motion, kDialogChoreography)
+                    : nullptr;
+            if (exiting && exit_choreo && !contracts::IsReducedMotion(theme_snapshot_->motion) &&
+                !contracts::IsInstantTransition(spec)) {
                 projection->Freeze();
-                if (projection->Retarget(Hidden(*theme_snapshot_->motion.task_geometry), spec)) {
+                if (projection->Retarget(Hidden(*exit_choreo), spec)) {
                     std::erase_if(dialog_exits_, [parent](const DialogExit &exit) {
                         return exit.parent == parent;
                     });

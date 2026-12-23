@@ -5,9 +5,12 @@
 namespace prism::runtime::retained_detail {
 inline std::uint64_t Motion(const contracts::MotionSet &motion) noexcept
 {
-    auto bytes = Text(motion.id) + Storage(motion.transitions);
+    auto bytes = Text(motion.id) + Storage(motion.transitions) + Storage(motion.choreographies);
     for (const auto &transition : motion.transitions) {
         bytes += Text(transition.name);
+    }
+    for (const auto &choreo : motion.choreographies) {
+        bytes += Text(choreo.name);
     }
     return bytes;
 }

@@ -123,7 +123,7 @@ std::span<const unsigned> NativeDomainCodes(DomainFieldRole role)
     static const std::array<unsigned, 2> phase{0, 1};
     static const std::array<unsigned, 3> state{0, 1, 2};
     static const std::array<unsigned, 1> shape{0};
-    if (role == DomainFieldRole::BindingType || role == DomainFieldRole::Easing) {
+    if (role == DomainFieldRole::BindingType) {
         return binding;
     }
     if (role == DomainFieldRole::Phase || role == DomainFieldRole::Polarity ||

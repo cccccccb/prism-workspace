@@ -293,17 +293,34 @@ ThemeMaterial DecodeMaterial(Reader &r)
 void EncodeMotion(Writer &w, const MotionSet &motion)
 {
     w.Text(motion.id);
+    w.U(motion.reduced_motion ? 1 : 0, 1);
+    w.Number(motion.highlight_phase_speed);
+
     w.U(motion.transitions.size(), 2);
     for (const auto &entry : motion.transitions) {
         w.Text(entry.name);
-        w.U(entry.duration_ms, 4);
-        w.U(static_cast<unsigned>(entry.easing), 1);
+        w.U(static_cast<unsigned>(entry.kind), 1);
+        w.U(entry.delay_ms, 4);
+        if (entry.kind == MotionKind::Duration) {
+            w.U(entry.duration_ms, 4);
+            w.U(static_cast<unsigned>(entry.easing), 1);
+            if (entry.easing == MotionEasing::CubicBezier) {
+                w.Number(entry.bezier.x1);
+                w.Number(entry.bezier.y1);
+                w.Number(entry.bezier.x2);
+                w.Number(entry.bezier.y2);
+            }
+        } else if (entry.kind == MotionKind::Spring) {
+            w.Number(entry.response_ms);
+            w.Number(entry.damping_ratio);
+            w.U(entry.max_duration_ms, 4);
+        }
     }
 
-    w.U(motion.task_geometry.has_value(), 1);
-    if (motion.task_geometry) {
-        for (const auto *pose :
-             {&motion.task_geometry->panel_hidden, &motion.task_geometry->owner_open}) {
+    w.U(motion.choreographies.size(), 2);
+    for (const auto &choreo : motion.choreographies) {
+        w.Text(choreo.name);
+        for (const auto *pose : {&choreo.enter_pose, &choreo.background_pose}) {
             w.Number(pose->translate_x);
             w.Number(pose->translate_y);
             w.Number(pose->scale);
@@ -311,14 +328,11 @@ void EncodeMotion(Writer &w, const MotionSet &motion)
             w.Number(pose->origin_y);
             w.Number(pose->opacity);
         }
-    }
-
-    const auto projection =
-        motion.task_geometry ? motion.task_geometry->panel_projection : std::nullopt;
-    w.U(projection.has_value(), 1);
-    if (projection) {
-        w.Number(projection->rotate_x_degrees);
-        w.Number(projection->distance);
+        w.U(choreo.projection.has_value() ? 1 : 0, 1);
+        if (choreo.projection) {
+            w.Number(choreo.projection->rotate_x_degrees);
+            w.Number(choreo.projection->distance);
+        }
     }
 }
 
@@ -326,18 +340,44 @@ MotionSet DecodeMotion(Reader &r)
 {
     MotionSet motion;
     motion.id = r.Text();
+    const auto reduced = r.U(1);
+    Check(reduced <= 1, "Invalid reduced_motion flag");
+    motion.reduced_motion = reduced == 1;
+    motion.highlight_phase_speed = r.Number();
+
     auto count = r.U(2);
-    Check(count <= 64, "Too many motion transitions");
+    Check(count <= kMaxMotionTransitions, "Too many motion transitions");
+    motion.transitions.reserve(count);
     while (count--) {
-        motion.transitions.push_back(
-            {r.Text(), static_cast<std::uint32_t>(r.U(4)), static_cast<MotionEasing>(r.U(1))});
+        MotionTransition entry;
+        entry.name = r.Text();
+        const auto kind_raw = r.U(1);
+        Check(kind_raw <= 1, "Invalid motion transition kind");
+        entry.kind = static_cast<MotionKind>(kind_raw);
+        entry.delay_ms = static_cast<std::uint32_t>(r.U(4));
+        if (entry.kind == MotionKind::Duration) {
+            entry.duration_ms = static_cast<std::uint32_t>(r.U(4));
+            const auto easing_raw = r.U(1);
+            Check(easing_raw <= 4, "Invalid motion easing");
+            entry.easing = static_cast<MotionEasing>(easing_raw);
+            if (entry.easing == MotionEasing::CubicBezier) {
+                entry.bezier = {r.Number(), r.Number(), r.Number(), r.Number()};
+            }
+        } else if (entry.kind == MotionKind::Spring) {
+            entry.response_ms = r.Number();
+            entry.damping_ratio = r.Number();
+            entry.max_duration_ms = static_cast<std::uint32_t>(r.U(4));
+        }
+        motion.transitions.push_back(std::move(entry));
     }
 
-    const auto has_geometry = r.U(1);
-    Check(has_geometry <= 1, "Invalid task geometry presence");
-    if (has_geometry) {
-        TaskMotionGeometry geometry;
-        for (auto *pose : {&geometry.panel_hidden, &geometry.owner_open}) {
+    auto choreo_count = r.U(2);
+    Check(choreo_count <= kMaxMotionChoreographies, "Too many motion choreographies");
+    motion.choreographies.reserve(choreo_count);
+    while (choreo_count--) {
+        MotionChoreography choreo;
+        choreo.name = r.Text();
+        for (auto *pose : {&choreo.enter_pose, &choreo.background_pose}) {
             pose->translate_x = r.Number();
             pose->translate_y = r.Number();
             pose->scale = r.Number();
@@ -345,15 +385,12 @@ MotionSet DecodeMotion(Reader &r)
             pose->origin_y = r.Number();
             pose->opacity = r.Number();
         }
-        motion.task_geometry = geometry;
-    }
-
-    const auto has_projection = r.U(1);
-    Check(has_projection <= 1 && (!has_projection || motion.task_geometry),
-          "Invalid panel projection presence or missing geometry");
-    if (has_projection) {
-        motion.task_geometry->panel_projection =
-            TaskMotionGeometry::PanelProjection{r.Number(), r.Number()};
+        const auto has_projection = r.U(1);
+        Check(has_projection <= 1, "Invalid choreography projection presence");
+        if (has_projection) {
+            choreo.projection = MotionProjection3D{r.Number(), r.Number()};
+        }
+        motion.choreographies.push_back(std::move(choreo));
     }
     return motion;
 }
