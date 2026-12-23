@@ -50,6 +50,7 @@ add_library(prism_core
     src/wm/wlr_surface_geometry.cpp
     src/wm/wlr_server_resize.cpp
     src/wm/wlr_server_group.cpp
+    src/wm/wlr_server_overview.cpp
     src/wm/wlr_server_group_input.cpp
     src/wm/wlr_server_surface_coords.cpp
     src/wm/surface_effects.cpp

@@ -179,6 +179,7 @@ void AppHost::Impl::PrepareBusiness()
     prepared_business->SetPopupToggleSink(std::bind_front(&Impl::TogglePopup, this));
     prepared_business->SetPopupOpenAtSink(std::bind_front(&Impl::OpenPopupAt, this));
     prepared_business->SetParentWindowExportSink(std::bind_front(&Impl::ExportParentWindow, this));
+    prepared_business->SetWorkspaceCommandSink(config.submit_workspace_command);
 }
 
 bool AppHost::Impl::StartBusiness()

@@ -85,7 +85,9 @@ public:
                  snapshot.ai_target_node_id,
                  snapshot.ai_active ? 1U : 0U,
                  snapshot.ai_activity_label.data(),
-                 snapshot.ai_activity_label.size()};
+                 snapshot.ai_activity_label.size(),
+                 snapshot.overview_active ? 1U : 0U,
+                 Rect(snapshot.overview_stage_bounds)};
     }
 
     PrismLayoutStateV1 state{};
@@ -153,6 +155,32 @@ int32_t ModuleSession::ControlGesture(void *context, const PrismLayoutCommandV1 
             accepted = self.controls_.Cancel(gesture);
         }
         return accepted ? 0 : -1;
+    } catch (...) {
+        return -1;
+    }
+}
+
+int32_t ModuleSession::SubmitWorkspaceCommand(void *context,
+                                              const PrismWorkspaceCommandV1 *command) noexcept
+{
+    if (!context || !command || !static_cast<ModuleSession *>(context)->OnOwnerThread() ||
+        command->struct_size < sizeof(PrismWorkspaceCommandV1)) {
+        return -1;
+    }
+    try {
+        auto &self = *static_cast<ModuleSession *>(context);
+        if (self.closed_ || self.control_disconnected_ || !self.workspace_command_sink_) {
+            return -1;
+        }
+        contracts::WorkspaceCommand req;
+        req.op = static_cast<contracts::WorkspaceCommandOp>(command->op);
+        req.delta = command->delta;
+        req.node_id = command->node_id;
+        if (command->workspace_name && command->workspace_name_size > 0) {
+            req.workspace_name.assign(command->workspace_name, command->workspace_name_size);
+        }
+        contracts::ValidateWorkspaceCommand(req);
+        return self.workspace_command_sink_(req) ? 0 : -1;
     } catch (...) {
         return -1;
     }

@@ -25,7 +25,7 @@ using WorkerMessage =
                  contracts::InstanceUpdate, contracts::ThemeSnapshot, contracts::ThemeApplied,
                  contracts::ThemeRequest, contracts::ThemeEvent, contracts::LayoutSubscription,
                  contracts::LayoutStateEvent, contracts::LayoutControlRequest,
-                 contracts::LayoutControlResult>;
+                 contracts::LayoutControlResult, contracts::WorkspaceCommand>;
 std::vector<std::uint8_t> EncodeWorker(const WorkerMessage &message);
 std::size_t WorkerFrameSize(std::span<const std::uint8_t> bytes);
 WorkerMessage DecodeWorker(std::span<const std::uint8_t> bytes);

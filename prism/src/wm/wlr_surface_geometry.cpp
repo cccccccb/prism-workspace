@@ -143,6 +143,11 @@ contracts::LogicalRect SurfaceGeometry::Submitted() const noexcept
     return submitted_.bounds;
 }
 
+contracts::LogicalRect SurfaceGeometry::Target() const noexcept
+{
+    return geometry_.Target();
+}
+
 contracts::ThemeDecoration SurfaceGeometry::Decoration() const noexcept
 {
     return submitted_style_;
@@ -169,6 +174,11 @@ void SurfaceGeometry::Start(contracts::LogicalRect from, contracts::LogicalRect 
     submitted_ = {from, 0, animation::MotionState::Running};
     retry_ = false;
     dirty_ = true;
+}
+
+void SurfaceGeometry::SetFreeTarget(bool enabled) noexcept
+{
+    free_target_ = enabled;
 }
 
 void SurfaceGeometry::Restore()
@@ -280,8 +290,13 @@ bool SurfaceGeometry::NeedsFrame() const noexcept
 
 bool SurfaceGeometry::ValidTarget() const noexcept
 {
-    return view_->mapped && view_->visible &&
-           geometry_.Target() == contracts::LogicalRect{double(view_->x), double(view_->y),
+    if (!view_->mapped || !view_->visible) {
+        return false;
+    }
+    if (free_target_) {
+        return true;
+    }
+    return geometry_.Target() == contracts::LogicalRect{double(view_->x), double(view_->y),
                                                         double(view_->width),
                                                         double(view_->height)};
 }

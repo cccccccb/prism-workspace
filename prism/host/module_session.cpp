@@ -61,7 +61,8 @@ ModuleSession::ModuleSession(const std::filesystem::path &module, std::string ap
             UnsubscribeService,
             TogglePopup,
             OpenPopupAt,
-            ExportParentWindow},
+            ExportParentWindow,
+            SubmitWorkspaceCommand},
       limits_(limits), work_(std::make_unique<ModuleWorkState>()),
       service_(std::make_unique<ModuleServiceState>())
 {
@@ -100,6 +101,11 @@ void ModuleSession::SetPopupOpenAtSink(PopupOpenAtSink sink)
 void ModuleSession::SetParentWindowExportSink(ParentWindowExportSink sink)
 {
     parent_window_export_sink_ = std::move(sink);
+}
+
+void ModuleSession::SetWorkspaceCommandSink(WorkspaceCommandSink sink)
+{
+    workspace_command_sink_ = std::move(sink);
 }
 
 size_t ModuleSession::ExportParentWindow(void *raw, char *out_buf, size_t out_capacity) noexcept

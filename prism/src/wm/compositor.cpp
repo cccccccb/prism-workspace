@@ -299,6 +299,34 @@ bool Compositor::SwitchWorkspace(const std::string &name)
     return ok;
 }
 
+std::string Compositor::CreateNewWorkspace()
+{
+    auto ws = tree_engine_.CreateNewWorkspace();
+    if (!ws) {
+        return {};
+    }
+    SynchronizeFocus();
+    return ws->GetName();
+}
+
+bool Compositor::RemoveWorkspace(const std::string &name)
+{
+    const bool ok = tree_engine_.RemoveWorkspace(name);
+    if (ok) {
+        SynchronizeFocus();
+    }
+    return ok;
+}
+
+bool Compositor::SwitchWorkspaceRelative(int delta, bool create_if_end)
+{
+    const bool ok = tree_engine_.SwitchWorkspaceRelative(delta, create_if_end);
+    if (ok) {
+        SynchronizeFocus();
+    }
+    return ok;
+}
+
 bool Compositor::SetTreeLayout(tree::LayoutMode mode)
 {
     if (mode == tree::LayoutMode::SplitHorizontal || mode == tree::LayoutMode::SplitVertical) {

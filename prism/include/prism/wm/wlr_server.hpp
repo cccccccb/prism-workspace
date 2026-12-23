@@ -327,6 +327,9 @@ private:
     std::string IpcFocus(const std::string &, const std::vector<std::string> &);
     std::string IpcSwap(const std::string &, const std::vector<std::string> &);
     std::string IpcWorkspace(const std::string &, const std::vector<std::string> &);
+    std::string IpcWorkspaceCreate(const std::string &, const std::vector<std::string> &);
+    std::string IpcWorkspaceRemove(const std::string &, const std::vector<std::string> &);
+    std::string IpcOverview(const std::string &, const std::vector<std::string> &);
     std::string IpcMoveWorkspace(const std::string &, const std::vector<std::string> &);
     std::string IpcTree(const std::string &, const std::vector<std::string> &);
     std::string IpcClose(const std::string &, const std::vector<std::string> &);
@@ -494,6 +497,7 @@ private:
     void PublishLayoutSnapshot();
     LayoutControlPrincipal LayoutPrincipal(const launch::ShellPermit &) const;
     void HandleLayoutControl(const launch::ControlMessage &);
+    void HandleWorkspaceCommand(const launch::ControlMessage &);
     void PublishLayoutControlNotifications();
     void RecordLayoutInput(wlr_surface *, contracts::LayoutInputProof);
     void CancelLayoutControlsForSurface(
@@ -563,6 +567,22 @@ private:
     void EraseSurfaceGeometry(const WlrXdgView *view) noexcept;
     void ClearSurfaceGeometries() noexcept;
 
+    contracts::LogicalRect ComputeOverviewStageBounds() const;
+    void SetOverview(bool active);
+    void ToggleOverview();
+    void RefreshOverviewGeometries(bool animate_from_native);
+    bool PrepareOverviewGeometries();
+    void FinishOverviewGeometries(bool submitted);
+    bool OverviewNeedsFrame() const noexcept;
+    void RestoreOverviewGeometries() noexcept;
+    void EraseOverviewGeometry(const WlrXdgView *view) noexcept;
+    void ClearOverviewGeometries() noexcept;
+    SurfaceGeometry *FindOverviewGeometry(const WlrXdgView *view) const noexcept;
+    SurfaceGeometry *FindOverviewGeometryForSurface(wlr_surface *surface) const noexcept;
+    SurfaceGeometry *FindOverviewGeometryForNode(const wlr_scene_node *node) const noexcept;
+    bool HandleOverviewPointerButton(double lx, double ly, uint32_t button, uint32_t state);
+    bool HandleOverviewKey(uint32_t keysym);
+
     std::array<HighlightSlot, 3> highlight_slots_{};
     std::uint64_t highlight_last_tick_ns_{0};
     float highlight_phase_{0.0f};
@@ -570,8 +590,12 @@ private:
     std::uint64_t ai_activity_expires_ns_{0};
     std::string ai_activity_label_;
     std::vector<std::unique_ptr<SurfaceGeometry>> surface_geometries_;
+    std::vector<std::unique_ptr<SurfaceGeometry>> overview_geometries_;
     std::unique_ptr<GroupSurfaceGeometry> group_geometry_;
     bool arranging_group_transition_{};
+    bool overview_active_{};
+    bool overview_exiting_{};
+    contracts::LogicalRect overview_stage_bounds_{};
 
     struct GroupState {
         std::uint64_t output{}, revision{1};

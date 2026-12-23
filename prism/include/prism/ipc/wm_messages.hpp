@@ -205,7 +205,7 @@ struct CommandReply {
     std::optional<std::string> message, output, layout, direction, workspace, active_workspace,
         current_theme, id, color_scheme, app, action;
     std::optional<int> width, height, schema_version;
-    std::optional<bool> debug_hud, fullscreen;
+    std::optional<bool> debug_hud, fullscreen, overview_active;
     std::optional<std::uint64_t> generation, instance_id;
     std::optional<std::int64_t> node_id;
 };
@@ -260,6 +260,9 @@ inline void to_json(nlohmann::json &j, const CommandReply &m)
     }
     if (m.fullscreen) {
         j["fullscreen"] = *m.fullscreen;
+    }
+    if (m.overview_active) {
+        j["overview_active"] = *m.overview_active;
     }
     if (m.generation) {
         j["generation"] = *m.generation;
@@ -326,6 +329,10 @@ inline void from_json(const nlohmann::json &j, CommandReply &m)
     }
     if (j.contains("fullscreen")) {
         m.fullscreen = j.at("fullscreen").get<typename decltype(m.fullscreen)::value_type>();
+    }
+    if (j.contains("overview_active")) {
+        m.overview_active =
+            j.at("overview_active").get<typename decltype(m.overview_active)::value_type>();
     }
     if (j.contains("generation")) {
         m.generation = j.at("generation").get<typename decltype(m.generation)::value_type>();

@@ -208,6 +208,8 @@ void Service::Impl::ReadWorker(Worker &worker)
                 SubscribeWorkerLayout(worker, *subscription);
             } else if (const auto *request = std::get_if<LayoutControlRequest>(&message)) {
                 RequestLayoutControl(worker, *request);
+            } else if (const auto *command = std::get_if<WorkspaceCommand>(&message)) {
+                RequestWorkspaceCommand(worker, *command);
             } else if (const auto *event = std::get_if<LaunchEvent>(&message)) {
                 Require(worker.job != 0, "Event from idle worker");
                 Require(!control ||

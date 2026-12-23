@@ -51,6 +51,8 @@ void WlrServer::PumpControl()
             }
             if (m.type == launch::ControlType::LayoutControl) {
                 HandleLayoutControl(m);
+            } else if (m.type == launch::ControlType::WorkspaceCommand) {
+                HandleWorkspaceCommand(m);
             } else if (m.type == launch::ControlType::LayoutSubscribe) {
                 layout_subscribed_ = m.layout_subscribe;
                 layout_sent_revision_ = 0;

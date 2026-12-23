@@ -167,6 +167,12 @@ void WlrServer::HandleXdgMap(WlrXdgView *view)
     if (!view->dialog) {
         NotifyView(view, launch::ControlType::Mapped);
     }
+    if (!view->shell_role && !view->dialog && overview_active_) {
+        overview_active_ = false;
+        overview_exiting_ = false;
+        overview_stage_bounds_ = {};
+        ClearOverviewGeometries();
+    }
     ArrangeXdgViews();
     ReconcileDialogPresentations();
     if (!view->shell_role && !view->no_focus) {
@@ -188,6 +194,7 @@ void WlrServer::HandleXdgUnmap(WlrXdgView *view)
         group_geometry_.reset();
     }
     EraseSurfaceGeometry(view);
+    EraseOverviewGeometry(view);
 
     if (!view->dialog) {
         layout_controls_.Revoke({view->instance});
@@ -223,6 +230,7 @@ void WlrServer::HandleXdgDestroy(WlrXdgView *view)
         group_geometry_.reset();
     }
     EraseSurfaceGeometry(view);
+    EraseOverviewGeometry(view);
     if (!view->dialog) {
         layout_controls_.Revoke({view->instance});
     }
@@ -336,6 +344,7 @@ void WlrServer::ArrangeXdgViews()
         group_geometry_->Restore();
     }
     RestoreSurfaceGeometries();
+    RestoreOverviewGeometries();
     if (!compositor_) {
         return;
     }
@@ -457,6 +466,9 @@ void WlrServer::ArrangeXdgViews()
     }
     std::erase_if(surface_geometries_,
                   [](const auto &motion) { return !motion || !motion->ValidTarget(); });
+    if (overview_active_) {
+        RefreshOverviewGeometries(false);
+    }
     InvalidateLayoutSnapshot();
     UpdateXdgPointerFocus(static_cast<uint32_t>(core::CurrentTimeNs() / 1000000));
     InvalidateEffects();
@@ -598,12 +610,12 @@ SurfaceGeometry *WlrServer::FindSurfaceGeometry(const WlrXdgView *view) const no
             return motion.get();
         }
     }
-    return nullptr;
+    return FindOverviewGeometry(view);
 }
 
 SurfaceGeometry *WlrServer::FindSurfaceGeometryForSurface(wlr_surface *surface) const noexcept
 {
-    if (!surface || surface_geometries_.empty()) {
+    if (!surface) {
         return nullptr;
     }
     auto *root = wlr_surface_get_root_surface(surface);
@@ -613,12 +625,12 @@ SurfaceGeometry *WlrServer::FindSurfaceGeometryForSurface(wlr_surface *surface) 
             return motion.get();
         }
     }
-    return nullptr;
+    return FindOverviewGeometryForSurface(surface);
 }
 
 SurfaceGeometry *WlrServer::FindSurfaceGeometryForNode(const wlr_scene_node *node) const noexcept
 {
-    if (!node || surface_geometries_.empty()) {
+    if (!node) {
         return nullptr;
     }
     for (const auto &motion : surface_geometries_) {
@@ -627,7 +639,7 @@ SurfaceGeometry *WlrServer::FindSurfaceGeometryForNode(const wlr_scene_node *nod
             return motion.get();
         }
     }
-    return nullptr;
+    return FindOverviewGeometryForNode(node);
 }
 
 bool WlrServer::HasSurfaceGeometries() const noexcept

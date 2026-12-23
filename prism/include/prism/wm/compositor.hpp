@@ -115,6 +115,9 @@ public:
 
     bool MoveFocus(tree::Direction dir);
     bool SwitchWorkspace(const std::string &name);
+    std::string CreateNewWorkspace();
+    bool RemoveWorkspace(const std::string &name);
+    bool SwitchWorkspaceRelative(int delta, bool create_if_end = false);
     bool SetTreeLayout(tree::LayoutMode mode);
     bool SwapFocusDirection(tree::Direction dir);
 

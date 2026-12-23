@@ -75,9 +75,10 @@ std::vector<std::uint8_t> EncodeWorker(const WorkerMessage &message)
         body = contracts::EncodeLayoutState(*state);
     } else if (const auto *request = std::get_if<contracts::LayoutControlRequest>(&message)) {
         body = contracts::EncodeLayoutControl(*request);
+    } else if (const auto *result = std::get_if<contracts::LayoutControlResult>(&message)) {
+        body = contracts::EncodeLayoutControlResult(*result);
     } else {
-        body =
-            contracts::EncodeLayoutControlResult(std::get<contracts::LayoutControlResult>(message));
+        body = contracts::EncodeWorkspaceCommand(std::get<contracts::WorkspaceCommand>(message));
     }
     std::vector<std::uint8_t> out;
     Put(out, 0x50525731, 4);
@@ -94,13 +95,14 @@ std::size_t WorkerFrameSize(std::span<const std::uint8_t> bytes)
         return 0;
     }
     const auto type = Get(bytes, 6, 2), length = Get(bytes, 8, 4);
-    if (Get(bytes, 0, 4) != 0x50525731 || Get(bytes, 4, 2) != 1 || type < 1 || type > 16 ||
+    if (Get(bytes, 0, 4) != 0x50525731 || Get(bytes, 4, 2) != 1 || type < 1 || type > 17 ||
         length > (type == 14 ? contracts::kMaxLayoutStatePayload : contracts::kMaxThemePayload)) {
         throw std::invalid_argument("Invalid worker header");
     }
     if ((type == 13 && length != 11) || (type == 14 && length < 11) ||
         (type == 15 && length != contracts::kLayoutControlPayload) ||
-        (type == 16 && length != contracts::kLayoutControlResultPayload)) {
+        (type == 16 && length != contracts::kLayoutControlResultPayload) ||
+        (type == 17 && (length < 17 || length > contracts::kMaxWorkspaceCommandPayload))) {
         throw std::invalid_argument("Invalid layout worker payload length");
     }
     return 12 + length;
@@ -164,6 +166,9 @@ WorkerMessage DecodeWorker(std::span<const std::uint8_t> bytes)
     }
     if (type == 16) {
         return contracts::DecodeLayoutControlResult(body);
+    }
+    if (type == 17) {
+        return contracts::DecodeWorkspaceCommand(body);
     }
     auto decoded = DecodeMessage(body);
     if (type == 3) {

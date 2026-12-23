@@ -187,6 +187,9 @@ typedef struct PrismHostApiV1 {
      * ("wayland:<token>") as a NUL-terminated UTF-8 string into out_buf.
      * Returns byte length excluding NUL, or 0 if unavailable or buffer too small. */
     size_t (*export_parent_window)(void *context, char *out_buf, size_t out_capacity);
+    /* Optional tail: trusted shell workspace & overview command (Desktop/Dock/TopBar).
+     * Zero means queued; ordinary applications are rejected by the launcher/WM. */
+    int32_t (*workspace_command)(void *context, const PrismWorkspaceCommandV1 *command);
 } PrismHostApiV1;
 
 typedef struct PrismAppInitV1 {

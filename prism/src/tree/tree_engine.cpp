@@ -78,6 +78,85 @@ bool TreeEngine::SwitchWorkspace(const std::string &name)
     return true;
 }
 
+std::shared_ptr<WorkspaceNode> TreeEngine::CreateNewWorkspace()
+{
+    for (int candidate = 1; candidate <= static_cast<int>(contracts::kMaxLayoutWorkspaces);
+         ++candidate) {
+        const std::string name = std::to_string(candidate);
+        const bool exists = std::any_of(
+            workspaces_.begin(), workspaces_.end(),
+            [&name](const std::shared_ptr<WorkspaceNode> &ws) { return ws->GetName() == name; });
+        if (!exists) {
+            if (!SwitchWorkspace(name)) {
+                return nullptr;
+            }
+            return active_workspace_;
+        }
+    }
+    return nullptr;
+}
+
+bool TreeEngine::RemoveWorkspace(const std::string &name)
+{
+    if (workspaces_.size() <= 1U) {
+        return false;
+    }
+
+    auto it = std::find_if(
+        workspaces_.begin(), workspaces_.end(),
+        [&name](const std::shared_ptr<WorkspaceNode> &ws) { return ws->GetName() == name; });
+    if (it == workspaces_.end()) {
+        return false;
+    }
+
+    std::vector<std::shared_ptr<TreeNode>> views;
+    (*it)->CollectViews(views);
+    if (!views.empty()) {
+        return false;
+    }
+
+    const bool removing_active = (*it == active_workspace_);
+    const std::size_t removed_index = static_cast<std::size_t>(it - workspaces_.begin());
+    if (removing_active) {
+        const std::size_t fallback = removed_index > 0U ? removed_index - 1U : 1U;
+        if (!SwitchWorkspace(workspaces_[fallback]->GetName())) {
+            return false;
+        }
+    }
+
+    workspaces_.erase(workspaces_.begin() + static_cast<std::ptrdiff_t>(removed_index));
+    ++revisions_->topology;
+    ++revisions_->layout;
+    return true;
+}
+
+bool TreeEngine::SwitchWorkspaceRelative(int delta, bool create_if_end)
+{
+    if (workspaces_.empty() || delta == 0) {
+        return false;
+    }
+
+    std::size_t current = 0U;
+    for (std::size_t i = 0; i < workspaces_.size(); ++i) {
+        if (workspaces_[i] == active_workspace_) {
+            current = i;
+            break;
+        }
+    }
+
+    const int next_index = static_cast<int>(current) + delta;
+    if (next_index < 0) {
+        return false;
+    }
+    if (next_index >= static_cast<int>(workspaces_.size())) {
+        if (create_if_end && delta > 0) {
+            return CreateNewWorkspace() != nullptr;
+        }
+        return false;
+    }
+    return SwitchWorkspace(workspaces_[static_cast<std::size_t>(next_index)]->GetName());
+}
+
 std::shared_ptr<ViewNode> TreeEngine::InsertWindow(std::shared_ptr<wm::Window> win, Direction dir,
                                                    std::shared_ptr<TreeNode> target)
 {

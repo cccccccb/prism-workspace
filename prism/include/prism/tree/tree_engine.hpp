@@ -18,6 +18,9 @@ public:
     // Workspace Lifecycle
     std::shared_ptr<WorkspaceNode> GetOrCreateWorkspace(const std::string &name);
     bool SwitchWorkspace(const std::string &name);
+    std::shared_ptr<WorkspaceNode> CreateNewWorkspace();
+    bool RemoveWorkspace(const std::string &name);
+    bool SwitchWorkspaceRelative(int delta, bool create_if_end = false);
 
     std::shared_ptr<WorkspaceNode> GetActiveWorkspace() const
     {

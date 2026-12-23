@@ -68,6 +68,11 @@ struct WorkerRequests {
         return !channel.Closed() && channel.Queue(prism::launch::EncodeWorker(control));
     }
 
+    bool SubmitWorkspaceCommand(const prism::contracts::WorkspaceCommand &command)
+    {
+        return !channel.Closed() && channel.Queue(prism::launch::EncodeWorker(command));
+    }
+
     std::uint64_t SelectTheme(std::string_view theme_id)
     {
         if (!next_launch || channel.Closed()) {
@@ -120,6 +125,8 @@ int RunWorker(int fd, const std::filesystem::path &apps, const std::string &sock
     config.subscribe_instances = std::bind_front(&WorkerRequests::SubscribeInstances, &requests);
     config.subscribe_layout = std::bind_front(&WorkerRequests::SubscribeLayout, &requests);
     config.submit_layout_control = std::bind_front(&WorkerRequests::SubmitLayoutControl, &requests);
+    config.submit_workspace_command =
+        std::bind_front(&WorkerRequests::SubmitWorkspaceCommand, &requests);
     config.select_theme = std::bind_front(&WorkerRequests::SelectTheme, &requests);
     config.select_color_scheme = std::bind_front(&WorkerRequests::SelectColorScheme, &requests);
 

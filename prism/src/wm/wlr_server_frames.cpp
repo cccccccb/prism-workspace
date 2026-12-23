@@ -92,6 +92,7 @@ void WlrServer::HandleOutputCommit(const void *data)
         CloseXdgPopups();
         group_geometry_.reset();
         ClearSurfaceGeometries();
+        ClearOverviewGeometries();
         ArrangeXdgViews();
     }
 }
@@ -104,6 +105,7 @@ void WlrServer::HandleNewSurface(wlr_surface *surface)
 void WlrServer::HandleSurfaceCommit(wlr_surface *surface)
 {
     RestoreSurfaceGeometries();
+    RestoreOverviewGeometries();
     if (group_geometry_) {
         group_geometry_->Restore();
     }
@@ -325,11 +327,14 @@ void WlrServer::HandleOutputFrame(WlrOutput *output)
         }
         InvalidateEffects();
     }
+    if (PrepareOverviewGeometries()) {
+        InvalidateEffects();
+    }
     const bool highlight_active = AdvanceWindowHighlights(frame_start);
     const bool effects_updated = PrepareDialogPresentations();
-    const bool motion_active = highlight_active || SurfaceGeometriesNeedFrame() ||
-                               (group_geometry_ && group_geometry_->NeedsFrame()) ||
-                               DialogPresentationsNeedFrame();
+    const bool motion_active =
+        highlight_active || SurfaceGeometriesNeedFrame() || OverviewNeedsFrame() ||
+        (group_geometry_ && group_geometry_->NeedsFrame()) || DialogPresentationsNeedFrame();
     // The headless backend can emit periodic frame events while idle. Damage
     // and needs_frame are the same wlroots 0.18 gates used by scene commit.
     // Callback-only commits set needs_frame through wlr_scene_surface.
@@ -435,6 +440,8 @@ void WlrServer::HandleOutputFrame(WlrOutput *output)
             UpdateXdgPointerFocus(static_cast<std::uint32_t>(core::CurrentTimeNs() / 1000000));
         }
 
+        FinishOverviewGeometries(commit_ok && commit_sequence != output->wlr_output->commit_seq);
+
         SubmitDialogPresentations(commit_ok && commit_sequence != output->wlr_output->commit_seq);
         // 3. Send frame_done to client surfaces
         struct timespec now;
@@ -456,7 +463,7 @@ void WlrServer::HandleOutputFrame(WlrOutput *output)
 
     frame_cpu_.Record((core::CurrentTimeNs() - frame_start) / 1e6);
 
-    if (motion_active || SurfaceGeometriesNeedFrame() ||
+    if (motion_active || SurfaceGeometriesNeedFrame() || OverviewNeedsFrame() ||
         (group_geometry_ && group_geometry_->NeedsFrame()) || DialogPresentationsNeedFrame()) {
         wlr_output_schedule_frame(output->wlr_output);
     }

@@ -128,11 +128,18 @@ void WlrServer::HandleKeyboardKey(WlrKeyboardBinding *binding, void *data)
                 directional = false;
             }
             if (directional) {
-                if (mods & WLR_MODIFIER_SHIFT) {
+                if ((mods & WLR_MODIFIER_CTRL) &&
+                    (direction == tree::Direction::Left || direction == tree::Direction::Right)) {
+                    compositor_->SwitchWorkspaceRelative(
+                        direction == tree::Direction::Right ? 1 : -1, false);
+                } else if (mods & WLR_MODIFIER_SHIFT) {
                     compositor_->SwapFocusDirection(direction);
                 } else if (!(focused_xdg_view_ && focused_xdg_view_->fullscreen)) {
                     compositor_->MoveFocus(direction);
                 }
+                handled = true;
+            } else if (symbols[i] == XKB_KEY_Tab) {
+                ToggleOverview();
                 handled = true;
             } else if (symbols[i] == XKB_KEY_space) {
                 ++ai_lens_toggle_seq_;
@@ -174,6 +181,19 @@ void WlrServer::HandleKeyboardKey(WlrKeyboardBinding *binding, void *data)
             }
             ArrangeXdgViews();
             SynchronizeXdgFocus();
+        }
+    }
+    if (!handled && overview_active_ && event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+        const xkb_keysym_t *symbols{};
+        const auto layout =
+            xkb_state_key_get_layout(binding->keyboard->xkb_state, event->keycode + 8);
+        const int count = xkb_keymap_key_get_syms_by_level(binding->keyboard->keymap,
+                                                           event->keycode + 8, layout, 0, &symbols);
+        for (int i = 0; i < count && !handled; ++i) {
+            handled = HandleOverviewKey(symbols[i]);
+        }
+        if (handled && event->keycode < binding->consumed_keys.size()) {
+            binding->consumed_keys[event->keycode] = true;
         }
     }
     auto *focused = XdgOwner(seat_->keyboard_state.focused_surface);
@@ -297,6 +317,10 @@ void WlrServer::HandleCursorButton(uint32_t time_msec, uint32_t button, uint32_t
                                    wlr_input_device *device)
 {
     if (ConsumeGroupPointer(button, state, device)) {
+        return;
+    }
+    if (HandleOverviewPointerButton(cursor_->x, cursor_->y, button, state)) {
+        recovery_buttons_.insert({device, button});
         return;
     }
     UpdateGroupRecovery();

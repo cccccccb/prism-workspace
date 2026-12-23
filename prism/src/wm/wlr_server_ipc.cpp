@@ -153,6 +153,11 @@ void WlrServer::InitializeIpc()
     const auto workspace = std::bind_front(&WlrServer::IpcWorkspace, this);
     ipc_server_->RegisterHandler("workspace", workspace);
     ipc_server_->RegisterHandler("ws", workspace);
+    ipc_server_->RegisterHandler("workspace_create",
+                                 std::bind_front(&WlrServer::IpcWorkspaceCreate, this));
+    ipc_server_->RegisterHandler("workspace_remove",
+                                 std::bind_front(&WlrServer::IpcWorkspaceRemove, this));
+    ipc_server_->RegisterHandler("overview", std::bind_front(&WlrServer::IpcOverview, this));
     ipc_server_->RegisterHandler("move_workspace",
                                  std::bind_front(&WlrServer::IpcMoveWorkspace, this));
 

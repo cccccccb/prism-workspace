@@ -279,4 +279,52 @@ LayoutStateEvent DecodeLayoutState(std::span<const std::uint8_t> bytes)
     }
     return result;
 }
+
+void ValidateWorkspaceCommand(const WorkspaceCommand &command)
+{
+    const auto op = static_cast<unsigned>(command.op);
+    Require(op >= static_cast<unsigned>(WorkspaceCommandOp::ToggleOverview) &&
+            op <= static_cast<unsigned>(WorkspaceCommandOp::FocusNode));
+    Require(command.workspace_name.size() <= 128);
+    if (command.op == WorkspaceCommandOp::SwitchWorkspace ||
+        command.op == WorkspaceCommandOp::RemoveWorkspace) {
+        Require(!command.workspace_name.empty());
+    } else if (command.op == WorkspaceCommandOp::SwitchRelative) {
+        Require(command.delta == -1 || command.delta == 1);
+    } else if (command.op == WorkspaceCommandOp::FocusNode) {
+        Require(command.node_id != 0);
+    }
+}
+
+std::vector<std::uint8_t> EncodeWorkspaceCommand(const WorkspaceCommand &command)
+{
+    ValidateWorkspaceCommand(command);
+    Writer writer;
+    writer.U(kLayoutControlVersion, 2);
+    writer.U(static_cast<unsigned>(command.op), 1);
+    writer.U(static_cast<std::uint32_t>(command.delta), 4);
+    writer.U(command.node_id, 8);
+    writer.U(command.workspace_name.size(), 2);
+    writer.bytes.insert(writer.bytes.end(), command.workspace_name.begin(),
+                        command.workspace_name.end());
+    Require(writer.bytes.size() <= kMaxWorkspaceCommandPayload);
+    return std::move(writer.bytes);
+}
+
+WorkspaceCommand DecodeWorkspaceCommand(std::span<const std::uint8_t> bytes)
+{
+    Require(bytes.size() >= 17 && bytes.size() <= kMaxWorkspaceCommandPayload);
+    Reader reader{bytes};
+    Require(reader.U(2) == kLayoutControlVersion);
+    WorkspaceCommand command;
+    command.op = static_cast<WorkspaceCommandOp>(reader.U(1));
+    command.delta = static_cast<std::int32_t>(reader.U(4));
+    command.node_id = reader.U(8);
+    const auto name_len = static_cast<std::size_t>(reader.U(2));
+    Require(name_len <= 128 && name_len == bytes.size() - reader.at);
+    command.workspace_name.assign(reinterpret_cast<const char *>(bytes.data() + reader.at),
+                                  name_len);
+    ValidateWorkspaceCommand(command);
+    return command;
+}
 } // namespace prism::contracts

@@ -146,6 +146,7 @@ struct Service::Impl {
     void PublishWorkerLayout(Worker &worker);
     void PublishLayout();
     void RequestLayoutControl(Worker &worker, const LayoutControlRequest &request);
+    void RequestWorkspaceCommand(Worker &worker, const WorkspaceCommand &command);
     void ReceiveLayoutControl(const launch::ControlMessage &message);
     void RevokeWorkerLayout(Worker &worker);
     void DisconnectLayout();

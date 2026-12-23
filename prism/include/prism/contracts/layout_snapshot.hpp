@@ -100,6 +100,8 @@ struct LayoutSnapshot {
     std::uint64_t ai_target_node_id{};
     bool ai_active{};
     std::string ai_activity_label;
+    bool overview_active{};
+    LogicalRect overview_stage_bounds;
     bool operator==(const LayoutSnapshot &) const = default;
 };
 

@@ -31,7 +31,8 @@ Job *Service::Impl::LayoutOwner(const Worker &worker, bool controls) const
     }
     auto &job = *found->second;
     const bool allowed =
-        job.role == WindowRole::TopBar || (!controls && job.role == WindowRole::Dock);
+        job.role == WindowRole::TopBar ||
+        (!controls && (job.role == WindowRole::Dock || job.role == WindowRole::Desktop));
     if (!allowed || job.alias || !job.registered || !job.bound_sent || job.state.Terminal() ||
         job.state.Pid() != static_cast<unsigned>(worker.pid)) {
         return nullptr;
@@ -109,6 +110,26 @@ void Service::Impl::RequestLayoutControl(Worker &worker, const LayoutControlRequ
         control_failed = true;
         worker.stream->Queue(launch::EncodeWorker(
             Rejected(request, LayoutControlError::Disconnected, layout_snapshot.Current())));
+    }
+}
+
+void Service::Impl::RequestWorkspaceCommand(Worker &worker, const WorkspaceCommand &command)
+{
+    const auto *job = LayoutOwner(worker, false);
+    if (!job || !job->mapped || !control || control->Closed() || control_failed || !session) {
+        return;
+    }
+
+    launch::ControlMessage message;
+    message.type = launch::ControlType::WorkspaceCommand;
+    message.permit.session = session;
+    message.permit.request = job->request.request;
+    message.permit.instance = job->instance;
+    message.permit.pid = job->state.Pid();
+    message.permit.role = job->role;
+    message.workspace_command = command;
+    if (!control->Queue(launch::EncodeControl(message))) {
+        control_failed = true;
     }
 }
 

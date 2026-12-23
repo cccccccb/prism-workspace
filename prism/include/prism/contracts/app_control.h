@@ -111,6 +111,8 @@ typedef struct PrismLayoutStateV1 {
     uint32_t ai_active;
     const char *ai_activity_label;
     size_t ai_activity_label_size;
+    uint32_t overview_active;
+    PrismLogicalRectV1 overview_stage_bounds;
 } PrismLayoutStateV1;
 
 enum PrismLayoutOperationV1 { PRISM_LAYOUT_GROUP_GESTURE_V1 = 0 };
@@ -147,6 +149,26 @@ enum PrismLayoutStatusV1 {
     PRISM_LAYOUT_CANCELLED_V1 = 3,
     PRISM_LAYOUT_REJECTED_V1 = 4
 };
+
+enum PrismWorkspaceCommandOpV1 {
+    PRISM_WORKSPACE_TOGGLE_OVERVIEW_V1 = 1,
+    PRISM_WORKSPACE_ENTER_OVERVIEW_V1 = 2,
+    PRISM_WORKSPACE_EXIT_OVERVIEW_V1 = 3,
+    PRISM_WORKSPACE_SWITCH_V1 = 4,
+    PRISM_WORKSPACE_SWITCH_RELATIVE_V1 = 5,
+    PRISM_WORKSPACE_CREATE_V1 = 6,
+    PRISM_WORKSPACE_REMOVE_V1 = 7,
+    PRISM_WORKSPACE_FOCUS_NODE_V1 = 8
+};
+
+typedef struct PrismWorkspaceCommandV1 {
+    uint32_t struct_size;
+    uint32_t op; /* PrismWorkspaceCommandOpV1. */
+    int32_t delta;
+    uint64_t node_id;
+    const char *workspace_name;
+    size_t workspace_name_size;
+} PrismWorkspaceCommandV1;
 
 enum PrismLayoutErrorV1 {
     PRISM_LAYOUT_ERROR_NONE_V1 = 0,

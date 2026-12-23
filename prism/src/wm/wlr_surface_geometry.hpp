@@ -18,10 +18,12 @@ public:
     SurfaceGeometry &operator=(const SurfaceGeometry &) = delete;
     WlrXdgView *View() const noexcept;
     contracts::LogicalRect Submitted() const noexcept;
+    contracts::LogicalRect Target() const noexcept;
     contracts::ThemeDecoration Decoration() const noexcept;
     void Start(contracts::LogicalRect from, contracts::LogicalRect target,
                contracts::ThemeDecoration from_style, contracts::ThemeDecoration target_style,
                const contracts::MotionTransition &spec);
+    void SetFreeTarget(bool enabled) noexcept;
     void Restore();
     bool Prepare();
     bool PrepareExternal(animation::GeometrySample sample, contracts::ThemeDecoration style);
@@ -43,6 +45,6 @@ private:
     contracts::LogicalRect source_, submitted_source_;
     contracts::ThemeDecoration from_style_, target_style_, submitted_style_;
     std::vector<std::unique_ptr<SavedNode>> saved_;
-    bool retry_{}, dirty_{true};
+    bool retry_{}, dirty_{true}, free_target_{};
 };
 } // namespace prism::wm

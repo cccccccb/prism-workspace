@@ -270,6 +270,8 @@ std::shared_ptr<const contracts::LayoutSnapshot> WlrServer::GetLayoutSnapshot()
     next.ai_target_node_id = ai_slot.node_id;
     next.ai_active = (ai_slot.node_id != 0) || ai_pulse_alive;
     next.ai_activity_label = next.ai_active ? ai_activity_label_ : std::string{};
+    next.overview_active = overview_active_;
+    next.overview_stage_bounds = overview_stage_bounds_;
 
     const auto &old_tree = layout_tree_snapshot_;
     bool topology = !old_tree || old_tree->topology_revision != tree->topology_revision;

@@ -85,6 +85,27 @@ struct LayoutStateEvent {
     bool operator==(const LayoutStateEvent &) const = default;
 };
 
+inline constexpr std::size_t kMaxWorkspaceCommandPayload = 160;
+
+enum class WorkspaceCommandOp : std::uint8_t {
+    ToggleOverview = 1,
+    EnterOverview = 2,
+    ExitOverview = 3,
+    SwitchWorkspace = 4,
+    SwitchRelative = 5,
+    CreateWorkspace = 6,
+    RemoveWorkspace = 7,
+    FocusNode = 8
+};
+
+struct WorkspaceCommand {
+    WorkspaceCommandOp op{WorkspaceCommandOp::ToggleOverview};
+    std::int32_t delta{};
+    std::uint64_t node_id{};
+    std::string workspace_name;
+    bool operator==(const WorkspaceCommand &) const = default;
+};
+
 bool AllowsLayoutIntent(LayoutControlOperation, LayoutControlIntent);
 void ValidateLayoutControl(const LayoutControlRequest &);
 std::vector<std::uint8_t> EncodeLayoutControl(const LayoutControlRequest &);
@@ -95,5 +116,8 @@ std::vector<std::uint8_t> EncodeLayoutSubscription(const LayoutSubscription &);
 LayoutSubscription DecodeLayoutSubscription(std::span<const std::uint8_t>);
 std::vector<std::uint8_t> EncodeLayoutState(const LayoutStateEvent &);
 LayoutStateEvent DecodeLayoutState(std::span<const std::uint8_t>);
+void ValidateWorkspaceCommand(const WorkspaceCommand &);
+std::vector<std::uint8_t> EncodeWorkspaceCommand(const WorkspaceCommand &);
+WorkspaceCommand DecodeWorkspaceCommand(std::span<const std::uint8_t>);
 
 } // namespace prism::contracts

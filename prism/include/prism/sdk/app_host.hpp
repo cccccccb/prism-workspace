@@ -30,6 +30,7 @@ struct HostConfig {
     std::function<std::uint64_t(std::string_view)> select_color_scheme;
     ModuleSession::LayoutSubscribeSink subscribe_layout;
     ModuleSession::ControlSink submit_layout_control;
+    ModuleSession::WorkspaceCommandSink submit_workspace_command;
     std::optional<std::size_t> gpu_resource_cache_bytes;
     std::optional<contracts::ThemeSnapshot> initial_theme;
     std::shared_ptr<runtime::SessionTaskBudget> task_budget;

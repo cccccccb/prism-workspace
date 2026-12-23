@@ -75,7 +75,7 @@ void VerifyControlPeer(int fd, int parent_pid)
 
 std::vector<std::uint8_t> EncodeControl(const ControlMessage &m)
 {
-    Check(static_cast<unsigned>(m.type) >= 1 && static_cast<unsigned>(m.type) <= 14);
+    Check(static_cast<unsigned>(m.type) >= 1 && static_cast<unsigned>(m.type) <= 15);
     Check(m.permit.session && static_cast<unsigned>(m.permit.role) <=
                                   static_cast<unsigned>(contracts::WindowRole::Dock));
     std::vector<std::uint8_t> body;
@@ -109,6 +109,10 @@ std::vector<std::uint8_t> EncodeControl(const ControlMessage &m)
                                ? contracts::EncodeLayoutControl(m.control_request)
                                : contracts::EncodeLayoutControlResult(m.control_result);
             body.insert(body.end(), payload.begin(), payload.end());
+        } else if (m.type == ControlType::WorkspaceCommand) {
+            Check(p.instance.value && p.pid);
+            auto payload = contracts::EncodeWorkspaceCommand(m.workspace_command);
+            body.insert(body.end(), payload.begin(), payload.end());
         }
     }
     std::vector<std::uint8_t> b;
@@ -128,7 +132,7 @@ std::size_t ControlFrameSize(std::span<const std::uint8_t> b)
     Reader r{b.first(12)};
     Check(r.Get(4) == 0x50574331 && r.Get(2) == 1);
     auto t = r.Get(2), n = r.Get(4);
-    Check(t >= 1 && t <= 14);
+    Check(t >= 1 && t <= 15);
     if (t <= 8) {
         Check(n == 70);
     } else if (t <= 10) {
@@ -137,6 +141,8 @@ std::size_t ControlFrameSize(std::span<const std::uint8_t> b)
         Check(n == 9);
     } else if (t == 12) {
         Check(n >= 8 && n <= contracts::kMaxLayoutSnapshotPayload + 8);
+    } else if (t == 15) {
+        Check(n >= 70 + 17 && n <= 70 + contracts::kMaxWorkspaceCommandPayload);
     } else {
         Check(n == 70 + (t == 13 ? contracts::kLayoutControlPayload
                                  : contracts::kLayoutControlResultPayload));
@@ -196,6 +202,9 @@ ControlMessage DecodeControl(std::span<const std::uint8_t> b)
         } else {
             m.control_result = contracts::DecodeLayoutControlResult(b.subspan(h.at));
         }
+    } else if (m.type == ControlType::WorkspaceCommand) {
+        Check(p.instance.value && p.pid);
+        m.workspace_command = contracts::DecodeWorkspaceCommand(b.subspan(h.at));
     }
     return m;
 }

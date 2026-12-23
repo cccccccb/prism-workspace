@@ -251,6 +251,8 @@ std::vector<std::uint8_t> EncodeLayoutSnapshot(const LayoutSnapshot &snapshot)
     writer.U(snapshot.ai_target_node_id, 8);
     writer.U(snapshot.ai_active, 1);
     writer.Text(snapshot.ai_activity_label);
+    writer.U(snapshot.overview_active, 1);
+    writer.Rect(snapshot.overview_stage_bounds);
 
     Require(writer.bytes.size() <= kMaxLayoutSnapshotPayload);
     return std::move(writer.bytes);
@@ -291,6 +293,8 @@ LayoutSnapshot DecodeLayoutSnapshot(std::span<const std::uint8_t> bytes)
     snapshot.ai_target_node_id = reader.U(8);
     snapshot.ai_active = reader.Flag();
     snapshot.ai_activity_label = reader.Text();
+    snapshot.overview_active = reader.Flag();
+    snapshot.overview_stage_bounds = reader.Rect();
     Require(reader.at == bytes.size());
     ValidateLayoutSnapshot(snapshot);
     return snapshot;

@@ -52,6 +52,7 @@ public:
     using PopupToggleSink = std::function<bool(std::string_view)>;
     using PopupOpenAtSink = std::function<bool(std::string_view, double, double)>;
     using ParentWindowExportSink = std::function<std::string()>;
+    using WorkspaceCommandSink = std::function<bool(const contracts::WorkspaceCommand &)>;
     ModuleSession(const std::filesystem::path &module, std::string app_id, std::uint64_t instance,
                   BindingSink bindings, LaunchSink launch = {}, SubscribeSink subscribe = {},
                   ThemeSink themes = {}, ColorSchemeSink schemes = {},
@@ -68,6 +69,7 @@ public:
     void SetPopupToggleSink(PopupToggleSink sink);
     void SetPopupOpenAtSink(PopupOpenAtSink sink);
     void SetParentWindowExportSink(ParentWindowExportSink sink);
+    void SetWorkspaceCommandSink(WorkspaceCommandSink sink);
     void DeliverTypedAction(const lumen::TypedActionEvent &event);
     bool ConnectServiceBus(std::vector<std::string> capabilities, bool privileged = false,
                            const std::filesystem::path &socket_path = {});
@@ -121,6 +123,7 @@ private:
     static int32_t TogglePopup(void *, PrismStringViewV1) noexcept;
     static int32_t OpenPopupAt(void *, PrismStringViewV1, double, double) noexcept;
     static size_t ExportParentWindow(void *, char *, size_t) noexcept;
+    static int32_t SubmitWorkspaceCommand(void *, const PrismWorkspaceCommandV1 *) noexcept;
     static int32_t CompleteClose(void *, uint64_t request_id, uint32_t decision) noexcept;
     static int32_t BindContract(void *, const PrismContractSchemaV1 *) noexcept;
     static int32_t BeginStateBatch(void *) noexcept;
@@ -183,6 +186,7 @@ private:
     PopupToggleSink popup_toggle_sink_;
     PopupOpenAtSink popup_open_at_sink_;
     ParentWindowExportSink parent_window_export_sink_;
+    WorkspaceCommandSink workspace_command_sink_;
 };
 
 std::uint64_t MonotonicNs();

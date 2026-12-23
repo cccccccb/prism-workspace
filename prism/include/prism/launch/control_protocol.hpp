@@ -22,7 +22,8 @@ enum class ControlType : std::uint16_t {
     LayoutSubscribe,
     LayoutSnapshot,
     LayoutControl,
-    LayoutControlResult
+    LayoutControlResult,
+    WorkspaceCommand
 };
 
 struct ControlMessage {
@@ -35,6 +36,7 @@ struct ControlMessage {
     contracts::LayoutSnapshot layout_snapshot;
     contracts::LayoutControlRequest control_request;
     contracts::LayoutControlResult control_result;
+    contracts::WorkspaceCommand workspace_command;
 };
 
 // Owned immutable cache for one authenticated WM connection. Reset on disconnect.
