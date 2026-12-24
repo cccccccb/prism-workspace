@@ -1,0 +1,17 @@
+{
+  "principal_id": "prism.shell_plugins",
+  "executable": "${bin_dir}/prism-shell-plugins",
+  "capabilities": [
+    "shell.provide",
+    "system.info",
+    "settings.read",
+    "settings.write",
+    "system.settings.write",
+    "apps.launch",
+    "audio.control",
+    "shortcuts.system",
+    "shortcuts.bind",
+    "shortcuts.read"
+  ],
+  "lock_context": true
+}

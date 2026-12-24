@@ -4,6 +4,7 @@
 #include <cerrno>
 #include <cstdlib>
 #include <cstring>
+#include <iostream>
 #include <sys/epoll.h>
 #include <sys/eventfd.h>
 #include <sys/socket.h>
@@ -17,6 +18,36 @@ namespace prism::svc {
 namespace {
 
 constexpr int kMaxEpollEvents = 32;
+
+static constexpr std::array<std::string_view, 5> kReservedCapabilities = {{
+    PRISM_SVC_CAP_FS_GRANT_MINT,
+    PRISM_SVC_CAP_SERVICE_REGISTER_SYSTEM,
+    PRISM_SVC_CAP_SHORTCUTS_COMPOSITOR,
+    PRISM_SVC_CAP_BROKER_REGISTER_WORKER,
+    PRISM_SVC_CAP_BROKER_SET_CONTEXT,
+}};
+
+static void StripReservedCapabilities(std::vector<std::string> &capabilities)
+{
+    std::erase_if(capabilities, [](const std::string &cap) {
+        for (const std::string_view reserved : kReservedCapabilities) {
+            if (cap == reserved) {
+                return true;
+            }
+        }
+        return false;
+    });
+}
+
+static std::filesystem::path ResolveSelfBinDir()
+{
+    std::error_code ec;
+    const auto self = std::filesystem::canonical("/proc/self/exe", ec);
+    if (ec || !self.has_parent_path()) {
+        return {};
+    }
+    return self.parent_path();
+}
 
 static bool AddEpollFd(int epoll_fd, int fd, std::uint32_t events) noexcept
 {
@@ -116,6 +147,29 @@ void PrismDaemon::RegisterCoreModules()
 
 bool PrismDaemon::Start()
 {
+    trust_policy_.Clear();
+    const std::filesystem::path bin_dir = ResolveSelfBinDir();
+    for (const auto &dir : config_.trust_dirs) {
+        std::string policy_err;
+        if (!trust_policy_.LoadDirectory(dir, bin_dir, &policy_err)) {
+            std::cerr << "prismd: failed to load trust policy directory '" << dir.string()
+                      << "': " << policy_err << "\n";
+            return false;
+        }
+    }
+    for (const auto &principal : config_.extra_trusted_principals) {
+        std::string policy_err;
+        if (!trust_policy_.AddPrincipal(principal, &policy_err)) {
+            std::cerr << "prismd: invalid trusted principal '" << principal.principal_id
+                      << "': " << policy_err << "\n";
+            return false;
+        }
+    }
+    if (config_.strict_authority_mode && trust_policy_.Size() == 0U) {
+        std::cerr << "prismd: strict authority mode requires at least one trust policy entry\n";
+        return false;
+    }
+
     std::error_code ec;
     if (!config_.data_dir.empty()) {
         std::filesystem::create_directories(config_.data_dir, ec);
@@ -296,45 +350,19 @@ void PrismDaemon::AcceptClients()
                              session->peer.gid);
         const auto peer_exe = ReadProcessExePath(session->peer.pid);
         session->proc_start_ticks = ReadProcessStartTicks(session->peer.pid).value_or(0);
-        session->trust_tier = ClassifyPeerTrust(
-            session->peer.uid, ::getuid(), peer_exe, config_.trusted_authority_binaries,
-            config_.trusted_dev_binaries, config_.trusted_portal_binaries,
-            config_.trusted_shell_plugin_binaries, config_.trusted_compositor_binaries);
         BindAuthoritativeWorker(*session);
-        if (!session->authoritative && session->trust_tier == PeerTrustTier::TrustedCompositor) {
-            session->peer.app_id = "prism.wm";
-            session->peer.capabilities = {
-                PRISM_SVC_CAP_SHORTCUTS_COMPOSITOR, PRISM_SVC_CAP_SHORTCUTS_SYSTEM,
-                PRISM_SVC_CAP_SHORTCUTS_BIND, PRISM_SVC_CAP_SHORTCUTS_READ};
-            session->peer.privileged = false;
-            session->authoritative = true;
-            session->context_locked = true;
-        } else if (!session->authoritative && session->trust_tier == PeerTrustTier::TrustedPortal) {
-            session->peer.app_id = "prism.portal";
-            session->peer.capabilities = {
-                PRISM_SVC_CAP_SERVICE_REGISTER_SYSTEM, PRISM_SVC_CAP_FS_GRANT_MINT,
-                PRISM_SVC_CAP_SHELL_PROVIDE,           PRISM_SVC_CAP_SETTINGS_READ,
-                PRISM_SVC_CAP_SETTINGS_WRITE,          PRISM_SVC_CAP_SYSTEM_SETTINGS_WRITE};
-            session->peer.privileged = false;
-            session->authoritative = true;
-            session->context_locked = true;
-        } else if (!session->authoritative &&
-                   session->trust_tier == PeerTrustTier::TrustedShellPlugin) {
-            session->peer.app_id = "prism.shell_plugins";
-            session->peer.capabilities = {
-                PRISM_SVC_CAP_SHELL_PROVIDE,         PRISM_SVC_CAP_SYSTEM_INFO,
-                PRISM_SVC_CAP_SETTINGS_READ,         PRISM_SVC_CAP_SETTINGS_WRITE,
-                PRISM_SVC_CAP_SYSTEM_SETTINGS_WRITE, PRISM_SVC_CAP_APPS_LAUNCH,
-                PRISM_SVC_CAP_AUDIO_CONTROL,         PRISM_SVC_CAP_SHORTCUTS_SYSTEM,
-                PRISM_SVC_CAP_SHORTCUTS_BIND,        PRISM_SVC_CAP_SHORTCUTS_READ};
-            session->peer.privileged = false;
-            session->authoritative = true;
-            session->context_locked = true;
-        } else if (!session->authoritative &&
-                   session->trust_tier == PeerTrustTier::TrustedAuthority) {
-            session->peer.app_id = "prism.launcher";
-            session->peer.capabilities = {PRISM_SVC_CAP_SERVICE_REGISTER_SYSTEM};
-            session->peer.privileged = false;
+        if (!session->authoritative) {
+            if (const auto *principal =
+                    trust_policy_.Match(session->peer.uid, ::getuid(), peer_exe)) {
+                session->peer.app_id = principal->principal_id;
+                session->peer.capabilities = principal->capabilities;
+                session->peer.privileged = false;
+                session->trusted_principal = true;
+                if (principal->lock_context) {
+                    session->authoritative = true;
+                    session->context_locked = true;
+                }
+            }
         }
 
         const int raw_fd = client_fd.Get();
@@ -599,8 +627,8 @@ bool PrismDaemon::ApplyClientContext(ClientId id, const proto::broker::RegisterC
         return false;
     }
 
-    if (config_.strict_authority_mode && session.trust_tier != PeerTrustTier::TrustedAuthority &&
-        session.trust_tier != PeerTrustTier::TrustedDevClient) {
+    if (config_.strict_authority_mode &&
+        !session.peer.HasExplicitCapability(PRISM_SVC_CAP_BROKER_SET_CONTEXT)) {
         policy_.RecordAudit(
             session.peer, proto::broker::kServiceId,
             static_cast<std::uint32_t>(proto::broker::Method::RegisterClientContext),
@@ -610,12 +638,7 @@ bool PrismDaemon::ApplyClientContext(ClientId id, const proto::broker::RegisterC
     }
 
     std::vector<std::string> sanitized_caps = req.capabilities;
-    std::erase(sanitized_caps, std::string(PRISM_SVC_CAP_FS_GRANT_MINT));
-    std::erase(sanitized_caps, std::string(PRISM_SVC_CAP_SERVICE_REGISTER_SYSTEM));
-    std::erase(sanitized_caps, std::string(PRISM_SVC_CAP_SHORTCUTS_COMPOSITOR));
-    if (session.trust_tier == PeerTrustTier::TrustedAuthority) {
-        sanitized_caps.emplace_back(PRISM_SVC_CAP_SERVICE_REGISTER_SYSTEM);
-    }
+    StripReservedCapabilities(sanitized_caps);
 
     session.peer.app_id = req.app_id;
     session.peer.capabilities = std::move(sanitized_caps);
@@ -633,18 +656,18 @@ Status PrismDaemon::RegisterWorkerIdentity(ClientId id, const proto::broker::Reg
     }
 
     const auto &session = *it->second;
-    if (config_.strict_authority_mode && session.trust_tier != PeerTrustTier::TrustedAuthority) {
+    if (config_.strict_authority_mode &&
+        !session.peer.HasExplicitCapability(PRISM_SVC_CAP_BROKER_REGISTER_WORKER)) {
         policy_.RecordAudit(
             session.peer, proto::broker::kServiceId,
             static_cast<std::uint32_t>(proto::broker::Method::RegisterWorkerIdentity),
             Status::PermissionDenied,
-            "Only trusted launcher authority may register worker identities");
+            "Missing required capability 'broker.register_worker' to register worker identities");
         return Status::PermissionDenied;
     }
 
     proto::broker::RegisterWorker sanitized = req;
-    std::erase(sanitized.capabilities, std::string(PRISM_SVC_CAP_FS_GRANT_MINT));
-    std::erase(sanitized.capabilities, std::string(PRISM_SVC_CAP_SERVICE_REGISTER_SYSTEM));
+    StripReservedCapabilities(sanitized.capabilities);
     if (!worker_registry_.Register(sanitized)) {
         return Status::InvalidArgument;
     }
@@ -668,11 +691,13 @@ Status PrismDaemon::RevokeWorkerIdentity(ClientId id, const proto::broker::Revok
     }
 
     const auto &session = *it->second;
-    if (config_.strict_authority_mode && session.trust_tier != PeerTrustTier::TrustedAuthority) {
-        policy_.RecordAudit(session.peer, proto::broker::kServiceId,
-                            static_cast<std::uint32_t>(proto::broker::Method::RevokeWorkerIdentity),
-                            Status::PermissionDenied,
-                            "Only trusted launcher authority may revoke worker identities");
+    if (config_.strict_authority_mode &&
+        !session.peer.HasExplicitCapability(PRISM_SVC_CAP_BROKER_REGISTER_WORKER)) {
+        policy_.RecordAudit(
+            session.peer, proto::broker::kServiceId,
+            static_cast<std::uint32_t>(proto::broker::Method::RevokeWorkerIdentity),
+            Status::PermissionDenied,
+            "Missing required capability 'broker.register_worker' to revoke worker identities");
         return Status::PermissionDenied;
     }
 

@@ -1,0 +1,9 @@
+{
+  "principal_id": "prism.launcher",
+  "executable": "${bin_dir}/prism-launcher",
+  "capabilities": [
+    "broker.register_worker",
+    "service.register_system"
+  ],
+  "lock_context": true
+}

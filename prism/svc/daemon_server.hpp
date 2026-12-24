@@ -4,6 +4,7 @@
 #include "peer_authority.hpp"
 #include "remote_proxy_module.hpp"
 #include "session_grants.hpp"
+#include "trust_policy.hpp"
 
 #include "prism/svc/service_module.hpp"
 #include "prism/svc/transport.hpp"
@@ -23,11 +24,8 @@ struct DaemonConfig {
     std::vector<std::filesystem::path> app_roots;
     std::size_t worker_threads{2};
     bool strict_authority_mode{false};
-    std::vector<std::filesystem::path> trusted_authority_binaries;
-    std::vector<std::filesystem::path> trusted_dev_binaries;
-    std::vector<std::filesystem::path> trusted_portal_binaries;
-    std::vector<std::filesystem::path> trusted_shell_plugin_binaries;
-    std::vector<std::filesystem::path> trusted_compositor_binaries;
+    std::vector<std::filesystem::path> trust_dirs;
+    std::vector<TrustedPrincipal> extra_trusted_principals;
 };
 
 class PrismDaemon final : public ServiceResponder, public ProviderTransport {
@@ -74,7 +72,7 @@ private:
         std::unique_ptr<UdsConnection> conn;
         PeerIdentity peer;
         std::uint64_t proc_start_ticks{0};
-        PeerTrustTier trust_tier{PeerTrustTier::Unregistered};
+        bool trusted_principal{false};
         bool authoritative{false};
         bool context_locked{false};
         std::unordered_map<std::uint64_t, ServiceId> subscriptions;
@@ -173,6 +171,7 @@ private:
     DaemonConfig config_;
     WorkerPool workers_;
     BrokerPolicyEngine policy_;
+    TrustPolicyTable trust_policy_;
     WorkerIdentityRegistry worker_registry_;
     std::shared_ptr<SessionGrantStore> session_grants_;
     BrokerService *broker_service_{nullptr};

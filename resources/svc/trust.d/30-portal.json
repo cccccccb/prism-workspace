@@ -1,0 +1,13 @@
+{
+  "principal_id": "prism.portal",
+  "executable": "${bin_dir}/prism-portal",
+  "capabilities": [
+    "service.register_system",
+    "fs.grant.mint",
+    "shell.provide",
+    "settings.read",
+    "settings.write",
+    "system.settings.write"
+  ],
+  "lock_context": true
+}

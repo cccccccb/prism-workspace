@@ -158,6 +158,16 @@ struct PeerIdentity {
     std::string app_id;
     std::vector<std::string> capabilities;
     bool privileged{false};
+
+    bool HasExplicitCapability(std::string_view cap) const noexcept
+    {
+        for (const auto &owned : capabilities) {
+            if (owned == cap) {
+                return true;
+            }
+        }
+        return false;
+    }
 };
 
 struct CallerContext {

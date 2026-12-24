@@ -238,7 +238,7 @@
   "errors": {
     "permission_denied": {
       "message_template": "Permission denied: {{detail}}",
-      "fix_hint_template": "Write settings under 'app.{{agent_app_id}}.*' (pass --allow-system-write to prism-mcp for 'system.*'). Use relative paths without '..' for prism_fs_*. Run prism-mcp from the same bin/ directory as prismd (or start prismd with --dev-client-bin <prism-mcp-path>).",
+      "fix_hint_template": "Write settings under 'app.{{agent_app_id}}.*' (pass --allow-system-write to prism-mcp for 'system.*'). Use relative paths without '..' for prism_fs_*. Ensure prism-mcp is authorized in prismd's trust.d policy directory (or pass --trust-dir <dir> to prismd).",
       "recoverable": true
     },
     "unavailable": {

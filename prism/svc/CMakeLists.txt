@@ -9,6 +9,7 @@ add_library(prism_svc STATIC
     service_provider.cpp
     sqlite_store.cpp
     peer_authority.cpp
+    trust_policy.cpp
     xdg_mime.cpp
     session_grants.cpp
     broker_service.cpp
@@ -53,6 +54,14 @@ target_link_libraries(prismd PRIVATE
 
 set_target_properties(prismd PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+)
+
+add_custom_command(TARGET prismd POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/share/prism/svc/trust.d"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${CMAKE_SOURCE_DIR}/resources/svc/trust.d"
+        "${CMAKE_BINARY_DIR}/share/prism/svc/trust.d"
+    COMMENT "Syncing prismd trust.d policy manifests to build tree"
 )
 
 if(COMMAND prism_add_mcp_provider)

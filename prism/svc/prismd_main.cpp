@@ -14,11 +14,7 @@ enum class CliFlag : std::uint8_t {
     Socket,
     DataDir,
     AppsDir,
-    AuthorityBin,
-    DevClientBin,
-    PortalBin,
-    ShellPluginBin,
-    CompositorBin,
+    TrustDir,
     AllowUnregisteredDev,
     Help,
 };
@@ -35,15 +31,11 @@ struct CliFlagEntry {
     bool takes_value;
 };
 
-constexpr std::array<CliFlagEntry, 10> kCliFlags = {{
+constexpr std::array<CliFlagEntry, 6> kCliFlags = {{
     {"--socket", CliFlag::Socket, true},
     {"--data-dir", CliFlag::DataDir, true},
     {"--apps-dir", CliFlag::AppsDir, true},
-    {"--authority-bin", CliFlag::AuthorityBin, true},
-    {"--dev-client-bin", CliFlag::DevClientBin, true},
-    {"--portal-bin", CliFlag::PortalBin, true},
-    {"--shell-plugin-bin", CliFlag::ShellPluginBin, true},
-    {"--compositor-bin", CliFlag::CompositorBin, true},
+    {"--trust-dir", CliFlag::TrustDir, true},
     {"--allow-unregistered-dev", CliFlag::AllowUnregisteredDev, false},
     {"--help", CliFlag::Help, false},
 }};
@@ -67,27 +59,24 @@ static const CliFlagEntry *FindFlag(std::string_view arg) noexcept
     return nullptr;
 }
 
-static void RegisterSiblingTrustedBinaries(prism::svc::DaemonConfig &config)
+static std::filesystem::path ResolveDefaultTrustDir()
 {
     std::error_code ec;
     const auto self = std::filesystem::canonical("/proc/self/exe", ec);
-    if (ec || !self.has_parent_path()) {
-        return;
+    if (!ec && self.has_parent_path() && self.parent_path().has_parent_path()) {
+        const auto relative =
+            self.parent_path().parent_path() / "share" / "prism" / "svc" / "trust.d";
+        if (std::filesystem::is_directory(relative, ec) && !ec) {
+            return relative;
+        }
     }
-
-    const auto bin_dir = self.parent_path();
-    config.trusted_authority_binaries.push_back(bin_dir / "prism-launcher");
-    config.trusted_dev_binaries.push_back(bin_dir / "prism-mcp");
-    config.trusted_portal_binaries.push_back(bin_dir / "prism-portal");
-    config.trusted_shell_plugin_binaries.push_back(bin_dir / "prism-shell-plugins");
-    config.trusted_compositor_binaries.push_back(bin_dir / "prism-wm");
+    return std::filesystem::path("/usr/share/prism/svc/trust.d");
 }
 
 static void PrintUsage()
 {
     std::cout << "Usage: prismd [--socket <path>] [--data-dir <dir>] [--apps-dir <dir>]\n"
-              << "              [--authority-bin <path>] [--dev-client-bin <path>]\n"
-              << "              [--portal-bin <path>] [--allow-unregistered-dev]\n";
+              << "              [--trust-dir <dir>] [--allow-unregistered-dev]\n";
 }
 
 static void ApplyFlagValue(CliFlag flag, std::string_view value, prism::svc::DaemonConfig &config)
@@ -102,20 +91,8 @@ static void ApplyFlagValue(CliFlag flag, std::string_view value, prism::svc::Dae
     case CliFlag::AppsDir:
         config.app_roots.emplace_back(value);
         break;
-    case CliFlag::AuthorityBin:
-        config.trusted_authority_binaries.emplace_back(value);
-        break;
-    case CliFlag::DevClientBin:
-        config.trusted_dev_binaries.emplace_back(value);
-        break;
-    case CliFlag::PortalBin:
-        config.trusted_portal_binaries.emplace_back(value);
-        break;
-    case CliFlag::ShellPluginBin:
-        config.trusted_shell_plugin_binaries.emplace_back(value);
-        break;
-    case CliFlag::CompositorBin:
-        config.trusted_compositor_binaries.emplace_back(value);
+    case CliFlag::TrustDir:
+        config.trust_dirs.emplace_back(value);
         break;
     case CliFlag::AllowUnregisteredDev:
     case CliFlag::Help:
@@ -156,7 +133,6 @@ int main(int argc, char **argv)
     prism::svc::DaemonConfig config;
     config.strict_authority_mode = true;
     config.app_roots.emplace_back("/usr/share/prism/apps");
-    RegisterSiblingTrustedBinaries(config);
 
     const ParseArgsResult parsed = ParseCliArgs(argc, argv, config);
     if (parsed == ParseArgsResult::ExitHelp) {
@@ -164,6 +140,9 @@ int main(int argc, char **argv)
     }
     if (parsed == ParseArgsResult::Error) {
         return 2;
+    }
+    if (config.trust_dirs.empty()) {
+        config.trust_dirs.push_back(ResolveDefaultTrustDir());
     }
 
     prism::svc::PrismDaemon daemon(std::move(config));

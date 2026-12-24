@@ -11,25 +11,6 @@ namespace prism::svc {
 
 namespace {
 
-bool MatchesCanonicalBinary(const std::filesystem::path &candidate,
-                            std::span<const std::filesystem::path> allowlist)
-{
-    std::error_code ec;
-    const auto canon_candidate = std::filesystem::weakly_canonical(candidate, ec);
-    if (ec || canon_candidate.empty()) {
-        return false;
-    }
-
-    for (const auto &entry : allowlist) {
-        std::error_code entry_ec;
-        const auto canon_entry = std::filesystem::weakly_canonical(entry, entry_ec);
-        if (!entry_ec && !canon_entry.empty() && canon_entry == canon_candidate) {
-            return true;
-        }
-    }
-    return false;
-}
-
 std::optional<std::uint64_t> ParseStartTicksFromStat(std::string_view stat_line) noexcept
 {
     // Field 2 (comm) is wrapped in parentheses and may contain spaces or parens.
@@ -101,35 +82,6 @@ std::optional<std::uint64_t> ReadProcessStartTicks(std::uint32_t pid)
         return std::nullopt;
     }
     return ParseStartTicksFromStat(line);
-}
-
-PeerTrustTier ClassifyPeerTrust(std::uint32_t peer_uid, std::uint32_t own_uid,
-                                const std::optional<std::filesystem::path> &peer_exe,
-                                std::span<const std::filesystem::path> authority_binaries,
-                                std::span<const std::filesystem::path> dev_binaries,
-                                std::span<const std::filesystem::path> portal_binaries,
-                                std::span<const std::filesystem::path> shell_plugin_binaries,
-                                std::span<const std::filesystem::path> compositor_binaries)
-{
-    if (peer_uid != own_uid || !peer_exe) {
-        return PeerTrustTier::Unregistered;
-    }
-    if (MatchesCanonicalBinary(*peer_exe, authority_binaries)) {
-        return PeerTrustTier::TrustedAuthority;
-    }
-    if (MatchesCanonicalBinary(*peer_exe, compositor_binaries)) {
-        return PeerTrustTier::TrustedCompositor;
-    }
-    if (MatchesCanonicalBinary(*peer_exe, portal_binaries)) {
-        return PeerTrustTier::TrustedPortal;
-    }
-    if (MatchesCanonicalBinary(*peer_exe, shell_plugin_binaries)) {
-        return PeerTrustTier::TrustedShellPlugin;
-    }
-    if (MatchesCanonicalBinary(*peer_exe, dev_binaries)) {
-        return PeerTrustTier::TrustedDevClient;
-    }
-    return PeerTrustTier::Unregistered;
 }
 
 bool WorkerIdentityRegistry::Register(const proto::broker::RegisterWorker &req)

@@ -1,0 +1,8 @@
+{
+  "principal_id": "prism.mcp",
+  "executable": "${bin_dir}/prism-mcp",
+  "capabilities": [
+    "broker.set_context"
+  ],
+  "lock_context": false
+}

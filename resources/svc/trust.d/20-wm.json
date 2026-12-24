@@ -1,0 +1,11 @@
+{
+  "principal_id": "prism.wm",
+  "executable": "${bin_dir}/prism-wm",
+  "capabilities": [
+    "shortcuts.compositor",
+    "shortcuts.system",
+    "shortcuts.bind",
+    "shortcuts.read"
+  ],
+  "lock_context": true
+}

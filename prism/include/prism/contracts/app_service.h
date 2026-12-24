@@ -19,6 +19,8 @@ extern "C" {
 #define PRISM_SVC_DOMAIN_APP_PREFIX "app."
 
 #define PRISM_SVC_CAP_BROKER_INSPECT "broker.inspect"
+#define PRISM_SVC_CAP_BROKER_REGISTER_WORKER "broker.register_worker"
+#define PRISM_SVC_CAP_BROKER_SET_CONTEXT "broker.set_context"
 #define PRISM_SVC_CAP_SETTINGS_READ "settings.read"
 #define PRISM_SVC_CAP_SETTINGS_WRITE "settings.write"
 #define PRISM_SVC_CAP_SYSTEM_SETTINGS_WRITE "system.settings.write"

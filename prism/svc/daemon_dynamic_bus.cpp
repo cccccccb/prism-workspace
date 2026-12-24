@@ -200,17 +200,14 @@ DynamicRegisterResult PrismDaemon::RegisterDynamicService(ClientId id,
     }
 
     // Namespace authorization policy:
-    // 1. prism.* is reserved for trusted system daemons (TrustedAuthority / TrustedPortal)
-    //    holding authoritative PRISM_SVC_CAP_SERVICE_REGISTER_SYSTEM.
+    // 1. prism.* is reserved for trust.d principals holding PRISM_SVC_CAP_SERVICE_REGISTER_SYSTEM.
     // 2. app.<caller_app_id>.* is allowed for bound apps holding PRISM_SVC_CAP_SERVICE_PROVIDE.
     // 3. Any other top-level namespace is denied.
     if (desc.name.starts_with("prism.")) {
-        const bool is_trusted_daemon = session.trust_tier == PeerTrustTier::TrustedAuthority ||
-                                       session.trust_tier == PeerTrustTier::TrustedPortal;
         const bool dev_privileged = !config_.strict_authority_mode && session.peer.privileged;
         const bool allowed =
-            (is_trusted_daemon &&
-             HasPeerCapability(session.peer, PRISM_SVC_CAP_SERVICE_REGISTER_SYSTEM)) ||
+            (session.trusted_principal &&
+             session.peer.HasExplicitCapability(PRISM_SVC_CAP_SERVICE_REGISTER_SYSTEM)) ||
             dev_privileged;
         if (!allowed) {
             policy_.RecordAudit(session.peer, desc.id, 0U, Status::PermissionDenied,
