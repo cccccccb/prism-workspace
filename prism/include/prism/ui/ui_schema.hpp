@@ -99,6 +99,9 @@ constexpr bool KindAllowsTransition(ControlKind kind, PropId prop) noexcept
     if (!IsScenePrimitive(kind) || static_cast<std::size_t>(prop) >= kPropCount) {
         return false;
     }
+    if (kind == ControlKind::Text && prop == PropId::Text) {
+        return true;
+    }
     const auto &ctrl = MetaOf(kind);
     const auto &meta = MetaOf(prop);
     if (!ctrl.allowed_properties.Test(prop) || !meta.Has(PropFlags::Animatable) ||

@@ -18,8 +18,29 @@ public:
         return shaped_ ? *shaped_ : empty;
     }
 
+    std::shared_ptr<const ShapedText> ShareShape() const noexcept
+    {
+        return shaped_;
+    }
+
+    void MarkShapeDirty() noexcept
+    {
+        shape_dirty_ = true;
+    }
+
+    bool ShapeDirty() const noexcept
+    {
+        return shape_dirty_;
+    }
+
+    void ClearShapeDirty() noexcept
+    {
+        shape_dirty_ = false;
+    }
+
     void SetShape(const ShapedText &shape)
     {
+        shape_dirty_ = false;
         if (Shape() == shape) {
             return;
         }
@@ -44,9 +65,11 @@ public:
         std::swap(scroll_offset, other.scroll_offset);
         std::swap(scroll_content_height, other.scroll_content_height);
         shaped_.swap(other.shaped_);
+        std::swap(shape_dirty_, other.shape_dirty_);
     }
 
 private:
     std::shared_ptr<const ShapedText> shaped_;
+    bool shape_dirty_{false};
 };
 } // namespace prism::runtime

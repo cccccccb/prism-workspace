@@ -7,6 +7,40 @@
 
 namespace prism::runtime {
 
+struct TextTransitionData {
+    contracts::TextMotion mode{contracts::TextMotion::None};
+    std::string old_text;
+    std::string new_text;
+    std::shared_ptr<const ShapedText> old_shaped;
+
+    bool operator==(const TextTransitionData &other) const noexcept
+    {
+        return mode == other.mode && old_text == other.old_text && new_text == other.new_text &&
+               old_shaped == other.old_shaped;
+    }
+};
+
+struct TextTransitionVisual {
+    std::shared_ptr<const TextTransitionData> data;
+    double progress{0.0};
+
+    bool Active() const noexcept
+    {
+        return data != nullptr;
+    }
+
+    bool operator==(const TextTransitionVisual &other) const noexcept
+    {
+        if (progress != other.progress) {
+            return false;
+        }
+        if (data == other.data) {
+            return true;
+        }
+        return data && other.data && *data == *other.data;
+    }
+};
+
 // Immutable input to RenderTreeBuilder after LayoutEngine has resolved geometry.
 // Indexed by NodeId.index; no pointers to live Scene nodes escape this value.
 struct SnapshotNode {
@@ -38,6 +72,7 @@ struct SnapshotNode {
     std::optional<PopupPlacement> popup_placement;
     ShapedText shaped{};
     ShapedText placeholder_shaped{};
+    TextTransitionVisual text_transition{};
     std::vector<contracts::LogicalRect> text_selection;
     std::vector<std::pair<contracts::LogicalRect, contracts::Color>> text_decorations;
     contracts::LogicalRect text_caret{};

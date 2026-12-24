@@ -472,8 +472,8 @@ void LayoutGridChildren(LayoutContext &ctx, SnapshotNode &node)
 void EmitTextVisual(VisualEmitContext &ctx)
 {
     if (!ctx.node.shaped.Empty()) {
-        ctx.out.emplace_back(
-            TextVisual{ctx.node.shaped, ctx.node.style.font_size, ctx.node.style.foreground});
+        ctx.out.emplace_back(TextVisual{ctx.node.shaped, ctx.node.style.font_size,
+                                        ctx.node.style.foreground, ctx.node.text_transition});
     }
 }
 

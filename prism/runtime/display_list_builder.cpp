@@ -1,6 +1,7 @@
 #include "prism/runtime/display_list_builder.hpp"
 
 #include "paint_builder_state_p.hpp"
+#include "text_transition_emit_p.hpp"
 
 #include "prism/contracts/display_list_validation.hpp"
 
@@ -169,6 +170,10 @@ public:
 
     void operator()(const TextVisual &text)
     {
+        if (text.transition.Active()) {
+            EmitTransitionTextVisual(node_, text, font_, visuals_);
+            return;
+        }
         for (const auto &shaped_run : text.shaped.runs) {
             if (shaped_run.glyphs.empty()) {
                 continue;

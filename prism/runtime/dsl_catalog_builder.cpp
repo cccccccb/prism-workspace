@@ -177,7 +177,10 @@ void ValidateProperty(const PropertyDescriptor &property, const std::set<Kind> &
         (property.target && static_cast<std::size_t>(*property.target) >= prism::ui::kPropCount)) {
         Fail(CatalogErrorCode::InvalidDescriptor, "Invalid property: " + property.name);
     }
-    if (property.stored_type != StoredValueType::Number &&
+    const bool text_transition_only =
+        property.target == DslProperty::Text && property.state_kinds.empty() &&
+        property.transition_kinds.size() == 1U && property.transition_kinds.front() == Kind::Text;
+    if (!text_transition_only && property.stored_type != StoredValueType::Number &&
         property.stored_type != StoredValueType::Color &&
         (!property.transition_kinds.empty() || !property.state_kinds.empty())) {
         Fail(CatalogErrorCode::InvalidDescriptor, "Non-interpolatable property: " + property.name);

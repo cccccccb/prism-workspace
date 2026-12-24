@@ -28,6 +28,12 @@ service prism.shell {
         Ai = 5,
     }
 
+    enum TextMotion : u8 {
+        None = 0,
+        NumericRoll = 1,
+        CrossSlide = 2,
+    }
+
     enum ControlKind : u8 {
         Header = 0,
         InfoRow = 1,
@@ -58,6 +64,7 @@ service prism.shell {
         kind: ItemKind = ItemKind.IconOnly;
         icon: string;
         label: string;
+        label_motion: TextMotion = TextMotion.None;
         sublabel: string;
         tooltip: string;
         badge_count: u32 = 0;

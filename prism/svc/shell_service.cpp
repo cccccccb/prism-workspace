@@ -58,6 +58,12 @@ bool ValidTone(proto::shell::Tone tone) noexcept
     return static_cast<std::uint8_t>(tone) <= static_cast<std::uint8_t>(proto::shell::Tone::Ai);
 }
 
+bool ValidTextMotion(proto::shell::TextMotion mode) noexcept
+{
+    return static_cast<std::uint8_t>(mode) <=
+           static_cast<std::uint8_t>(proto::shell::TextMotion::CrossSlide);
+}
+
 bool ValidControlKind(proto::shell::ControlKind kind) noexcept
 {
     return static_cast<std::uint8_t>(kind) <=
@@ -77,7 +83,7 @@ bool MatchesSlotMask(std::uint32_t slot_mask, proto::shell::Slot slot) noexcept
 bool ValidShellItem(const proto::shell::ShellItem &item) noexcept
 {
     if (!ValidIdentifier(item.item_id) || !ValidSlot(item.slot) || !ValidItemKind(item.kind) ||
-        !ValidTone(item.tone)) {
+        !ValidTone(item.tone) || !ValidTextMotion(item.label_motion)) {
         return false;
     }
 

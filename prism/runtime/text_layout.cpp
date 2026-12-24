@@ -460,6 +460,7 @@ struct LayoutCacheKey {
     std::uint8_t wrap{0};
     std::uint32_t max_lines{0};
     bool ellipsis{false};
+    bool tabular_figures{false};
 
     bool operator==(const LayoutCacheKey &) const = default;
 };
@@ -481,7 +482,8 @@ struct LayoutCacheKeyHash {
         Combine(h, static_cast<std::size_t>(k.max_width_q));
         Combine(h, static_cast<std::size_t>(k.line_height_q));
         Combine(h, (static_cast<std::size_t>(k.align) << 8U) | k.wrap);
-        Combine(h, (static_cast<std::size_t>(k.max_lines) << 1U) | (k.ellipsis ? 1U : 0U));
+        Combine(h, (static_cast<std::size_t>(k.max_lines) << 2U) | (k.ellipsis ? 2U : 0U) |
+                       (k.tabular_figures ? 1U : 0U));
         return h;
     }
 };
@@ -500,7 +502,8 @@ LayoutCacheKey MakeCacheKey(std::string_view text, const contracts::FontSpec &fo
             static_cast<std::uint8_t>(style.align),
             static_cast<std::uint8_t>(style.wrap),
             style.max_lines,
-            style.ellipsis};
+            style.ellipsis,
+            font.tabular_figures};
 }
 
 } // namespace

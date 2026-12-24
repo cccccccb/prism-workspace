@@ -107,7 +107,8 @@ void Scene::EnableAnimations(const animation::AnimationClock *clock)
 bool Scene::HasActiveAnimations() const noexcept
 {
     return animation_state_ &&
-           (!animation_state_->tracks.empty() || !animation_state_->exit_ghosts.empty());
+           (!animation_state_->tracks.empty() || !animation_state_->text_transitions.empty() ||
+            !animation_state_->exit_ghosts.empty());
 }
 
 std::uint64_t Scene::AnimationNowNs() const noexcept
@@ -131,7 +132,7 @@ void Scene::RecordAnimationSample(std::uint64_t now) noexcept
 bool Scene::RetargetPresentation(Node &node, DslProperty property, const PropertyValue &previous,
                                  const PropertyValue &target, std::uint64_t now)
 {
-    if (!animation_state_ || !IsVisible(node)) {
+    if (!animation_state_ || !IsVisible(node) || property == DslProperty::Text) {
         return false;
     }
 
@@ -255,6 +256,39 @@ bool Scene::AdvanceAnimations(std::uint64_t now)
             ++it;
         }
     }
+    for (auto it = animation_state_->text_transitions.begin();
+         it != animation_state_->text_transitions.end();) {
+        auto &tr = *it->second;
+        Node *node = EditNode(tr.node);
+        if (!node || !IsVisible(*node) || node->Content().kind != Kind::Text ||
+            node->Content().style.text_motion == contracts::TextMotion::None) {
+            if (node && IsVisible(*node)) {
+                ++node->revision;
+                changed = true;
+            }
+            it = animation_state_->text_transitions.erase(it);
+            continue;
+        }
+
+        const auto sample = tr.progress.SampleAt(now);
+        const double next =
+            (sample.state == animation::MotionState::Finished || !std::isfinite(sample.value))
+                ? 1.0
+                : sample.value;
+        if (std::abs(next - tr.presented_progress) > 1e-4) {
+            tr.presented_progress = next;
+            ++node->revision;
+            changed = true;
+        }
+        if (sample.state == animation::MotionState::Finished ||
+            sample.state == animation::MotionState::Cancelled) {
+            ++node->revision;
+            it = animation_state_->text_transitions.erase(it);
+            changed = true;
+        } else {
+            ++it;
+        }
+    }
     for (auto it = animation_state_->exit_ghosts.begin();
          it != animation_state_->exit_ghosts.end();) {
         bool ghost_changed = false;
@@ -284,6 +318,13 @@ std::optional<std::uint64_t> Scene::NextAnimationDeadlineNs(std::uint64_t now) c
 
     std::uint64_t next = std::numeric_limits<std::uint64_t>::max();
     for (const auto &[key, owned] : animation_state_->tracks) {
+        (void)key;
+        const auto end = owned->progress.CompletionDeadlineNs();
+        const auto fallback = scene_detail::AddSaturated(now, scene_detail::kFallbackSampleNs);
+        const auto candidate = end ? std::min(*end, fallback) : fallback;
+        next = std::min(next, candidate);
+    }
+    for (const auto &[key, owned] : animation_state_->text_transitions) {
         (void)key;
         const auto end = owned->progress.CompletionDeadlineNs();
         const auto fallback = scene_detail::AddSaturated(now, scene_detail::kFallbackSampleNs);
@@ -326,6 +367,10 @@ void Scene::ApplyPresentation(const Node &node, SnapshotNode &snapshot) const
             ApplySnapshotProperty(snapshot, it->second->property, it->second->presented);
         }
     }
+    if (const auto it = animation_state_->text_transitions.find(node.id.index);
+        it != animation_state_->text_transitions.end() && it->second->node == node.id) {
+        snapshot.text_transition = {it->second->data, it->second->presented_progress};
+    }
 }
 
 void Scene::CancelAnimations() noexcept
@@ -336,6 +381,14 @@ void Scene::CancelAnimations() noexcept
 
     bool changed = !animation_state_->exit_ghosts.empty();
     animation_state_->exit_ghosts.clear();
+    for (const auto &[key, owned] : animation_state_->text_transitions) {
+        (void)key;
+        if (Node *node = EditNode(owned->node); node && IsVisible(*node)) {
+            ++node->revision;
+            changed = true;
+        }
+    }
+    animation_state_->text_transitions.clear();
     for (const auto &[key, owned] : animation_state_->tracks) {
         (void)key;
         Node *node = EditNode(owned->node);
@@ -367,6 +420,15 @@ void Scene::CancelHiddenAnimations() noexcept
             ++it;
         }
     }
+    for (auto it = animation_state_->text_transitions.begin();
+         it != animation_state_->text_transitions.end();) {
+        const Node *node = Find(it->second->node);
+        if (!node || !IsVisible(*node)) {
+            it = animation_state_->text_transitions.erase(it);
+        } else {
+            ++it;
+        }
+    }
 }
 
 void Scene::ReconcileCommittedAnimations(
@@ -380,6 +442,25 @@ void Scene::ReconcileCommittedAnimations(
     for (const auto &[live, previous] : pairs) {
         for (const auto &spec : live->Content().descriptor->transitions) {
             if (IsStateProperty(*live, spec.property)) {
+                continue;
+            }
+            if (spec.property == DslProperty::Text) {
+                if (live->Content().kind == Kind::Text &&
+                    live->Content().style.text_motion != contracts::TextMotion::None &&
+                    previous->Content().text != live->Content().text) {
+                    try {
+                        if (animation_state_->StartTextTransition(
+                                theme_, *live, previous->Content().text,
+                                previous->layout.ShareShape(), previous->layout.ShapeDirty(),
+                                now)) {
+                            ++live->revision;
+                            Invalidate(Dirty::Paint);
+                            RecordAnimationSample(now);
+                        }
+                    } catch (const std::bad_alloc &) {
+                        animation_state_->text_transitions.erase(live->id.index);
+                    }
+                }
                 continue;
             }
             const auto old_value = CurrentProperty(*previous, spec.property);
@@ -412,6 +493,10 @@ void Scene::DropAnimationsForNodes(const std::vector<const Node *> &nodes) noexc
             } else {
                 ++it;
             }
+        }
+        if (const auto tit = animation_state_->text_transitions.find(node->id.index);
+            tit != animation_state_->text_transitions.end() && tit->second->node == node->id) {
+            animation_state_->text_transitions.erase(tit);
         }
     }
 }

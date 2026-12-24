@@ -1,5 +1,6 @@
 #include "prism/animation/motion_adapter.hpp"
 #include "prism/runtime/display_list_builder.hpp"
+#include "prism/runtime/scene_snapshot.hpp"
 #include "scene_p.hpp"
 #include <algorithm>
 #include <cmath>
@@ -13,6 +14,27 @@ namespace prism::runtime {
 namespace {
 
 constexpr std::size_t kMaxExitGhosts = 24;
+constexpr std::size_t kMaxTextTransitions = 32;
+constexpr std::size_t kMaxTextTransitionBytes = 32;
+
+animation::MotionSpec
+ResolveTransitionSpecMotion(const TransitionSpec &spec,
+                            const std::optional<contracts::ThemeSnapshot> &theme)
+{
+    if (theme && contracts::IsReducedMotion(theme->motion)) {
+        return animation::MotionSpec{};
+    }
+    if (!spec.motion.empty() && theme) {
+        if (const auto *entry = contracts::FindMotion(theme->motion, spec.motion)) {
+            return animation::ToMotionSpec(*entry);
+        }
+    }
+    if (spec.duration_ms > 0) {
+        return animation::MotionSpec::FromDuration(
+            {static_cast<std::uint64_t>(spec.duration_ms) * 1'000'000ULL, 0, spec.easing, {}});
+    }
+    return animation::MotionSpec{};
+}
 
 animation::MotionSpec ResolvePoseMotion(const LifecyclePose &pose,
                                         const std::vector<TransitionSpec> &transitions,
@@ -28,18 +50,7 @@ animation::MotionSpec ResolvePoseMotion(const LifecyclePose &pose,
         }
     }
     if (const auto *spec = scene_detail::FindTransitionSpec(transitions, property)) {
-        if (!spec->motion.empty() && theme) {
-            if (const auto *entry = contracts::FindMotion(theme->motion, spec->motion)) {
-                return animation::ToMotionSpec(*entry);
-            }
-        }
-        if (spec->duration_ms > 0) {
-            return animation::MotionSpec::FromDuration(
-                {static_cast<std::uint64_t>(spec->duration_ms) * 1'000'000ULL,
-                 0,
-                 spec->easing,
-                 {}});
-        }
+        return ResolveTransitionSpecMotion(*spec, theme);
     }
     return animation::MotionSpec{};
 }
@@ -358,6 +369,80 @@ bool Scene::AnimationState::SpawnRemountEnterTracks(
     return StartEnterTracksForNode(theme, node, interrupted.get(), now);
 }
 
+bool Scene::AnimationState::StartTextTransition(
+    const std::optional<contracts::ThemeSnapshot> &theme, Node &node, std::string old_text,
+    std::shared_ptr<const ShapedText> old_shaped, bool shape_was_dirty, std::uint64_t now)
+{
+    const auto &content = node.Content();
+    const auto mode = content.style.text_motion;
+    const std::string &new_text = content.text;
+    const auto existing = text_transitions.find(node.id.index);
+
+    if (content.kind != Kind::Text || mode == contracts::TextMotion::None ||
+        content.style.text_wrap != contracts::TextWrap::None ||
+        (theme && contracts::IsReducedMotion(theme->motion)) || old_text.empty() ||
+        new_text.empty() || old_text == new_text || old_text.size() > kMaxTextTransitionBytes ||
+        new_text.size() > kMaxTextTransitionBytes) {
+        if (existing != text_transitions.end()) {
+            text_transitions.erase(existing);
+        }
+        return false;
+    }
+
+    const auto *spec =
+        scene_detail::FindTransitionSpec(content.descriptor->transitions, DslProperty::Text);
+    if (!spec) {
+        if (existing != text_transitions.end()) {
+            text_transitions.erase(existing);
+        }
+        return false;
+    }
+    const auto motion = ResolveTransitionSpecMotion(*spec, theme);
+    if (motion.IsInstant()) {
+        if (existing != text_transitions.end()) {
+            text_transitions.erase(existing);
+        }
+        return false;
+    }
+
+    if (shape_was_dirty) {
+        if (existing != text_transitions.end() && existing->second->node == node.id &&
+            existing->second->data && existing->second->data->old_shaped &&
+            !existing->second->data->old_shaped->Empty()) {
+            old_text = existing->second->data->old_text;
+            old_shaped = existing->second->data->old_shaped;
+        } else {
+            if (existing != text_transitions.end()) {
+                text_transitions.erase(existing);
+            }
+            return false;
+        }
+    }
+    if (!old_shaped || old_shaped->Empty() || old_text == new_text) {
+        if (existing != text_transitions.end()) {
+            text_transitions.erase(existing);
+        }
+        return false;
+    }
+
+    if (existing == text_transitions.end() && text_transitions.size() >= kMaxTextTransitions) {
+        return false;
+    }
+
+    auto payload = std::make_shared<TextTransitionData>(
+        TextTransitionData{mode, std::move(old_text), new_text, std::move(old_shaped)});
+    auto tr = std::make_unique<TextTransition>(clock, node.id, std::move(payload));
+    if (!tr->progress.StartAt(0.0, 1.0, 0.0, motion, now)) {
+        if (existing != text_transitions.end()) {
+            text_transitions.erase(existing);
+        }
+        return false;
+    }
+
+    text_transitions.insert_or_assign(node.id.index, std::move(tr));
+    return true;
+}
+
 namespace {
 
 std::uint64_t DisambiguateKey(std::uint64_t base_key,
@@ -380,7 +465,8 @@ void Scene::AdoptTransitionsFrom(Scene &previous)
     }
 
     const bool has_prev_ghosts =
-        previous.animation_state_ && !previous.animation_state_->exit_ghosts.empty();
+        previous.animation_state_ && (!previous.animation_state_->exit_ghosts.empty() ||
+                                      !previous.animation_state_->text_transitions.empty());
     if (!has_motion_nodes_ && !previous.has_motion_nodes_ && !has_prev_ghosts) {
         return;
     }
@@ -428,6 +514,48 @@ void Scene::AdoptTransitionsFrom(Scene &previous)
             const Node *prev_node = prev_it->second;
             for (const auto &spec : node->Content().descriptor->transitions) {
                 if (IsStateProperty(*node, spec.property)) {
+                    continue;
+                }
+                if (spec.property == DslProperty::Text) {
+                    if (node->Content().kind == Kind::Text &&
+                        node->Content().style.text_motion != contracts::TextMotion::None) {
+                        std::unique_ptr<AnimationState::TextTransition> prev_tr;
+                        if (previous.animation_state_) {
+                            if (const auto tit = previous.animation_state_->text_transitions.find(
+                                    prev_node->id.index);
+                                tit != previous.animation_state_->text_transitions.end() &&
+                                tit->second->node == prev_node->id) {
+                                prev_tr = std::move(tit->second);
+                                previous.animation_state_->text_transitions.erase(tit);
+                            }
+                        }
+
+                        if (prev_node->Content().text != node->Content().text) {
+                            std::string old_text = prev_node->Content().text;
+                            std::shared_ptr<const ShapedText> old_shaped =
+                                prev_node->layout.ShareShape();
+                            bool dirty = prev_node->layout.ShapeDirty();
+                            if (dirty && prev_tr && prev_tr->data && prev_tr->data->old_shaped &&
+                                !prev_tr->data->old_shaped->Empty()) {
+                                old_text = prev_tr->data->old_text;
+                                old_shaped = prev_tr->data->old_shaped;
+                                dirty = false;
+                            }
+                            if (animation_state_->StartTextTransition(
+                                    theme_, *node, std::move(old_text), std::move(old_shaped),
+                                    dirty, now)) {
+                                ++node->revision;
+                                any_started = true;
+                            }
+                        } else if (prev_tr && animation_state_->text_transitions.size() <
+                                                  kMaxTextTransitions) {
+                            prev_tr->node = node->id;
+                            animation_state_->text_transitions.insert_or_assign(node->id.index,
+                                                                                std::move(prev_tr));
+                            ++node->revision;
+                            any_started = true;
+                        }
+                    }
                     continue;
                 }
                 PropertyValue old_val = previous.CurrentProperty(*prev_node, spec.property);

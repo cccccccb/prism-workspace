@@ -58,11 +58,12 @@ struct Scene::PropertyBinder::Impl {
         ui::Align Style::*, ui::Justify Style::*, ui::Anchor Style::*, OverflowMode Style::*,
         InputShapeMode Style::*, contracts::ImageFit Style::*, contracts::ShadowStyle Style::*,
         contracts::FontWeight Style::*, contracts::FontSlant Style::*,
-        contracts::TextAlign Style::*, contracts::TextWrap Style::*, ui::PopupPlacement Style::*,
-        ui::PopupAnchorAlign Style::*, ui::PopupArrow Style::*, ui::DismissPolicy Style::*,
-        ui::OverlayBackdrop Style::*, double VisualPresentation::*, std::string NodeValues::*,
-        double NodeValues::*, bool NodeValues::*, contracts::ResourceId NodeValues::*,
-        ScrollPart NodeValues::*, SliderPart NodeValues::*, double NumberDomain::*>;
+        contracts::TextAlign Style::*, contracts::TextWrap Style::*, contracts::TextMotion Style::*,
+        ui::PopupPlacement Style::*, ui::PopupAnchorAlign Style::*, ui::PopupArrow Style::*,
+        ui::DismissPolicy Style::*, ui::OverlayBackdrop Style::*, double VisualPresentation::*,
+        std::string NodeValues::*, double NodeValues::*, bool NodeValues::*,
+        contracts::ResourceId NodeValues::*, ScrollPart NodeValues::*, SliderPart NodeValues::*,
+        double NumberDomain::*>;
 
     enum class WriteHook : std::uint8_t {
         None = 0,
@@ -188,6 +189,7 @@ struct Scene::PropertyBinder::Impl {
             {PropId::MaxWidth, &Style::max_width},
             {PropId::MinHeight, &Style::min_height},
             {PropId::MaxHeight, &Style::max_height},
+            {PropId::TextMotion, &Style::text_motion},
         }};
     }
 
@@ -228,6 +230,7 @@ struct Scene::PropertyBinder::Impl {
                    std::holds_alternative<contracts::FontSlant Style::*>(member) ||
                    std::holds_alternative<contracts::TextAlign Style::*>(member) ||
                    std::holds_alternative<contracts::TextWrap Style::*>(member) ||
+                   std::holds_alternative<contracts::TextMotion Style::*>(member) ||
                    std::holds_alternative<ui::PopupPlacement Style::*>(member) ||
                    std::holds_alternative<ui::PopupAnchorAlign Style::*>(member) ||
                    std::holds_alternative<ui::PopupArrow Style::*>(member) ||
@@ -415,6 +418,12 @@ struct Scene::PropertyBinder::Impl {
                                                  contracts::TextWrap::None);
         }
 
+        void operator()(contracts::TextMotion Style::*ptr) const
+        {
+            content.style.*ptr = ParseDomainEnum(
+                EnumDomain::TextMotion, std::get<std::string>(value), contracts::TextMotion::None);
+        }
+
         void operator()(ui::PopupPlacement Style::*ptr) const
         {
             content.style.*ptr = ParseDomainEnum(
@@ -582,6 +591,11 @@ struct Scene::PropertyBinder::Impl {
         std::optional<PropertyValue> operator()(contracts::TextWrap Style::*ptr) const
         {
             return FormatDomainEnum(EnumDomain::TextWrap, content.style.*ptr);
+        }
+
+        std::optional<PropertyValue> operator()(contracts::TextMotion Style::*ptr) const
+        {
+            return FormatDomainEnum(EnumDomain::TextMotion, content.style.*ptr);
         }
 
         std::optional<PropertyValue> operator()(ui::PopupPlacement Style::*ptr) const

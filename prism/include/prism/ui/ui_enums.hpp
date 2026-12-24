@@ -164,6 +164,7 @@ enum class PropId : std::uint16_t {
     MaxWidth,
     MinHeight,
     MaxHeight,
+    TextMotion,
     Count,
 };
 
@@ -418,6 +419,7 @@ enum class EnumDomain : std::uint8_t {
     PopupArrow,
     DismissPolicy,
     OverlayBackdrop,
+    TextMotion,
 };
 
 struct EnumEntry {
@@ -426,7 +428,7 @@ struct EnumEntry {
     std::uint32_t value;
 };
 
-inline constexpr std::array<EnumEntry, 78> kEnumEntries = {{
+inline constexpr std::array<EnumEntry, 81> kEnumEntries = {{
     {EnumDomain::Align, "start", static_cast<std::uint32_t>(Align::Start)},
     {EnumDomain::Align, "center", static_cast<std::uint32_t>(Align::Center)},
     {EnumDomain::Align, "end", static_cast<std::uint32_t>(Align::End)},
@@ -507,6 +509,9 @@ inline constexpr std::array<EnumEntry, 78> kEnumEntries = {{
     {EnumDomain::OverlayBackdrop, "none", static_cast<std::uint32_t>(OverlayBackdrop::None)},
     {EnumDomain::OverlayBackdrop, "dim", static_cast<std::uint32_t>(OverlayBackdrop::Dim)},
     {EnumDomain::OverlayBackdrop, "blur", static_cast<std::uint32_t>(OverlayBackdrop::Blur)},
+    {EnumDomain::TextMotion, "none", 0},
+    {EnumDomain::TextMotion, "numericRoll", 1},
+    {EnumDomain::TextMotion, "crossSlide", 2},
 }};
 
 constexpr std::optional<std::uint32_t> ResolveEnumValue(EnumDomain domain,

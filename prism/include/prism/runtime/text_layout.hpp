@@ -50,7 +50,8 @@ struct ShapedText {
         }
     }
 
-    void AppendTranslated(const ShapedText &other, double dx, double dy)
+    void AppendTranslated(const ShapedText &other, double dx, double dy,
+                          std::uint32_t cluster_offset = 0U)
     {
         for (const auto &src_run : other.runs) {
             if (src_run.glyphs.empty()) {
@@ -63,11 +64,22 @@ struct ShapedText {
                 runs.push_back({src_run.font, {}, {}});
                 dst_run = &runs.back();
             }
+            const bool copy_clusters = src_run.clusters.size() == src_run.glyphs.size() &&
+                                       dst_run->clusters.size() == dst_run->glyphs.size();
             dst_run->glyphs.reserve(dst_run->glyphs.size() + src_run.glyphs.size());
-            for (auto glyph : src_run.glyphs) {
+            if (copy_clusters) {
+                dst_run->clusters.reserve(dst_run->clusters.size() + src_run.clusters.size());
+            } else {
+                dst_run->clusters.clear();
+            }
+            for (std::size_t i = 0; i < src_run.glyphs.size(); ++i) {
+                auto glyph = src_run.glyphs[i];
                 glyph.origin.x += dx;
                 glyph.origin.y += dy;
                 dst_run->glyphs.push_back(glyph);
+                if (copy_clusters) {
+                    dst_run->clusters.push_back(src_run.clusters[i] + cluster_offset);
+                }
             }
         }
     }

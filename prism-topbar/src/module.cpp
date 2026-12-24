@@ -27,6 +27,7 @@ struct OwnedSlotItem {
     bool has_icon{false};
     std::string label;
     bool has_label{false};
+    double label_motion{0.0};
     std::string sublabel;
     bool has_sublabel{false};
     std::string tooltip;
@@ -41,9 +42,9 @@ struct OwnedSlotItem {
 
     ShellSlotItem AsView() const noexcept
     {
-        return {item_id,  kind,         icon_name, has_icon,     label,          has_label,
-                sublabel, has_sublabel, tooltip,   badge_num,    has_badge,      badge_text,
-                tone,     active,       has_panel, show_divider, show_status_dot};
+        return {item_id,      kind,     icon_name,    has_icon,  label,        has_label,
+                label_motion, sublabel, has_sublabel, tooltip,   badge_num,    has_badge,
+                badge_text,   tone,     active,       has_panel, show_divider, show_status_dot};
     }
 };
 
@@ -101,6 +102,7 @@ OwnedSlotItem BuildOwnedSlotItem(const proto::shell::ShellItem &src, bool show_d
     out.has_icon = !src.icon.empty();
     out.label = src.label;
     out.has_label = !src.label.empty();
+    out.label_motion = static_cast<double>(static_cast<std::uint8_t>(src.label_motion));
     out.sublabel = src.sublabel;
     out.has_sublabel = !src.sublabel.empty();
     out.tooltip = src.tooltip.empty() ? (src.panel_title.empty() ? src.item_id : src.panel_title)
@@ -458,6 +460,7 @@ private:
         writer_.SetRightItems(right_buf_);
         writer_.SetAiActive(ai.active);
         writer_.SetAiLabel(ai.label);
+        writer_.SetAiLabelMotion(static_cast<double>(static_cast<std::uint8_t>(ai.label_motion)));
         writer_.SetHasAiLabel(!ai.label.empty());
         writer_.SetAuroraPulseOpacity(ai.active ? kAuroraActiveOpacity : 0.0);
     }
@@ -470,6 +473,7 @@ private:
             gestures_.GroupMode() == PRISM_LAYOUT_GROUP_IMMERSIVE_V1 ? 1.0 : 0.0);
         writer_.SetAiActive(ai.active);
         writer_.SetAiLabel(ai.label);
+        writer_.SetAiLabelMotion(static_cast<double>(static_cast<std::uint8_t>(ai.label_motion)));
         writer_.SetHasAiLabel(!ai.label.empty());
         writer_.SetAuroraPulseOpacity(ai.active ? kAuroraActiveOpacity : 0.0);
     }

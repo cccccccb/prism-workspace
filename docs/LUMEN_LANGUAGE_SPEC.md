@@ -95,6 +95,7 @@ pub preset GhostBtn {
 - **声明式进出场生命周期姿态（`enter` / `exit`）与重挂身份（`key:`）**：
   - `preset` 与 `Visual` 支持 `enter { ... }` 和 `exit { ... }` 块，声明元素首次挂载（进入）与卸载（退出幽灵帧）的纯视觉变换姿态（合法属性由元数据 `VisualOnlyTransform && Animatable` 决定，如 `opacity`、`scale`、`scaleX`、`scaleY`、`translateX`、`translateY`），并可可选指定独立曲线 `motion: "<token>"`（未指定时回退到对应属性的 `motion(...)` 声明；均未声明则不播动画）。
   - 任意非选项元素支持 `key: <expr>`（`number` / `string` / `bool`），当键值变化时运行期将其视为旧节点退出 + 新节点进入，从而在单个槽位内驱动翻页/时钟滚动等进出场动效（`Radio` / `Segment` 保留原有选项值 `key:` 语义）。
+  - `Text` 支持原生字形级过渡 `textMotion: .none | .numericRoll | .crossSlide` 并配合 `motion (text): "<token>"`（`.numericRoll` 自动启用 OpenType `tnum` 等宽数字，仅变动位向上滚轮跳动，零额外节点与布局抖动）。
   - 注意：`Visual` 不得包裹交互控件（如 `InteractionTarget`）；交互面板的进出场动画应将 `Visual` 作为无交互背景/装饰节点使用，或置于每个交互项内部。
 
 ### 3.4 不可变组件（`component`）与区域视图（`view`）

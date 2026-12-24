@@ -34,6 +34,7 @@ struct TextVisual {
     ShapedText shaped;
     double font_size;
     contracts::Color color;
+    TextTransitionVisual transition{};
 };
 
 struct TextSelectionVisual {

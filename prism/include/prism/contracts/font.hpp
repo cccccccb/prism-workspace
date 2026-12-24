@@ -35,12 +35,19 @@ enum class TextWrap : std::uint8_t {
     Anywhere = 2,
 };
 
+enum class TextMotion : std::uint8_t {
+    None = 0,
+    NumericRoll = 1,
+    CrossSlide = 2,
+};
+
 struct FontSpec {
     std::string family;
     FontWeight weight{FontWeight::Regular};
     FontSlant slant{FontSlant::Normal};
     double size{16.0};
     double letter_spacing{0.0};
+    bool tabular_figures{false};
 
     bool operator==(const FontSpec &) const = default;
 };

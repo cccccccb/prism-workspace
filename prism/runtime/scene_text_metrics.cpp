@@ -34,15 +34,19 @@ void Scene::ApplyResolvedLayoutNode(const SnapshotNode &item)
         return;
     }
     const bool shape_changed = view->layout.Shape() != item.shaped;
+    const bool shape_dirty = view->layout.ShapeDirty();
     if (view->layout.bounds == item.bounds && view->layout.measured_size == item.intrinsic_size &&
         view->layout.scroll_offset == item.scroll_offset &&
-        view->layout.scroll_content_height == item.scroll_content_height && !shape_changed) {
+        view->layout.scroll_content_height == item.scroll_content_height && !shape_changed &&
+        !shape_dirty) {
         return;
     }
 
     auto *node = EditNode(item.id);
     if (shape_changed) {
         node->layout.SetShape(item.shaped);
+    } else if (shape_dirty) {
+        node->layout.ClearShapeDirty();
     }
     node->layout.bounds = item.bounds;
     node->layout.measured_size = item.intrinsic_size;

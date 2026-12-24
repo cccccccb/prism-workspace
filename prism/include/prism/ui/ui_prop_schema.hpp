@@ -285,6 +285,9 @@ inline constexpr std::array<PropMeta, kPropCount> kPropMetas = {{
                       detail_props::kSceneThemePatch),
     detail_props::Num(PropId::MaxHeight, "maxHeight", DirtyFlags::Layout, ImpactFlags::FullLayout,
                       detail_props::kSceneThemePatch),
+    detail_props::Enum(PropId::TextMotion, "textMotion", EnumDomain::TextMotion,
+                       DirtyFlags::Layout | DirtyFlags::Paint, ImpactFlags::LocalLayout,
+                       detail_props::kScenePatch),
 }};
 
 inline constexpr std::array<PropAlias, 1> kLumenPropAliases = {{

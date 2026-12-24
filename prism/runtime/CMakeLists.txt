@@ -109,6 +109,7 @@ add_library(prism_client_scene STATIC
     control_registry.cpp
     render_tree.cpp
     display_list_builder.cpp
+    text_transition_emit.cpp
     paint_builder_state.cpp
     image_resources.cpp
     ui_load.cpp

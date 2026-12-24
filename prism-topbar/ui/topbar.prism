@@ -7,7 +7,10 @@ use ./presets {
     PanelActionRowSurface,
     PanelCloseBtnSurface,
     PanelOptSecondarySurface,
-    PanelOptPrimarySurface
+    PanelOptPrimarySurface,
+    TopbarSlotText,
+    TopbarAiLabelText,
+    TopbarNumericBadgeText
 }
 
 pub struct ShellSlotItem {
@@ -17,6 +20,7 @@ pub struct ShellSlotItem {
     has_icon: bool
     label: string
     has_label: bool
+    label_motion: number
     sublabel: string
     has_sublabel: bool
     tooltip: string
@@ -64,6 +68,7 @@ app PrismTopBar {
         aurora_pulse_opacity: number = 0
         ai_active: bool = false
         ai_label: string = ""
+        ai_label_motion: number = 0
         has_ai_label: bool = false
 
         left_items: list<ShellSlotItem> = []
@@ -141,9 +146,11 @@ app PrismTopBar {
                                         if (state.ai_active) {
                                             Image(asset("prism_logo_aurora.png"), width: 15, height: 15, fit: .contain)
                                             if (state.has_ai_label) {
-                                                Text(state.ai_label, font: 12,
-                                                     fontWeight: .medium, foreground: @text,
-                                                     maxLines: 1, overflow: .clip)
+                                                Text(state.ai_label, preset: TopbarAiLabelText,
+                                                     textMotion: state.ai_label_motion == 1 ? .numericRoll : (state.ai_label_motion == 2 ? .crossSlide : .none),
+                                                     font: 12, fontWeight: .medium,
+                                                     foreground: @text, maxLines: 1,
+                                                     overflow: .clip)
                                             }
                                         }
                                     }
@@ -165,7 +172,9 @@ app PrismTopBar {
                                                      foreground: item.tone == 5 ? @auroraCyan : (item.tone == 4 ? @feedbackError : (item.tone == 3 ? @feedbackWarning : (item.tone == 2 ? @feedbackSuccess : (item.tone == 1 ? @accent : @text)))))
                                             }
                                             if (item.has_label) {
-                                                Text(item.label, font: 12,
+                                                Text(item.label, preset: TopbarSlotText,
+                                                     textMotion: item.label_motion == 1 ? .numericRoll : (item.label_motion == 2 ? .crossSlide : .none),
+                                                     font: 12,
                                                      foreground: item.tone == 4 ? @feedbackError : (item.tone == 3 ? @feedbackWarning : @text),
                                                      maxLines: 1, overflow: .clip)
                                             }
@@ -194,9 +203,10 @@ app PrismTopBar {
                                                      maxLines: 1)
                                             }
                                             if (item.has_label) {
-                                                Text(item.label, font: 12.5,
-                                                     fontWeight: .semibold, foreground: @text,
-                                                     maxLines: 1)
+                                                Text(item.label, preset: TopbarSlotText,
+                                                     textMotion: item.label_motion == 1 ? .numericRoll : (item.label_motion == 2 ? .crossSlide : .none),
+                                                     font: 12.5, fontWeight: .semibold,
+                                                     foreground: @text, maxLines: 1)
                                             }
                                         }
                                     }
@@ -232,7 +242,9 @@ app PrismTopBar {
                                                          background: item.tone == 4 ? @feedbackError : (item.tone == 3 ? @feedbackWarning : @feedbackSuccess)) {}
                                                 }
                                                 if (item.has_label) {
-                                                    Text(item.label, font: 11.5, fontWeight: .medium,
+                                                    Text(item.label, preset: TopbarSlotText,
+                                                         textMotion: item.label_motion == 1 ? .numericRoll : (item.label_motion == 2 ? .crossSlide : .none),
+                                                         font: 11.5, fontWeight: .medium,
                                                          foreground: item.tone == 4 ? @feedbackError : (item.tone == 3 ? @feedbackWarning : @text),
                                                          maxLines: 1)
                                                 }
@@ -241,8 +253,9 @@ app PrismTopBar {
                                                          paddingX: 4, cornerRadius: 8,
                                                          background: @accent,
                                                          align: .center, justify: .center) {
-                                                        Text(item.badge_text, font: 10,
-                                                             fontWeight: .semibold,
+                                                        Text(item.badge_text,
+                                                             preset: TopbarNumericBadgeText,
+                                                             font: 10, fontWeight: .semibold,
                                                              foreground: @controlPrimaryText)
                                                     }
                                                 }

@@ -191,6 +191,28 @@ struct Scene::NodePatchApplier {
             return;
         }
 
+        const bool text_patch =
+            node->Content().kind == Kind::Text && entry.prop == DslProperty::Text &&
+            (entry.kind == PatchKind::ThemeValue || entry.kind == PatchKind::Literal);
+        const bool track_text_motion =
+            text_patch && scene.animation_state_ &&
+            node->Content().style.text_motion != contracts::TextMotion::None &&
+            !node->Content().descriptor->transitions.empty();
+        std::string prev_text;
+        std::shared_ptr<const ShapedText> prev_shaped;
+        bool prev_shape_dirty = false;
+        if (text_patch) {
+            const auto *next_str = std::get_if<std::string>(&entry.literal);
+            if (next_str && *next_str != node->Content().text) {
+                if (track_text_motion) {
+                    prev_text = node->Content().text;
+                    prev_shaped = node->layout.ShareShape();
+                    prev_shape_dirty = node->layout.ShapeDirty();
+                }
+                node->layout.MarkShapeDirty();
+            }
+        }
+
         const bool animatable_patch =
             scene.animation_state_ && !node->Content().descriptor->transitions.empty() &&
             (entry.kind == PatchKind::ThemeValue || entry.kind == PatchKind::Literal) &&
@@ -248,6 +270,21 @@ struct Scene::NodePatchApplier {
                     scene.animation_state_->tracks.erase({node->id.index, entry.prop});
                 }
             }
+        }
+
+        if (track_text_motion && !prev_text.empty()) {
+            try {
+                if (scene.animation_state_->StartTextTransition(
+                        scene.theme_, *node, std::move(prev_text), std::move(prev_shaped),
+                        prev_shape_dirty, now)) {
+                    scene.RecordAnimationSample(now);
+                }
+            } catch (const std::bad_alloc &) {
+                scene.animation_state_->text_transitions.erase(node->id.index);
+            }
+        } else if (entry.prop == DslProperty::TextMotion && scene.animation_state_ &&
+                   node->Content().style.text_motion == contracts::TextMotion::None) {
+            scene.animation_state_->text_transitions.erase(node->id.index);
         }
 
         ++node->revision;

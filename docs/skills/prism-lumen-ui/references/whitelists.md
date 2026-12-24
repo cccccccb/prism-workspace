@@ -22,7 +22,7 @@
 - **尺寸与布局**：`width`、`height`、`fitWidth`、`fitHeight`、`minWidth`、`maxWidth`、`minHeight`、`maxHeight`、`x`、`y`、`flex`、`spacing`、`padding`、`paddingX`、`paddingY`、`inset`、`columns`、`rowHeight`、`align`、`justify`、`anchor`、`overflow`、`clip`、`visible`
 - **外观与材质**：`material`（`"window"` / `"card"` / `"panel"` / `"control"`）、`background`、`foreground`、`cornerRadius`、`borderWidth`、`borderColor`、`shadowBlur`、`shadowX`、`shadowY`、`shadowSpread`、`shadowStyle`（`.normal` / `.outer`）、`shadowColor`、`innerShadowBlur`、`innerShadowY`、`innerShadowColor`、`backdropBlur`、`opacity`
 - **变换（放 `Visual` 上）**：`translateX`、`translateY`、`scaleX`、`scaleY`、`scale`（简写，自动展开为 `scaleX`+`scaleY`）、`originX`、`originY`
-- **文本与媒体**：`text`、`placeholder`、`placeholderColor`、`font`（数字字号）、`lineHeight`、`fontFamily`（字符串或主题字体 Token，如 `@font_ui` / `@font_mono` / `@font_serif`、`"sans"` / `"serif"` / `"mono"` / `"cjk"` / `"emoji"` 或具体字体族名）、`fontWeight`、`fontStyle`、`letterSpacing`、`textAlign`、`wrap`、`maxLines`、`ellipsis`、`icon`、`src`（`asset("...")`）、`stream`、`fit`
+- **文本与媒体**：`text`、`placeholder`、`placeholderColor`、`font`（数字字号）、`lineHeight`、`fontFamily`（字符串或主题字体 Token，如 `@font_ui` / `@font_mono` / `@font_serif`、`"sans"` / `"serif"` / `"mono"` / `"cjk"` / `"emoji"` 或具体字体族名）、`fontWeight`、`fontStyle`、`letterSpacing`、`textAlign`、`wrap`、`maxLines`、`ellipsis`、`textMotion`（`Text` 专用字形过渡模式：`.none` / `.numericRoll` / `.crossSlide`，配合 `motion (text): "<token>"` 使用）、`icon`、`src`（`asset("...")`）、`stream`、`fit`
 - **表单与滑块/滚动**：`value`、`checked`、`enabled`、`selectedKey`、`optionKey`、`minimum`、`maximum`、`step`、`sliderPart`、`scrollSpeed`、`scrollPart`、`inputShape`
 - **事件与动作**：`action`（点击激活）、`onEdit`（文本实时编辑）、`onChange`（连续值预览，如滑块拖动中）、`onCommit`（值提交 / `TextField` 回车确认）、`onHover`（别名 `onHoverEnter`，指针进入）、`onHoverLeave`（指针离开）、`gestureAction`、`gestureThreshold`
 - **浮层与提示**：`for`、`placement`、`anchorAlign`、`gap`、`arrow`、`dismissPolicy`、`backdrop`、`tooltip`、`tooltipDelayMs`
@@ -78,6 +78,7 @@
 - **`fontStyle`**：`.normal` | `.italic` | `.oblique`
 - **`textAlign`**：`.start` | `.center` | `.end`
 - **`wrap`**：`.none` | `.word` | `.anywhere`
+- **`textMotion`**（`Text` 专用）：`.none` | `.numericRoll` | `.crossSlide`
 - **`fit`**：`.fill` | `.contain` | `.cover`
 - **`sliderPart`**：`.track` | `.fill` | `.thumb`
 - **`scrollPart`**：`.track` | `.thumb`
@@ -90,7 +91,7 @@
 - **`a11y.role`**：`.window` | `.toolbar` | `.button` | `.tab` | `.textbox` | `.list` | `.listitem` | `.toggle` | `.slider` | `.status` | `.dialog` | `.menu` | `.menuitem` | `.heading`
 - **`on <trigger>`（共 7 个）**：`hovered`、`pressed`、`focused`、`focusVisible`、`dragging`、`selected`、`disabled`
 - **`focusRing { ... }` 合法字段（共 4 个）**：`cornerRadius`、`borderWidth`、`borderColor`、`motion`
-- **内置 `motion` 名称（共 7 个，加双引号）**：`"control.feedback"`（按钮/控件最常用）、`"panel.visibility"`、`"highlight.fade"`、`"window.geometry"`、`"group.geometry"`、`"task.open"`、`"task.close"`
+- **内置 `motion` 名称（共 11 个，加双引号）**：`"control.feedback"`（按钮/控件最常用）、`"panel.visibility"`、`"highlight.fade"`、`"window.geometry"`、`"group.geometry"`、`"task.open"`、`"task.close"`、`"popup.open"`、`"popup.close"`、`"workspace.switch"`、`"digit.tick"`
 - **状态覆写与过渡支持**：凡当前控件允许且带可覆写/可插值标记的外观属性（包括 `background`、`foreground`、`cornerRadius`、`borderWidth`、`borderColor`、`shadowBlur`、`shadowX`、`shadowY`、`shadowSpread`、`shadowColor`、`innerShadowBlur`、`innerShadowY`、`innerShadowColor`、`value`、`opacity`、`translateX/Y`、`scaleX/Y`）均支持 `motion(...)` 过渡（含状态驱动增量补丁触发）；非变换外观属性的 `on <trigger>` 规则可直接挂在 `InteractionTarget` 内部容器/控件上，无需强制外包 `Visual`（变换类 `opacity`/`translateX/Y`/`scaleX/Y` 仍要求 `Visual`）
 - **架构禁用项**：**不存在** `@viewport.width` / `@viewport.height`（窗口宽高全部由 Wayland 合成器 BSP 布局统一计算，客户端不允许读取窗口尺寸）
 - **合法基础类型（共 7 个 + 列表）**：`string`、`number`、`bool`、`color`、`icon`、`asset`、`ActionRef`、`list<T>`

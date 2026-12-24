@@ -71,7 +71,7 @@
 
 ### 3.2 首批微交互接入
 1. **空工作区 Overview 进出场**（`prism-desktop`）：Overview 遮罩、空工作区居中舞台卡片、底部工作区微缩条与左右 Peek 卡片接入 `enter` / `exit`，空工作区按 `Super+Tab` 与有窗口态同样丝滑。
-2. **时钟数字跳动动画**（`prism-desktop` 环境时钟）：按位拆分为稳定槽位与变动数字 key（`clock_h0/h1/m0/m1` + `Visual(preset: ClockDigitRoll, key: glyph)`），放入 `Card(clip: true)`，分钟变化时通过 `RemountKeyPatch` 原地增量重挂，仅变动数字位播放 `ClockDigitRoll`（旧数字上滑淡出、新数字自下弹入），零全树重建。（注：`prism-topbar` 保持纯插件槽位解耦，顶栏时钟滚动动画留待后续专门设计插件级文字过渡契约后再实施。）
+2. **时钟数字跳动动画**（`prism-desktop` 环境时钟）：按位拆分为稳定槽位与变动数字 key（`clock_h0/h1/m0/m1` + `Visual(preset: ClockDigitRoll, key: glyph)`），放入 `Card(clip: true)`，分钟变化时通过 `RemountKeyPatch` 原地增量重挂，仅变动数字位播放 `ClockDigitRoll`（旧数字上滑淡出、新数字自下弹入），零全树重建。（`prism-topbar` 顶栏与任意插件文字滚动动效见第 5 节原生 `Text.textMotion` 引擎设计。）
 3. **工作区条卡片增删动画**（`prism-desktop`）：新增/删除工作区时，底部微缩条卡片平滑弹性展开与轻缩退场。
 
 ---
@@ -84,3 +84,23 @@
    - WM 缩放舞台窗口组与 `prism-desktop` 空舞台卡片采用同向空间滑动与 `workspace.switch` 弹簧参数，实现有窗/空窗工作区一致的横向空间连续感。
 3. **实机压测与验收**：
    - 在 `m@192.168.137.109`（`tty8` Intel GLES2 `1920×1080`）完成菜单、弹框、空工作区、时钟跳动、工作区连续切换 60 FPS 与零错误日志验收，并同步保持 ARM64 交叉编译通过。
+
+---
+
+## 5. 阶段 4：Topbar 插件文字滚动与原生 `Text.textMotion` 字形级动效引擎
+
+### 5.1 架构边界与插件解耦原则
+- `prism-topbar` 是纯插件驱动壳层，严禁硬编码时钟特化槽位或展开 `ch0..ch7`。
+- 协议层（`prism.shell` [shell.pidl](../prism/protocols/idl/shell.pidl)）仅声明纯语义枚举 `TextMotion`（`None = 0`、`NumericRoll = 1`、`CrossSlide = 2`）及 `ShellItem::label_motion`，由各插件自行声明（`system.clock` 设 `NumericRoll`、`system.ai` 设 `CrossSlide`、其余默认 `None`；通知计数角标在 Topbar UI 直接使用 `.numericRoll`）。
+
+### 5.2 Lumen 声明与 HarfBuzz `tnum` 等宽数字
+- Lumen `Text` 新增 `textMotion: .none | .numericRoll | .crossSlide` 属性，允许通过 `motion (text): "<token>"` 显式绑定动效曲线（引擎不硬编码任何 fallback 曲线名）。
+- 当 `textMotion == .numericRoll` 时，`Style::BuildFontSpec()` 自动置位 `FontSpec::tabular_figures = true`：
+  - `TextShaper` 向 HarfBuzz `hb_shape` 传入 OpenType `tnum` 特性，消除比例字体下数字变更导致的居中水平抖动；
+  - `TextLayoutCache` 缓存键纳入 `tabular_figures`，保证比例排版与等宽数字排版严格隔离。
+
+### 5.3 零额外节点、零 `saveLayer` 的字形级 `TextTransition` 引擎
+- **零拷贝旧字形捕获**：在 `Scene::ApplyNodePatches` 与 `AdoptTransitionsFrom` 检测到 `Kind::Text` 文本变更（单行短文本 ≤ 32 字节、非换行、且已声明非瞬时 `motion (text)`）时，直接共享旧节点的 `std::shared_ptr<const ShapedText>` 启动单条 `ScalarTimeline`（`0 → 1`），零额外 Scene 节点、零 `ExitGhost` 离屏树、零祖先 Skia 缓存失效。
+- **单 Pass 平铺绘制**：在 `DisplayListBuilder` 绘制 `TextVisual` 时，对 `node.bounds` 施加局部 `PushClipRect`：
+  - **`.numericRoll`**：基于 HarfBuzz `clusters` 做 O(L) 右对齐逐字 diff——未变字符原位绘制，仅变化字符统一向上滚入（旧字形 `-dy` + 淡出，新字形 `+dy → 0` + 淡入）；直接修改 `DrawGlyphRun` 的字形 `origin.y` 与 `color.a`，**零 Skia `PushOpacity` `saveLayer` 开销**；遇到合字/多 run/复杂脚本自动安全退化为 `.crossSlide`。
+  - **`.crossSlide`**：整段旧字形轻幅上移淡出、新字形自下淡入，高频更新原地覆写单份旧字形，内存严格 O(1) 有界。

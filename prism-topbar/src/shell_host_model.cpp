@@ -74,10 +74,14 @@ AiPresenceState ShellHostModel::ComputeAiPresence(bool wm_ai_active,
 {
     AiPresenceState state;
     const auto ai_items = ItemsForSlot(proto::shell::Slot::TopbarAi);
+    if (!ai_items.empty()) {
+        state.label_motion = ai_items.front().label_motion;
+    }
     for (const auto &item : ai_items) {
         if (item.active) {
             state.active = true;
             state.label = item.label;
+            state.label_motion = item.label_motion;
             break;
         }
     }

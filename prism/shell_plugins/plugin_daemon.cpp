@@ -341,6 +341,7 @@ void PluginDaemon::RefreshClock(bool force)
     item.kind = proto::shell::ItemKind::StatusPill;
     item.sublabel = date_short;
     item.label = time_short;
+    item.label_motion = proto::shell::TextMotion::NumericRoll;
     item.tooltip = full_date;
     item.has_panel = true;
     item.panel_title = "Date & System";
@@ -441,6 +442,7 @@ void PluginDaemon::PublishAiItemAndPanel(bool register_item)
         wm_status_.ai_active
             ? (wm_status_.ai_activity_label.empty() ? "AI Active" : wm_status_.ai_activity_label)
             : "";
+    item.label_motion = proto::shell::TextMotion::CrossSlide;
     item.sublabel = wm_status_.ai_active ? "Operating" : "Standby";
     item.tooltip = wm_status_.ai_active ? ("Prism AI · " + item.label) : "Prism AI · Standby";
     item.tone = wm_status_.ai_active ? proto::shell::Tone::Ai : proto::shell::Tone::Normal;

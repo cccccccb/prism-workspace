@@ -192,7 +192,8 @@ inline constexpr std::array<ControlMeta, kControlCount> kControlMetas = {{
          PropertyMask::Bit(PropId::Foreground) | PropertyMask::Bit(PropId::Background) |
          PropertyMask::Bit(PropId::Clip) | PropertyMask::Bit(PropId::Overflow) |
          PropertyMask::Bit(PropId::TextAlign) | PropertyMask::Bit(PropId::TextWrap) |
-         PropertyMask::Bit(PropId::MaxLines) | PropertyMask::Bit(PropId::Ellipsis)},
+         PropertyMask::Bit(PropId::MaxLines) | PropertyMask::Bit(PropId::Ellipsis) |
+         PropertyMask::Bit(PropId::TextMotion)},
     {ControlKind::Image, "Image", PropId::Source, A11yRole::None, LayoutRole::Leaf,
      CachePolicy::Pure, ctrl_flags::kPrimDsl, 0.0, 1, 115,
      prop_groups::SizeProps() | PropertyMask::Bit(PropId::Source) |

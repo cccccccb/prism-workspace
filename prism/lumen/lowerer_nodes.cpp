@@ -17,6 +17,17 @@ static bool IsPresentationProp(ir::PropId prop) noexcept
            prop == ir::PropId::TranslateY;
 }
 
+static bool HasNonTextTransition(const std::vector<ir::TransitionDesc> &transitions,
+                                 ir::IndexRange range) noexcept
+{
+    for (std::uint32_t i = 0; i < range.count; ++i) {
+        if (transitions[range.offset + i].prop != ir::PropId::Text) {
+            return true;
+        }
+    }
+    return false;
+}
+
 } // namespace
 
 const ComponentDecl *IrLowerer::ResolveComponent(std::uint32_t module_id, std::string_view name,
@@ -161,8 +172,8 @@ std::uint32_t IrLowerer::LowerElement(const ElementNode &elem, compiler::SourceS
             }
             ir_.nodes[node_id].preset_id = *pid;
             const auto &pdesc = ir_.presets[*pid];
-            if (pdesc.transitions.count > 0 || pdesc.focus_ring.enabled ||
-                !pdesc.enter_pose.Empty() || !pdesc.exit_pose.Empty()) {
+            if (HasNonTextTransition(ir_.transitions, pdesc.transitions) ||
+                pdesc.focus_ring.enabled || !pdesc.enter_pose.Empty() || !pdesc.exit_pose.Empty()) {
                 ir_.nodes[node_id].needs_presentation_scope = true;
             }
             continue;
@@ -262,7 +273,9 @@ std::uint32_t IrLowerer::LowerElement(const ElementNode &elem, compiler::SourceS
         }
         ir_.nodes[node_id].transitions = {
             tstart, static_cast<std::uint32_t>(ir_.transitions.size()) - tstart};
-        ir_.nodes[node_id].needs_presentation_scope = true;
+        if (HasNonTextTransition(ir_.transitions, ir_.nodes[node_id].transitions)) {
+            ir_.nodes[node_id].needs_presentation_scope = true;
+        }
     }
 
     if (elem.enter_pose || elem.exit_pose) {

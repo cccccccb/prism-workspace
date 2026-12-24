@@ -13,6 +13,7 @@ namespace prism::topbar {
 struct AiPresenceState {
     bool active{false};
     std::string label;
+    proto::shell::TextMotion label_motion{proto::shell::TextMotion::None};
 };
 
 class ShellHostModel {

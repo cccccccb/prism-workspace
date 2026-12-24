@@ -133,3 +133,16 @@ pub preset PanelOptPrimarySurface {
 
     motion (background, scaleX, scaleY): "control.feedback"
 }
+
+pub preset TopbarSlotText {
+    motion (text): "digit.tick"
+}
+
+pub preset TopbarAiLabelText {
+    motion (text): "panel.visibility"
+}
+
+pub preset TopbarNumericBadgeText {
+    textMotion: .numericRoll
+    motion (text): "digit.tick"
+}

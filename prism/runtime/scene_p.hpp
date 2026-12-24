@@ -24,6 +24,8 @@
 #include <vector>
 
 namespace prism::runtime {
+struct TextTransitionData;
+
 // Authored metadata is frozen when a node is constructed. Region candidates
 // share it; runtime values and theme-resolved state remain separate.
 struct NodeDescriptor {
@@ -429,6 +431,19 @@ struct Scene::AnimationState {
         PropertyValue Evaluate(const animation::MotionSample &sample) const;
     };
 
+    struct TextTransition {
+        TextTransition(const animation::AnimationClock &clock, contracts::NodeId node_id,
+                       std::shared_ptr<const TextTransitionData> payload)
+            : node(node_id), data(std::move(payload)), progress(clock)
+        {
+        }
+
+        contracts::NodeId node;
+        std::shared_ptr<const TextTransitionData> data;
+        double presented_progress{0.0};
+        animation::ScalarTimeline progress;
+    };
+
     struct ExitGhost {
         struct Channel {
             DslProperty property{DslProperty::Opacity};
@@ -492,9 +507,13 @@ struct Scene::AnimationState {
                                  std::uint64_t old_lifecycle_key, std::uint64_t now);
     bool SpawnRemountEnterTracks(const std::optional<contracts::ThemeSnapshot> &theme, Node &node,
                                  std::uint64_t new_lifecycle_key, std::uint64_t now);
+    bool StartTextTransition(const std::optional<contracts::ThemeSnapshot> &theme, Node &node,
+                             std::string old_text, std::shared_ptr<const ShapedText> old_shaped,
+                             bool shape_was_dirty, std::uint64_t now);
 
     const animation::AnimationClock &clock;
     std::map<Key, std::unique_ptr<Track>> tracks;
+    std::map<std::uint32_t, std::unique_ptr<TextTransition>> text_transitions;
     std::vector<std::unique_ptr<ExitGhost>> exit_ghosts;
 };
 

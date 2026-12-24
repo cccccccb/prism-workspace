@@ -65,12 +65,8 @@ struct Style {
 
     double width{0};  // automatic: intrinsic leaves, remaining-space containers
     double height{0}; // automatic; Card fills containers and measures text
-    bool fit_width{false};
-    bool fit_height{false};
-    double min_width{0};
-    double max_width{0};
-    double min_height{0};
-    double max_height{0};
+    bool fit_width{false}, fit_height{false};
+    double min_width{0}, max_width{0}, min_height{0}, max_height{0};
     std::optional<double> x;
     std::optional<double> y;
     double padding{0};
@@ -88,6 +84,7 @@ struct Style {
     double letter_spacing{0.0};
     contracts::TextAlign text_align{contracts::TextAlign::Start};
     contracts::TextWrap text_wrap{contracts::TextWrap::None};
+    contracts::TextMotion text_motion{contracts::TextMotion::None};
     double max_lines{0.0};
     bool ellipsis{false};
     bool clip{false};
@@ -152,7 +149,8 @@ struct Style {
 
     contracts::FontSpec BuildFontSpec() const
     {
-        return {font_family, font_weight, font_style, font_size, letter_spacing};
+        return {font_family, font_weight,    font_style,
+                font_size,   letter_spacing, text_motion == contracts::TextMotion::NumericRoll};
     }
 
     contracts::ParagraphStyle BuildParagraphStyle(double max_width = 0.0) const noexcept

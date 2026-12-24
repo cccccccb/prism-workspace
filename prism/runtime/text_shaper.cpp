@@ -453,14 +453,20 @@ struct TextShaper::Impl {
     }
 
     ShapedGlyphRun ShapeSpan(FontFaceEntry &face, std::string_view slice, double baseline_y,
-                             double letter_spacing, double &cursor_x, std::size_t base_cluster = 0)
+                             double letter_spacing, double &cursor_x, std::size_t base_cluster = 0,
+                             bool tabular_figures = false)
     {
         hb_buffer_t *buffer = EnsureHbBuffer();
         hb_buffer_reset(buffer);
         hb_buffer_add_utf8(buffer, slice.data(), static_cast<int>(slice.size()), 0,
                            static_cast<int>(slice.size()));
         hb_buffer_guess_segment_properties(buffer);
-        hb_shape(face.hb_font, buffer, nullptr, 0);
+        if (tabular_figures) {
+            const hb_feature_t tnum{HB_TAG('t', 'n', 'u', 'm'), 1U, 0U, ~0U};
+            hb_shape(face.hb_font, buffer, &tnum, 1U);
+        } else {
+            hb_shape(face.hb_font, buffer, nullptr, 0U);
+        }
 
         unsigned count = 0;
         auto *infos = hb_buffer_get_glyph_infos(buffer, &count);
@@ -609,9 +615,9 @@ ShapedText TextShaper::Shape(std::string_view text, const contracts::FontSpec &s
         max_ascent = std::max(max_ascent, run_ascent);
         max_descent = std::max(max_descent, run_descent);
 
-        ShapedGlyphRun run =
-            impl_->ShapeSpan(face_it->second, text.substr(span.begin, span.end - span.begin),
-                             base_ascent, spec.letter_spacing, cursor_x, span.begin);
+        ShapedGlyphRun run = impl_->ShapeSpan(
+            face_it->second, text.substr(span.begin, span.end - span.begin), base_ascent,
+            spec.letter_spacing, cursor_x, span.begin, spec.tabular_figures);
         if (!run.glyphs.empty()) {
             result.runs.push_back(std::move(run));
         }
