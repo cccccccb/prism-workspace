@@ -40,10 +40,8 @@ SkPaint ContourShadowPaint(const contracts::ContourShadow &shadow)
     }
     auto paint = FillPaint(shadow.color, shadow.gradient, bounds);
     if (shadow.blur > 0) {
-        const SkBlurStyle style = (!shadow.inset && shadow.style == contracts::ShadowStyle::Outer)
-                                      ? kOuter_SkBlurStyle
-                                      : kNormal_SkBlurStyle;
-        paint.setMaskFilter(SkMaskFilter::MakeBlur(style, static_cast<SkScalar>(shadow.blur)));
+        paint.setMaskFilter(
+            SkMaskFilter::MakeBlur(kNormal_SkBlurStyle, static_cast<SkScalar>(shadow.blur)));
     }
     return paint;
 }
@@ -71,6 +69,10 @@ void ReplayContour(SkCanvas *canvas, const contracts::ContourShadow &shadow)
     auto path = ToSkContour(shadow.contour);
     const auto paint = ContourShadowPaint(shadow);
     if (!shadow.inset) {
+        SkAutoCanvasRestore restore(canvas, shadow.style == contracts::ShadowStyle::Outer);
+        if (shadow.style == contracts::ShadowStyle::Outer) {
+            canvas->clipPath(path, SkClipOp::kDifference, true);
+        }
         path.offset(static_cast<SkScalar>(shadow.offset_x), static_cast<SkScalar>(shadow.offset_y));
         if (shadow.spread > 0.0) {
             SkPaint spread_paint = paint;

@@ -12,6 +12,8 @@ namespace prism::wm {
 struct ThemeGeometry {
     double topbar_surface_height{};
     double dock_surface_height{};
+    double topbar_shadow_bleed{};
+    double dock_shadow_bleed{};
     double dock_max_width{1};
     double outer_gap{};
     double inner_gap{};
@@ -23,6 +25,11 @@ struct ThemeGeometry {
             contracts::ThemeNumberValue(theme, "shell_top_height").value_or(0.0), 0.0, 4096.0);
         out.dock_surface_height = std::clamp(
             contracts::ThemeNumberValue(theme, "shell_bottom_height").value_or(0.0), 0.0, 4096.0);
+        out.topbar_shadow_bleed = std::clamp(
+            contracts::ThemeNumberValue(theme, "shell_top_shadow_bleed").value_or(0.0), 0.0, 256.0);
+        out.dock_shadow_bleed = std::clamp(
+            contracts::ThemeNumberValue(theme, "shell_bottom_shadow_bleed").value_or(0.0), 0.0,
+            256.0);
         out.dock_max_width =
             std::clamp(contracts::ThemeNumberValue(theme, "dock_width").value_or(1.0), 1.0, 8192.0);
         out.outer_gap =
@@ -38,11 +45,13 @@ struct ThemeGeometry {
             return {0, 0, float(width), float(height)};
         }
         if (role == 2) {
-            return {0, 0, float(width),
-                    float(std::clamp(int(std::round(topbar_surface_height)), 1, height))};
+            const int h =
+                std::clamp(int(std::round(topbar_surface_height + topbar_shadow_bleed)), 1, height);
+            return {0, 0, float(width), float(h)};
         }
         const int w = std::clamp(int(std::round(dock_max_width)), 1, width);
-        const int h = std::clamp(int(std::round(dock_surface_height)), 1, height);
+        const int h =
+            std::clamp(int(std::round(dock_surface_height + dock_shadow_bleed)), 1, height);
         return {float((width - w) / 2), float(height - h), float(w), float(h)};
     }
 

@@ -173,7 +173,7 @@ app PrismDock {
     }
 
     layout {
-        Card(height: @shell_bottom_height, paddingY: @dock_bottom_inset,
+        Card(paddingY: @dock_bottom_inset, justify: .end,
              a11y.role: .toolbar, a11y.label: "Prism Dock") {
             HStack(fitWidth: true, height: @dock_height, anchor: .center,
                    spacing: @dock_group_spacing, align: .center) {
@@ -183,7 +183,7 @@ app PrismDock {
                 // =========================================================
                 Card(fitWidth: true, height: @dock_height, paddingX: @dock_padding,
                      paddingY: @dock_padding_y, cornerRadius: 14,
-                     material: "panel", shadowBlur: @dock_shadow_blur,
+                     material: "shellBar", shadowBlur: @dock_shadow_blur,
                      shadowY: @dock_shadow_y, shadowColor: @dockShadow) {
                     HStack(fitWidth: true, height: 36, align: .center, spacing: 6) {
                         InteractionTarget(width: 30, height: 30,
@@ -248,7 +248,7 @@ app PrismDock {
                 // =========================================================
                 Card(fitWidth: true, height: @dock_height, paddingX: 10,
                      paddingY: 4, cornerRadius: 14,
-                     material: "panel", shadowBlur: @dock_shadow_blur,
+                     material: "shellBar", shadowBlur: @dock_shadow_blur,
                      shadowY: @dock_shadow_y, shadowColor: @dockShadow) {
                     HStack(fitWidth: true, height: @dock_slot_height, align: .center,
                            spacing: @dock_spacing) {
@@ -301,7 +301,7 @@ app PrismDock {
                 // =========================================================
                 Card(fitWidth: true, height: @dock_height, paddingX: 8,
                      paddingY: 4, cornerRadius: 14,
-                     material: "panel", shadowBlur: @dock_shadow_blur,
+                     material: "shellBar", shadowBlur: @dock_shadow_blur,
                      shadowY: @dock_shadow_y, shadowColor: @dockShadow) {
                     HStack(fitWidth: true, height: 40, align: .center, spacing: 7) {
                         if (state.has_matrix) {

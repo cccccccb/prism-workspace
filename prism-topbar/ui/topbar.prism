@@ -92,9 +92,9 @@ app PrismTopBar {
     }
 
     layout {
-        Card(height: @shell_top_height, paddingX: @topbar_inset, paddingY: @topbar_stack_inset,
+        Card(paddingX: @topbar_inset, paddingY: @topbar_stack_inset,
              a11y.role: .toolbar, a11y.label: "Top Bar") {
-            VStack(spacing: @topbar_handle_gap) {
+            VStack(fitHeight: true, spacing: @topbar_handle_gap) {
                 // V4 Signature Top-Most Centered Floating Aurora Filament (exact V4 gap & proportions).
                 Card(height: @topbar_aurora_zone_height) {
                     InteractionTarget(width: 124, height: @topbar_aurora_zone_height,
@@ -115,7 +115,8 @@ app PrismTopBar {
                 }
 
                 // Single-Layer 30px Smoked-Obsidian Glass Topbar (flush with tiled windows).
-                Card(height: @topbar_height, material: "panel", shadowBlur: @topbar_shadow_blur) {
+                Card(height: @topbar_height, material: "shellBar",
+                     shadowBlur: @topbar_shadow_blur, shadowY: @topbar_shadow_y) {
                     Card(paddingX: 10, paddingY: 3, justify: .center) {
                         // Left Slot: Minimalist hollow Prism triangle logo (morphs into Aurora capsule when AI active).
                         HStack(fitWidth: true, height: 24, anchor: .left, align: .center, spacing: 6) {

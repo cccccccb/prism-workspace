@@ -15,8 +15,13 @@ constexpr std::string_view kMotionFollowTheme = "theme";
 
 bool SameShellGeometry(const ThemeSnapshot &a, const ThemeSnapshot &b) noexcept
 {
-    constexpr std::array<std::string_view, 5> kGeometryTokens = {
-        "shell_top_height", "shell_bottom_height", "dock_width", "outer_gap", "inner_gap"};
+    constexpr std::array<std::string_view, 7> kGeometryTokens = {"shell_top_height",
+                                                                 "shell_bottom_height",
+                                                                 "shell_top_shadow_bleed",
+                                                                 "shell_bottom_shadow_bleed",
+                                                                 "dock_width",
+                                                                 "outer_gap",
+                                                                 "inner_gap"};
     for (const auto token : kGeometryTokens) {
         if (contracts::ThemeNumberValue(a, token).value_or(0.0) !=
             contracts::ThemeNumberValue(b, token).value_or(0.0)) {

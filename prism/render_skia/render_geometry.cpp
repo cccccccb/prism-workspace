@@ -67,13 +67,6 @@ sk_sp<SkShader> BuildGradientShader(const contracts::Gradient &gradient, const S
     return nullptr;
 }
 
-SkBlurStyle ToSkBlurStyle(contracts::ShadowStyle style, bool inset) noexcept
-{
-    if (!inset && style == contracts::ShadowStyle::Outer) {
-        return kOuter_SkBlurStyle;
-    }
-    return kNormal_SkBlurStyle;
-}
 } // namespace
 
 SkColor ToSkColor(contracts::Color color)
@@ -114,8 +107,8 @@ SkPaint ShadowPaint(const contracts::RoundedRectShadow &shadow, const SkRect &bo
 {
     auto paint = FillPaint(shadow.color, shadow.gradient, bounds);
     if (shadow.blur > 0) {
-        paint.setMaskFilter(SkMaskFilter::MakeBlur(ToSkBlurStyle(shadow.style, shadow.inset),
-                                                   static_cast<SkScalar>(shadow.blur)));
+        paint.setMaskFilter(
+            SkMaskFilter::MakeBlur(kNormal_SkBlurStyle, static_cast<SkScalar>(shadow.blur)));
     }
     return paint;
 }

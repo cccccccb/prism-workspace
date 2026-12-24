@@ -81,6 +81,7 @@ void ReplayPaintCommands(std::span<const contracts::DrawCommand *const> commands
                 canvas.drawPath(outside, paint);
                 canvas.restore();
             } else {
+                const SkRRect original = rounded;
                 bounds.offset(static_cast<SkScalar>(shadow->offset_x),
                               static_cast<SkScalar>(shadow->offset_y));
                 if (shadow->spread != 0.0) {
@@ -92,7 +93,14 @@ void ReplayPaintCommands(std::span<const contracts::DrawCommand *const> commands
                     static_cast<SkScalar>(std::max(0.0, shadow->radius + shadow->spread));
                 rounded.setRectXY(bounds, eff_radius, eff_radius);
                 auto paint = ShadowPaint(*shadow, bounds);
-                canvas.drawRRect(rounded, paint);
+                if (shadow->style == contracts::ShadowStyle::Outer) {
+                    canvas.save();
+                    canvas.clipRRect(original, SkClipOp::kDifference, true);
+                    canvas.drawRRect(rounded, paint);
+                    canvas.restore();
+                } else {
+                    canvas.drawRRect(rounded, paint);
+                }
             }
         } else if (auto *icon = std::get_if<contracts::DrawIcon>(&command)) {
             ReplayIcon(&canvas, *icon);
