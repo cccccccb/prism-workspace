@@ -635,19 +635,39 @@ contracts::DisplayList DisplayListBuilder::Build(const RenderTree &tree, contrac
     return work.Take();
 }
 
-std::optional<SubtreePaint> DisplayListBuilder::CaptureSubtree(const RenderTree &tree,
-                                                               contracts::NodeId root,
-                                                               contracts::ResourceId font)
+namespace {
+struct CaptureSubtreeOptions {
+    bool require_exportable{true};
+    std::size_t first_ancestor_index{0};
+    bool strip_root_scopes{false};
+};
+
+std::optional<SubtreePaint> CaptureSubtreeInternal(const RenderTree &tree, contracts::NodeId root,
+                                                   contracts::ResourceId font,
+                                                   const CaptureSubtreeOptions &options,
+                                                   std::vector<contracts::ResourceId> *image_ids)
 {
     std::vector<contracts::NodeId> path;
-    if (!FindExportablePath(tree, root, path)) {
-        return std::nullopt;
+    if (options.require_exportable) {
+        if (!FindExportablePath(tree, root, path)) {
+            return std::nullopt;
+        }
+    } else {
+        std::vector<bool> visited(tree.nodes.size(), false);
+        if (!FindPath(tree, tree.root, root, path, visited) ||
+            path.size() <= options.first_ancestor_index) {
+            return std::nullopt;
+        }
+        if (image_ids) {
+            std::fill(visited.begin(), visited.end(), false);
+            CollectSubtreeImages(tree, root, visited, 0, *image_ids);
+        }
     }
 
     SubtreePaint paint;
     paint.bounds = tree.Get(root).bounds;
     contracts::DisplayList context;
-    for (std::size_t i = 0; i + 1 < path.size(); ++i) {
+    for (std::size_t i = options.first_ancestor_index; i + 1 < path.size(); ++i) {
         const auto &ancestor = tree.Get(path[i]);
         PushPresentation(ancestor, context);
         if (ancestor.clip) {
@@ -657,14 +677,28 @@ std::optional<SubtreePaint> DisplayListBuilder::CaptureSubtree(const RenderTree 
     paint.context_before = std::move(context.commands);
     context.commands.clear();
     Emit(tree, root, font, context);
+    if (options.strip_root_scopes) {
+        for (auto &cmd : context.commands) {
+            if (auto *inst = std::get_if<contracts::PaintInstance>(&cmd)) {
+                inst->scopes.clear();
+            }
+        }
+    }
     paint.commands = std::move(context.commands);
-    // A moved-from vector is valid but its size is unspecified.
     context.commands.clear();
-    for (std::size_t i = path.size() - 1; i > 0; --i) {
+    for (std::size_t i = path.size() - 1; i > options.first_ancestor_index; --i) {
         PopContext(tree.Get(path[i - 1]), context);
     }
     paint.context_after = std::move(context.commands);
     return paint;
+}
+} // namespace
+
+std::optional<SubtreePaint> DisplayListBuilder::CaptureSubtree(const RenderTree &tree,
+                                                               contracts::NodeId root,
+                                                               contracts::ResourceId font)
+{
+    return CaptureSubtreeInternal(tree, root, font, {true, 0U, false}, nullptr);
 }
 
 std::optional<SubtreePaint>
@@ -672,46 +706,7 @@ DisplayListBuilder::CaptureSubtreeContent(const RenderTree &tree, contracts::Nod
                                           contracts::ResourceId font,
                                           std::vector<contracts::ResourceId> *image_ids)
 {
-    std::vector<contracts::NodeId> path;
-    std::vector<bool> visited(tree.nodes.size(), false);
-    if (!FindPath(tree, tree.root, root, path, visited) || path.size() < 2) {
-        return std::nullopt;
-    }
-
-    if (image_ids) {
-        std::fill(visited.begin(), visited.end(), false);
-        CollectSubtreeImages(tree, root, visited, 0, *image_ids);
-    }
-
-    SubtreePaint paint;
-    paint.bounds = tree.Get(root).bounds;
-    contracts::DisplayList context;
-    // Skip path[0] (window root): exit ghosts are injected inside root's own
-    // presentation and clip context, preserving window rounded corners.
-    for (std::size_t i = 1; i + 1 < path.size(); ++i) {
-        const auto &ancestor = tree.Get(path[i]);
-        PushPresentation(ancestor, context);
-        if (ancestor.clip) {
-            EmitClip(ancestor, context);
-        }
-    }
-    paint.context_before = std::move(context.commands);
-    context.commands.clear();
-    Emit(tree, root, font, context);
-    // Strip root's own outer presentation scopes so ExitGhost owns the sole
-    // transform/opacity wrapper without double-application on interruption.
-    for (auto &cmd : context.commands) {
-        if (auto *inst = std::get_if<contracts::PaintInstance>(&cmd)) {
-            inst->scopes.clear();
-        }
-    }
-    paint.commands = std::move(context.commands);
-    context.commands.clear();
-    for (std::size_t i = path.size() - 1; i > 1; --i) {
-        PopContext(tree.Get(path[i - 1]), context);
-    }
-    paint.context_after = std::move(context.commands);
-    return paint;
+    return CaptureSubtreeInternal(tree, root, font, {false, 1U, true}, image_ids);
 }
 
 std::optional<contracts::DisplayList> DisplayListBuilder::BuildSubtree(const RenderTree &tree,

@@ -608,6 +608,7 @@ private:
     bool ExecuteWmShortcut(std::uint16_t wm_action, std::int32_t arg, bool &needs_arrange);
     bool HasActiveProjections() const noexcept;
     void UpdateDirectScanout() noexcept;
+    double OutputScaleAt(double cx, double cy) const noexcept;
     int CaptureWorkspaceExitTransition();
     void StartWorkspaceEnterTransition(int direction);
     void DropWorkspaceViewTransition(WlrXdgView *view);

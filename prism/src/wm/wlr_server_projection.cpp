@@ -23,38 +23,10 @@ SurfaceProjectionPose Hidden(const contracts::MotionChoreography &choreo)
     return {choreo.enter_pose, choreo.projection.value_or(contracts::MotionProjection3D{})};
 }
 
-SurfaceProjectionPose RestingPose(const SurfaceProjectionPose &hidden) noexcept
-{
-    SurfaceProjectionPose pose = hidden;
-    pose.plane.translate_x = 0.0;
-    pose.plane.translate_y = 0.0;
-    pose.plane.scale = 1.0;
-    pose.plane.opacity = 1.0;
-    pose.projection.rotate_x_degrees = 0.0;
-    return pose;
-}
-
 bool IsPointCursorAnchor(const wlr_box &anchor) noexcept
 {
     // Wayland xdg-shell represents pointer-anchored context menus as a 1x1 (or 0x0) anchor rect.
     return anchor.width <= 1 && anchor.height <= 1;
-}
-
-double OutputScaleAt(wlr_output_layout *layout,
-                     const std::vector<std::unique_ptr<WlrOutput>> &outputs, double cx,
-                     double cy) noexcept
-{
-    if (layout) {
-        if (auto *out = wlr_output_layout_output_at(layout, cx, cy); out && out->enabled) {
-            return std::clamp<double>(out->scale, 1.0, 4.0);
-        }
-    }
-    for (const auto &item : outputs) {
-        if (item && item->wlr_output && item->wlr_output->enabled) {
-            return std::clamp<double>(item->wlr_output->scale, 1.0, 4.0);
-        }
-    }
-    return 1.0;
 }
 
 std::optional<SurfaceProjectionPose> ComputePopupHiddenPose(const WlrXdgPopup &popup,
@@ -272,10 +244,9 @@ void WlrServer::ReconcilePopupPresentations()
         if (!hidden) {
             continue;
         }
-        const auto open = RestingPose(*hidden);
-        const double scale =
-            OutputScaleAt(output_layout_, outputs_, popup->owner->x + popup->owner->width * 0.5,
-                          popup->owner->y + popup->owner->height * 0.5);
+        const auto open = RestingSurfaceProjectionPose(*hidden);
+        const double scale = OutputScaleAt(popup->owner->x + popup->owner->width * 0.5,
+                                           popup->owner->y + popup->owner->height * 0.5);
         auto projection = std::make_unique<SurfaceProjection>(
             renderer_, offscreen_allocator_ ? offscreen_allocator_ : allocator_, scale);
         if (projection->StartPopup(popup, surface_effects_.get(), *hidden, open, spec)) {
@@ -325,10 +296,9 @@ void WlrServer::BeginPopupExitPresentation(WlrXdgPopup *popup)
     if (!hidden) {
         return;
     }
-    const auto open = RestingPose(*hidden);
-    const double scale =
-        OutputScaleAt(output_layout_, outputs_, popup->owner->x + popup->owner->width * 0.5,
-                      popup->owner->y + popup->owner->height * 0.5);
+    const auto open = RestingSurfaceProjectionPose(*hidden);
+    const double scale = OutputScaleAt(popup->owner->x + popup->owner->width * 0.5,
+                                       popup->owner->y + popup->owner->height * 0.5);
     auto projection = std::make_unique<SurfaceProjection>(
         renderer_, offscreen_allocator_ ? offscreen_allocator_ : allocator_, scale);
     if (projection->StartPopupExit(popup, surface_effects_.get(), open, *hidden, spec)) {
@@ -549,7 +519,6 @@ void WlrServer::SubmitDialogPresentations(bool success)
     for (auto entry = popup_projections_.begin(); entry != popup_projections_.end();) {
         if (entry->second->SubmittedFrame(success)) {
             entry = popup_projections_.erase(entry);
-            InvalidateEffects();
         } else {
             ++entry;
         }

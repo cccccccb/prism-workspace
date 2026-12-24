@@ -321,6 +321,10 @@ Scene::Node *Scene::MakeShallowNode(Blueprint blueprint, std::size_t depth,
     node->runtime.remount_key = blueprint.remount_key;
     PrepareNodeStates(*node);
     const std::uint64_t source_key = descriptor->source_key;
+    if (!descriptor->transitions.empty() || !descriptor->enter_pose.Empty() ||
+        !descriptor->exit_pose.Empty()) {
+        has_motion_nodes_ = true;
+    }
     Node *adopted = AdoptNode(std::move(node));
     if (source_key != 0) {
         keyed_nodes_[source_key] = adopted->id;

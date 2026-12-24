@@ -29,36 +29,6 @@ std::optional<WorkspaceMotionConfig> ResolveWorkspaceMotion(const contracts::The
     return WorkspaceMotionConfig{*transition, choreo->enter_pose};
 }
 
-double WorkspaceOutputScale(wlr_output_layout *layout,
-                            const std::vector<std::unique_ptr<WlrOutput>> &outputs,
-                            const WlrXdgView &view) noexcept
-{
-    const double cx = static_cast<double>(view.x) + static_cast<double>(view.width) * 0.5;
-    const double cy = static_cast<double>(view.y) + static_cast<double>(view.height) * 0.5;
-    if (layout) {
-        if (auto *out = wlr_output_layout_output_at(layout, cx, cy); out && out->enabled) {
-            return std::clamp<double>(out->scale, 1.0, 4.0);
-        }
-    }
-    for (const auto &item : outputs) {
-        if (item && item->wlr_output && item->wlr_output->enabled) {
-            return std::clamp<double>(item->wlr_output->scale, 1.0, 4.0);
-        }
-    }
-    return 1.0;
-}
-
-SurfaceProjectionPose MakeRestingPose(const contracts::MotionPose2D &base) noexcept
-{
-    SurfaceProjectionPose pose{};
-    pose.plane = base;
-    pose.plane.translate_x = 0.0;
-    pose.plane.translate_y = 0.0;
-    pose.plane.scale = 1.0;
-    pose.plane.opacity = 1.0;
-    return pose;
-}
-
 SurfaceProjectionPose MakeSlidePose(const contracts::MotionPose2D &base, double signed_dx) noexcept
 {
     SurfaceProjectionPose pose{};
@@ -68,6 +38,21 @@ SurfaceProjectionPose MakeSlidePose(const contracts::MotionPose2D &base, double 
 }
 
 } // namespace
+
+double WlrServer::OutputScaleAt(double cx, double cy) const noexcept
+{
+    if (output_layout_) {
+        if (auto *out = wlr_output_layout_output_at(output_layout_, cx, cy); out && out->enabled) {
+            return std::clamp<double>(out->scale, 1.0, 4.0);
+        }
+    }
+    for (const auto &item : outputs_) {
+        if (item && item->wlr_output && item->wlr_output->enabled) {
+            return std::clamp<double>(item->wlr_output->scale, 1.0, 4.0);
+        }
+    }
+    return 1.0;
+}
 
 bool WlrServer::HasActiveProjections() const noexcept
 {
@@ -178,7 +163,7 @@ int WlrServer::CaptureWorkspaceExitTransition()
             ? std::clamp(overview_stage_bounds_.width / PrimaryLogicalBounds().width, 0.35, 1.0)
             : 1.0;
     const double slide_dx = std::abs(motion->slide_pose.translate_x) * stage_scale;
-    const auto resting = MakeRestingPose(motion->slide_pose);
+    const auto resting = RestingSurfaceProjectionPose(motion->slide_pose);
     const auto exit_pose =
         MakeSlidePose(motion->slide_pose, -static_cast<double>(direction) * slide_dx);
 
@@ -221,7 +206,8 @@ int WlrServer::CaptureWorkspaceExitTransition()
                 bounds_override = geom->Submitted();
             }
         }
-        const double scale = WorkspaceOutputScale(output_layout_, outputs_, *view);
+        const double scale = OutputScaleAt(static_cast<double>(view->x) + view->width * 0.5,
+                                           static_cast<double>(view->y) + view->height * 0.5);
         auto projection = std::make_unique<SurfaceProjection>(
             renderer_, offscreen_allocator_ ? offscreen_allocator_ : allocator_, scale);
         if (projection->StartViewExit(view, surface_effects_.get(), resting, exit_pose,
@@ -255,7 +241,7 @@ void WlrServer::StartWorkspaceEnterTransition(int direction)
     const double slide_dx = std::abs(motion->slide_pose.translate_x);
     const auto enter_pose =
         MakeSlidePose(motion->slide_pose, static_cast<double>(direction) * slide_dx);
-    const auto resting = MakeRestingPose(motion->slide_pose);
+    const auto resting = RestingSurfaceProjectionPose(motion->slide_pose);
 
     std::size_t started = 0;
     for (const auto &item : xdg_views_) {
@@ -273,7 +259,8 @@ void WlrServer::StartWorkspaceEnterTransition(int direction)
             continue;
         }
 
-        const double scale = WorkspaceOutputScale(output_layout_, outputs_, *view);
+        const double scale = OutputScaleAt(static_cast<double>(view->x) + view->width * 0.5,
+                                           static_cast<double>(view->y) + view->height * 0.5);
         auto projection = std::make_unique<SurfaceProjection>(
             renderer_, offscreen_allocator_ ? offscreen_allocator_ : allocator_, scale);
         if (projection->Start(view, surface_effects_.get(), enter_pose, resting,
@@ -319,11 +306,9 @@ void WlrServer::PrepareWorkspaceTransitions()
 
 void WlrServer::SubmitWorkspaceTransitions(bool success)
 {
-    bool finished_any = false;
     for (auto it = workspace_enters_.begin(); it != workspace_enters_.end();) {
         if (it->second->SubmittedFrame(success)) {
             it = workspace_enters_.erase(it);
-            finished_any = true;
         } else {
             ++it;
         }
@@ -331,9 +316,6 @@ void WlrServer::SubmitWorkspaceTransitions(bool success)
     std::erase_if(workspace_exits_, [success](WorkspaceExit &exit) {
         return exit.projection->SubmittedFrame(success);
     });
-    if (finished_any) {
-        InvalidateEffects();
-    }
     UpdateDirectScanout();
 }
 

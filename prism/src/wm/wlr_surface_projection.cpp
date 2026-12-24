@@ -125,6 +125,52 @@ contracts::LogicalRect SurfaceProjection::Impl::TargetWindowBounds() const noexc
     return {};
 }
 
+bool SurfaceProjection::Impl::AttachProxy(wlr_scene_tree *parent, wlr_scene_node *below,
+                                          SurfaceProjectionPose from_pose,
+                                          SurfaceProjectionPose target_pose,
+                                          contracts::LogicalRect bounds)
+{
+    from = submitted = from_pose;
+    target = target_pose;
+    window_bounds = bounds;
+    proxy = wlr_scene_buffer_create(parent, nullptr);
+    if (!proxy) {
+        return false;
+    }
+    proxy->point_accepts_input = projection_detail::RejectInput;
+    wlr_scene_node_place_above(&proxy->node, below);
+    Connect(output_enter, &proxy->events.output_enter, Impl::Enter);
+    Connect(output_leave, &proxy->events.output_leave, Impl::Leave);
+    Connect(output_sample, &proxy->events.output_sample, Impl::Sample);
+    Connect(frame_done, &proxy->events.frame_done, Impl::Frame);
+    Connect(proxy_destroy, &proxy->node.events.destroy, Impl::ProxyGone);
+    return true;
+}
+
+bool SurfaceProjection::Impl::BeginTimeline(const contracts::MotionTransition &spec)
+{
+    timeline.StartAt(0.0, 1.0, 0.0, animation::ToMotionSpec(spec), clock.NowNs());
+    submitted_state = animation::MotionState::Running;
+    dirty = true;
+    return true;
+}
+
+bool SurfaceProjection::Impl::BeginFrozenExit(SurfaceEffects *effects,
+                                              const contracts::MotionTransition &spec)
+{
+    if (!Capture(effects)) {
+        Restore();
+        Detach();
+        if (proxy) {
+            wlr_scene_node_destroy(&proxy->node);
+        }
+        view = nullptr;
+        popup = nullptr;
+        return false;
+    }
+    return BeginTimeline(spec);
+}
+
 bool SurfaceProjection::Start(WlrXdgView *view, SurfaceEffects *, SurfaceProjectionPose from,
                               SurfaceProjectionPose target, const contracts::MotionTransition &spec)
 {
@@ -139,25 +185,12 @@ bool SurfaceProjection::Start(WlrXdgView *view, SurfaceEffects *, SurfaceProject
     }
 
     s.view = view;
-    s.from = s.submitted = from;
-    s.target = target;
-    s.window_bounds = s.TargetWindowBounds();
-    s.proxy = wlr_scene_buffer_create(view->scene_tree->node.parent, nullptr);
-    if (!s.proxy) {
+    if (!s.AttachProxy(view->scene_tree->node.parent, &view->scene_tree->node, from, target,
+                       s.TargetWindowBounds())) {
         s.view = nullptr;
         return false;
     }
-    s.proxy->point_accepts_input = projection_detail::RejectInput;
-    wlr_scene_node_place_above(&s.proxy->node, &view->scene_tree->node);
-    s.Connect(s.output_enter, &s.proxy->events.output_enter, Impl::Enter);
-    s.Connect(s.output_leave, &s.proxy->events.output_leave, Impl::Leave);
-    s.Connect(s.output_sample, &s.proxy->events.output_sample, Impl::Sample);
-    s.Connect(s.frame_done, &s.proxy->events.frame_done, Impl::Frame);
-    s.Connect(s.proxy_destroy, &s.proxy->node.events.destroy, Impl::ProxyGone);
-    s.timeline.StartAt(0.0, 1.0, 0.0, animation::ToMotionSpec(spec), s.clock.NowNs());
-    s.submitted_state = animation::MotionState::Running;
-    s.dirty = true;
-    return true;
+    return s.BeginTimeline(spec);
 }
 
 bool SurfaceProjection::StartViewExit(WlrXdgView *view, SurfaceEffects *effects,
@@ -176,33 +209,12 @@ bool SurfaceProjection::StartViewExit(WlrXdgView *view, SurfaceEffects *effects,
     }
 
     s.view = view;
-    s.from = s.submitted = from;
-    s.target = target;
-    s.window_bounds = bounds_override.value_or(s.TargetWindowBounds());
-    s.proxy = wlr_scene_buffer_create(view->scene_tree->node.parent, nullptr);
-    if (!s.proxy) {
+    if (!s.AttachProxy(view->scene_tree->node.parent, &view->scene_tree->node, from, target,
+                       bounds_override.value_or(s.TargetWindowBounds())) ||
+        !s.BeginFrozenExit(effects, spec)) {
         s.view = nullptr;
         return false;
     }
-    s.proxy->point_accepts_input = projection_detail::RejectInput;
-    wlr_scene_node_place_above(&s.proxy->node, &view->scene_tree->node);
-    s.Connect(s.output_enter, &s.proxy->events.output_enter, Impl::Enter);
-    s.Connect(s.output_leave, &s.proxy->events.output_leave, Impl::Leave);
-    s.Connect(s.output_sample, &s.proxy->events.output_sample, Impl::Sample);
-    s.Connect(s.frame_done, &s.proxy->events.frame_done, Impl::Frame);
-    s.Connect(s.proxy_destroy, &s.proxy->node.events.destroy, Impl::ProxyGone);
-
-    if (!s.Capture(effects)) {
-        s.Restore();
-        s.Detach();
-        wlr_scene_node_destroy(&s.proxy->node);
-        s.view = nullptr;
-        return false;
-    }
-
-    s.timeline.StartAt(0.0, 1.0, 0.0, animation::ToMotionSpec(spec), s.clock.NowNs());
-    s.submitted_state = animation::MotionState::Running;
-    s.dirty = true;
     Freeze();
     return true;
 }
@@ -222,25 +234,12 @@ bool SurfaceProjection::StartPopup(WlrXdgPopup *popup, SurfaceEffects *, Surface
     }
 
     s.popup = popup;
-    s.from = s.submitted = from;
-    s.target = target;
-    s.window_bounds = s.TargetWindowBounds();
-    s.proxy = wlr_scene_buffer_create(popup->tree->node.parent, nullptr);
-    if (!s.proxy) {
+    if (!s.AttachProxy(popup->tree->node.parent, &popup->tree->node, from, target,
+                       s.TargetWindowBounds())) {
         s.popup = nullptr;
         return false;
     }
-    s.proxy->point_accepts_input = projection_detail::RejectInput;
-    wlr_scene_node_place_above(&s.proxy->node, &popup->tree->node);
-    s.Connect(s.output_enter, &s.proxy->events.output_enter, Impl::Enter);
-    s.Connect(s.output_leave, &s.proxy->events.output_leave, Impl::Leave);
-    s.Connect(s.output_sample, &s.proxy->events.output_sample, Impl::Sample);
-    s.Connect(s.frame_done, &s.proxy->events.frame_done, Impl::Frame);
-    s.Connect(s.proxy_destroy, &s.proxy->node.events.destroy, Impl::ProxyGone);
-    s.timeline.StartAt(0.0, 1.0, 0.0, animation::ToMotionSpec(spec), s.clock.NowNs());
-    s.submitted_state = animation::MotionState::Running;
-    s.dirty = true;
-    return true;
+    return s.BeginTimeline(spec);
 }
 
 bool SurfaceProjection::StartPopupExit(WlrXdgPopup *popup, SurfaceEffects *effects,
@@ -257,33 +256,12 @@ bool SurfaceProjection::StartPopupExit(WlrXdgPopup *popup, SurfaceEffects *effec
     }
 
     s.popup = popup;
-    s.from = s.submitted = from;
-    s.target = target;
-    s.window_bounds = s.TargetWindowBounds();
-    s.proxy = wlr_scene_buffer_create(popup->tree->node.parent, nullptr);
-    if (!s.proxy) {
+    if (!s.AttachProxy(popup->tree->node.parent, &popup->tree->node, from, target,
+                       s.TargetWindowBounds()) ||
+        !s.BeginFrozenExit(effects, spec)) {
         s.popup = nullptr;
         return false;
     }
-    s.proxy->point_accepts_input = projection_detail::RejectInput;
-    wlr_scene_node_place_above(&s.proxy->node, &popup->tree->node);
-    s.Connect(s.output_enter, &s.proxy->events.output_enter, Impl::Enter);
-    s.Connect(s.output_leave, &s.proxy->events.output_leave, Impl::Leave);
-    s.Connect(s.output_sample, &s.proxy->events.output_sample, Impl::Sample);
-    s.Connect(s.frame_done, &s.proxy->events.frame_done, Impl::Frame);
-    s.Connect(s.proxy_destroy, &s.proxy->node.events.destroy, Impl::ProxyGone);
-
-    if (!s.Capture(effects)) {
-        s.Restore();
-        s.Detach();
-        wlr_scene_node_destroy(&s.proxy->node);
-        s.popup = nullptr;
-        return false;
-    }
-
-    s.timeline.StartAt(0.0, 1.0, 0.0, animation::ToMotionSpec(spec), s.clock.NowNs());
-    s.submitted_state = animation::MotionState::Running;
-    s.dirty = true;
     Freeze();
     return true;
 }

@@ -338,6 +338,7 @@ bool Scene::CommitRegions(PreparedRegionTransaction &prepared, const BindingValu
         node_owners_.swap(candidate.node_owners_);
         nodes_.swap(candidate.nodes_);
         node_count_ = candidate.node_count_;
+        has_motion_nodes_ |= candidate.has_motion_nodes_;
         BindInteractionTree(*root_, nullptr, false);
         CancelHiddenAnimations();
         bindings_.swap(candidate.bindings_);

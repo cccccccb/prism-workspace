@@ -774,7 +774,7 @@ private:
     struct PopupSurfaceAdoption;
     std::unique_ptr<PopupSurfaceAdoption> popup_surface_adoption_;
     std::unique_ptr<AnimationState> animation_state_;
-    bool state_styles_dirty_{true};
+    bool state_styles_dirty_{true}, has_motion_nodes_{false};
     std::unique_ptr<InputState> input_state_;
     std::unique_ptr<OwnerModalState> owner_modal_;
     std::uint64_t owner_modal_epoch_{};

@@ -12,30 +12,7 @@
 namespace prism::runtime {
 namespace {
 
-constexpr std::uint64_t kFallbackSampleNs = 8'000'000;
 constexpr std::size_t kMaxExitGhosts = 24;
-
-std::uint64_t AddSaturated(std::uint64_t start, std::uint64_t offset) noexcept
-{
-    return start > std::numeric_limits<std::uint64_t>::max() - offset
-               ? std::numeric_limits<std::uint64_t>::max()
-               : start + offset;
-}
-
-double ClampScalar(DslProperty property, double value) noexcept
-{
-    const auto &meta = ui::MetaOf(property);
-    return std::clamp(value, meta.min_value, meta.max_value);
-}
-
-const TransitionSpec *FindTransitionSpec(const std::vector<TransitionSpec> &transitions,
-                                         DslProperty property) noexcept
-{
-    const auto found = std::find_if(
-        transitions.begin(), transitions.end(),
-        [property](const TransitionSpec &transition) { return transition.property == property; });
-    return found == transitions.end() ? nullptr : &*found;
-}
 
 animation::MotionSpec ResolvePoseMotion(const LifecyclePose &pose,
                                         const std::vector<TransitionSpec> &transitions,
@@ -50,7 +27,7 @@ animation::MotionSpec ResolvePoseMotion(const LifecyclePose &pose,
             return animation::ToMotionSpec(*entry);
         }
     }
-    if (const auto *spec = FindTransitionSpec(transitions, property)) {
+    if (const auto *spec = scene_detail::FindTransitionSpec(transitions, property)) {
         if (!spec->motion.empty() && theme) {
             if (const auto *entry = contracts::FindMotion(theme->motion, spec->motion)) {
                 return animation::ToMotionSpec(*entry);
@@ -197,7 +174,7 @@ bool Scene::AnimationState::ExitGhost::Channel::Advance(std::uint64_t now, bool 
     const double next =
         (sample.state == animation::MotionState::Finished || !std::isfinite(sample.value))
             ? target
-            : ClampScalar(property, sample.value);
+            : scene_detail::ClampScalarProperty(property, sample.value);
     const bool changed = std::abs(next - value) > 1e-6;
     value = next;
     velocity = std::isfinite(sample.velocity) ? sample.velocity : 0.0;
@@ -218,17 +195,19 @@ void Scene::AnimationState::ExitGhost::Channel::UpdateDeadline(std::uint64_t now
         return;
     }
     const auto end = timeline.CompletionDeadlineNs();
-    const auto fallback = AddSaturated(now, kFallbackSampleNs);
+    const auto fallback = scene_detail::AddSaturated(now, scene_detail::kFallbackSampleNs);
     const auto candidate = end ? std::min(*end, fallback) : fallback;
     next = std::min(next, candidate);
 }
 
-bool Scene::AnimationState::ExitGhost::Advance(std::uint64_t now)
+bool Scene::AnimationState::ExitGhost::Advance(std::uint64_t now, bool &changed)
 {
     bool any_running = false;
     for (auto &ch : channels) {
-        (void)ch->Advance(now, any_running);
-        AssignPresentationProp(current, ch->property, ch->value);
+        if (ch->Advance(now, any_running)) {
+            AssignPresentationProp(current, ch->property, ch->value);
+            changed = true;
+        }
     }
     return any_running;
 }
@@ -397,6 +376,12 @@ std::uint64_t DisambiguateKey(std::uint64_t base_key,
 void Scene::AdoptTransitionsFrom(Scene &previous)
 {
     if (!animation_state_ || (theme_ && contracts::IsReducedMotion(theme_->motion))) {
+        return;
+    }
+
+    const bool has_prev_ghosts =
+        previous.animation_state_ && !previous.animation_state_->exit_ghosts.empty();
+    if (!has_motion_nodes_ && !previous.has_motion_nodes_ && !has_prev_ghosts) {
         return;
     }
 
@@ -594,6 +579,16 @@ std::vector<contracts::DrawCommand> Scene::BuildExitGhostCommands() const
     if (!animation_state_ || animation_state_->exit_ghosts.empty()) {
         return out;
     }
+
+    std::size_t total = 0;
+    for (const auto &owned : animation_state_->exit_ghosts) {
+        const auto &ghost = *owned;
+        if (ghost.current.opacity > 0.001 && !ghost.paint.commands.empty()) {
+            total += ghost.paint.context_before.size() + ghost.paint.commands.size() +
+                     ghost.paint.context_after.size() + 4U;
+        }
+    }
+    out.reserve(total);
 
     for (const auto &owned : animation_state_->exit_ghosts) {
         const auto &ghost = *owned;

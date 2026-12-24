@@ -455,7 +455,7 @@ struct Scene::AnimationState {
         std::vector<std::unique_ptr<Channel>> channels;
         std::vector<contracts::ResourceId> image_ids;
 
-        bool Advance(std::uint64_t now);
+        bool Advance(std::uint64_t now, bool &changed);
         void UpdateDeadline(std::uint64_t now, std::uint64_t &next) const;
         const Channel *FindChannel(DslProperty prop) const noexcept;
     };
@@ -499,6 +499,30 @@ struct Scene::AnimationState {
 };
 
 namespace scene_detail {
+inline constexpr std::uint64_t kFallbackSampleNs = 8'000'000;
+
+inline std::uint64_t AddSaturated(std::uint64_t start, std::uint64_t offset) noexcept
+{
+    return start > std::numeric_limits<std::uint64_t>::max() - offset
+               ? std::numeric_limits<std::uint64_t>::max()
+               : start + offset;
+}
+
+inline double ClampScalarProperty(DslProperty property, double value) noexcept
+{
+    const auto &meta = ui::MetaOf(property);
+    return std::clamp(value, meta.min_value, meta.max_value);
+}
+
+inline const TransitionSpec *FindTransitionSpec(const std::vector<TransitionSpec> &transitions,
+                                                DslProperty property) noexcept
+{
+    const auto found = std::find_if(
+        transitions.begin(), transitions.end(),
+        [property](const TransitionSpec &transition) { return transition.property == property; });
+    return found == transitions.end() ? nullptr : &*found;
+}
+
 inline bool Inside(contracts::LogicalRect r, contracts::LogicalPoint p)
 {
     return p.x >= r.x && p.y >= r.y && p.x < r.x + r.width && p.y < r.y + r.height;

@@ -205,6 +205,10 @@ struct SurfaceProjection::Impl {
     Impl(wlr_renderer *, wlr_allocator *, double scale = 1.0);
     ~Impl();
     bool Initialize();
+    bool AttachProxy(wlr_scene_tree *parent, wlr_scene_node *below, SurfaceProjectionPose from_pose,
+                     SurfaceProjectionPose target_pose, contracts::LogicalRect bounds);
+    bool BeginTimeline(const contracts::MotionTransition &spec);
+    bool BeginFrozenExit(SurfaceEffects *effects, const contracts::MotionTransition &spec);
     wlr_surface *TargetSurface() const noexcept;
     wlr_scene_tree *TargetTree() const noexcept;
     wlr_xdg_surface *TargetXdgSurface() const noexcept;

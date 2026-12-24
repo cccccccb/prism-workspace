@@ -299,7 +299,7 @@ bool RenderTreeBuildWork::Advance(std::size_t budget,
             } else {
                 const std::uint32_t idx = post_order_[post_cursor_++];
                 auto &built = tree_.nodes[idx];
-                bool floating_sub = built.floating;
+                bool floating_sub = built.floating && built.visible;
                 for (const auto child : built.children) {
                     floating_sub |= tree_.nodes[child.index].has_floating_subtree;
                 }

@@ -9,7 +9,6 @@
 
 namespace prism::runtime {
 namespace {
-constexpr std::uint64_t kFallbackSampleNs = 8'000'000;
 constexpr std::uint64_t kMinimumWakeNs = 1'000'000;
 
 const animation::SystemAnimationClock &DefaultClock()
@@ -52,12 +51,6 @@ contracts::Color BlendColor(contracts::Color from, contracts::Color target, doub
             static_cast<std::uint8_t>(std::lround(std::clamp(alpha, 0.0, 1.0) * 255.0))};
 }
 
-double ClampScalarProperty(DslProperty property, double value) noexcept
-{
-    const auto &meta = ui::MetaOf(property);
-    return std::clamp(value, meta.min_value, meta.max_value);
-}
-
 animation::MotionSpec ResolveMotion(const TransitionSpec &spec,
                                     const std::optional<contracts::ThemeSnapshot> &theme)
 {
@@ -73,22 +66,6 @@ animation::MotionSpec ResolveMotion(const TransitionSpec &spec,
     return animation::MotionSpec::FromDuration(
         {static_cast<std::uint64_t>(spec.duration_ms) * 1'000'000, 0, spec.easing, {}});
 }
-
-const TransitionSpec *FindTransition(const std::vector<TransitionSpec> &transitions,
-                                     DslProperty property)
-{
-    const auto found = std::find_if(
-        transitions.begin(), transitions.end(),
-        [property](const TransitionSpec &transition) { return transition.property == property; });
-    return found == transitions.end() ? nullptr : &*found;
-}
-
-std::uint64_t AddSaturated(std::uint64_t start, std::uint64_t offset)
-{
-    return start > std::numeric_limits<std::uint64_t>::max() - offset
-               ? std::numeric_limits<std::uint64_t>::max()
-               : start + offset;
-}
 } // namespace
 
 PropertyValue Scene::AnimationState::Track::Evaluate(const animation::MotionSample &sample) const
@@ -98,7 +75,7 @@ PropertyValue Scene::AnimationState::Track::Evaluate(const animation::MotionSamp
     }
 
     if (value_space) {
-        return ClampScalarProperty(property, sample.value);
+        return scene_detail::ClampScalarProperty(property, sample.value);
     }
 
     if (sample.value <= 0.0) {
@@ -165,7 +142,8 @@ bool Scene::RetargetPresentation(Node &node, DslProperty property, const Propert
         found = animation_state_->tracks.end();
     }
 
-    const auto *spec = FindTransition(node.Content().descriptor->transitions, property);
+    const auto *spec =
+        scene_detail::FindTransitionSpec(node.Content().descriptor->transitions, property);
     if (!spec) {
         if (found != animation_state_->tracks.end()) {
             animation_state_->tracks.erase(found);
@@ -279,9 +257,9 @@ bool Scene::AdvanceAnimations(std::uint64_t now)
     }
     for (auto it = animation_state_->exit_ghosts.begin();
          it != animation_state_->exit_ghosts.end();) {
-        const auto before = (*it)->current;
-        const bool running = (*it)->Advance(now);
-        if ((*it)->current != before) {
+        bool ghost_changed = false;
+        const bool running = (*it)->Advance(now, ghost_changed);
+        if (ghost_changed) {
             changed = true;
         }
         if (!running) {
@@ -308,7 +286,7 @@ std::optional<std::uint64_t> Scene::NextAnimationDeadlineNs(std::uint64_t now) c
     for (const auto &[key, owned] : animation_state_->tracks) {
         (void)key;
         const auto end = owned->progress.CompletionDeadlineNs();
-        const auto fallback = AddSaturated(now, kFallbackSampleNs);
+        const auto fallback = scene_detail::AddSaturated(now, scene_detail::kFallbackSampleNs);
         const auto candidate = end ? std::min(*end, fallback) : fallback;
         next = std::min(next, candidate);
     }
@@ -316,7 +294,7 @@ std::optional<std::uint64_t> Scene::NextAnimationDeadlineNs(std::uint64_t now) c
         ghost->UpdateDeadline(now, next);
     }
     return next == std::numeric_limits<std::uint64_t>::max()
-               ? std::optional<std::uint64_t>(AddSaturated(now, kMinimumWakeNs))
+               ? std::optional<std::uint64_t>(scene_detail::AddSaturated(now, kMinimumWakeNs))
                : std::optional<std::uint64_t>(next);
 }
 
@@ -325,7 +303,8 @@ bool Scene::HasPresentationTransition(const Node &node, DslProperty property) co
     if (!animation_state_) {
         return false;
     }
-    const auto *spec = FindTransition(node.Content().descriptor->transitions, property);
+    const auto *spec =
+        scene_detail::FindTransitionSpec(node.Content().descriptor->transitions, property);
     return spec && !ResolveMotion(*spec, theme_).IsInstant();
 }
 

@@ -71,7 +71,7 @@
 
 ### 3.2 首批微交互接入
 1. **空工作区 Overview 进出场**（`prism-desktop`）：Overview 遮罩、空工作区居中舞台卡片、底部工作区微缩条与左右 Peek 卡片接入 `enter` / `exit`，空工作区按 `Super+Tab` 与有窗口态同样丝滑。
-2. **时钟数字跳动动画**（`prism-desktop` 环境时钟 + `prism-topbar` 时钟）：按位拆分为稳定槽位与变动数字 key（如 `h0, h1, m0, m1`），放入 `Card(clip: true)`，分钟变化时仅变动数字位播放 `ClockDigitRoll`（旧数字上滑淡出、新数字自下弹入），局部脏区重绘。
+2. **时钟数字跳动动画**（`prism-desktop` 环境时钟）：按位拆分为稳定槽位与变动数字 key（`clock_h0/h1/m0/m1` + `Visual(preset: ClockDigitRoll, key: glyph)`），放入 `Card(clip: true)`，分钟变化时通过 `RemountKeyPatch` 原地增量重挂，仅变动数字位播放 `ClockDigitRoll`（旧数字上滑淡出、新数字自下弹入），零全树重建。（注：`prism-topbar` 保持纯插件槽位解耦，顶栏时钟滚动动画留待后续专门设计插件级文字过渡契约后再实施。）
 3. **工作区条卡片增删动画**（`prism-desktop`）：新增/删除工作区时，底部微缩条卡片平滑弹性展开与轻缩退场。
 
 ---

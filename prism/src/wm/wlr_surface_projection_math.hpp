@@ -16,6 +16,24 @@ struct SurfaceProjectionPose {
     bool operator==(const SurfaceProjectionPose &) const = default;
 };
 
+inline SurfaceProjectionPose
+RestingSurfaceProjectionPose(const SurfaceProjectionPose &base) noexcept
+{
+    SurfaceProjectionPose pose = base;
+    pose.plane.translate_x = 0.0;
+    pose.plane.translate_y = 0.0;
+    pose.plane.scale = 1.0;
+    pose.plane.opacity = 1.0;
+    pose.projection.rotate_x_degrees = 0.0;
+    return pose;
+}
+
+inline SurfaceProjectionPose
+RestingSurfaceProjectionPose(const contracts::MotionPose2D &base) noexcept
+{
+    return RestingSurfaceProjectionPose(SurfaceProjectionPose{base, {}});
+}
+
 inline bool ValidSurfaceProjectionPose(const SurfaceProjectionPose &pose) noexcept
 {
     const auto &p = pose.plane;

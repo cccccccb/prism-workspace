@@ -335,9 +335,10 @@ void WlrServer::HandleOutputFrame(WlrOutput *output)
     }
     const bool highlight_active = AdvanceWindowHighlights(frame_start);
     const bool effects_updated = PrepareDialogPresentations();
+    const bool projections_active = DialogPresentationsNeedFrame();
     const bool motion_active =
         highlight_active || SurfaceGeometriesNeedFrame() || OverviewNeedsFrame() ||
-        (group_geometry_ && group_geometry_->NeedsFrame()) || DialogPresentationsNeedFrame();
+        (group_geometry_ && group_geometry_->NeedsFrame()) || projections_active;
     // The headless backend can emit periodic frame events while idle. Damage
     // and needs_frame are the same wlroots 0.18 gates used by scene commit.
     // Callback-only commits set needs_frame through wlr_scene_surface.
@@ -466,8 +467,9 @@ void WlrServer::HandleOutputFrame(WlrOutput *output)
 
     frame_cpu_.Record((core::CurrentTimeNs() - frame_start) / 1e6);
 
-    if (motion_active || SurfaceGeometriesNeedFrame() || OverviewNeedsFrame() ||
-        (group_geometry_ && group_geometry_->NeedsFrame()) || DialogPresentationsNeedFrame()) {
+    if (highlight_active || SurfaceGeometriesNeedFrame() || OverviewNeedsFrame() ||
+        (group_geometry_ && group_geometry_->NeedsFrame()) ||
+        (projections_active && DialogPresentationsNeedFrame())) {
         wlr_output_schedule_frame(output->wlr_output);
     }
     // The scene/backend schedule real damage and callback demand. Successful
