@@ -108,13 +108,17 @@ PeerTrustTier ClassifyPeerTrust(std::uint32_t peer_uid, std::uint32_t own_uid,
                                 std::span<const std::filesystem::path> authority_binaries,
                                 std::span<const std::filesystem::path> dev_binaries,
                                 std::span<const std::filesystem::path> portal_binaries,
-                                std::span<const std::filesystem::path> shell_plugin_binaries)
+                                std::span<const std::filesystem::path> shell_plugin_binaries,
+                                std::span<const std::filesystem::path> compositor_binaries)
 {
     if (peer_uid != own_uid || !peer_exe) {
         return PeerTrustTier::Unregistered;
     }
     if (MatchesCanonicalBinary(*peer_exe, authority_binaries)) {
         return PeerTrustTier::TrustedAuthority;
+    }
+    if (MatchesCanonicalBinary(*peer_exe, compositor_binaries)) {
+        return PeerTrustTier::TrustedCompositor;
     }
     if (MatchesCanonicalBinary(*peer_exe, portal_binaries)) {
         return PeerTrustTier::TrustedPortal;

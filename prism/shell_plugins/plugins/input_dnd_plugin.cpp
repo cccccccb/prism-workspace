@@ -1,5 +1,6 @@
 #include "plugins/input_dnd_plugin.hpp"
 
+#include "prism/contracts/shortcut_keys.hpp"
 #include "prism/protocols/settings.hpp"
 
 #include <nlohmann/json.hpp>
@@ -12,6 +13,7 @@ constexpr std::string_view kDndItemId = "dock.dnd";
 constexpr std::string_view kControlPanelTarget = "system.control";
 constexpr std::string_view kInputSettingKey = "system.input.layout";
 constexpr std::string_view kDndSettingKey = "system.notify.dnd";
+constexpr std::string_view kShortcutDndToggle = "shell.dnd.toggle";
 
 bool ParseJsonBool(std::string_view json_text, bool fallback)
 {
@@ -32,6 +34,16 @@ void InputDndPlugin::OnConnect(IPluginHost &host)
     dnd_get_req_id_ = 0;
     input_get_req_id_ = 0;
     PublishItems(host, true);
+
+    proto::shortcuts::ShortcutSpec dnd_shortcut{};
+    dnd_shortcut.shortcut_id = std::string(kShortcutDndToggle);
+    dnd_shortcut.title = "Toggle Do Not Disturb";
+    dnd_shortcut.category = "System";
+    dnd_shortcut.default_combo.modifiers =
+        contracts::kShortcutModSuper | contracts::kShortcutModShift;
+    dnd_shortcut.default_combo.keysym = contracts::kKeyD;
+    dnd_shortcut.scope = proto::shortcuts::ShortcutScope::SystemShell;
+    host.RegisterShortcut(dnd_shortcut);
 
     proto::settings::Get dnd_req;
     dnd_req.key = std::string(kDndSettingKey);
@@ -89,6 +101,15 @@ void InputDndPlugin::OnSettingChanged(IPluginHost &host, std::string_view key,
         PublishItems(host, false);
         host.NotifyControlCenterChanged();
     }
+}
+
+bool InputDndPlugin::OnShortcut(IPluginHost &host, const proto::shortcuts::TriggeredEvent &ev)
+{
+    if (ev.shortcut_id == kShortcutDndToggle) {
+        ToggleDnd(host);
+        return true;
+    }
+    return false;
 }
 
 bool InputDndPlugin::OnAction(IPluginHost &host, const proto::shell::ActionEvent &ev)

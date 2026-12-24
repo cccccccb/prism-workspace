@@ -266,7 +266,6 @@ std::shared_ptr<const contracts::LayoutSnapshot> WlrServer::GetLayoutSnapshot()
     const auto &ai_slot = highlight_slots_[static_cast<std::size_t>(HighlightSource::AiTarget)];
     const std::uint64_t now_ns = core::CurrentTimeNs();
     const bool ai_pulse_alive = ai_activity_expires_ns_ != 0 && now_ns < ai_activity_expires_ns_;
-    next.ai_lens_toggle_seq = ai_lens_toggle_seq_;
     next.ai_target_node_id = ai_slot.node_id;
     next.ai_active = (ai_slot.node_id != 0) || ai_pulse_alive;
     next.ai_activity_label = next.ai_active ? ai_activity_label_ : std::string{};

@@ -267,15 +267,18 @@ private:
         req.app_id = app_id_;
         req.privileged = false;
         req.capabilities = {
-            PRISM_SVC_CAP_BROKER_INSPECT, PRISM_SVC_CAP_SETTINGS_READ, PRISM_SVC_CAP_SETTINGS_WRITE,
-            PRISM_SVC_CAP_FS_READ,        PRISM_SVC_CAP_FS_WRITE,      PRISM_SVC_CAP_SYSTEM_INFO,
-            PRISM_SVC_CAP_APPS_READ,      PRISM_SVC_CAP_APPS_LAUNCH,   PRISM_SVC_CAP_DIALOG,
-            PRISM_SVC_CAP_NOTIFY,
+            PRISM_SVC_CAP_BROKER_INSPECT, PRISM_SVC_CAP_SETTINGS_READ,
+            PRISM_SVC_CAP_SETTINGS_WRITE, PRISM_SVC_CAP_FS_READ,
+            PRISM_SVC_CAP_FS_WRITE,       PRISM_SVC_CAP_SYSTEM_INFO,
+            PRISM_SVC_CAP_APPS_READ,      PRISM_SVC_CAP_APPS_LAUNCH,
+            PRISM_SVC_CAP_DIALOG,         PRISM_SVC_CAP_NOTIFY,
+            PRISM_SVC_CAP_SHORTCUTS_READ,
         };
         if (allow_system_write_) {
             req.capabilities.push_back(PRISM_SVC_CAP_SYSTEM_SETTINGS_WRITE);
             req.capabilities.push_back(PRISM_SVC_CAP_DIALOG_SYSTEM);
             req.capabilities.push_back(PRISM_SVC_CAP_NOTIFY_SYSTEM);
+            req.capabilities.push_back(PRISM_SVC_CAP_SHORTCUTS_MANAGE);
         }
 
         context_registered_ = true;

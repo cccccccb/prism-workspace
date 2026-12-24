@@ -247,7 +247,6 @@ std::vector<std::uint8_t> EncodeLayoutSnapshot(const LayoutSnapshot &snapshot)
     for (const auto &boundary : snapshot.boundaries) {
         WriteBoundary(writer, boundary);
     }
-    writer.U(snapshot.ai_lens_toggle_seq, 8);
     writer.U(snapshot.ai_target_node_id, 8);
     writer.U(snapshot.ai_active, 1);
     writer.Text(snapshot.ai_activity_label);
@@ -289,7 +288,6 @@ LayoutSnapshot DecodeLayoutSnapshot(std::span<const std::uint8_t> bytes)
     for (std::size_t i = 0; i < boundaries; ++i) {
         snapshot.boundaries.push_back(ReadBoundary(reader));
     }
-    snapshot.ai_lens_toggle_seq = reader.U(8);
     snapshot.ai_target_node_id = reader.U(8);
     snapshot.ai_active = reader.Flag();
     snapshot.ai_activity_label = reader.Text();

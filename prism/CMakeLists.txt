@@ -51,6 +51,7 @@ add_library(prism_core
     src/wm/wlr_server_resize.cpp
     src/wm/wlr_server_group.cpp
     src/wm/wlr_server_overview.cpp
+    src/wm/wlr_shortcuts.cpp
     src/wm/wlr_server_group_input.cpp
     src/wm/wlr_server_surface_coords.cpp
     src/wm/surface_effects.cpp
@@ -131,7 +132,7 @@ target_link_libraries(prism_core PUBLIC
 )
 pkg_check_modules(PRISM_WM_GLES REQUIRED IMPORTED_TARGET glesv2)
 target_link_libraries(prism_core
-    PRIVATE PkgConfig::PRISM_WM_GLES
+    PRIVATE PkgConfig::PRISM_WM_GLES prism_protocols prism_svc
     PUBLIC nlohmann_json::nlohmann_json
 )
 

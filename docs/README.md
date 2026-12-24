@@ -29,6 +29,7 @@
 | 界面系统视觉参考 | [图01—05与连接颈C方案](design/interface-system/README.md)（用户参考稿、修订选择及实机验收边界） |
 | 空间交互与顶部中枢视觉封版（V4） | [Prism Spatial UX v4 视觉基准](design/prism-spatial-v4/README.md)（顶层棱镜流光丝、AI Lens、左上角实时空间蓝图与 GPU 棱镜流光边框） |
 | 桌面画布与 Workspaces 工作组缩放总览（P1-3 阶段三） | [P1_3_DESKTOP_AND_WORKSPACES_DESIGN](P1_3_DESKTOP_AND_WORKSPACES_DESIGN.md)（`prism-desktop` 动态壁纸/环境时钟/右键毛玻璃菜单/壁纸快选与 `prism-wm` `SurfaceGeometry` GPU 工作组缩放总览、底部 BSP 微缩拓扑条与全套快捷键） |
+| OS 全局快捷键注册与分发子系统（`prism.shortcuts`） | [OS_GLOBAL_SHORTCUTS_DESIGN](OS_GLOBAL_SHORTCUTS_DESIGN.md)（`prismd` 统一快捷键注册仲裁/用户覆写持久化、`prism-wm` 非阻塞直连 O(1) 编译键表拦截、`CompositorLocal` 零延迟执行与 `DaemonDispatch` 精准回调路由） |
 | Owner任务与局部模态 | [OWNER_TASK_AND_MODAL_SCOPE](OWNER_TASK_AND_MODAL_SCOPE.md)（5a C++核心、提交输入门禁与生命周期） |
 | Owner任务呈现生命周期 | [OWNER_TASK_PRESENTATION_CONTRACT](OWNER_TASK_PRESENTATION_CONTRACT.md)（TaskSession、输入采用与终态退休继续有效；旧客户端退出绘制值已封存，当前窗口路径见WM surface契约） |
 | Owner任务客户端开合历史（封存） | [OWNER_TASK_MOTION_CONTRACT](OWNER_TASK_MOTION_CONTRACT.md)（原任务时间轴、同buffer开合及采用记录；当前接入见[WM surface呈现](WM_SURFACE_PRESENTATION.md)） |

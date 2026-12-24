@@ -1,5 +1,6 @@
 #include "plugins/volume_plugin.hpp"
 
+#include "prism/contracts/shortcut_keys.hpp"
 #include "prism/protocols/audio.hpp"
 
 #include <algorithm>
@@ -11,6 +12,25 @@ namespace prism::shell_plugins {
 namespace {
 constexpr std::string_view kVolumeItemId = "dock.volume";
 constexpr std::string_view kControlPanelTarget = "system.control";
+constexpr std::string_view kShortcutVolUp = "shell.audio.volume_up";
+constexpr std::string_view kShortcutVolDown = "shell.audio.volume_down";
+constexpr std::string_view kShortcutMute = "shell.audio.mute";
+constexpr double kVolumeStepPct = 5.0;
+
+proto::shortcuts::ShortcutSpec MakeMediaShortcut(std::string_view id, std::string_view title,
+                                                 std::uint32_t keysym,
+                                                 proto::shortcuts::TriggerMode trigger)
+{
+    proto::shortcuts::ShortcutSpec spec{};
+    spec.shortcut_id.assign(id);
+    spec.title.assign(title);
+    spec.category = "Media";
+    spec.default_combo.keysym = keysym;
+    spec.default_combo.trigger = trigger;
+    spec.scope = proto::shortcuts::ShortcutScope::SystemShell;
+    spec.allow_on_lockscreen = true;
+    return spec;
+}
 } // namespace
 
 std::string VolumePlugin::FormatPct(double pct)
@@ -25,9 +45,34 @@ void VolumePlugin::OnConnect(IPluginHost &host)
 {
     audio_get_req_id_ = 0;
     PublishItem(host, true);
+    host.RegisterShortcut(MakeMediaShortcut(kShortcutVolUp, "Volume Up",
+                                            contracts::kKeyAudioRaiseVolume,
+                                            proto::shortcuts::TriggerMode::OnRepeat));
+    host.RegisterShortcut(MakeMediaShortcut(kShortcutVolDown, "Volume Down",
+                                            contracts::kKeyAudioLowerVolume,
+                                            proto::shortcuts::TriggerMode::OnRepeat));
+    host.RegisterShortcut(MakeMediaShortcut(kShortcutMute, "Toggle Mute", contracts::kKeyAudioMute,
+                                            proto::shortcuts::TriggerMode::OnPress));
     audio_get_req_id_ = host.CallService(proto::audio::kServiceId,
                                          static_cast<std::uint32_t>(proto::audio::Method::GetState),
                                          proto::EncodeDto(proto::audio::GetState{}));
+}
+
+bool VolumePlugin::OnShortcut(IPluginHost &host, const proto::shortcuts::TriggeredEvent &ev)
+{
+    if (ev.shortcut_id == kShortcutVolUp) {
+        SetVolume(host, volume_pct_ + kVolumeStepPct, false);
+        return true;
+    }
+    if (ev.shortcut_id == kShortcutVolDown) {
+        SetVolume(host, volume_pct_ - kVolumeStepPct, muted_);
+        return true;
+    }
+    if (ev.shortcut_id == kShortcutMute) {
+        ToggleMute(host);
+        return true;
+    }
+    return false;
 }
 
 bool VolumePlugin::OnServiceReply(IPluginHost &host, const svc::Frame &frame)

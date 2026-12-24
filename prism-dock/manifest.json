@@ -17,7 +17,9 @@
     "shell.host",
     "settings.read",
     "settings.write",
-    "system.info"
+    "system.info",
+    "shortcuts.bind",
+    "shortcuts.system"
   ],
   "sandbox": "system",
   "window": {

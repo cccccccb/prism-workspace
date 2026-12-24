@@ -18,6 +18,7 @@ enum class CliFlag : std::uint8_t {
     DevClientBin,
     PortalBin,
     ShellPluginBin,
+    CompositorBin,
     AllowUnregisteredDev,
     Help,
 };
@@ -34,7 +35,7 @@ struct CliFlagEntry {
     bool takes_value;
 };
 
-constexpr std::array<CliFlagEntry, 9> kCliFlags = {{
+constexpr std::array<CliFlagEntry, 10> kCliFlags = {{
     {"--socket", CliFlag::Socket, true},
     {"--data-dir", CliFlag::DataDir, true},
     {"--apps-dir", CliFlag::AppsDir, true},
@@ -42,6 +43,7 @@ constexpr std::array<CliFlagEntry, 9> kCliFlags = {{
     {"--dev-client-bin", CliFlag::DevClientBin, true},
     {"--portal-bin", CliFlag::PortalBin, true},
     {"--shell-plugin-bin", CliFlag::ShellPluginBin, true},
+    {"--compositor-bin", CliFlag::CompositorBin, true},
     {"--allow-unregistered-dev", CliFlag::AllowUnregisteredDev, false},
     {"--help", CliFlag::Help, false},
 }};
@@ -78,6 +80,7 @@ static void RegisterSiblingTrustedBinaries(prism::svc::DaemonConfig &config)
     config.trusted_dev_binaries.push_back(bin_dir / "prism-mcp");
     config.trusted_portal_binaries.push_back(bin_dir / "prism-portal");
     config.trusted_shell_plugin_binaries.push_back(bin_dir / "prism-shell-plugins");
+    config.trusted_compositor_binaries.push_back(bin_dir / "prism-wm");
 }
 
 static void PrintUsage()
@@ -110,6 +113,9 @@ static void ApplyFlagValue(CliFlag flag, std::string_view value, prism::svc::Dae
         break;
     case CliFlag::ShellPluginBin:
         config.trusted_shell_plugin_binaries.emplace_back(value);
+        break;
+    case CliFlag::CompositorBin:
+        config.trusted_compositor_binaries.emplace_back(value);
         break;
     case CliFlag::AllowUnregisteredDev:
     case CliFlag::Help:

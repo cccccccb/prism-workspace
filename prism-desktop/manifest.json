@@ -16,7 +16,9 @@
     "settings.write",
     "apps.launch",
     "file_chooser.use",
-    "fs.read"
+    "fs.read",
+    "shortcuts.bind",
+    "shortcuts.system"
   ],
   "sandbox": "system",
   "window": {

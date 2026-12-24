@@ -5,6 +5,7 @@
 #include <array>
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <ifaddrs.h>
@@ -273,6 +274,30 @@ std::string FormatMemoryUsage(std::uint64_t available_kb, std::uint64_t total_kb
     const double total_gib = static_cast<double>(total_kb) / (1024.0 * 1024.0);
     char buf[48]{};
     std::snprintf(buf, sizeof(buf), "%.1f / %.1f GiB", used_gib, total_gib);
+    return std::string(buf);
+}
+
+std::string FormatLocalTime(const char *fmt)
+{
+    const std::time_t now = std::time(nullptr);
+    std::tm local{};
+    ::localtime_r(&now, &local);
+    char buf[96]{};
+    std::strftime(buf, sizeof(buf), fmt, &local);
+    return std::string(buf);
+}
+
+std::string FormatTemp(double temp_c)
+{
+    char buf[32]{};
+    std::snprintf(buf, sizeof(buf), "%.1f °C", temp_c);
+    return std::string(buf);
+}
+
+std::string FormatLoad(double load1, double load5)
+{
+    char buf[48]{};
+    std::snprintf(buf, sizeof(buf), "%.2f / %.2f", load1, load5);
     return std::string(buf);
 }
 

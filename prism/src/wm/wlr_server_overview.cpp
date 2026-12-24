@@ -406,45 +406,6 @@ bool WlrServer::HandleOverviewPointerButton(double lx, double ly, uint32_t butto
     return false;
 }
 
-bool WlrServer::HandleOverviewKey(uint32_t keysym)
-{
-    if (!overview_active_ || !compositor_) {
-        return false;
-    }
-
-    if (keysym == XKB_KEY_Escape || keysym == XKB_KEY_Return || keysym == XKB_KEY_KP_Enter) {
-        SetOverview(false);
-        return true;
-    }
-
-    if (keysym == XKB_KEY_Left || keysym == XKB_KEY_h) {
-        if (compositor_->SwitchWorkspaceRelative(-1, false)) {
-            ArrangeXdgViews();
-            SynchronizeXdgFocus();
-        }
-        return true;
-    }
-
-    if (keysym == XKB_KEY_Right || keysym == XKB_KEY_l) {
-        if (compositor_->SwitchWorkspaceRelative(1, false)) {
-            ArrangeXdgViews();
-            SynchronizeXdgFocus();
-        }
-        return true;
-    }
-
-    if (keysym == XKB_KEY_n || keysym == XKB_KEY_N || keysym == XKB_KEY_plus ||
-        keysym == XKB_KEY_equal) {
-        if (!compositor_->CreateNewWorkspace().empty()) {
-            ArrangeXdgViews();
-            SynchronizeXdgFocus();
-        }
-        return true;
-    }
-
-    return false;
-}
-
 void WlrServer::HandleWorkspaceCommand(const launch::ControlMessage &message)
 {
     const auto principal = LayoutPrincipal(message.permit);

@@ -19,6 +19,7 @@ public:
     bool OnServiceReply(IPluginHost &host, const svc::Frame &frame) override;
     void OnSettingChanged(IPluginHost &host, std::string_view key,
                           std::string_view value_json) override;
+    bool OnShortcut(IPluginHost &host, const proto::shortcuts::TriggeredEvent &ev) override;
 
     void ToggleInputLayout(IPluginHost &host);
     void ToggleDnd(IPluginHost &host);

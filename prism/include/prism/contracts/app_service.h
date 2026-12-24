@@ -40,6 +40,11 @@ extern "C" {
 #define PRISM_SVC_CAP_SERVICE_REGISTER_SYSTEM "service.register_system"
 #define PRISM_SVC_CAP_SHELL_PROVIDE "shell.provide"
 #define PRISM_SVC_CAP_SHELL_HOST "shell.host"
+#define PRISM_SVC_CAP_SHORTCUTS_BIND "shortcuts.bind"
+#define PRISM_SVC_CAP_SHORTCUTS_SYSTEM "shortcuts.system"
+#define PRISM_SVC_CAP_SHORTCUTS_READ "shortcuts.read"
+#define PRISM_SVC_CAP_SHORTCUTS_MANAGE "shortcuts.manage"
+#define PRISM_SVC_CAP_SHORTCUTS_COMPOSITOR "shortcuts.compositor"
 
 enum PrismSvcStatusV1 {
     PRISM_SVC_OK_V1 = 0,

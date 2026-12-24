@@ -17,6 +17,7 @@ public:
     void OnConnect(IPluginHost &host) override;
     bool OnAction(IPluginHost &host, const proto::shell::ActionEvent &ev) override;
     bool OnServiceReply(IPluginHost &host, const svc::Frame &frame) override;
+    bool OnShortcut(IPluginHost &host, const proto::shortcuts::TriggeredEvent &ev) override;
 
     void SetVolume(IPluginHost &host, double percent, bool muted);
     void ToggleMute(IPluginHost &host);

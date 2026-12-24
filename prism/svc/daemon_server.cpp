@@ -111,6 +111,7 @@ void PrismDaemon::RegisterCoreModules()
     RegisterModule(CreateAppsService(config_.app_roots, DynamicForwardAdapter{this}));
     RegisterModule(CreateFontsService());
     RegisterModule(CreateShellService());
+    RegisterModule(CreateShortcutsService(config_.data_dir / "shortcuts.db"));
 }
 
 bool PrismDaemon::Start()
@@ -298,9 +299,17 @@ void PrismDaemon::AcceptClients()
         session->trust_tier = ClassifyPeerTrust(
             session->peer.uid, ::getuid(), peer_exe, config_.trusted_authority_binaries,
             config_.trusted_dev_binaries, config_.trusted_portal_binaries,
-            config_.trusted_shell_plugin_binaries);
+            config_.trusted_shell_plugin_binaries, config_.trusted_compositor_binaries);
         BindAuthoritativeWorker(*session);
-        if (!session->authoritative && session->trust_tier == PeerTrustTier::TrustedPortal) {
+        if (!session->authoritative && session->trust_tier == PeerTrustTier::TrustedCompositor) {
+            session->peer.app_id = "prism.wm";
+            session->peer.capabilities = {
+                PRISM_SVC_CAP_SHORTCUTS_COMPOSITOR, PRISM_SVC_CAP_SHORTCUTS_SYSTEM,
+                PRISM_SVC_CAP_SHORTCUTS_BIND, PRISM_SVC_CAP_SHORTCUTS_READ};
+            session->peer.privileged = false;
+            session->authoritative = true;
+            session->context_locked = true;
+        } else if (!session->authoritative && session->trust_tier == PeerTrustTier::TrustedPortal) {
             session->peer.app_id = "prism.portal";
             session->peer.capabilities = {
                 PRISM_SVC_CAP_SERVICE_REGISTER_SYSTEM, PRISM_SVC_CAP_FS_GRANT_MINT,
@@ -316,7 +325,8 @@ void PrismDaemon::AcceptClients()
                 PRISM_SVC_CAP_SHELL_PROVIDE,         PRISM_SVC_CAP_SYSTEM_INFO,
                 PRISM_SVC_CAP_SETTINGS_READ,         PRISM_SVC_CAP_SETTINGS_WRITE,
                 PRISM_SVC_CAP_SYSTEM_SETTINGS_WRITE, PRISM_SVC_CAP_APPS_LAUNCH,
-                PRISM_SVC_CAP_AUDIO_CONTROL};
+                PRISM_SVC_CAP_AUDIO_CONTROL,         PRISM_SVC_CAP_SHORTCUTS_SYSTEM,
+                PRISM_SVC_CAP_SHORTCUTS_BIND,        PRISM_SVC_CAP_SHORTCUTS_READ};
             session->peer.privileged = false;
             session->authoritative = true;
             session->context_locked = true;
@@ -602,6 +612,7 @@ bool PrismDaemon::ApplyClientContext(ClientId id, const proto::broker::RegisterC
     std::vector<std::string> sanitized_caps = req.capabilities;
     std::erase(sanitized_caps, std::string(PRISM_SVC_CAP_FS_GRANT_MINT));
     std::erase(sanitized_caps, std::string(PRISM_SVC_CAP_SERVICE_REGISTER_SYSTEM));
+    std::erase(sanitized_caps, std::string(PRISM_SVC_CAP_SHORTCUTS_COMPOSITOR));
     if (session.trust_tier == PeerTrustTier::TrustedAuthority) {
         sanitized_caps.emplace_back(PRISM_SVC_CAP_SERVICE_REGISTER_SYSTEM);
     }

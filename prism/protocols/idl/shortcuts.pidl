@@ -1,0 +1,220 @@
+/// OS-wide global shortcut registry, conflict arbitration, and compositor dispatch.
+service prism.shortcuts {
+    domain system;
+
+    enum TriggerMode : u8 {
+        OnPress = 0,
+        OnRelease = 1,
+        OnRepeat = 2,
+    }
+
+    enum ShortcutContext : u8 {
+        Global = 0,
+        Overview = 1,
+        LockScreen = 2,
+    }
+
+    enum ShortcutScope : u8 {
+        AppGlobal = 0,
+        SystemShell = 1,
+        CompositorReserved = 2,
+    }
+
+    enum RouteKind : u8 {
+        CompositorLocal = 0,
+        DaemonDispatch = 1,
+    }
+
+    enum WmActionKind : u16 {
+        None = 0,
+        FocusLeft = 1,
+        FocusRight = 2,
+        FocusUp = 3,
+        FocusDown = 4,
+        SwapLeft = 5,
+        SwapRight = 6,
+        SwapUp = 7,
+        SwapDown = 8,
+        SwitchWorkspacePrev = 9,
+        SwitchWorkspaceNext = 10,
+        SwitchWorkspaceIndex = 11,
+        MoveWindowWorkspaceIndex = 12,
+        CreateWorkspace = 13,
+        ToggleOverview = 14,
+        ExitOverview = 15,
+        LayoutSplitV = 16,
+        LayoutSplitH = 17,
+        ToggleFullscreen = 18,
+        RestoreDesktopGroup = 19,
+        CloseFocused = 20,
+    }
+
+    enum RegisterStatus : u8 {
+        Active = 0,
+        Conflict = 1,
+        Disabled = 2,
+        Rejected = 3,
+    }
+
+    struct KeyCombo {
+        modifiers: u32 = 0;
+        keysym: u32 = 0;
+        trigger: TriggerMode = TriggerMode.OnPress;
+        context: ShortcutContext = ShortcutContext.Global;
+    }
+
+    struct ShortcutSpec {
+        shortcut_id: string;
+        title: string;
+        category: string;
+        default_combo: KeyCombo;
+        scope: ShortcutScope = ShortcutScope.AppGlobal;
+        route_kind: RouteKind = RouteKind.DaemonDispatch;
+        wm_action: WmActionKind = WmActionKind.None;
+        wm_arg: i32 = 0;
+        allow_on_lockscreen: bool = false;
+    }
+
+    struct ShortcutState {
+        shortcut_id: string;
+        owner_app_id: string;
+        title: string;
+        category: string;
+        default_combo: KeyCombo;
+        effective_combo: KeyCombo;
+        overridden: bool = false;
+        disabled: bool = false;
+        active: bool = false;
+        conflict_owner: string;
+        scope: ShortcutScope = ShortcutScope.AppGlobal;
+        route_kind: RouteKind = RouteKind.DaemonDispatch;
+    }
+
+    struct CompiledBinding {
+        binding_id: u64 = 0;
+        combo: KeyCombo;
+        route_kind: RouteKind = RouteKind.DaemonDispatch;
+        wm_action: WmActionKind = WmActionKind.None;
+        wm_arg: i32 = 0;
+        allow_on_lockscreen: bool = false;
+    }
+
+    struct RegisterItemResult {
+        shortcut_id: string;
+        binding_id: u64 = 0;
+        status: RegisterStatus = RegisterStatus.Active;
+        conflict_owner: string;
+        effective_combo: KeyCombo;
+    }
+
+    struct RegisterReply {
+        results: list<RegisterItemResult>;
+    }
+
+    struct AckReply {
+        ok: bool = false;
+    }
+
+    struct ListReply {
+        revision: u64 = 0;
+        items: list<ShortcutState>;
+    }
+
+    struct CompiledTableSnapshot {
+        revision: u64 = 0;
+        bindings: list<CompiledBinding>;
+    }
+
+    struct TriggeredEvent {
+        shortcut_id: string;
+        binding_id: u64 = 0;
+        combo: KeyCombo;
+        serial: u32 = 0;
+        timestamp_ns: u64 = 0;
+    }
+
+    struct RegistryEvent {
+        revision: u64 = 0;
+    }
+
+    /// Register or update one or more dynamic global shortcuts owned by the calling client.
+    method Register(1) {
+        items: list<ShortcutSpec>;
+    } -> RegisterReply {
+        wire: "shortcuts.register";
+        cap: "shortcuts.bind";
+        risk: low;
+    }
+
+    /// Unregister one or more shortcuts owned by the calling client.
+    method Unregister(2) {
+        shortcut_ids: list<string>;
+    } -> AckReply {
+        wire: "shortcuts.unregister";
+        cap: "shortcuts.bind";
+        risk: low;
+    }
+
+    /// List all registered shortcuts with their effective bindings, overrides, and conflict state.
+    method List(3) {} -> ListReply {
+        wire: "shortcuts.list";
+        cap: "shortcuts.read";
+        risk: low;
+    }
+
+    /// Persist a user override (rebind or disable) for a shortcut and recompile the active keymap.
+    method SetOverride(4) {
+        shortcut_id: string;
+        combo: KeyCombo;
+        disabled: bool = false;
+    } -> AckReply {
+        wire: "shortcuts.set_override";
+        cap: "shortcuts.manage";
+        risk: medium;
+    }
+
+    /// Remove a user override for a shortcut, restoring its default key combination.
+    method ResetOverride(5) {
+        shortcut_id: string;
+    } -> AckReply {
+        wire: "shortcuts.reset_override";
+        cap: "shortcuts.manage";
+        risk: medium;
+    }
+
+    /// Fetch the currently compiled active keymap table for the Wayland compositor.
+    method GetCompiledTable(6) {} -> CompiledTableSnapshot {
+        wire: "shortcuts.get_compiled_table";
+        cap: "shortcuts.compositor";
+        risk: low;
+    }
+
+    /// Report a matched DaemonDispatch shortcut from the compositor to route to its owner.
+    method ReportTriggered(7) {
+        binding_id: u64 = 0;
+        serial: u32 = 0;
+        timestamp_ns: u64 = 0;
+    } -> AckReply {
+        wire: "shortcuts.report_triggered";
+        cap: "shortcuts.compositor";
+        risk: low;
+    }
+
+    /// Subscribe to compiled active keymap snapshots pushed to the compositor on any change.
+    topic TableEvents(1) as WatchTable () -> CompiledTableSnapshot {
+        wire: "shortcuts.table_events";
+        cap: "shortcuts.compositor";
+    }
+
+    /// Subscribe to trigger callbacks for shortcuts owned by the calling client.
+    topic TriggeredEvents(2) as WatchTriggered () -> TriggeredEvent {
+        wire: "shortcuts.triggered_events";
+        cap: "shortcuts.bind";
+    }
+
+    /// Subscribe to registry revision changes (for Settings UI and diagnostics).
+    topic RegistryEvents(3) as WatchRegistry () -> RegistryEvent {
+        wire: "shortcuts.registry_events";
+        cap: "shortcuts.read";
+    }
+}

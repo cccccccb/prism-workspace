@@ -27,6 +27,7 @@ struct DaemonConfig {
     std::vector<std::filesystem::path> trusted_dev_binaries;
     std::vector<std::filesystem::path> trusted_portal_binaries;
     std::vector<std::filesystem::path> trusted_shell_plugin_binaries;
+    std::vector<std::filesystem::path> trusted_compositor_binaries;
 };
 
 class PrismDaemon final : public ServiceResponder, public ProviderTransport {

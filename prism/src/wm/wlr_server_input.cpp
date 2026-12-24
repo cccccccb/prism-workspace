@@ -1,4 +1,5 @@
 #include "wlr_server_internal.hpp"
+#include "wlr_shortcuts.hpp"
 
 #include <linux/input-event-codes.h>
 
@@ -83,6 +84,100 @@ void WlrServer::HandleNewVirtualPointer(wlr_virtual_pointer_v1_new_pointer_event
     }
 }
 
+bool WlrServer::ExecuteWmShortcut(std::uint16_t wm_action, std::int32_t arg, bool &needs_arrange)
+{
+    if (!compositor_) {
+        return false;
+    }
+
+    using Act = proto::shortcuts::WmActionKind;
+    needs_arrange = true;
+    switch (static_cast<Act>(wm_action)) {
+    case Act::FocusLeft:
+        if (!(focused_xdg_view_ && focused_xdg_view_->fullscreen)) {
+            compositor_->MoveFocus(tree::Direction::Left);
+        }
+        return true;
+    case Act::FocusRight:
+        if (!(focused_xdg_view_ && focused_xdg_view_->fullscreen)) {
+            compositor_->MoveFocus(tree::Direction::Right);
+        }
+        return true;
+    case Act::FocusUp:
+        if (!(focused_xdg_view_ && focused_xdg_view_->fullscreen)) {
+            compositor_->MoveFocus(tree::Direction::Up);
+        }
+        return true;
+    case Act::FocusDown:
+        if (!(focused_xdg_view_ && focused_xdg_view_->fullscreen)) {
+            compositor_->MoveFocus(tree::Direction::Down);
+        }
+        return true;
+    case Act::SwapLeft:
+        compositor_->SwapFocusDirection(tree::Direction::Left);
+        return true;
+    case Act::SwapRight:
+        compositor_->SwapFocusDirection(tree::Direction::Right);
+        return true;
+    case Act::SwapUp:
+        compositor_->SwapFocusDirection(tree::Direction::Up);
+        return true;
+    case Act::SwapDown:
+        compositor_->SwapFocusDirection(tree::Direction::Down);
+        return true;
+    case Act::SwitchWorkspacePrev:
+        needs_arrange = compositor_->SwitchWorkspaceRelative(-1, false);
+        return true;
+    case Act::SwitchWorkspaceNext:
+        needs_arrange = compositor_->SwitchWorkspaceRelative(1, false);
+        return true;
+    case Act::SwitchWorkspaceIndex:
+        if (arg >= 1) {
+            needs_arrange = compositor_->SwitchWorkspace(std::to_string(arg));
+        }
+        return true;
+    case Act::MoveWindowWorkspaceIndex:
+        if (arg >= 1) {
+            compositor_->GetTreeEngine().MoveWindowToWorkspace(
+                compositor_->GetTreeEngine().GetFocusedWindow(), std::to_string(arg));
+            compositor_->SynchronizeFocus();
+        }
+        return true;
+    case Act::CreateWorkspace:
+        needs_arrange = !compositor_->CreateNewWorkspace().empty();
+        return true;
+    case Act::ToggleOverview:
+        ToggleOverview();
+        needs_arrange = false;
+        return true;
+    case Act::ExitOverview:
+        SetOverview(false);
+        needs_arrange = false;
+        return true;
+    case Act::LayoutSplitV:
+        compositor_->SetTreeLayout(tree::LayoutMode::SplitVertical);
+        return true;
+    case Act::LayoutSplitH:
+        compositor_->SetTreeLayout(tree::LayoutMode::SplitHorizontal);
+        return true;
+    case Act::ToggleFullscreen:
+        if (focused_xdg_view_) {
+            SetXdgFullscreen(focused_xdg_view_, !focused_xdg_view_->fullscreen);
+        }
+        return true;
+    case Act::RestoreDesktopGroup:
+        RestoreDesktopGroup();
+        return true;
+    case Act::CloseFocused:
+        CloseFocusedXdgView();
+        return true;
+    case Act::None:
+        break;
+    }
+    needs_arrange = false;
+    return false;
+}
+
 void WlrServer::HandleKeyboardKey(WlrKeyboardBinding *binding, void *data)
 {
     if (!binding->keyboard->keymap || !binding->keyboard->xkb_state) {
@@ -97,89 +192,44 @@ void WlrServer::HandleKeyboardKey(WlrKeyboardBinding *binding, void *data)
         handled = binding->consumed_keys[event->keycode];
         binding->consumed_keys[event->keycode] = false;
     }
-    const auto mods = wlr_keyboard_get_modifiers(binding->keyboard);
-    if (event->state == WL_KEYBOARD_KEY_STATE_PRESSED && (mods & WLR_MODIFIER_LOGO)) {
+
+    if (!handled && shortcuts_) {
+        const auto mods = wlr_keyboard_get_modifiers(binding->keyboard);
+        const auto context = overview_active_ ? proto::shortcuts::ShortcutContext::Overview
+                                              : proto::shortcuts::ShortcutContext::Global;
+        const auto trigger = (event->state == WL_KEYBOARD_KEY_STATE_PRESSED)
+                                 ? proto::shortcuts::TriggerMode::OnPress
+                                 : proto::shortcuts::TriggerMode::OnRelease;
+
         const xkb_keysym_t *symbols{};
         const auto layout =
             xkb_state_key_get_layout(binding->keyboard->xkb_state, event->keycode + 8);
         const int count = xkb_keymap_key_get_syms_by_level(binding->keyboard->keymap,
                                                            event->keycode + 8, layout, 0, &symbols);
-        bool needs_arrange = true;
+
+        bool needs_arrange = false;
         for (int i = 0; i < count && !handled; ++i) {
-            tree::Direction direction{};
-            bool directional = true;
-            switch (symbols[i]) {
-            case XKB_KEY_Left:
-            case XKB_KEY_h:
-                direction = tree::Direction::Left;
-                break;
-            case XKB_KEY_Right:
-            case XKB_KEY_l:
-                direction = tree::Direction::Right;
-                break;
-            case XKB_KEY_Up:
-            case XKB_KEY_k:
-                direction = tree::Direction::Up;
-                break;
-            case XKB_KEY_Down:
-            case XKB_KEY_j:
-                direction = tree::Direction::Down;
-                break;
-            default:
-                directional = false;
+            auto hit = shortcuts_->Match(context, mods, symbols[i], trigger);
+            if (!hit && trigger == proto::shortcuts::TriggerMode::OnPress) {
+                hit = shortcuts_->Match(context, mods, symbols[i],
+                                        proto::shortcuts::TriggerMode::OnRepeat);
             }
-            if (directional) {
-                if ((mods & WLR_MODIFIER_CTRL) &&
-                    (direction == tree::Direction::Left || direction == tree::Direction::Right)) {
-                    compositor_->SwitchWorkspaceRelative(
-                        direction == tree::Direction::Right ? 1 : -1, false);
-                } else if (mods & WLR_MODIFIER_SHIFT) {
-                    compositor_->SwapFocusDirection(direction);
-                } else if (!(focused_xdg_view_ && focused_xdg_view_->fullscreen)) {
-                    compositor_->MoveFocus(direction);
-                }
-                handled = true;
-            } else if (symbols[i] == XKB_KEY_Tab) {
-                ToggleOverview();
-                needs_arrange = false;
-                handled = true;
-            } else if (symbols[i] == XKB_KEY_space) {
-                ++ai_lens_toggle_seq_;
-                InvalidateLayoutSnapshot();
-                PublishLayoutSnapshot();
-                needs_arrange = false;
-                handled = true;
-            } else if (symbols[i] == XKB_KEY_v) {
-                compositor_->SetTreeLayout(tree::LayoutMode::SplitVertical);
-                handled = true;
-            } else if (symbols[i] == XKB_KEY_b) {
-                compositor_->SetTreeLayout(tree::LayoutMode::SplitHorizontal);
-                handled = true;
-            } else if (symbols[i] == XKB_KEY_f) {
-                if (mods & WLR_MODIFIER_SHIFT) {
-                    RestoreDesktopGroup();
-                } else if (focused_xdg_view_) {
-                    SetXdgFullscreen(focused_xdg_view_, !focused_xdg_view_->fullscreen);
-                }
-                handled = true;
-            } else if ((mods & WLR_MODIFIER_SHIFT) &&
-                       (symbols[i] == XKB_KEY_q || symbols[i] == XKB_KEY_Q)) {
-                CloseFocusedXdgView();
-                handled = true;
-            } else if (symbols[i] >= XKB_KEY_1 && symbols[i] <= XKB_KEY_9) {
-                const auto name = std::to_string(symbols[i] - XKB_KEY_1 + 1);
-                if (mods & WLR_MODIFIER_SHIFT) {
-                    compositor_->GetTreeEngine().MoveWindowToWorkspace(
-                        compositor_->GetTreeEngine().GetFocusedWindow(), name);
-                    compositor_->SynchronizeFocus();
-                } else {
-                    compositor_->SwitchWorkspace(name);
-                }
+            if (!hit) {
+                continue;
+            }
+            if (hit->route_kind == proto::shortcuts::RouteKind::CompositorLocal) {
+                handled = ExecuteWmShortcut(static_cast<std::uint16_t>(hit->wm_action), hit->wm_arg,
+                                            needs_arrange);
+            } else {
+                shortcuts_->ReportTriggered(hit->binding_id, event->time_msec,
+                                            core::CurrentTimeNs());
                 handled = true;
             }
         }
+
         if (handled) {
-            if (event->keycode < binding->consumed_keys.size()) {
+            if (event->state == WL_KEYBOARD_KEY_STATE_PRESSED &&
+                event->keycode < binding->consumed_keys.size()) {
                 binding->consumed_keys[event->keycode] = true;
             }
             if (needs_arrange) {
@@ -190,19 +240,6 @@ void WlrServer::HandleKeyboardKey(WlrKeyboardBinding *binding, void *data)
                 ArrangeXdgViews();
                 SynchronizeXdgFocus();
             }
-        }
-    }
-    if (!handled && overview_active_ && event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
-        const xkb_keysym_t *symbols{};
-        const auto layout =
-            xkb_state_key_get_layout(binding->keyboard->xkb_state, event->keycode + 8);
-        const int count = xkb_keymap_key_get_syms_by_level(binding->keyboard->keymap,
-                                                           event->keycode + 8, layout, 0, &symbols);
-        for (int i = 0; i < count && !handled; ++i) {
-            handled = HandleOverviewKey(symbols[i]);
-        }
-        if (handled && event->keycode < binding->consumed_keys.size()) {
-            binding->consumed_keys[event->keycode] = true;
         }
     }
     auto *focused = XdgOwner(seat_->keyboard_state.focused_surface);

@@ -1,5 +1,6 @@
 #include "desktop_contract.hpp"
 #include "overview_model.hpp"
+#include "wallpaper_helpers.hpp"
 
 #include "prism/app/message_bus.hpp"
 #include "prism/app/module_adapter.hpp"
@@ -39,69 +40,9 @@ constexpr std::string_view kDefaultWallpaperUri = "wallpapers/anime_girl.png";
 constexpr std::string_view kWallpaperUriPrefix = "wallpapers/";
 constexpr std::string_view kWallpaperThumbPrefix = "wallpapers/thumbs/";
 constexpr std::string_view kUserWallpaperPrefix = PRISM_USER_WALLPAPER_URI_PREFIX;
-constexpr std::string_view kPngExtension = ".png";
 constexpr std::string_view kWallpaperPickerPopup = "wallpaper_picker";
 constexpr std::string_view kSettingsAppId = "demo_settings";
 constexpr std::size_t kMaxWallpaperBytes = 32U * 1024U * 1024U;
-
-std::filesystem::path ResolveAssetsRoot()
-{
-    Dl_info info{};
-    if (::dladdr(reinterpret_cast<const void *>(&ResolveAssetsRoot), &info) != 0 &&
-        info.dli_fname && *info.dli_fname) {
-        const auto candidate = std::filesystem::path(info.dli_fname).parent_path() / "assets";
-        std::error_code ec;
-        if (std::filesystem::is_directory(candidate, ec)) {
-            return candidate;
-        }
-    }
-    return "/usr/share/prism/apps/prism_desktop/assets";
-}
-
-std::filesystem::path ResolveUserWallpaperDir()
-{
-    if (const char *xdg = std::getenv("XDG_DATA_HOME"); xdg && *xdg) {
-        return std::filesystem::path(xdg) / PRISM_USER_WALLPAPER_SUBDIR;
-    }
-    if (const char *home = std::getenv("HOME"); home && *home) {
-        return std::filesystem::path(home) / ".local/share" / PRISM_USER_WALLPAPER_SUBDIR;
-    }
-    return {};
-}
-
-bool HasPngExtension(const std::filesystem::path &path)
-{
-    std::string ext = path.extension().string();
-    for (char &ch : ext) {
-        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-    }
-    return ext == kPngExtension;
-}
-
-bool HasPngSignature(std::string_view bytes) noexcept
-{
-    static constexpr std::array<unsigned char, 8> kSig = {0x89, 'P',  'N',  'G',
-                                                          0x0D, 0x0A, 0x1A, 0x0A};
-    if (bytes.size() < kSig.size()) {
-        return false;
-    }
-    for (std::size_t i = 0; i < kSig.size(); ++i) {
-        if (static_cast<unsigned char>(bytes[i]) != kSig[i]) {
-            return false;
-        }
-    }
-    return true;
-}
-
-std::uint64_t Fnv1a64(std::string_view data) noexcept
-{
-    std::uint64_t hash = 14695981039346656037ULL;
-    for (const unsigned char b : data) {
-        hash ^= b;
-        hash *= 1099511628211ULL;
-    }
-    return hash;
-}
 
 std::string UnwrapJsonString(std::string_view raw)
 {
@@ -371,6 +312,27 @@ private:
         }
     };
 
+    struct IgnoreShortcutRegCallback {
+        void operator()(prism::app::ServiceResult<proto::shortcuts::RegisterReply>) const noexcept
+        {
+        }
+    };
+
+    struct ShortcutTriggeredCallback {
+        DesktopModule *module{nullptr};
+
+        void operator()(const proto::shortcuts::TriggeredEvent &ev, int) const
+        {
+            if (module && ev.shortcut_id == kShortcutWallpaperPicker) {
+                if (!module->picker_loaded_) {
+                    module->picker_loaded_ = true;
+                    module->PublishWallpaperState();
+                }
+                module->TogglePopup(kWallpaperPickerPopup);
+            }
+        }
+    };
+
     void DiscoverWallpapers()
     {
         wallpapers_.clear();
@@ -477,6 +439,10 @@ private:
         proto::settings::WatchChanged watch;
         watch.prefix = std::string(kSettingsWatchPrefix);
         settings_sub_ = bus_.Subscribe(watch, SettingsChangedCallback{this});
+
+        shortcut_sub_ =
+            bus_.Subscribe(proto::shortcuts::WatchTriggered{}, ShortcutTriggeredCallback{this});
+        shortcut_reg_call_ = bus_.Send(BuildDesktopShortcutsRequest(), IgnoreShortcutRegCallback{});
     }
 
     void PersistWallpaper()
@@ -762,7 +728,9 @@ private:
     prism::app::CallGuard chooser_call_;
     prism::app::CallGuard open_fd_call_;
     prism::app::CallGuard launch_call_;
+    prism::app::CallGuard shortcut_reg_call_;
     prism::app::ScopedSubscription settings_sub_;
+    prism::app::ScopedSubscription shortcut_sub_;
     std::filesystem::path assets_root_;
     std::vector<WallpaperItem> wallpapers_;
     std::string active_wallpaper_uri_;

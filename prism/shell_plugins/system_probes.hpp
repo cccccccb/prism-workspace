@@ -41,5 +41,8 @@ bool SetBrightnessPct(int percent);
 bool RunSessionPowerAction(std::string_view action);
 std::string FormatUptime(std::uint64_t uptime_sec);
 std::string FormatMemoryUsage(std::uint64_t available_kb, std::uint64_t total_kb);
+std::string FormatLocalTime(const char *fmt);
+std::string FormatTemp(double temp_c);
+std::string FormatLoad(double load1, double load5);
 
 } // namespace prism::shell_plugins

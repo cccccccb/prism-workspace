@@ -1,5 +1,6 @@
 #include "wlr_offscreen_allocator.hpp"
 #include "wlr_server_internal.hpp"
+#include "wlr_shortcuts.hpp"
 
 namespace prism::wm {
 WlrServer::WlrServer(std::shared_ptr<Compositor> compositor, WlrServerConfig config)
@@ -150,6 +151,10 @@ bool WlrServer::Initialize(const std::string &socket_name)
     cursor_ = wlr_cursor_create();
     wlr_cursor_attach_output_layout(cursor_, output_layout_);
     cursor_mgr_ = wlr_xcursor_manager_create(nullptr, 24);
+    if (shortcuts_) {
+        shortcuts_->Shutdown();
+        shortcuts_.reset();
+    }
     if (cursor_mgr_) {
         wlr_xcursor_manager_load(cursor_mgr_, 1.0f);
         wlr_cursor_set_xcursor(cursor_, cursor_mgr_, "left_ptr");
@@ -208,6 +213,8 @@ bool WlrServer::Initialize(const std::string &socket_name)
                    socket_name_.c_str());
 
     InitializeIpc();
+    shortcuts_ = std::make_unique<WlrShortcuts>();
+    shortcuts_->Initialize(wl_event_loop_);
 
     last_frame_time_ns_ = core::CurrentTimeNs();
     running_ = true;
@@ -339,6 +346,10 @@ void WlrServer::Stop()
         scene_ = nullptr;
     }
 
+    if (shortcuts_) {
+        shortcuts_->Shutdown();
+        shortcuts_.reset();
+    }
     if (cursor_mgr_) {
         wlr_xcursor_manager_destroy(cursor_mgr_);
         cursor_mgr_ = nullptr;

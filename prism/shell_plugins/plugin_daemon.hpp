@@ -39,6 +39,7 @@ public:
     void RegisterShellItem(const proto::shell::ShellItem &item) override;
     void UpdateShellItem(const proto::shell::ShellItem &item) override;
     void UpdateShellPanel(const proto::shell::ShellPanel &panel) override;
+    void RegisterShortcut(const proto::shortcuts::ShortcutSpec &spec) override;
     std::uint64_t CallService(svc::ServiceId service_id, std::uint32_t method_id,
                               const std::vector<std::uint8_t> &payload) override;
     void WriteSystemSetting(std::string_view key, std::string_view value_json) override;
@@ -79,6 +80,7 @@ private:
 
     std::uint64_t actions_sub_id_{0};
     std::uint64_t settings_sub_id_{0};
+    std::uint64_t shortcuts_sub_id_{0};
     std::uint64_t sys_info_req_id_{0};
     std::uint64_t sys_telemetry_req_id_{0};
 

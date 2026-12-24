@@ -39,30 +39,6 @@ std::uint64_t NowMonotonicMs() noexcept
         std::chrono::duration_cast<std::chrono::milliseconds>(now).count());
 }
 
-std::string FormatLocalTime(const char *fmt)
-{
-    const std::time_t now = std::time(nullptr);
-    std::tm local{};
-    ::localtime_r(&now, &local);
-    char buf[96]{};
-    std::strftime(buf, sizeof(buf), fmt, &local);
-    return std::string(buf);
-}
-
-std::string FormatTemp(double temp_c)
-{
-    char buf[32]{};
-    std::snprintf(buf, sizeof(buf), "%.1f °C", temp_c);
-    return std::string(buf);
-}
-
-std::string FormatLoad(double load1, double load5)
-{
-    char buf[48]{};
-    std::snprintf(buf, sizeof(buf), "%.2f / %.2f", load1, load5);
-    return std::string(buf);
-}
-
 } // namespace
 
 PluginDaemon::PluginDaemon(PluginDaemonConfig config) : config_(std::move(config))
@@ -105,6 +81,20 @@ void PluginDaemon::UpdateShellItem(const proto::shell::ShellItem &item)
 void PluginDaemon::UpdateShellPanel(const proto::shell::ShellPanel &panel)
 {
     SendShellPanel(panel);
+}
+
+void PluginDaemon::RegisterShortcut(const proto::shortcuts::ShortcutSpec &spec)
+{
+    if (!client_.Connected()) {
+        return;
+    }
+    proto::shortcuts::Register req;
+    req.items.push_back(spec);
+    (void)client_.SendCall(proto::shortcuts::kServiceId,
+                           static_cast<std::uint32_t>(proto::shortcuts::Method::Register),
+                           proto::EncodeDto(req),
+                           static_cast<std::uint8_t>(svc::FrameFlags::JsonDto));
+    (void)client_.Flush();
 }
 
 std::uint64_t PluginDaemon::CallService(svc::ServiceId service_id, std::uint32_t method_id,
@@ -157,6 +147,7 @@ bool PluginDaemon::ConnectAndRegister()
 {
     actions_sub_id_ = 0;
     settings_sub_id_ = 0;
+    shortcuts_sub_id_ = 0;
     sys_info_req_id_ = 0;
     sys_telemetry_req_id_ = 0;
     last_clock_label_.clear();
@@ -179,6 +170,12 @@ bool PluginDaemon::ConnectAndRegister()
     settings_sub_id_ = client_.SendSubscribe(
         proto::settings::kServiceId, static_cast<std::uint32_t>(proto::settings::Topic::Changed),
         proto::EncodeDto(watch_settings), static_cast<std::uint8_t>(svc::FrameFlags::JsonDto));
+
+    shortcuts_sub_id_ =
+        client_.SendSubscribe(proto::shortcuts::kServiceId,
+                              static_cast<std::uint32_t>(proto::shortcuts::Topic::TriggeredEvents),
+                              proto::EncodeDto(proto::shortcuts::WatchTriggered{}),
+                              static_cast<std::uint8_t>(svc::FrameFlags::JsonDto));
 
     net_status_ = ProbeNetwork();
     power_status_ = ProbePower();
@@ -252,6 +249,18 @@ void PluginDaemon::OnServiceEvent(const svc::Frame &frame)
         if (proto::DecodeDto(frame.payload, ev)) {
             for (auto &plugin : plugins_) {
                 plugin->OnSettingChanged(*this, ev.key, ev.value_json);
+            }
+        }
+        return;
+    }
+
+    if (shortcuts_sub_id_ != 0U && frame.header.req_id == shortcuts_sub_id_) {
+        proto::shortcuts::TriggeredEvent ev;
+        if (proto::DecodeDto(frame.payload, ev)) {
+            for (auto &plugin : plugins_) {
+                if (plugin->OnShortcut(*this, ev)) {
+                    return;
+                }
             }
         }
     }

@@ -70,6 +70,8 @@ struct wlr_session;
 
 namespace prism::wm {
 
+class WlrShortcuts;
+
 struct OutputModeInfo {
     int width{0};
     int height{0};
@@ -582,14 +584,14 @@ private:
     SurfaceGeometry *FindOverviewGeometryForSurface(wlr_surface *surface) const noexcept;
     SurfaceGeometry *FindOverviewGeometryForNode(const wlr_scene_node *node) const noexcept;
     bool HandleOverviewPointerButton(double lx, double ly, uint32_t button, uint32_t state);
-    bool HandleOverviewKey(uint32_t keysym);
+    bool ExecuteWmShortcut(std::uint16_t wm_action, std::int32_t arg, bool &needs_arrange);
 
     std::array<HighlightSlot, 3> highlight_slots_{};
     std::uint64_t highlight_last_tick_ns_{0};
     float highlight_phase_{0.0f};
-    std::uint64_t ai_lens_toggle_seq_{0};
     std::uint64_t ai_activity_expires_ns_{0};
     std::string ai_activity_label_;
+    std::unique_ptr<WlrShortcuts> shortcuts_;
     std::vector<std::unique_ptr<SurfaceGeometry>> surface_geometries_;
     std::vector<std::unique_ptr<SurfaceGeometry>> overview_geometries_;
     std::unique_ptr<GroupSurfaceGeometry> group_geometry_;

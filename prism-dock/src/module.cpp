@@ -1,5 +1,6 @@
 #include "dock_contract.hpp"
 #include "dock_models.hpp"
+#include "dock_shortcuts.hpp"
 #include "dock_view_buffers.hpp"
 
 #include "prism/app/message_bus.hpp"
@@ -22,29 +23,6 @@
 #include <vector>
 
 namespace prism::dock {
-
-namespace {
-
-constexpr std::string_view kPinnedSettingKey = "shell.dock.pinned_apps";
-constexpr std::string_view kSchemeSettingKey = "system.theme.color_scheme";
-constexpr std::string_view kDndSettingKey = "system.notify.dnd";
-
-std::filesystem::path ResolveDefaultPinsPath()
-{
-    Dl_info info{};
-    if (::dladdr(reinterpret_cast<const void *>(&ResolveDefaultPinsPath), &info) != 0 &&
-        info.dli_fname && *info.dli_fname) {
-        const auto candidate =
-            std::filesystem::path(info.dli_fname).parent_path() / "assets" / "default_pins.json";
-        std::error_code ec;
-        if (std::filesystem::exists(candidate, ec)) {
-            return candidate;
-        }
-    }
-    return "/usr/share/prism/apps/prism_dock/assets/default_pins.json";
-}
-
-} // namespace
 
 class DockModule {
 public:
@@ -352,6 +330,23 @@ private:
         }
     };
 
+    struct NoopShortcutRegCallback {
+        void operator()(prism::app::ServiceResult<proto::shortcuts::RegisterReply>) const noexcept
+        {
+        }
+    };
+
+    struct ShortcutTriggeredCallback {
+        DockModule *module{nullptr};
+
+        void operator()(const proto::shortcuts::TriggeredEvent &ev, int) const
+        {
+            if (module) {
+                module->OnShortcutTriggered(ev);
+            }
+        }
+    };
+
     void ConnectServices()
     {
         if (!bus_.Available()) {
@@ -375,6 +370,22 @@ private:
         proto::shell::ListItems list_req;
         list_req.slot_mask = DockShellModel::kDockSlotMask;
         shell_list_call_ = bus_.Send(list_req, ListShellCallback{this});
+
+        shortcut_sub_ =
+            bus_.Subscribe(proto::shortcuts::WatchTriggered{}, ShortcutTriggeredCallback{this});
+        shortcut_reg_call_ = bus_.Send(BuildDockShortcutsRequest(), NoopShortcutRegCallback{});
+    }
+
+    void OnShortcutTriggered(const proto::shortcuts::TriggeredEvent &ev)
+    {
+        if (ev.shortcut_id == kShortcutAiLens) {
+            PublishAiLens();
+            TogglePopup(kPopupAiLens);
+        } else if (ev.shortcut_id == kShortcutAppCenter) {
+            RefreshInstalledApps();
+            PublishCatalog();
+            TogglePopup(kPopupAppCenter);
+        }
     }
 
     void RefreshInstalledApps()
@@ -730,9 +741,11 @@ private:
 
     prism::app::ScopedSubscription slot_sub_;
     prism::app::ScopedSubscription scheme_sub_;
+    prism::app::ScopedSubscription shortcut_sub_;
     prism::app::CallGuard apps_call_;
     prism::app::CallGuard pins_call_;
     prism::app::CallGuard shell_list_call_;
+    prism::app::CallGuard shortcut_reg_call_;
     prism::app::CallGuard panel_call_;
     prism::app::CallGuard action_call_;
     prism::app::CallGuard settings_set_call_;
