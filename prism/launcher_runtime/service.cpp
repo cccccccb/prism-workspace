@@ -71,7 +71,7 @@ void Service::Impl::Open()
         control = std::make_unique<launch::Stream>(config.wm_fd, launch::ControlFrameSize);
     }
 
-    Require(!config.start_shell || control, "Shell bootstrap requires trusted WM control");
+    Require(!config.autostart || control, "Session autostart requires trusted WM control");
     Require(config.pool_size <= config.max_workers && config.max_workers >= 1 &&
                 config.max_workers <= 32,
             "Pool/max worker counts are invalid");

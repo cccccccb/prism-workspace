@@ -42,6 +42,9 @@ struct wlr_xdg_shell;
 struct wlr_xdg_surface;
 struct wlr_xdg_toplevel;
 struct wlr_xdg_popup;
+struct wlr_layer_shell_v1;
+struct wlr_layer_surface_v1;
+struct wlr_scene_layer_surface_v1;
 struct wlr_xdg_foreign_registry;
 struct wlr_xdg_foreign_v2;
 struct wlr_box;
@@ -96,6 +99,7 @@ struct OutputInfo {
 
 class WlrServer;
 struct WlrXdgView;
+struct WlrLayerSurface;
 struct WlrXdgPopup;
 struct WlrKeyboardBinding;
 struct WlrTouchBinding;
@@ -146,6 +150,7 @@ struct WlrServerSignals {
     struct wl_listener new_virtual_pointer;
     struct wl_listener new_xdg_toplevel;
     struct wl_listener new_xdg_popup;
+    struct wl_listener new_layer_surface;
     struct wl_listener new_surface;
     struct wl_listener cursor_motion;
     struct wl_listener cursor_motion_absolute;
@@ -249,6 +254,12 @@ public:
     void HandleNewVirtualPointer(struct wlr_virtual_pointer_v1_new_pointer_event *event);
     void HandleNewXdgToplevel(struct wlr_xdg_toplevel *toplevel);
     void HandleNewXdgPopup(struct wlr_xdg_popup *popup);
+    void HandleNewLayerSurface(struct wlr_layer_surface_v1 *layer_surface);
+    void HandleLayerMap(WlrLayerSurface *surface);
+    void HandleLayerUnmap(WlrLayerSurface *surface);
+    void HandleLayerCommit(WlrLayerSurface *surface);
+    void HandleLayerDestroy(WlrLayerSurface *surface);
+    void HandleLayerNewPopup(WlrLayerSurface *surface, struct wlr_xdg_popup *popup);
     void HandleXdgMap(WlrXdgView *view);
     void HandleXdgCommit(WlrXdgView *view);
     void HandleXdgUnmap(WlrXdgView *view);
@@ -370,12 +381,14 @@ private:
     void SetXdgFullscreen(WlrXdgView *view, bool enabled);
     friend struct WlrXdgPopup;
     WlrXdgView *XdgOwner(wlr_surface *surface) const;
+    WlrLayerSurface *FindLayerSurface(wlr_surface *surface) const noexcept;
     WlrXdgPopup *FindXdgPopup(wlr_surface *surface) const;
     void ConfigureXdgPopup(WlrXdgPopup *popup);
     void DismissXdgPopup(WlrXdgPopup *popup);
     void RemoveXdgPopup(WlrXdgPopup *popup);
     void CloseXdgPopups(WlrXdgView *owner = nullptr);
-    void DismissOtherPopups(WlrXdgView *clicked_owner);
+    void CloseXdgPopupsForSurface(wlr_surface *owner_surface);
+    void DismissOtherPopups(wlr_surface *clicked_owner_surface);
     void RestorePopupFocus();
     WlrXdgView *UpdateXdgPointerFocus(uint32_t time_msec);
     void AttachTouchDevice(wlr_touch *);
@@ -388,6 +401,7 @@ private:
     void InvalidateEffects();
     void InvalidateRimEffects();
     std::vector<SurfaceEffects::Target> PopupEffectTargets() const;
+    std::vector<SurfaceEffects::Target> LayerEffectTargets() const;
     bool UpdateSurfaceEffects();
     void ReconcileDialogPresentations();
     void ReconcilePopupPresentations();
@@ -427,12 +441,14 @@ private:
     struct wlr_virtual_pointer_manager_v1 *virtual_pointer_manager_{nullptr};
     struct wlr_data_control_manager_v1 *data_control_manager_{nullptr};
     struct wlr_xdg_shell *xdg_shell_{nullptr};
+    struct wlr_layer_shell_v1 *layer_shell_{nullptr};
     struct wlr_xdg_foreign_registry *foreign_registry_{nullptr};
     struct wlr_xdg_foreign_v2 *foreign_v2_{nullptr};
 
     // Hardware GPU wlr_scene graph trees
     struct wlr_scene *scene_{nullptr};
     struct wlr_scene_tree *background_tree_{nullptr};
+    struct wlr_scene_tree *bottom_tree_{nullptr};
     struct wlr_scene_tree *windows_tree_{nullptr};
     struct wlr_scene_tree *chrome_tree_{nullptr};
     struct wlr_scene_tree *overlay_tree_{nullptr};
@@ -475,6 +491,7 @@ private:
 
     std::vector<std::unique_ptr<WlrOutput>> outputs_;
     std::vector<std::unique_ptr<WlrXdgView>> xdg_views_;
+    std::vector<std::unique_ptr<WlrLayerSurface>> layer_surfaces_;
     std::vector<std::unique_ptr<WlrXdgPopup>> xdg_popups_;
     std::unique_ptr<XdgDialogManager> dialog_manager_;
     std::unique_ptr<SurfaceEffects> surface_effects_;
@@ -490,7 +507,7 @@ private:
     };
 
     struct PopupExit {
-        WlrXdgView *owner{};
+        wlr_surface *owner_surface{};
         std::unique_ptr<SurfaceProjection> projection;
     };
 
@@ -510,16 +527,20 @@ private:
     FrameWorkCounters frame_work_;
 
     struct Registration {
-        launch::ShellPermit permit;
+        launch::LaunchPermit permit;
         int pidfd{-1};
         bool consumed{};
-        std::unique_ptr<launch::ShellPermitGuard> guard;
         ~Registration();
     };
 
     void PumpControl();
     void PublishLayoutSnapshot();
-    LayoutControlPrincipal LayoutPrincipal(const launch::ShellPermit &) const;
+    LayoutControlPrincipal LayoutPrincipal(const launch::LaunchPermit &) const;
+    bool HasLayerSurfacePrivilege(const struct wl_client *client) const noexcept;
+    void NotifyLayerSurface(WlrLayerSurface *surface, launch::ControlType type);
+    core::Rect ArrangeLayerSurfaces(const core::Rect &output, bool fullscreen, bool immersive);
+    WlrLayerSurface *RecoveryLayerSurface() const;
+    WlrLayerSurface *ExclusiveKeyboardLayer() const noexcept;
     void HandleLayoutControl(const launch::ControlMessage &);
     void HandleWorkspaceCommand(const launch::ControlMessage &);
     void PublishLayoutControlNotifications();
@@ -543,10 +564,8 @@ private:
     bool ClearGroupFullscreen(std::uint64_t workspace);
     void RestoreDesktopGroup(bool all = false);
     void ArrangeGroupTransition();
-    void HandleShellUnavailable(bool was_shell);
-    struct wlr_scene_tree *LayerTreeFor(contracts::SurfaceLayer layer) const noexcept;
+    struct wlr_scene_tree *LayerTreeFor(std::uint32_t layer) const noexcept;
     core::Rect WorkArea(int width, int height) const;
-    WlrXdgView *RecoveryTopbar() const;
     bool ConsumeGroupPointer(std::uint32_t button, std::uint32_t state, wlr_input_device *device);
     void UpdateGroupRecovery();
     bool ConstrainRecoveryFocus(wlr_surface *surface, double x, double y) const;
@@ -653,6 +672,7 @@ private:
     std::vector<std::unique_ptr<WlrTouchBinding>> touches_;
     std::int32_t next_touch_id_{};
     WlrXdgView *focused_xdg_view_{nullptr};
+    core::Rect work_area_{};
     ThemeGeometry theme_{};
     std::shared_ptr<const contracts::ThemeSnapshot> theme_snapshot_;
     uint64_t last_frame_time_ns_{0};

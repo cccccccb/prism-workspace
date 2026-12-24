@@ -2,17 +2,17 @@
 
 namespace prism::wm {
 
-LayoutControlPrincipal WlrServer::LayoutPrincipal(const launch::ShellPermit &permit) const
+LayoutControlPrincipal WlrServer::LayoutPrincipal(const launch::LaunchPermit &permit) const
 {
-    LayoutControlPrincipal principal{permit.instance, permit.request, permit.pid, permit.shell,
-                                     false};
+    LayoutControlPrincipal principal{permit.instance, permit.request, permit.pid,
+                                     permit.wm_capabilities, false};
     const auto registration = registrations_.find(permit.pid);
     if (registration == registrations_.end()) {
         return principal;
     }
     const auto &registered = registration->second->permit;
     if (registered.instance != permit.instance ||
-        registered.shell.slot_key != permit.shell.slot_key ||
+        registered.wm_capabilities != permit.wm_capabilities ||
         registered.request != permit.request || registered.session != control_session_) {
         return principal;
     }
@@ -21,13 +21,16 @@ LayoutControlPrincipal WlrServer::LayoutPrincipal(const launch::ShellPermit &per
     if (process.fd < 0 || poll(&process, 1, 0) != 0) {
         return principal;
     }
-    // Authoritative shell spec always comes from the live registration, not wire echoes.
-    principal.shell = registered.shell;
+    principal.wm_capabilities = registered.wm_capabilities;
     principal.mapped =
+        std::any_of(layer_surfaces_.begin(), layer_surfaces_.end(),
+                    [&registered](const auto &layer) {
+                        return layer && layer->instance == registered.instance.value &&
+                               layer->pid == static_cast<pid_t>(registered.pid) && layer->mapped;
+                    }) ||
         std::any_of(xdg_views_.begin(), xdg_views_.end(), [&registered](const auto &view) {
             return view->instance == registered.instance.value &&
-                   view->pid == static_cast<pid_t>(registered.pid) &&
-                   view->shell_spec.slot_key == registered.shell.slot_key && view->mapped;
+                   view->pid == static_cast<pid_t>(registered.pid) && view->mapped;
         });
     return principal;
 }
@@ -60,7 +63,7 @@ void WlrServer::PublishLayoutControlNotifications()
         message.permit.instance = delivery.principal.instance;
         message.permit.request = delivery.principal.launch_request;
         message.permit.pid = delivery.principal.pid;
-        message.permit.shell = delivery.principal.shell;
+        message.permit.wm_capabilities = delivery.principal.wm_capabilities;
         message.control_result = delivery.result;
         if (!control_->Queue(launch::EncodeControl(message))) {
             throw std::runtime_error("WM layout cancellation queue overflow");
@@ -72,17 +75,24 @@ void WlrServer::RecordLayoutInput(wlr_surface *surface, contracts::LayoutInputPr
 {
     LayoutControlPrincipal principal;
     auto *root = surface ? wlr_surface_get_root_surface(surface) : nullptr;
-    for (const auto &view : xdg_views_) {
-        if (view->toplevel->base->surface != root) {
-            continue;
-        }
-        const auto registration = registrations_.find(view->pid);
-        if (registration != registrations_.end() && view->mapped && view->visible &&
-            view->instance == registration->second->permit.instance.value &&
-            view->shell_spec.slot_key == registration->second->permit.shell.slot_key) {
+    if (auto *layer = FindLayerSurface(root)) {
+        const auto registration = registrations_.find(layer->pid);
+        if (registration != registrations_.end() && layer->mapped && layer->visible &&
+            layer->instance == registration->second->permit.instance.value) {
             principal = LayoutPrincipal(registration->second->permit);
         }
-        break;
+    } else {
+        for (const auto &view : xdg_views_) {
+            if (view->toplevel->base->surface != root) {
+                continue;
+            }
+            const auto registration = registrations_.find(view->pid);
+            if (registration != registrations_.end() && view->mapped && view->visible &&
+                view->instance == registration->second->permit.instance.value) {
+                principal = LayoutPrincipal(registration->second->permit);
+            }
+            break;
+        }
     }
     layout_controls_.RecordInput(principal, proof, launch::MonotonicNs(), 0, 0);
 }
@@ -94,6 +104,10 @@ void WlrServer::CancelLayoutControlsForSurface(wlr_surface *surface,
         return;
     }
     auto *root = wlr_surface_get_root_surface(surface);
+    if (auto *layer = FindLayerSurface(root)) {
+        layout_controls_.CancelInstance({layer->instance}, error);
+        return;
+    }
     for (const auto &view : xdg_views_) {
         if (view->toplevel->base->surface == root) {
             layout_controls_.CancelInstance({view->instance}, error);

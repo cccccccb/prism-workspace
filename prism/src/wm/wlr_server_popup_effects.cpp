@@ -8,10 +8,9 @@ std::vector<SurfaceEffects::Target> WlrServer::PopupEffectTargets() const
 
     for (const auto &popup : xdg_popups_) {
         const auto *native = popup->native;
-        const auto *owner = popup->owner;
         if (!native || !native->base || !native->base->surface || !native->base->surface->mapped ||
-            !native->parent || !native->parent->mapped || !owner || !owner->mapped ||
-            !owner->visible || owner->presentation || !popup->tree || popup->dismiss_idle) {
+            !native->parent || !native->parent->mapped || !popup->OwnerMapped() ||
+            !popup->OwnerVisible() || !popup->tree || popup->dismiss_idle) {
             continue;
         }
 

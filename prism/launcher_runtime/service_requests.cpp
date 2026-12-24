@@ -1,7 +1,9 @@
 #include "service_p.hpp"
 #include <algorithm>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <string_view>
 #include <utility>
@@ -13,6 +15,42 @@ using detail::Now;
 using detail::Require;
 
 namespace {
+constexpr std::size_t kMaxAutostartFileBytes = 65536;
+
+struct AutostartEntry {
+    std::string app_id;
+    bool is_private{false};
+};
+
+bool ParseAutostartFile(const std::filesystem::path &path, AutostartEntry &out)
+{
+    std::ifstream in(path, std::ios::binary);
+    if (!in) {
+        return false;
+    }
+    std::string text(kMaxAutostartFileBytes + 1U, '\0');
+    in.read(text.data(), static_cast<std::streamsize>(text.size()));
+    if (in.bad() || static_cast<std::size_t>(in.gcount()) > kMaxAutostartFileBytes) {
+        return false;
+    }
+    text.resize(static_cast<std::size_t>(in.gcount()));
+    const auto json = nlohmann::json::parse(text);
+    if (!json.is_object() || !json.contains("app_id") || !json.at("app_id").is_string()) {
+        return false;
+    }
+    out.app_id = json.at("app_id").get<std::string>();
+    if (!launch::ValidAppId(out.app_id)) {
+        return false;
+    }
+    if (json.contains("private")) {
+        if (!json.at("private").is_boolean()) {
+            return false;
+        }
+        out.is_private = json.at("private").get<bool>();
+    }
+    return true;
+}
+
 bool IsInsideDirectory(const std::filesystem::path &candidate,
                        const std::filesystem::path &root) noexcept
 {
@@ -81,7 +119,7 @@ void Service::Impl::Subscribe(Owner owner, InstanceSubscribe request)
     endpoint->subscription = request.request.value;
     DeliverUpdate(owner, {{}, {}, 0, InstanceChange::Reset, {}});
     for (const auto &[id, job] : jobs) {
-        if (!job->alias && !job->IsShell() && job->mapped && !job->state.Terminal()) {
+        if (!job->alias && !job->hidden && job->mapped && !job->state.Terminal()) {
             DeliverUpdate(owner, {{},
                                   job->instance,
                                   job->state.Pid(),
@@ -98,7 +136,7 @@ void Service::Impl::WindowChanged(Job &job, bool mapped)
         return;
     }
     job.mapped = mapped;
-    if (job.alias || job.IsShell()) {
+    if (job.alias || job.hidden) {
         return;
     }
 
@@ -136,54 +174,61 @@ void Service::Impl::Fail(Job &job, LaunchError error, std::string detail)
             StopWorker(worker->second);
         }
     }
-    ShellUnavailable(job);
+    AutostartUnavailable(job);
 }
 
-void Service::Impl::BootstrapShell()
+void Service::Impl::BootstrapAutostart()
 {
     std::error_code ec;
-    const auto canon_root = std::filesystem::canonical(config.apps_root, ec);
-    if (ec || !std::filesystem::is_directory(canon_root, ec)) {
+    std::filesystem::path dir = config.autostart_dir;
+    if (dir.empty() || !std::filesystem::exists(dir, ec)) {
+        dir = "/usr/share/prism/session/autostart.d";
+    }
+    const auto canon_dir = std::filesystem::canonical(dir, ec);
+    if (ec || !std::filesystem::is_directory(canon_dir, ec)) {
         return;
     }
 
-    std::vector<std::string> candidates;
-    for (const auto &entry : std::filesystem::directory_iterator(canon_root, ec)) {
+    std::vector<std::filesystem::path> files;
+    for (const auto &entry : std::filesystem::directory_iterator(canon_dir, ec)) {
         if (ec) {
             break;
         }
-        const auto canon_entry = std::filesystem::canonical(entry.path(), ec);
-        if (ec || !IsInsideDirectory(canon_entry, canon_root) ||
-            !std::filesystem::is_directory(canon_entry, ec)) {
+        if (entry.path().extension() != ".json") {
             continue;
         }
-        const std::string app_id = entry.path().filename().string();
-        if (launch::ValidAppId(app_id)) {
-            candidates.push_back(app_id);
+        const auto canon_file = std::filesystem::canonical(entry.path(), ec);
+        if (ec || !IsInsideDirectory(canon_file, canon_dir) ||
+            !std::filesystem::is_regular_file(canon_file, ec)) {
+            continue;
         }
+        files.push_back(canon_file);
     }
-    std::sort(candidates.begin(), candidates.end());
+    std::sort(files.begin(), files.end());
 
-    for (const auto &app_id : candidates) {
+    for (const auto &file : files) {
         try {
-            const auto package = launch::LoadRegisteredPackage(canon_root, app_id);
-            if (!package.manifest.shell) {
+            AutostartEntry entry;
+            if (!ParseAutostartFile(file, entry)) {
+                std::cerr << "launcher autostart skipped invalid file=" << file << std::endl;
                 continue;
             }
-            const auto spec = launch::ResolveShellSurfaceSpec(*package.manifest.shell, theme);
-            if (!spec.IsShell() || !contracts::ValidShellSurfaceSpec(spec)) {
-                continue;
+            if (entry.is_private) {
+                private_apps.insert(entry.app_id);
             }
+            const auto package = launch::LoadRegisteredPackage(config.apps_root, entry.app_id);
+            const auto granted_caps = FilterCapabilitiesForPackage(package);
 
-            auto id = next_job++;
+            const auto id = next_job++;
             auto job = std::make_unique<Job>(
-                id, LaunchRequest{{id}, app_id, LaunchMode::NewInstance}, Owner{});
-            job->shell = spec;
-            job->shell_manifest = package.manifest.shell;
+                id, LaunchRequest{{id}, entry.app_id, LaunchMode::NewInstance}, Owner{});
+            job->wm_capabilities = ResolveWmCapabilities(granted_caps);
+            job->hidden = package.manifest.hidden;
+            job->autostart_session = true;
             Event(*job, LaunchMilestone::Accepted);
             jobs.emplace(id, std::move(job));
         } catch (const std::exception &err) {
-            std::cerr << "launcher bootstrap skipped app=" << app_id << " detail=" << err.what()
+            std::cerr << "launcher autostart skipped file=" << file << " detail=" << err.what()
                       << std::endl;
         }
     }
@@ -250,15 +295,19 @@ void Service::Impl::Request(Owner owner, LaunchRequest source)
     }
 
     std::uint64_t activation_target = 0;
+    std::uint32_t wm_capabilities = 0;
+    bool hidden = false;
     try {
-        const auto package = launch::LoadRegisteredPackage(config.apps_root, source.app_id);
-        if (package.manifest.shell.has_value()) {
+        if (private_apps.contains(source.app_id)) {
             throw launch::LaunchFailure(LaunchError::InvalidRequest,
-                                        "Shell packages are private session applications");
+                                        "Private session applications cannot be launched manually");
         }
+        const auto package = launch::LoadRegisteredPackage(config.apps_root, source.app_id);
+        wm_capabilities = ResolveWmCapabilities(FilterCapabilitiesForPackage(package));
+        hidden = package.manifest.hidden;
         if (source.mode == LaunchMode::ActivateOrCreate) {
             for (const auto &[id, job] : jobs) {
-                if (!job->alias && !job->IsShell() && job->request.app_id == source.app_id &&
+                if (!job->alias && !job->hidden && job->request.app_id == source.app_id &&
                     !job->state.Terminal()) {
                     if (!control) {
                         throw launch::LaunchFailure(LaunchError::InvalidRequest,
@@ -292,6 +341,8 @@ void Service::Impl::Request(Owner owner, LaunchRequest source)
         std::make_unique<Job>(activation_target ? jobs.at(activation_target)->instance.value : id,
                               std::move(source), owner);
     job->alias = activation_target;
+    job->wm_capabilities = wm_capabilities;
+    job->hidden = hidden;
     endpoint->requests[owner.request] = id;
     Event(*job, LaunchMilestone::Accepted);
     jobs.emplace(id, std::move(job));
@@ -331,16 +382,20 @@ bool Service::Impl::QueueBusLaunch(std::string_view app_id, std::uint64_t &out_j
     }
 
     std::uint64_t activation_target = 0U;
+    std::uint32_t wm_capabilities = 0U;
+    bool hidden = false;
     try {
-        const auto package = launch::LoadRegisteredPackage(config.apps_root, std::string(app_id));
-        if (package.manifest.shell.has_value()) {
+        if (private_apps.contains(std::string(app_id))) {
             out_status = svc::Status::PermissionDenied;
-            out_error = "Shell packages are private session applications";
+            out_error = "Private session applications cannot be launched manually";
             return false;
         }
+        const auto package = launch::LoadRegisteredPackage(config.apps_root, std::string(app_id));
+        wm_capabilities = ResolveWmCapabilities(FilterCapabilitiesForPackage(package));
+        hidden = package.manifest.hidden;
         if (control) {
             for (const auto &[id, job] : jobs) {
-                if (!job->alias && !job->IsShell() && job->request.app_id == app_id &&
+                if (!job->alias && !job->hidden && job->request.app_id == app_id &&
                     !job->state.Terminal()) {
                     activation_target = id;
                     break;
@@ -368,6 +423,8 @@ bool Service::Impl::QueueBusLaunch(std::string_view app_id, std::uint64_t &out_j
         std::make_unique<Job>(activation_target ? jobs.at(activation_target)->instance.value : id,
                               std::move(source), Owner{});
     job->alias = activation_target;
+    job->wm_capabilities = wm_capabilities;
+    job->hidden = hidden;
     Event(*job, LaunchMilestone::Accepted);
     jobs.emplace(id, std::move(job));
     out_job_id = id;

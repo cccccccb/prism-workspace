@@ -14,11 +14,61 @@ wl_client *SurfaceClient(wlr_surface *surface)
 
 bool ParentReady(const WlrXdgPopup &popup)
 {
-    return popup.native && popup.native->parent && popup.native->parent->mapped && popup.owner &&
-           popup.owner->mapped && popup.owner->visible && !popup.owner->presentation &&
+    return popup.native && popup.native->parent && popup.native->parent->mapped &&
+           popup.OwnerMapped() && popup.OwnerVisible() &&
            SurfaceClient(popup.native->parent) == SurfaceClient(popup.native->base->surface);
 }
 } // namespace
+
+wlr_surface *WlrXdgPopup::OwnerSurface() const noexcept
+{
+    if (layer_owner && layer_owner->layer_surface) {
+        return layer_owner->layer_surface->surface;
+    }
+    if (owner && owner->toplevel && owner->toplevel->base) {
+        return owner->toplevel->base->surface;
+    }
+    return nullptr;
+}
+
+wlr_scene_tree *WlrXdgPopup::OwnerTree() const noexcept
+{
+    if (layer_owner && layer_owner->scene_layer) {
+        return layer_owner->scene_layer->tree;
+    }
+    return owner ? owner->scene_tree : nullptr;
+}
+
+bool WlrXdgPopup::OwnerMapped() const noexcept
+{
+    if (layer_owner) {
+        return layer_owner->mapped;
+    }
+    return owner && owner->mapped;
+}
+
+bool WlrXdgPopup::OwnerVisible() const noexcept
+{
+    if (layer_owner) {
+        return layer_owner->visible;
+    }
+    return owner && owner->visible && !owner->presentation;
+}
+
+bool WlrXdgPopup::OwnerCenter(double &cx, double &cy) const noexcept
+{
+    if (layer_owner) {
+        cx = layer_owner->x + layer_owner->width * 0.5;
+        cy = layer_owner->y + layer_owner->height * 0.5;
+        return true;
+    }
+    if (owner) {
+        cx = owner->x + owner->width * 0.5;
+        cy = owner->y + owner->height * 0.5;
+        return true;
+    }
+    return false;
+}
 
 WlrXdgPopup::WlrXdgPopup()
 {
@@ -87,12 +137,18 @@ WlrXdgView *WlrServer::XdgOwner(wlr_surface *surface) const
 
 void WlrServer::HandleNewXdgPopup(wlr_xdg_popup *native)
 {
-    if (!native) {
+    if (!native || !native->parent) {
+        // Layer-surface popups are created with parent=NULL and attached later
+        // via zwlr_layer_surface_v1.get_popup -> HandleLayerNewPopup().
         return;
     }
-    auto *owner = XdgOwner(native->parent);
     auto *parent_popup = FindXdgPopup(native->parent);
-    auto *parent = parent_popup ? parent_popup->tree : owner ? owner->scene_tree : nullptr;
+    auto *owner = parent_popup ? parent_popup->owner : XdgOwner(native->parent);
+    auto *layer_owner = parent_popup ? parent_popup->layer_owner : FindLayerSurface(native->parent);
+    auto *parent = parent_popup ? parent_popup->tree
+                                : (layer_owner && layer_owner->scene_layer
+                                       ? layer_owner->scene_layer->tree
+                                       : (owner ? owner->scene_tree : nullptr));
     if (xdg_popups_.size() >= PopupLimit) {
         wl_client_post_implementation_error(SurfaceClient(native->base->surface),
                                             "Popup capacity exceeded");
@@ -103,6 +159,7 @@ void WlrServer::HandleNewXdgPopup(wlr_xdg_popup *native)
     popup->server = this;
     popup->native = native;
     popup->owner = owner;
+    popup->layer_owner = layer_owner;
     popup->commit.notify = WlrXdgPopup::Commit;
     popup->map.notify = WlrXdgPopup::Map;
     popup->unmap.notify = WlrXdgPopup::Unmap;
@@ -121,12 +178,57 @@ void WlrServer::HandleNewXdgPopup(wlr_xdg_popup *native)
     auto *record = popup.get();
     xdg_popups_.push_back(std::move(popup));
 
-    if (!parent || !ParentReady(*record) || FindSurfaceGeometry(owner) != nullptr ||
-        (group_geometry_ && group_geometry_->ForView(owner))) {
+    if (!parent || !ParentReady(*record) ||
+        (owner && (FindSurfaceGeometry(owner) != nullptr ||
+                   (group_geometry_ && group_geometry_->ForView(owner))))) {
         DismissXdgPopup(record);
         return;
     }
     record->tree = wlr_scene_xdg_surface_create(parent, native->base);
+    if (!record->tree) {
+        throw std::bad_alloc();
+    }
+    wl_signal_add(&record->tree->node.events.destroy, &record->tree_destroy);
+}
+
+void WlrServer::HandleLayerNewPopup(WlrLayerSurface *layer, wlr_xdg_popup *native)
+{
+    if (!layer || !native || !layer->scene_layer) {
+        return;
+    }
+    if (xdg_popups_.size() >= PopupLimit) {
+        wl_client_post_implementation_error(SurfaceClient(native->base->surface),
+                                            "Popup capacity exceeded");
+        return;
+    }
+
+    auto popup = std::make_unique<WlrXdgPopup>();
+    popup->server = this;
+    popup->native = native;
+    popup->layer_owner = layer;
+    popup->commit.notify = WlrXdgPopup::Commit;
+    popup->map.notify = WlrXdgPopup::Map;
+    popup->unmap.notify = WlrXdgPopup::Unmap;
+    popup->destroy.notify = WlrXdgPopup::Destroy;
+    popup->parent_destroy.notify = WlrXdgPopup::ParentGone;
+    popup->reposition.notify = WlrXdgPopup::Reposition;
+    popup->tree_destroy.notify = WlrXdgPopup::TreeGone;
+    wl_signal_add(&native->base->surface->events.commit, &popup->commit);
+    wl_signal_add(&native->base->surface->events.map, &popup->map);
+    wl_signal_add(&native->base->surface->events.unmap, &popup->unmap);
+    wl_signal_add(&native->events.destroy, &popup->destroy);
+    if (native->parent) {
+        wl_signal_add(&native->parent->events.destroy, &popup->parent_destroy);
+    }
+    wl_signal_add(&native->events.reposition, &popup->reposition);
+    auto *record = popup.get();
+    xdg_popups_.push_back(std::move(popup));
+
+    if (!ParentReady(*record)) {
+        DismissXdgPopup(record);
+        return;
+    }
+    record->tree = wlr_scene_xdg_surface_create(layer->scene_layer->tree, native->base);
     if (!record->tree) {
         throw std::bad_alloc();
     }
@@ -158,25 +260,25 @@ void WlrXdgPopup::Dismiss(void *data)
 void WlrServer::ConfigureXdgPopup(WlrXdgPopup *popup)
 {
     if (!popup || popup->dismiss_idle || !ParentReady(*popup) ||
-        !DialogInputAllowed(popup->owner) ||
+        (popup->owner && !DialogInputAllowed(popup->owner)) ||
         (popup->native->seat && popup->native->seat != seat_) ||
-        FindSurfaceGeometry(popup->owner) != nullptr ||
-        (group_geometry_ && group_geometry_->ForView(popup->owner))) {
+        (popup->owner && (FindSurfaceGeometry(popup->owner) != nullptr ||
+                          (group_geometry_ && group_geometry_->ForView(popup->owner))))) {
         DismissXdgPopup(popup);
         return;
     }
 
     auto *parent_popup = FindXdgPopup(popup->native->parent);
-    auto *parent = parent_popup ? parent_popup->tree : popup->owner->scene_tree;
+    auto *parent = parent_popup ? parent_popup->tree : popup->OwnerTree();
     int x{}, y{};
     if (!parent || !wlr_scene_node_coords(&parent->node, &x, &y)) {
         DismissXdgPopup(popup);
         return;
     }
     wlr_box output{};
-    auto *target =
-        wlr_output_layout_output_at(output_layout_, popup->owner->x + popup->owner->width / 2.0,
-                                    popup->owner->y + popup->owner->height / 2.0);
+    double cx{}, cy{};
+    popup->OwnerCenter(cx, cy);
+    auto *target = wlr_output_layout_output_at(output_layout_, cx, cy);
     if (!target || !target->enabled) {
         const auto enabled = std::find_if(outputs_.begin(), outputs_.end(), [](const auto &item) {
             return item->wlr_output->enabled;
@@ -220,7 +322,7 @@ void WlrXdgPopup::Map(wl_listener *listener, void *)
 {
     auto *popup = WlContainerOf<WlrXdgPopup>(listener, offsetof(WlrXdgPopup, map));
     if (popup->dismiss_idle || !popup->tree || !ParentReady(*popup) ||
-        !popup->server->DialogInputAllowed(popup->owner) ||
+        (popup->owner && !popup->server->DialogInputAllowed(popup->owner)) ||
         (popup->native->seat && popup->native->seat != popup->server->seat_)) {
         popup->server->DismissXdgPopup(popup);
         return;
@@ -305,10 +407,25 @@ void WlrServer::CloseXdgPopups(WlrXdgView *owner)
     }
 }
 
-void WlrServer::DismissOtherPopups(WlrXdgView *clicked_owner)
+void WlrServer::CloseXdgPopupsForSurface(wlr_surface *owner_surface)
+{
+    while (true) {
+        const auto found = std::find_if(
+            xdg_popups_.rbegin(), xdg_popups_.rend(), [owner_surface](const auto &popup) {
+                return !owner_surface || popup->OwnerSurface() == owner_surface;
+            });
+        if (found == xdg_popups_.rend()) {
+            return;
+        }
+        auto *native = (*found)->native;
+        wlr_xdg_popup_destroy(native);
+    }
+}
+
+void WlrServer::DismissOtherPopups(wlr_surface *clicked_owner_surface)
 {
     for (auto &popup : xdg_popups_) {
-        if (popup && popup->owner != clicked_owner && !popup->dismiss_idle) {
+        if (popup && popup->OwnerSurface() != clicked_owner_surface && !popup->dismiss_idle) {
             DismissXdgPopup(popup.get());
         }
     }
@@ -329,9 +446,9 @@ void WlrServer::RestorePopupFocus()
         if (popup->native && popup->native->base->surface->mapped && !popup->dismiss_idle &&
             popup->tree && wlr_scene_node_coords(&popup->tree->node, &x, &y) &&
             ParentReady(*popup) &&
-            (popup->native->seat == seat_ || (popup->owner && popup->owner->IsShell()))) {
-            // Shell popups (Desktop context menu / TopBar / Dock) and grabbed popups
-            // receive keyboard focus while open and cleanly return focus to focused_xdg_view_.
+            (popup->native->seat == seat_ || popup->layer_owner != nullptr)) {
+            // Layer-surface popups and grabbed popups receive keyboard focus
+            // while open and cleanly return focus to focused_xdg_view_.
             wlr_seat_keyboard_enter(seat_, popup->native->base->surface, keyboard->keycodes,
                                     keyboard->num_keycodes, &keyboard->modifiers);
             return;

@@ -584,9 +584,8 @@ SurfaceEffects::UpdateResult SurfaceEffects::Impl::Update(wlr_scene *scene,
     for (const auto *target : ordered) {
         auto *view = target->view;
         auto *surface = target->surface;
-        const auto state =
-            ResolveDecoration(theme, view && view == focused, view && view->fullscreen,
-                              !view || view->IsShell() || view->no_focus);
+        const auto state = ResolveDecoration(theme, view && view == focused,
+                                             view && view->fullscreen, !view || view->no_focus);
         auto style = view && view->presentation ? view->presentation->decoration : state.style;
         if (!view) {
             style.enabled = false;

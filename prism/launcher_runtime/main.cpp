@@ -13,6 +13,7 @@ int main(int argc, char **argv)
     config.host = bin / "prism-app-host";
     config.apps_root = bin.parent_path() / "share/prism/apps";
     config.themes_root = bin.parent_path() / "share/prism/themes";
+    config.autostart_dir = bin.parent_path() / "share/prism/session/autostart.d";
     for (int i = 1; i < argc; ++i) {
         std::string_view arg(argv[i]);
         if (arg == "--help") {
@@ -25,8 +26,8 @@ int main(int argc, char **argv)
                    "[--load-working-headroom-mib MiB]\n";
             return 0;
         }
-        if (arg == "--start-shell") {
-            config.start_shell = true;
+        if (arg == "--autostart") {
+            config.autostart = true;
             continue;
         }
         if (++i >= argc) {
@@ -35,6 +36,8 @@ int main(int argc, char **argv)
         std::string_view value(argv[i]);
         if (arg == "--apps-root") {
             config.apps_root = value;
+        } else if (arg == "--autostart-dir") {
+            config.autostart_dir = value;
         } else if (arg == "--themes-root") {
             config.themes_root = value;
         } else if (arg == "--theme") {

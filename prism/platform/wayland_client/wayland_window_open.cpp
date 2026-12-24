@@ -1,4 +1,5 @@
 #include "prism/platform/wayland_window.hpp"
+#include "wlr-layer-shell-unstable-v1-client.h"
 #include "xdg-dialog-v1-client.h"
 #include "xdg-foreign-unstable-v2-client.h"
 #include "xdg-shell-client-protocol.h"
@@ -200,6 +201,37 @@ bool WaylandWindow::OpenRoundtrip(const WaylandOpenOptions &options)
     return completed;
 }
 
+void WaylandWindow::ApplyLayerProperties(const contracts::LayerSurfaceConfig &cfg)
+{
+    if (!layer_surface_) {
+        return;
+    }
+    if (zwlr_layer_surface_v1_get_version(layer_surface_) >= 2) {
+        zwlr_layer_surface_v1_set_layer(layer_surface_, static_cast<std::uint32_t>(cfg.layer));
+    }
+    zwlr_layer_surface_v1_set_anchor(layer_surface_, cfg.anchor);
+    zwlr_layer_surface_v1_set_size(layer_surface_, cfg.width, cfg.height);
+    zwlr_layer_surface_v1_set_margin(layer_surface_, cfg.margin_top, cfg.margin_right,
+                                     cfg.margin_bottom, cfg.margin_left);
+    zwlr_layer_surface_v1_set_exclusive_zone(layer_surface_, cfg.exclusive_zone);
+    zwlr_layer_surface_v1_set_keyboard_interactivity(layer_surface_,
+                                                     static_cast<std::uint32_t>(cfg.keyboard_mode));
+}
+
+void WaylandWindow::UpdateLayerSurface(const contracts::LayerSurfaceConfig &cfg)
+{
+    if (!layer_surface_ || !surface_ || closing_ || deferred_close_ || failed_) {
+        return;
+    }
+    if (applied_layer_config_ && *applied_layer_config_ == cfg) {
+        return;
+    }
+    ApplyLayerProperties(cfg);
+    applied_layer_config_ = cfg;
+    wl_surface_commit(surface_);
+    wl_display_flush(display_);
+}
+
 bool WaylandWindow::Open(const std::string &socket_name, const std::string &app_id,
                          const std::string &title, int preferred_width, int preferred_height,
                          WaylandOpenOptions options)
@@ -227,29 +259,51 @@ bool WaylandWindow::Open(const std::string &socket_name, const std::string &app_
         return false;
     }
     surface_ = wl_compositor_create_surface(compositor_);
-    if (surface_) {
+    if (!surface_) {
+        Close();
+        return false;
+    }
+    if (options.layer_surface) {
+        if (!layer_shell_) {
+            Close();
+            return false;
+        }
+        const auto &cfg = *options.layer_surface;
+        const std::string ns = cfg.namespace_name.empty() ? app_id : cfg.namespace_name;
+        layer_surface_ = zwlr_layer_shell_v1_get_layer_surface(
+            layer_shell_, surface_, nullptr, static_cast<std::uint32_t>(cfg.layer), ns.c_str());
+        if (!layer_surface_) {
+            Close();
+            return false;
+        }
+        static const zwlr_layer_surface_v1_listener layer_listener{.configure = LayerConfigure,
+                                                                   .closed = LayerClosed};
+        zwlr_layer_surface_v1_add_listener(layer_surface_, &layer_listener, this);
+        ApplyLayerProperties(cfg);
+        applied_layer_config_ = cfg;
+    } else {
         xdg_surface_ = xdg_wm_base_get_xdg_surface(shell_, surface_);
-    }
-    if (xdg_surface_) {
-        toplevel_ = xdg_surface_get_toplevel(xdg_surface_);
-    }
-    if (!surface_ || !xdg_surface_ || !toplevel_) {
-        Close();
-        return false;
-    }
-    static const xdg_surface_listener surface_listener{.configure = SurfaceConfigure};
-    static const xdg_toplevel_listener toplevel_listener{.configure = ToplevelConfigure,
-                                                         .close = ToplevelClose,
-                                                         .configure_bounds =
-                                                             ToplevelConfigureBounds,
-                                                         .wm_capabilities = ToplevelCapabilities};
-    xdg_surface_add_listener(xdg_surface_, &surface_listener, this);
-    xdg_toplevel_add_listener(toplevel_, &toplevel_listener, this);
-    xdg_toplevel_set_app_id(toplevel_, app_id.c_str());
-    xdg_toplevel_set_title(toplevel_, title.c_str());
-    if (!SetupForeignAndDialogRole(options)) {
-        Close();
-        return false;
+        if (xdg_surface_) {
+            toplevel_ = xdg_surface_get_toplevel(xdg_surface_);
+        }
+        if (!xdg_surface_ || !toplevel_) {
+            Close();
+            return false;
+        }
+        static const xdg_surface_listener surface_listener{.configure = SurfaceConfigure};
+        static const xdg_toplevel_listener toplevel_listener{
+            .configure = ToplevelConfigure,
+            .close = ToplevelClose,
+            .configure_bounds = ToplevelConfigureBounds,
+            .wm_capabilities = ToplevelCapabilities};
+        xdg_surface_add_listener(xdg_surface_, &surface_listener, this);
+        xdg_toplevel_add_listener(toplevel_, &toplevel_listener, this);
+        xdg_toplevel_set_app_id(toplevel_, app_id.c_str());
+        xdg_toplevel_set_title(toplevel_, title.c_str());
+        if (!SetupForeignAndDialogRole(options)) {
+            Close();
+            return false;
+        }
     }
     wl_surface_commit(surface_); // Required empty initial commit before any buffer.
     const int flushed = wl_display_flush(display_);

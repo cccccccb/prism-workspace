@@ -260,8 +260,14 @@ void WlrServer::HandleKeyboardModifiers(WlrKeyboardBinding *binding)
     }
 
     wlr_seat_set_keyboard(seat_, binding->keyboard);
-    auto *focused = XdgOwner(seat_->keyboard_state.focused_surface);
-    if (focused && focused->mapped && focused->visible && !focused->dialog_orphaned) {
+    auto *focused_surface = seat_->keyboard_state.focused_surface;
+    auto *focused = XdgOwner(focused_surface);
+    const bool xdg_ok = focused && focused->mapped && focused->visible && !focused->dialog_orphaned;
+    const auto *focused_popup = !focused ? FindXdgPopup(focused_surface) : nullptr;
+    const bool layer_ok = !focused && focused_surface &&
+                          (FindLayerSurface(focused_surface) != nullptr ||
+                           (focused_popup && focused_popup->layer_owner != nullptr));
+    if (xdg_ok || layer_ok) {
         // Modifier state must follow releases while window motion gates keys,
         // otherwise the first admitted key can inherit a stale Shift/Ctrl mask.
         wlr_seat_keyboard_notify_modifiers(seat_, &binding->keyboard->modifiers);
@@ -385,12 +391,27 @@ void WlrServer::HandleCursorButton(uint32_t time_msec, uint32_t button, uint32_t
     }
 
     if (state == WLR_BUTTON_PRESSED) {
-        auto *owner = seat_->pointer_state.focused_surface
-                          ? XdgOwner(seat_->pointer_state.focused_surface)
-                          : nullptr;
-        DismissOtherPopups(owner);
+        auto *clicked_surface = seat_->pointer_state.focused_surface;
+        auto *owner = clicked_surface ? XdgOwner(clicked_surface) : nullptr;
+        auto *layer = (!owner && clicked_surface) ? FindLayerSurface(clicked_surface) : nullptr;
+        auto *popup = clicked_surface ? FindXdgPopup(clicked_surface) : nullptr;
+        wlr_surface *owner_surface = popup                           ? popup->OwnerSurface()
+                                     : layer && layer->layer_surface ? layer->layer_surface->surface
+                                     : owner && owner->toplevel && owner->toplevel->base
+                                         ? owner->toplevel->base->surface
+                                         : nullptr;
+        DismissOtherPopups(owner_surface);
         if (owner) {
             FocusXdgView(owner);
+        } else if (layer && layer->layer_surface &&
+                   layer->layer_surface->current.keyboard_interactive ==
+                       ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_ON_DEMAND) {
+            if (auto *keyboard = wlr_seat_get_keyboard(seat_);
+                keyboard && !wlr_seat_keyboard_has_grab(seat_)) {
+                wlr_seat_keyboard_notify_enter(seat_, layer->layer_surface->surface,
+                                               keyboard->keycodes, keyboard->num_keycodes,
+                                               &keyboard->modifiers);
+            }
         }
     }
     auto *surface = seat_->pointer_state.focused_surface;
@@ -555,7 +576,11 @@ WlrXdgView *WlrServer::UpdateXdgPointerFocus(uint32_t time_msec)
         return owner;
     }
     struct wlr_surface *surface = nullptr;
-    for (auto *tree : {overlay_tree_, chrome_tree_, windows_tree_, background_tree_}) {
+    for (auto *tree :
+         {overlay_tree_, chrome_tree_, windows_tree_, bottom_tree_, background_tree_}) {
+        if (!tree) {
+            continue;
+        }
         wlr_scene_node *node{};
         if (tree == windows_tree_ && (HasSurfaceGeometries() || group_geometry_)) {
             wlr_scene_node *child;

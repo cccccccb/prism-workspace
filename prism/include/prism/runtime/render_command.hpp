@@ -1,6 +1,7 @@
 #pragma once
 
 #include "prism/contracts/font.hpp"
+#include "prism/contracts/layer_surface.hpp"
 #include "prism/runtime/frame_packet.hpp"
 #include "prism/runtime/image_resources.hpp"
 #include "prism/runtime/popup_frame.hpp"
@@ -80,11 +81,16 @@ struct ReleaseImageCommand {
 // only adjacent answers for the same preparation permit may replace each other.
 struct AcceptCloseCommand {};
 
+struct UpdateLayerSurfaceCommand {
+    contracts::LayerSurfaceConfig config;
+};
+
 using RenderCommand =
     std::variant<InstallUiCommand, InvalidateFrameCommand, RequestRenderCommand,
                  UiEventsProcessedCommand, RegisterFontCommand, RegisterImageCommand,
                  ReleaseImageCommand, SetAnimationSamplingCommand, PrepareFrameCommand,
-                 PreparedFrameCommand, RejectPopupCommand, AcceptCloseCommand>;
+                 PreparedFrameCommand, RejectPopupCommand, AcceptCloseCommand,
+                 UpdateLayerSurfaceCommand>;
 
 inline bool ReplacePreparedFrameTail(const RenderCommand &older,
                                      const RenderCommand &newer) noexcept

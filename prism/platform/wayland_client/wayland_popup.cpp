@@ -1,6 +1,7 @@
 #include "prism/platform/wayland_popup.hpp"
 #include "child_surface_p.hpp"
 #include "prism/platform/wayland_window.hpp"
+#include "wlr-layer-shell-unstable-v1-client.h"
 #include "xdg-shell-client-protocol.h"
 
 #include <algorithm>
@@ -132,7 +133,8 @@ bool WaylandPopup::Open(WaylandWindow &parent, const contracts::PopupPositionerR
     if (!closed_ || closing_ || parent.closing_ || parent.deferred_close_ ||
         !parent.IsConfigured() || !parent.IsMapped() || parent.failed_ ||
         parent.IsCloseRequested() || !parent.display_ || !parent.compositor_ || !parent.shell_ ||
-        !parent.xdg_surface_ || parent.Metrics().logical_size != parent.committed_logical_size_ ||
+        (!parent.xdg_surface_ && !parent.layer_surface_) ||
+        parent.Metrics().logical_size != parent.committed_logical_size_ ||
         lifetime_generation_ == std::numeric_limits<std::uint64_t>::max()) {
         return false;
     }
@@ -167,7 +169,14 @@ bool WaylandPopup::Open(WaylandWindow &parent, const contracts::PopupPositionerR
         xdg_surface_ = xdg_wm_base_get_xdg_surface(parent.shell_, surface_);
     }
     if (xdg_surface_) {
-        popup_ = xdg_surface_get_popup(xdg_surface_, parent.xdg_surface_, positioner);
+        if (parent.layer_surface_) {
+            popup_ = xdg_surface_get_popup(xdg_surface_, nullptr, positioner);
+            if (popup_) {
+                zwlr_layer_surface_v1_get_popup(parent.layer_surface_, popup_);
+            }
+        } else {
+            popup_ = xdg_surface_get_popup(xdg_surface_, parent.xdg_surface_, positioner);
+        }
     }
     if (positioner) {
         xdg_positioner_destroy(positioner);

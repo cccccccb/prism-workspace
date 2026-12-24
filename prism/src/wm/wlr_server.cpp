@@ -21,6 +21,7 @@ WlrServer::WlrServer(std::shared_ptr<Compositor> compositor, WlrServerConfig con
     wl_list_init(&signals_.new_virtual_pointer.link);
     wl_list_init(&signals_.new_xdg_toplevel.link);
     wl_list_init(&signals_.new_xdg_popup.link);
+    wl_list_init(&signals_.new_layer_surface.link);
 }
 
 WlrServer::~WlrServer()
@@ -130,6 +131,14 @@ bool WlrServer::Initialize(const std::string &socket_name)
         PRISM_LOG_INFO("WLR-SERVER",
                        "Wayland XDG-Shell v3 active: Native application windows supported");
     }
+    layer_shell_ = wlr_layer_shell_v1_create(wl_display_, 4);
+    if (!layer_shell_) {
+        PRISM_LOG_ERROR("WLR-SERVER", "Failed to create wlr-layer-shell-v1 protocol");
+        return false;
+    }
+    signals_.new_layer_surface.notify = handle_server_new_layer_surface;
+    wl_signal_add(&layer_shell_->events.new_surface, &signals_.new_layer_surface);
+    PRISM_LOG_INFO("WLR-SERVER", "Wayland wlr-layer-shell-v1 v4 active (capability-gated per PID)");
     dialog_manager_ = std::make_unique<XdgDialogManager>(this);
     if (!dialog_manager_->Ready()) {
         PRISM_LOG_ERROR("WLR-SERVER", "Failed to create XDG dialog manager");
@@ -326,10 +335,13 @@ void WlrServer::Stop()
     wl_list_init(&signals_.new_xdg_toplevel.link);
     wl_list_remove(&signals_.new_xdg_popup.link);
     wl_list_init(&signals_.new_xdg_popup.link);
+    wl_list_remove(&signals_.new_layer_surface.link);
+    wl_list_init(&signals_.new_layer_surface.link);
     surface_effects_.reset();
 
     focused_xdg_view_ = nullptr;
     xdg_popups_.clear();
+    layer_surfaces_.clear();
     xdg_views_.clear();
     keyboards_.clear();
     touches_.clear();
@@ -400,6 +412,9 @@ void WlrServer::Stop()
 bool WlrServer::FilterGlobal(const wl_client *client, const wl_global *global, void *data)
 {
     const auto *server = static_cast<const WlrServer *>(data);
+    if (server->layer_shell_ && global == server->layer_shell_->global) {
+        return server->HasLayerSurfacePrivilege(client);
+    }
     const bool privileged =
         (server->virtual_keyboard_manager_ &&
          global == server->virtual_keyboard_manager_->global) ||

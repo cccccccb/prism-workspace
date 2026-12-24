@@ -19,82 +19,6 @@ bool VisibleInLayout(std::shared_ptr<tree::TreeNode> node)
 }
 } // namespace
 
-wlr_scene_tree *WlrServer::LayerTreeFor(contracts::SurfaceLayer layer) const noexcept
-{
-    switch (layer) {
-    case contracts::SurfaceLayer::Background:
-        return background_tree_;
-    case contracts::SurfaceLayer::Normal:
-        return windows_tree_;
-    case contracts::SurfaceLayer::Chrome:
-        return chrome_tree_;
-    case contracts::SurfaceLayer::Overlay:
-        return overlay_tree_ ? overlay_tree_ : chrome_tree_;
-    }
-    return windows_tree_;
-}
-
-core::Rect WlrServer::WorkArea(int width, int height) const
-{
-    const int safe_w = std::max(1, width);
-    const int safe_h = std::max(1, height);
-    int left = 0;
-    int top = 0;
-    int right = 0;
-    int bottom = 0;
-    std::array<std::uint64_t, 16> seen_slots{};
-    std::size_t seen_count = 0;
-
-    for (const auto &view : xdg_views_) {
-        if (!view || !view->mapped || !view->IsShell()) {
-            continue;
-        }
-        const auto &spec = view->shell_spec;
-        if (spec.exclusive_edge == contracts::ShellExclusiveEdge::None ||
-            spec.exclusive_thickness == 0U) {
-            continue;
-        }
-        if (spec.slot_key != 0U) {
-            bool duplicate = false;
-            for (std::size_t i = 0; i < seen_count; ++i) {
-                if (seen_slots[i] == spec.slot_key) {
-                    duplicate = true;
-                    break;
-                }
-            }
-            if (duplicate) {
-                continue;
-            }
-            if (seen_count < seen_slots.size()) {
-                seen_slots[seen_count++] = spec.slot_key;
-            }
-        }
-        const int thick = static_cast<int>(spec.exclusive_thickness);
-        switch (spec.exclusive_edge) {
-        case contracts::ShellExclusiveEdge::Top:
-            top += thick;
-            break;
-        case contracts::ShellExclusiveEdge::Bottom:
-            bottom += thick;
-            break;
-        case contracts::ShellExclusiveEdge::Left:
-            left += thick;
-            break;
-        case contracts::ShellExclusiveEdge::Right:
-            right += thick;
-            break;
-        case contracts::ShellExclusiveEdge::None:
-            break;
-        }
-    }
-
-    const int x = std::clamp(left, 0, safe_w - 1);
-    const int y = std::clamp(top, 0, safe_h - 1);
-    const int usable_w = std::max(1, safe_w - left - right);
-    const int usable_h = std::max(1, safe_h - top - bottom);
-    return {float(x), float(y), float(usable_w), float(usable_h)};
-}
-
 static void handle_xdg_set_app_id(wl_listener *listener, void *)
 {
     auto *item = WlContainerOf<WlrXdgView>(listener, offsetof(WlrXdgView, set_app_id));
@@ -137,24 +61,19 @@ void WlrServer::HandleNewXdgToplevel(struct wlr_xdg_toplevel *toplevel)
     uid_t uid{};
     wl_client_get_credentials(client, &peer, &uid, nullptr);
     std::uint64_t instance{};
-    contracts::ShellSurfaceSpec shell_spec{};
     if (auto found = registrations_.find(peer);
         found != registrations_.end() && !found->second->consumed) {
         auto &r = *found->second;
         pollfd dead{r.pidfd, POLLIN, 0};
         if (uid != geteuid() || poll(&dead, 1, 0) != 0 ||
-            r.permit.expires_ns <= launch::MonotonicNs() ||
-            (r.permit.IsShell() && !contracts::ValidShellSurfaceSpec(r.permit.shell)) ||
-            (r.guard && !r.guard->Consume(r.permit, launch::MonotonicNs()))) {
-            // A registered launch must fail if its identity expires; silently
-            // mapping it as an ordinary window would conceal a Shell failure.
+            r.permit.expires_ns <= launch::MonotonicNs()) {
+            // A registered launch must fail if its identity expires.
             wl_client_post_implementation_error(client,
                                                 "Prism launch registration expired or invalid");
             return;
         }
         r.consumed = true;
         instance = r.permit.instance.value;
-        shell_spec = r.permit.shell;
     }
     auto view = std::make_unique<WlrXdgView>();
     view->server = this;
@@ -162,22 +81,9 @@ void WlrServer::HandleNewXdgToplevel(struct wlr_xdg_toplevel *toplevel)
     view->instance = instance;
     view->authorized_instance = instance;
     view->pid = peer;
-    view->shell_spec = shell_spec;
     view->x = 0;
     view->y = 0;
-    if (view->IsShell()) {
-        const auto output = PrimaryLogicalBounds();
-        auto bounds =
-            ComputeShellSurfaceRect(view->shell_spec, int(output.width), int(output.height));
-        bounds.x += output.x;
-        bounds.y += output.y;
-        view->x = static_cast<int>(bounds.x);
-        view->y = static_cast<int>(bounds.y);
-        view->width = static_cast<int>(bounds.width);
-        view->height = static_cast<int>(bounds.height);
-    }
-    auto *parent = LayerTreeFor(view->shell_spec.layer);
-    view->scene_tree = wlr_scene_xdg_surface_create(parent, toplevel->base);
+    view->scene_tree = wlr_scene_xdg_surface_create(windows_tree_, toplevel->base);
     if (!view->scene_tree) {
         return;
     }
@@ -201,12 +107,9 @@ void WlrServer::HandleNewXdgToplevel(struct wlr_xdg_toplevel *toplevel)
     wl_signal_add(&toplevel->events.set_app_id, &view->set_app_id);
     view->set_parent.notify = handle_xdg_set_parent;
     wl_signal_add(&toplevel->events.set_parent, &view->set_parent);
-    PRISM_LOG_INFO("WLR-XDG", "New XDG toplevel registered: title='%s' app_id='%s'",
+    PRISM_LOG_INFO("WLR-XDG", "New XDG toplevel registered: title='%s' app_id='%s' pid=%d",
                    toplevel->title ? toplevel->title : "(untitled)",
-                   toplevel->app_id ? toplevel->app_id : "(none)");
-    PRISM_LOG_INFO("WLR-XDG", "Client pid=%d authorized shell layer=%u slot=%llu", peer,
-                   static_cast<unsigned>(view->shell_spec.layer),
-                   static_cast<unsigned long long>(view->shell_spec.slot_key));
+                   toplevel->app_id ? toplevel->app_id : "(none)", peer);
     xdg_views_.push_back(std::move(view));
     if (dialog_manager_) {
         dialog_manager_->Attach(xdg_views_.back().get());
@@ -224,7 +127,7 @@ void WlrServer::HandleXdgMap(WlrXdgView *view)
         CloseXdgPopups(view->dialog_parent);
         CancelTouchesForSurface(view->dialog_parent->toplevel->base->surface);
     }
-    if (!view->IsShell() && !view->dialog && compositor_) {
+    if (!view->dialog && compositor_) {
         view->managed = compositor_->ManageNativeWindow(
             view->toplevel->app_id ? view->toplevel->app_id : "",
             view->toplevel->title ? view->toplevel->title : "", view->pid, view->instance);
@@ -245,7 +148,7 @@ void WlrServer::HandleXdgMap(WlrXdgView *view)
     if (!view->dialog) {
         NotifyView(view, launch::ControlType::Mapped);
     }
-    if (!view->IsShell() && !view->dialog && (overview_active_ || overview_exiting_)) {
+    if (!view->dialog && (overview_active_ || overview_exiting_)) {
         overview_active_ = false;
         overview_exiting_ = false;
         overview_stage_bounds_ = {};
@@ -253,14 +156,13 @@ void WlrServer::HandleXdgMap(WlrXdgView *view)
     }
     ArrangeXdgViews();
     ReconcileDialogPresentations();
-    if (!view->IsShell() && !view->no_focus) {
+    if (!view->no_focus) {
         FocusXdgView(view);
     } else {
         SynchronizeXdgFocus();
     }
-    PRISM_LOG_INFO("WLR-XDG", "Mapped app_id='%s' shell layer=%u pid=%d",
-                   view->toplevel->app_id ? view->toplevel->app_id : "",
-                   static_cast<unsigned>(view->shell_spec.layer), view->pid);
+    PRISM_LOG_INFO("WLR-XDG", "Mapped app_id='%s' pid=%d",
+                   view->toplevel->app_id ? view->toplevel->app_id : "", view->pid);
 }
 
 void WlrServer::HandleXdgUnmap(WlrXdgView *view)
@@ -280,7 +182,6 @@ void WlrServer::HandleXdgUnmap(WlrXdgView *view)
     }
     view->mapped = false;
     view->visible = false;
-    HandleShellUnavailable(view->IsShell());
     if (!view->dialog) {
         NotifyView(view, launch::ControlType::Unmapped);
     }
@@ -325,9 +226,7 @@ void WlrServer::HandleXdgDestroy(WlrXdgView *view)
     auto it = std::find_if(xdg_views_.begin(), xdg_views_.end(),
                            [view](const auto &item) { return item.get() == view; });
     if (it != xdg_views_.end()) {
-        const bool was_shell = view->IsShell();
         xdg_views_.erase(it);
-        HandleShellUnavailable(was_shell);
     }
     ArrangeXdgViews();
     SynchronizeXdgFocus();
@@ -335,7 +234,7 @@ void WlrServer::HandleXdgDestroy(WlrXdgView *view)
 
 void WlrServer::SetXdgFullscreen(WlrXdgView *view, bool enabled)
 {
-    if (!view || view->IsShell() || view->dialog) {
+    if (!view || view->dialog) {
         return;
     }
     if (view->fullscreen == enabled) {
@@ -404,7 +303,7 @@ void WlrServer::SetXdgFullscreen(WlrXdgView *view, bool enabled)
 
 void WlrServer::HandleXdgMaximize(WlrXdgView *view)
 {
-    if (!view || !view->toplevel || view->IsShell()) {
+    if (!view || !view->toplevel) {
         return;
     }
     if (view->dialog) {
@@ -437,17 +336,6 @@ void WlrServer::ArrangeXdgViews()
     auto &engine = compositor_->GetTreeEngine();
     ReconcileGroupModes();
     const bool immersive = GroupImmersive();
-    auto work_area =
-        immersive ? core::Rect{0, 0, float(width), float(height)} : WorkArea(width, height);
-    work_area.x += output.x;
-    work_area.y += output.y;
-    const auto config = CurrentTreeLayout();
-    engine.Arrange(work_area, config);
-    for (const auto &item : outputs_) {
-        wlr_box box{};
-        wlr_output_layout_get_box(output_layout_, item->wlr_output, &box);
-        wlr_scene_output_set_position(item->scene_output, box.x, box.y);
-    }
     const auto active = engine.GetActiveWorkspace();
     WlrXdgView *fullscreen = nullptr;
     for (const auto &view : xdg_views_) {
@@ -462,26 +350,23 @@ void WlrServer::ArrangeXdgViews()
             }
         }
     }
+    const auto layer_work = ArrangeLayerSurfaces(output, fullscreen != nullptr, immersive);
+    auto work_area = immersive ? core::Rect{0, 0, float(width), float(height)} : layer_work;
+    work_area.x += output.x;
+    work_area.y += output.y;
+    const auto config = CurrentTreeLayout();
+    engine.Arrange(work_area, config);
+    for (const auto &item : outputs_) {
+        wlr_box box{};
+        wlr_output_layout_get_box(output_layout_, item->wlr_output, &box);
+        wlr_scene_output_set_position(item->scene_output, box.x, box.y);
+    }
     for (auto &view : xdg_views_) {
         if (view->dialog) {
             continue;
         }
         core::Rect bounds{};
-        if (view->IsShell()) {
-            bounds = ComputeShellSurfaceRect(view->shell_spec, width, height);
-            bounds.x += output.x;
-            bounds.y += output.y;
-            const bool hidden_by_fs =
-                fullscreen &&
-                view->shell_spec.HasPolicy(contracts::ShellPolicyFlags::HideInFullscreen);
-            const bool hidden_by_imm =
-                immersive &&
-                view->shell_spec.HasPolicy(contracts::ShellPolicyFlags::HideInImmersive);
-            const bool recovery =
-                (hidden_by_fs || hidden_by_imm) && recovery_visible_ &&
-                view->shell_spec.HasPolicy(contracts::ShellPolicyFlags::RecoveryReveal);
-            view->visible = view->mapped && (recovery || (!hidden_by_fs && !hidden_by_imm));
-        } else if (view->managed) {
+        if (view->managed) {
             auto node = engine.FindViewForWindow(view->managed);
             const bool in_workspace = node && node->GetWorkspace() == active;
             view->visible = view->mapped && in_workspace && VisibleInLayout(node) &&
@@ -503,7 +388,7 @@ void WlrServer::ArrangeXdgViews()
             CancelLayoutControlsForSurface(view->toplevel->base->surface);
             CancelTouchesForSurface(view->toplevel->base->surface);
         }
-        if (!view->IsShell() && !view->managed) {
+        if (!view->managed) {
             continue;
         }
         const int x = static_cast<int>(std::round(bounds.x));
@@ -515,21 +400,10 @@ void WlrServer::ArrangeXdgViews()
         }
         view->x = x;
         view->y = y;
-        if (view->managed) {
-            // Target geometry reports the actual integer XDG configure and
-            // scene position. The separate tree tile can retain fractional bounds.
-            view->managed->SetBounds({float(x), float(y), float(w), float(h)});
-        }
+        // Target geometry reports the actual integer XDG configure and
+        // scene position. The separate tree tile can retain fractional bounds.
+        view->managed->SetBounds({float(x), float(y), float(w), float(h)});
         wlr_scene_node_set_position(&view->scene_tree->node, x, y);
-        if (view->IsShell() &&
-            view->shell_spec.HasPolicy(contracts::ShellPolicyFlags::RecoveryReveal)) {
-            wlr_box clip{};
-            wlr_xdg_surface_get_geometry(view->toplevel->base, &clip);
-            clip.width = w;
-            clip.height = h;
-            wlr_scene_subsurface_tree_set_clip(&view->scene_tree->node,
-                                               recovery_visible_ ? &clip : nullptr);
-        }
         // Pure topology swaps can move a view without asking the client to
         // resize or commit. Keep the committed size and displayed origin current.
         UpdateCommittedGeometry(view.get());
@@ -538,14 +412,11 @@ void WlrServer::ArrangeXdgViews()
             view->height = h;
             SubmitXdgSize(view.get());
         }
-        if (!view->IsShell()) {
-            const std::uint32_t edges =
-                view->fullscreen ? 0
-                                 : WLR_EDGE_TOP | WLR_EDGE_BOTTOM | WLR_EDGE_LEFT | WLR_EDGE_RIGHT;
-            if (edges != view->tiled_edges) {
-                view->tiled_edges = edges;
-                wlr_xdg_toplevel_set_tiled(view->toplevel, edges);
-            }
+        const std::uint32_t edges =
+            view->fullscreen ? 0 : WLR_EDGE_TOP | WLR_EDGE_BOTTOM | WLR_EDGE_LEFT | WLR_EDGE_RIGHT;
+        if (edges != view->tiled_edges) {
+            view->tiled_edges = edges;
+            wlr_xdg_toplevel_set_tiled(view->toplevel, edges);
         }
     }
     ArrangeXdgDialogs();
@@ -568,6 +439,21 @@ void WlrServer::ArrangeXdgViews()
 void WlrServer::SynchronizeXdgFocus()
 {
     if (!compositor_) {
+        return;
+    }
+    if (auto *exclusive = ExclusiveKeyboardLayer()) {
+        if (focused_xdg_view_ && focused_xdg_view_->toplevel) {
+            wlr_xdg_toplevel_set_activated(focused_xdg_view_->toplevel, false);
+        }
+        focused_xdg_view_ = nullptr;
+        if (auto *keyboard = wlr_seat_get_keyboard(seat_);
+            keyboard && !wlr_seat_keyboard_has_grab(seat_)) {
+            wlr_seat_keyboard_notify_enter(seat_, exclusive->layer_surface->surface,
+                                           keyboard->keycodes, keyboard->num_keycodes,
+                                           &keyboard->modifiers);
+        }
+        InvalidateEffects();
+        InvalidateLayoutSnapshot();
         return;
     }
     compositor_->SynchronizeFocus();
@@ -621,7 +507,7 @@ void WlrServer::FocusStandaloneDialog(WlrXdgView *view)
 void WlrServer::FocusXdgView(WlrXdgView *view)
 {
     view = DialogFocusTarget(view);
-    if (!view || !view->mapped || view->IsShell() || view->dialog_orphaned || view->no_focus) {
+    if (!view || !view->mapped || view->dialog_orphaned || view->no_focus) {
         return;
     }
     if (view->dialog && !view->dialog_parent) {

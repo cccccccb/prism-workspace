@@ -11,6 +11,7 @@
 #include "prism/wm/wlr_server.hpp"
 #include "prism/wm/xdg_view.hpp"
 #include "wlr_group_geometry.hpp"
+#include "wlr_layer_surface_p.hpp"
 #include "wlr_output_frame_reuse.hpp"
 #include "wlr_server_dialog_p.hpp"
 #include "wlr_server_popup_p.hpp"
@@ -37,6 +38,7 @@ extern "C" {
 #include <wlr/types/wlr_data_control_v1.h>
 #include <wlr/types/wlr_data_device.h>
 #include <wlr/types/wlr_keyboard.h>
+#include <wlr/types/wlr_layer_shell_v1.h>
 #include <wlr/types/wlr_linux_dmabuf_v1.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_output_layout.h>

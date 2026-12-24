@@ -1,6 +1,7 @@
 #pragma once
 
 #include "prism/contracts/events.hpp"
+#include "prism/contracts/layer_surface.hpp"
 #include "prism/contracts/surface_effect.hpp"
 #include "prism/platform/presentation.hpp"
 #include "prism/platform/surface_effect_capabilities.hpp"
@@ -32,6 +33,8 @@ struct wp_presentation_feedback;
 struct xdg_wm_base;
 struct xdg_surface;
 struct xdg_toplevel;
+struct zwlr_layer_shell_v1;
+struct zwlr_layer_surface_v1;
 struct xdg_wm_dialog_v1;
 struct xdg_dialog_v1;
 struct zxdg_exporter_v2;
@@ -70,6 +73,8 @@ struct WaylandOpenOptions {
     bool dialog_mode{false};
     bool dialog_modal{false};
     std::string foreign_parent_handle;
+    // Optional wlr-layer-shell surface configuration (mutually exclusive with xdg_toplevel).
+    std::optional<contracts::LayerSurfaceConfig> layer_surface;
 };
 
 // A single xdg-shell toplevel. It owns Wayland objects and temporary SHM
@@ -136,6 +141,7 @@ public:
     // read intention always precedes returning their revents to the caller.
     bool Pump(int timeout_ms, std::span<pollfd> wake_fds = {});
     void RequestMaximize();
+    void UpdateLayerSurface(const contracts::LayerSurfaceConfig &config);
     void SetSurfaceEffects(std::span<const contracts::SurfaceEffectRegion> regions);
     WaylandSurfaceEffectCapabilities SurfaceEffectCapabilities() const noexcept;
     void SetInputRegions(std::span<const contracts::SurfaceInputRegion> regions);
@@ -273,6 +279,11 @@ private:
     static void RegistryGlobalRemove(void *, wl_registry *, std::uint32_t);
     static void ShellPing(void *, xdg_wm_base *, std::uint32_t);
     static void SurfaceConfigure(void *, xdg_surface *, std::uint32_t);
+    static void LayerConfigure(void *, zwlr_layer_surface_v1 *, std::uint32_t, std::uint32_t,
+                               std::uint32_t);
+    static void LayerClosed(void *, zwlr_layer_surface_v1 *);
+    void ApplyConfigure(int width, int height);
+    void ApplyLayerProperties(const contracts::LayerSurfaceConfig &config);
     static void ToplevelConfigure(void *, xdg_toplevel *, std::int32_t, std::int32_t, wl_array *);
     static void ToplevelClose(void *, xdg_toplevel *);
     static void ToplevelConfigureBounds(void *, xdg_toplevel *, std::int32_t, std::int32_t);
@@ -389,6 +400,7 @@ private:
     xkb_context *keyboard_context_{};
     xkb_state *keyboard_state_{};
     xdg_wm_base *shell_{nullptr};
+    zwlr_layer_shell_v1 *layer_shell_{nullptr};
     xdg_wm_dialog_v1 *dialog_manager_{};
     xdg_dialog_v1 *self_dialog_{};
     zxdg_exporter_v2 *foreign_exporter_{};
@@ -408,6 +420,8 @@ private:
     bool input_sent_{};
     xdg_surface *xdg_surface_{nullptr};
     xdg_toplevel *toplevel_{nullptr};
+    zwlr_layer_surface_v1 *layer_surface_{nullptr};
+    std::optional<contracts::LayerSurfaceConfig> applied_layer_config_;
     std::vector<WaylandPopup *> popups_;
     std::vector<WaylandDialog *> dialogs_;
     bool closing_{};

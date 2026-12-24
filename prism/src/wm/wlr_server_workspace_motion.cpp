@@ -176,8 +176,7 @@ int WlrServer::CaptureWorkspaceExitTransition()
             break;
         }
         auto *view = item.get();
-        if (!view || !view->mapped || !view->visible || view->IsShell() || !view->managed ||
-            view->dialog) {
+        if (!view || !view->mapped || !view->visible || !view->managed || view->dialog) {
             continue;
         }
         const auto node = engine.FindViewForWindow(view->managed);
@@ -249,9 +248,8 @@ void WlrServer::StartWorkspaceEnterTransition(int direction)
             break;
         }
         auto *view = item.get();
-        if (!view || !view->mapped || !view->visible || view->IsShell() || !view->managed ||
-            view->dialog || window_projections_.contains(view) ||
-            workspace_enters_.contains(view)) {
+        if (!view || !view->mapped || !view->visible || !view->managed || view->dialog ||
+            window_projections_.contains(view) || workspace_enters_.contains(view)) {
             continue;
         }
         const auto node = engine.FindViewForWindow(view->managed);

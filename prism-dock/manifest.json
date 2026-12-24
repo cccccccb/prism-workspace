@@ -20,23 +20,19 @@
     "system.settings.write",
     "system.info",
     "shortcuts.bind",
-    "shortcuts.system"
+    "shortcuts.system",
+    "wm.layer_surface",
+    "wm.workspace_control"
   ],
-  "shell": {
-    "slot": "dock",
-    "layer": "chrome",
+  "layer": {
+    "namespace": "prism.dock",
+    "plane": "top",
     "anchor": ["bottom"],
-    "exclusive_edge": "bottom",
     "width_token": "dock_width",
     "height_token": "shell_bottom_height",
     "bleed_token": "shell_bottom_shadow_bleed",
-    "policies": [
-      "hide_in_fullscreen",
-      "hide_in_immersive",
-      "workspace_control",
-      "no_focus",
-      "singleton_slot"
-    ]
+    "exclusive_edge": "bottom",
+    "keyboard_interactivity": "none"
   },
   "window": {
     "width": 1040,

@@ -7,7 +7,7 @@ add_library(prism_launcher_runtime STATIC
     service_layout.cpp
     service_workers.cpp
     service_loop.cpp)
-target_link_libraries(prism_launcher_runtime PUBLIC prism_launch prism_theme_compiler prism_task_budget prism_svc)
+target_link_libraries(prism_launcher_runtime PUBLIC prism_launch prism_theme_compiler prism_task_budget prism_svc PRIVATE nlohmann_json::nlohmann_json)
 add_executable(prism-launcher main.cpp)
 target_link_libraries(prism-launcher PRIVATE prism_launcher_runtime)
 add_executable(prism-invoker invoker.cpp)
@@ -23,7 +23,11 @@ add_custom_command(TARGET prism-session-runtime POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
         "${PROJECT_SOURCE_DIR}/resources/sessions/services.d"
         "${CMAKE_BINARY_DIR}/share/prism/session/services.d"
-    COMMENT "Syncing session service manifests to build tree"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/share/prism/session/autostart.d"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${PROJECT_SOURCE_DIR}/resources/sessions/autostart.d"
+        "${CMAKE_BINARY_DIR}/share/prism/session/autostart.d"
+    COMMENT "Syncing session service and autostart manifests to build tree"
 )
 
 if(COMMAND prism_add_mcp_provider)

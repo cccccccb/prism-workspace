@@ -30,7 +30,10 @@ void WlrServer::NotifyView(WlrXdgView *view, launch::ControlType type)
     message.permit.session = control_session_;
     message.permit.instance = {view->instance};
     message.permit.pid = view->pid;
-    message.permit.shell = view->shell_spec;
+    if (const auto found = registrations_.find(view->pid);
+        found != registrations_.end() && found->second->permit.instance.value == view->instance) {
+        message.permit.wm_capabilities = found->second->permit.wm_capabilities;
+    }
     message.success = true;
     if (!control_->Queue(launch::EncodeControl(message))) {
         control_failed_ = true;
@@ -65,14 +68,9 @@ void WlrServer::PumpControl()
                     control_failed_ = true;
                 }
             } else if (m.type == launch::ControlType::Grant) {
-                bool occupied = p.IsShell() && !contracts::ValidShellSurfaceSpec(p.shell);
+                bool occupied = !contracts::ValidWmCapabilities(p.wm_capabilities);
                 for (const auto &[pid, r] : registrations_) {
-                    const bool slot_conflict =
-                        p.IsShell() && r->permit.IsShell() &&
-                        (p.shell.HasPolicy(contracts::ShellPolicyFlags::SingletonSlot) ||
-                         r->permit.shell.HasPolicy(contracts::ShellPolicyFlags::SingletonSlot)) &&
-                        p.shell.slot_key != 0 && r->permit.shell.slot_key == p.shell.slot_key;
-                    if (r->permit.instance == p.instance || slot_conflict) {
+                    if (r->permit.instance == p.instance) {
                         occupied = true;
                     }
                 }
@@ -85,42 +83,21 @@ void WlrServer::PumpControl()
                     r->pidfd = syscall(SYS_pidfd_open, p.pid, 0);
                     pollfd dead{r->pidfd, POLLIN, 0};
                     if (r->pidfd >= 0 && poll(&dead, 1, 0) == 0) {
-                        if (p.IsShell()) {
-                            r->guard = std::make_unique<launch::ShellPermitGuard>(p);
-                        }
                         registrations_.emplace(p.pid, std::move(r));
                         m.success = true;
                     }
                 }
                 control_->Queue(launch::EncodeControl(m));
-            } else if (m.type == launch::ControlType::UpdateShellSpec) {
-                auto r = registrations_.find(p.pid);
-                if (r != registrations_.end() && r->second->permit.instance == p.instance &&
-                    r->second->permit.IsShell() && p.IsShell() &&
-                    contracts::ValidShellSurfaceSpec(p.shell)) {
-                    r->second->permit.shell = p.shell;
-                    for (const auto &view : xdg_views_) {
-                        if (view->instance == p.instance.value &&
-                            view->pid == static_cast<pid_t>(p.pid) && view->IsShell()) {
-                            const bool layer_changed = view->shell_spec.layer != p.shell.layer;
-                            view->shell_spec = p.shell;
-                            if (layer_changed && view->scene_tree) {
-                                if (auto *target_tree = LayerTreeFor(p.shell.layer)) {
-                                    wlr_scene_node_reparent(&view->scene_tree->node, target_tree);
-                                }
-                            }
-                            ArrangeXdgViews();
-                            break;
-                        }
-                    }
-                }
             } else if (m.type == launch::ControlType::Revoke) {
                 auto r = registrations_.find(p.pid);
                 if (r != registrations_.end() && r->second->permit.instance == p.instance) {
-                    const bool was_shell = r->second->permit.IsShell();
+                    const bool had_layout_control = r->second->permit.HasWmCapability(
+                        contracts::WmCapabilityFlags::LayoutControl);
                     layout_controls_.Revoke(p.instance);
                     registrations_.erase(r);
-                    HandleShellUnavailable(was_shell);
+                    if (had_layout_control) {
+                        RestoreDesktopGroup(true);
+                    }
                     wl_client *client = nullptr;
                     for (const auto &view : xdg_views_) {
                         if (view->instance == p.instance.value &&
@@ -128,6 +105,15 @@ void WlrServer::PumpControl()
                             client =
                                 wl_resource_get_client(view->toplevel->base->surface->resource);
                             break;
+                        }
+                    }
+                    if (!client) {
+                        for (const auto &layer : layer_surfaces_) {
+                            if (layer && layer->instance == p.instance.value &&
+                                layer->pid == static_cast<pid_t>(p.pid) && layer->layer_surface) {
+                                client = wl_resource_get_client(layer->layer_surface->resource);
+                                break;
+                            }
                         }
                     }
                     if (client) {
@@ -139,8 +125,7 @@ void WlrServer::PumpControl()
                 m.success = false;
                 for (const auto &view : xdg_views_) {
                     if (view->instance == p.instance.value &&
-                        view->pid == static_cast<pid_t>(p.pid) && view->mapped &&
-                        !view->IsShell()) {
+                        view->pid == static_cast<pid_t>(p.pid) && view->mapped && !view->dialog) {
                         FocusXdgView(view.get());
                         m.success = true;
                         break;

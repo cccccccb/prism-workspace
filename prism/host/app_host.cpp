@@ -135,6 +135,11 @@ bool AppHost::ApplyTheme(const contracts::ThemeSnapshot &theme, std::string *dia
             return false;
         }
         impl_->config.initial_theme.swap(prepared);
+        if (impl_->window_open && impl_->frontend && impl_->package &&
+            impl_->package->manifest.layer) {
+            impl_->frontend->UpdateLayerSurface(
+                launch::ResolveLayerSurfaceConfig(*impl_->package->manifest.layer, theme));
+        }
         if (diagnostic) {
             diagnostic->clear();
         }
@@ -234,6 +239,10 @@ bool AppHost::Bind(const launch::AppPackage &package, bool deferred_presentation
         config.gpu_resource_cache_bytes = self.config.gpu_resource_cache_bytes;
         config.task_scheduler = self.scheduler;
         config.install_limits = self.config.install_limits;
+        if (manifest.layer) {
+            config.layer_surface =
+                launch::ResolveLayerSurfaceConfig(*manifest.layer, *self.config.initial_theme);
+        }
         if (!self.frontend->ConfigureWindow(std::move(config))) {
             return self.Fail(contracts::LaunchError::RuntimeFailed,
                              "Frontend window configuration failed");

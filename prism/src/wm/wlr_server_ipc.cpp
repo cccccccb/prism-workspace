@@ -294,7 +294,7 @@ WlrXdgView *WlrServer::ResolveTargetXdgView(std::string_view selector, std::stri
             return nullptr;
         }
         for (const auto &view : xdg_views_) {
-            if (!view || !view->managed || !view->mapped || view->IsShell() || view->dialog) {
+            if (!view || !view->managed || !view->mapped || view->dialog) {
                 continue;
             }
             const auto node = tree.FindViewForWindow(view->managed);
@@ -313,7 +313,7 @@ WlrXdgView *WlrServer::ResolveTargetXdgView(std::string_view selector, std::stri
             return nullptr;
         }
         for (const auto &view : xdg_views_) {
-            if (!view || !view->managed || !view->mapped || view->IsShell() || view->dialog) {
+            if (!view || !view->managed || !view->mapped || view->dialog) {
                 continue;
             }
             if (view->managed->GetInstance() == target_inst) {
@@ -332,7 +332,7 @@ WlrXdgView *WlrServer::ResolveTargetXdgView(std::string_view selector, std::stri
         }
         WlrXdgView *matched = nullptr;
         for (const auto &view : xdg_views_) {
-            if (!view || !view->managed || !view->mapped || view->IsShell() || view->dialog) {
+            if (!view || !view->managed || !view->mapped || view->dialog) {
                 continue;
             }
             if (view->managed->GetAppId() == target_app) {

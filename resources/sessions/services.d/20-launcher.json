@@ -19,7 +19,7 @@
     "3",
     "--parent-pid",
     "${parent_pid}",
-    "--start-shell",
+    "--autostart",
     "--apps-root",
     "${apps_root}",
     "--themes-root",

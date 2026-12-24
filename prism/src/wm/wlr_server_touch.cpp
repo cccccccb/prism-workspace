@@ -111,7 +111,8 @@ void WlrServer::HandleTouchDown(WlrTouchBinding *binding, const wlr_touch_down_e
     wlr_cursor_absolute_to_layout_coords(cursor_, &binding->touch->base, event.x, event.y, &lx,
                                          &ly);
     wlr_surface *surface = nullptr;
-    for (auto *tree : {overlay_tree_, chrome_tree_, windows_tree_, background_tree_}) {
+    for (auto *tree :
+         {overlay_tree_, chrome_tree_, windows_tree_, bottom_tree_, background_tree_}) {
         auto *node = tree ? wlr_scene_node_at(&tree->node, lx, ly, &sx, &sy) : nullptr;
         if (node && node->type == WLR_SCENE_NODE_BUFFER) {
             auto *scene_surface =

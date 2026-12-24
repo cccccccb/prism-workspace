@@ -50,6 +50,8 @@ struct ClientConfig {
     bool dialog_mode{false};
     bool dialog_modal{false};
     std::string foreign_parent_handle;
+    // Optional wlr-layer-shell surface configuration (mutually exclusive with xdg_toplevel).
+    std::optional<contracts::LayerSurfaceConfig> layer_surface{};
 
     // Optional content-driven first-frame window sizing for standalone overlays/dialogs.
     struct ContentSizeBounds {
@@ -165,6 +167,7 @@ public:
     bool SetBinding(std::string_view name, runtime::PropertyValue value);
     bool ApplyNodePatches(std::span<const runtime::NodePatch> patches);
     bool ApplyTheme(const contracts::ThemeSnapshot &, std::string *diagnostic = nullptr);
+    bool UpdateLayerSurface(const contracts::LayerSurfaceConfig &config);
     std::uint64_t ThemeGeneration() const;
     void OnCloseRequested(std::function<bool()> callback);
     // Complete an accepted asynchronous close on the owner thread. Revokes

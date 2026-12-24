@@ -51,13 +51,13 @@ struct Job {
     }
 
     std::uint64_t alias{};
-    contracts::ShellSurfaceSpec shell{};
-    std::optional<launch::ShellManifestSpec> shell_manifest;
-    bool mapped{}, registered{}, activation_sent{}, bound_sent{}, shell_unavailable{};
+    std::uint32_t wm_capabilities{};
+    bool hidden{}, autostart_session{}, mapped{}, registered{}, activation_sent{}, bound_sent{},
+        autostart_unavailable{};
 
-    bool IsShell() const noexcept
+    constexpr bool HasWmCapability(contracts::WmCapabilityFlags flag) const noexcept
     {
-        return shell.IsShell();
+        return contracts::HasWmCapability(wm_capabilities, flag);
     }
 
     LaunchRequest request;
@@ -97,6 +97,7 @@ struct Service::Impl {
     std::map<std::uint64_t, Endpoint> clients;
     std::map<pid_t, Worker> workers;
     std::map<std::uint64_t, std::unique_ptr<Job>> jobs;
+    std::set<std::string> private_apps;
     std::uint64_t next_endpoint{1}, next_job{1}, retry_at{};
     bool shutting_down{}, control_failed{};
     int signal_fd{-1};
@@ -132,12 +133,14 @@ struct Service::Impl {
     void WindowChanged(Job &job, bool mapped);
     void StopWorker(Worker &worker);
     void FinishWorker(Worker &worker);
-    void ShellUnavailable(Job &job);
+    void AutostartUnavailable(Job &job);
+    std::vector<std::string> FilterCapabilitiesForPackage(const launch::AppPackage &package) const;
+    std::uint32_t
+    ResolveWmCapabilities(const std::vector<std::string> &granted_caps) const noexcept;
     ThemeEvent ThemeResult(std::uint64_t request, ThemeStatus status,
                            std::string detail = {}) const;
     void DeliverTheme(Owner owner, const ThemeEvent &event);
     void SendWmTheme();
-    void SendWmShellSpecUpdates();
     void SendWorkerTheme(Worker &worker);
     void PublishThemeToHosts();
     void FinishTheme();
@@ -146,7 +149,7 @@ struct Service::Impl {
     void SelectTheme(Owner owner, const ThemeRequest &request);
     void SendControl(launch::ControlType type, const Job &job, std::uint64_t transaction = 0);
     void Fail(Job &job, LaunchError error, std::string detail);
-    void BootstrapShell();
+    void BootstrapAutostart();
     void ReadControl();
     void SubscribeLayout();
     Job *LayoutOwner(const Worker &worker, bool controls) const;

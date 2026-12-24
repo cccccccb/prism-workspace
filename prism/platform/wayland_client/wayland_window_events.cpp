@@ -1,6 +1,7 @@
 #include "presentation-time-client-protocol.h"
 #include "prism-surface-effects-client.h"
 #include "wayland_window_p.hpp"
+#include "wlr-layer-shell-unstable-v1-client.h"
 #include "xdg-dialog-v1-client.h"
 #include "xdg-foreign-unstable-v2-client.h"
 #include "xdg-shell-client-protocol.h"
@@ -82,6 +83,9 @@ void WaylandWindow::RegistryGlobal(void *data, wl_registry *registry, std::uint3
             static_cast<xdg_wm_base *>(wl_registry_bind(registry, name, &xdg_wm_base_interface, 1));
         static const xdg_wm_base_listener listener{.ping = ShellPing};
         xdg_wm_base_add_listener(self.shell_, &listener, &self);
+    } else if (std::strcmp(interface, zwlr_layer_shell_v1_interface.name) == 0) {
+        self.layer_shell_ = static_cast<zwlr_layer_shell_v1 *>(wl_registry_bind(
+            registry, name, &zwlr_layer_shell_v1_interface, std::min(version, 4u)));
     } else if (std::strcmp(interface, xdg_wm_dialog_v1_interface.name) == 0) {
         self.dialog_manager_ = static_cast<xdg_wm_dialog_v1 *>(
             wl_registry_bind(registry, name, &xdg_wm_dialog_v1_interface, 1));
@@ -145,6 +149,38 @@ void WaylandWindow::ShellPing(void *, xdg_wm_base *shell, std::uint32_t serial)
     xdg_wm_base_pong(shell, serial);
 }
 
+void WaylandWindow::ApplyConfigure(int width, int height)
+{
+    const int safe_width = std::clamp(width, 1, 4096);
+    const int safe_height = std::clamp(height, 1, 4096);
+    const bool resize = !mapped_ ||
+                        metrics_.buffer_size.width != static_cast<std::uint32_t>(safe_width) ||
+                        metrics_.buffer_size.height != static_cast<std::uint32_t>(safe_height);
+    metrics_ = {{static_cast<double>(safe_width), static_cast<double>(safe_height)},
+                {static_cast<std::uint32_t>(safe_width), static_cast<std::uint32_t>(safe_height)},
+                1.0};
+    if (mapped_ && metrics_.logical_size != committed_logical_size_) {
+        ClosePopups();
+    }
+    if (deferred_close_) {
+        return;
+    }
+    configured_ = true;
+    ++configure_count_;
+    update_requested_ = true;
+    state_pending_ = true; // The configure acknowledgement requires a commit.
+    force_pixels_ |= resize;
+    if (resize) {
+        input_sent_ = false;
+    }
+    Emit(contracts::ConfigureEvent{contracts::WindowId{1}, metrics_, configure_count_});
+    if (resize && frame_callback_) {
+        wl_callback_destroy(frame_callback_);
+        frame_callback_ = nullptr;
+    }
+    TrySubmit();
+}
+
 void WaylandWindow::SurfaceConfigure(void *data, xdg_surface *surface, std::uint32_t serial)
 {
     auto &self = *static_cast<WaylandWindow *>(data);
@@ -157,36 +193,30 @@ void WaylandWindow::SurfaceConfigure(void *data, xdg_surface *surface, std::uint
                            ? self.pending_height_
                            : (self.configured_ ? static_cast<int>(self.metrics_.logical_size.height)
                                                : self.preferred_height_);
-    const int safe_width = std::clamp(width, 1, 4096);
-    const int safe_height = std::clamp(height, 1, 4096);
-    const bool resize = !self.mapped_ ||
-                        self.metrics_.buffer_size.width != static_cast<std::uint32_t>(safe_width) ||
-                        self.metrics_.buffer_size.height != static_cast<std::uint32_t>(safe_height);
-    self.metrics_ = {
-        {static_cast<double>(safe_width), static_cast<double>(safe_height)},
-        {static_cast<std::uint32_t>(safe_width), static_cast<std::uint32_t>(safe_height)},
-        1.0};
-    if (self.mapped_ && self.metrics_.logical_size != self.committed_logical_size_) {
-        self.ClosePopups();
-    }
-    if (self.deferred_close_) {
-        return;
-    }
-    self.configured_ = true;
-    ++self.configure_count_;
-    self.update_requested_ = true;
-    self.state_pending_ = true; // The configure acknowledgement requires a commit.
-    self.force_pixels_ |= resize;
-    if (resize) {
-        self.input_sent_ = false;
-    }
-    self.Emit(
-        contracts::ConfigureEvent{contracts::WindowId{1}, self.metrics_, self.configure_count_});
-    if (resize && self.frame_callback_) {
-        wl_callback_destroy(self.frame_callback_);
-        self.frame_callback_ = nullptr;
-    }
-    self.TrySubmit();
+    self.ApplyConfigure(width, height);
+}
+
+void WaylandWindow::LayerConfigure(void *data, zwlr_layer_surface_v1 *surface, std::uint32_t serial,
+                                   std::uint32_t width, std::uint32_t height)
+{
+    auto &self = *static_cast<WaylandWindow *>(data);
+    zwlr_layer_surface_v1_ack_configure(surface, serial);
+    const int resolved_w =
+        width > 0 ? static_cast<int>(width)
+                  : (self.configured_ ? static_cast<int>(self.metrics_.logical_size.width)
+                                      : self.preferred_width_);
+    const int resolved_h =
+        height > 0 ? static_cast<int>(height)
+                   : (self.configured_ ? static_cast<int>(self.metrics_.logical_size.height)
+                                       : self.preferred_height_);
+    self.ApplyConfigure(resolved_w, resolved_h);
+}
+
+void WaylandWindow::LayerClosed(void *data, zwlr_layer_surface_v1 *)
+{
+    auto &self = *static_cast<WaylandWindow *>(data);
+    self.close_requested_ = !self.defer_close_requests_;
+    self.Emit(contracts::CloseRequestedEvent{contracts::WindowId{1}});
 }
 
 void WaylandWindow::ToplevelConfigure(void *data, xdg_toplevel *, std::int32_t width,

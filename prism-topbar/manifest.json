@@ -13,24 +13,19 @@
   "assets": "assets",
   "capabilities": [
     "shell.host",
-    "system.info"
+    "system.info",
+    "wm.layer_surface",
+    "wm.layout_control",
+    "wm.workspace_control"
   ],
-  "shell": {
-    "slot": "topbar",
-    "layer": "chrome",
+  "layer": {
+    "namespace": "prism.topbar",
+    "plane": "top",
     "anchor": ["top", "left", "right"],
-    "exclusive_edge": "top",
     "height_token": "shell_top_height",
     "bleed_token": "shell_top_shadow_bleed",
-    "policies": [
-      "hide_in_fullscreen",
-      "hide_in_immersive",
-      "recovery_reveal",
-      "layout_control",
-      "workspace_control",
-      "no_focus",
-      "singleton_slot"
-    ]
+    "exclusive_edge": "top",
+    "keyboard_interactivity": "none"
   },
   "window": {
     "width": 1280,

@@ -2,7 +2,7 @@
 #include "prism/contracts/layout_control.hpp"
 #include "prism/contracts/layout_snapshot.hpp"
 #include "prism/contracts/theme.hpp"
-#include "prism/launch/shell_permit.hpp"
+#include "prism/launch/launch_permit.hpp"
 #include <memory>
 #include <span>
 #include <vector>
@@ -23,13 +23,12 @@ enum class ControlType : std::uint16_t {
     LayoutSnapshot,
     LayoutControl,
     LayoutControlResult,
-    WorkspaceCommand,
-    UpdateShellSpec
+    WorkspaceCommand
 };
 
 struct ControlMessage {
     ControlType type{ControlType::Ready};
-    ShellPermit permit;
+    LaunchPermit permit;
     bool success{};
     contracts::ThemeSnapshot theme;
     contracts::ThemeApplied theme_applied;

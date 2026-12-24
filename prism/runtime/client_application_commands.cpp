@@ -50,6 +50,17 @@ bool ClientApplication::AcceptClose()
     return impl_->AcceptClose();
 }
 
+bool ClientApplication::UpdateLayerSurface(const contracts::LayerSurfaceConfig &config)
+{
+    auto &app = *impl_;
+    if (std::this_thread::get_id() != app.owner_thread || app.closed || app.failed ||
+        !app.opened_once || app.bridge->terminal.Reason() != runtime::TerminalReason::None) {
+        return false;
+    }
+    return PushControl(app.bridge->render_commands, app.bridge->terminal,
+                       runtime::RenderCommand(runtime::UpdateLayerSurfaceCommand{config}));
+}
+
 bool ClientApplication::Impl::OpenRenderWorker(std::string *failure, std::string *detail)
 {
     if (render_owner || worker_generation || failed || closed) {

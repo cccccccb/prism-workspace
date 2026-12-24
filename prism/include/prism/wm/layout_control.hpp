@@ -13,7 +13,7 @@ struct LayoutControlPrincipal {
     contracts::InstanceId instance;
     contracts::RequestId launch_request;
     std::uint32_t pid{};
-    contracts::ShellSurfaceSpec shell{};
+    std::uint32_t wm_capabilities{};
     bool mapped{};
     bool operator==(const LayoutControlPrincipal &) const = default;
 };

@@ -381,7 +381,7 @@ bool WlrServer::AdvanceWindowHighlights(std::uint64_t now_ns)
 
     bool any_visible_rim = false;
     for (const auto &view : xdg_views_) {
-        if (view && !view->IsShell() && !view->dialog && view->prism_rim_intensity > kRimEpsilon) {
+        if (view && !view->dialog && view->prism_rim_intensity > kRimEpsilon) {
             any_visible_rim = true;
             break;
         }
@@ -409,7 +409,7 @@ bool WlrServer::AdvanceWindowHighlights(std::uint64_t now_ns)
     const auto targets = ResolveHighlightedWindows();
 
     for (auto &view : xdg_views_) {
-        if (!view || view->IsShell() || view->dialog) {
+        if (!view || view->dialog) {
             continue;
         }
         any_changed |= StepViewHighlight(*view, targets, params, dt, any_active);

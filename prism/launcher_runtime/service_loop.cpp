@@ -25,7 +25,7 @@ constexpr std::array<std::string_view, 5> kAlwaysDeniedWorkerCapabilities = {{
     PRISM_SVC_CAP_BROKER_SET_CONTEXT,
 }};
 
-constexpr std::array<std::string_view, 9> kSystemPackageOnlyCapabilities = {{
+constexpr std::array<std::string_view, 12> kSystemPackageOnlyCapabilities = {{
     PRISM_SVC_CAP_SHELL_HOST,
     PRISM_SVC_CAP_SHELL_PROVIDE,
     PRISM_SVC_CAP_SHORTCUTS_SYSTEM,
@@ -35,6 +35,9 @@ constexpr std::array<std::string_view, 9> kSystemPackageOnlyCapabilities = {{
     PRISM_SVC_CAP_DIALOG_SYSTEM,
     PRISM_SVC_CAP_NOTIFY_SYSTEM,
     PRISM_SVC_CAP_AUDIO_CONTROL,
+    PRISM_SVC_CAP_WM_LAYER_SURFACE,
+    PRISM_SVC_CAP_WM_LAYOUT_CONTROL,
+    PRISM_SVC_CAP_WM_WORKSPACE_CONTROL,
 }};
 
 bool ContainsCapability(std::span<const std::string_view> list, std::string_view cap) noexcept
@@ -42,30 +45,36 @@ bool ContainsCapability(std::span<const std::string_view> list, std::string_view
     return std::find(list.begin(), list.end(), cap) != list.end();
 }
 
-bool IsInsideSystemAppsRoot(const std::filesystem::path &package_root)
+bool IsInsideDirectory(const std::filesystem::path &candidate,
+                       const std::filesystem::path &root) noexcept
 {
-    std::error_code ec;
-    const auto canon_pkg = std::filesystem::canonical(package_root, ec);
-    if (ec || canon_pkg.empty()) {
+    if (root.empty() || candidate.empty()) {
         return false;
     }
-    const auto canon_sys = std::filesystem::canonical("/usr/share/prism/apps", ec);
-    if (ec || canon_sys.empty()) {
-        return false;
-    }
-    auto sys_it = canon_sys.begin();
-    auto pkg_it = canon_pkg.begin();
-    for (; sys_it != canon_sys.end(); ++sys_it, ++pkg_it) {
-        if (pkg_it == canon_pkg.end() || *pkg_it != *sys_it) {
+    auto root_it = root.begin();
+    auto pkg_it = candidate.begin();
+    for (; root_it != root.end(); ++root_it, ++pkg_it) {
+        if (pkg_it == candidate.end() || *pkg_it != *root_it) {
             return false;
         }
     }
     return true;
 }
 
-launch::AppTrustDomain ResolveAppTrustDomain(const Job &job, const launch::AppPackage &package)
+launch::AppTrustDomain ResolveAppTrustDomain(const launch::AppPackage &package,
+                                             const std::filesystem::path &apps_root)
 {
-    if (job.IsShell() || IsInsideSystemAppsRoot(package.root)) {
+    std::error_code ec;
+    const auto canon_pkg = std::filesystem::canonical(package.root, ec);
+    if (ec || canon_pkg.empty()) {
+        return launch::AppTrustDomain::UserPackage;
+    }
+    const auto canon_sys = std::filesystem::canonical("/usr/share/prism/apps", ec);
+    if (!ec && IsInsideDirectory(canon_pkg, canon_sys)) {
+        return launch::AppTrustDomain::SystemPackage;
+    }
+    const auto canon_root = std::filesystem::canonical(apps_root, ec);
+    if (!ec && IsInsideDirectory(canon_pkg, canon_root)) {
         return launch::AppTrustDomain::SystemPackage;
     }
     return launch::AppTrustDomain::UserPackage;
@@ -101,13 +110,35 @@ launch::SandboxPolicy ResolveSandboxPolicy(const std::vector<std::string> &grant
 
 } // namespace
 
+std::vector<std::string>
+Service::Impl::FilterCapabilitiesForPackage(const launch::AppPackage &package) const
+{
+    const auto domain = ResolveAppTrustDomain(package, config.apps_root);
+    return FilterGrantedCapabilities(domain, package.manifest.capabilities);
+}
+
+std::uint32_t
+Service::Impl::ResolveWmCapabilities(const std::vector<std::string> &granted_caps) const noexcept
+{
+    std::uint32_t mask = 0U;
+    for (const auto &cap : granted_caps) {
+        if (cap == PRISM_SVC_CAP_WM_LAYER_SURFACE) {
+            mask |= static_cast<std::uint32_t>(contracts::WmCapabilityFlags::LayerSurface);
+        } else if (cap == PRISM_SVC_CAP_WM_LAYOUT_CONTROL) {
+            mask |= static_cast<std::uint32_t>(contracts::WmCapabilityFlags::LayoutControl);
+        } else if (cap == PRISM_SVC_CAP_WM_WORKSPACE_CONTROL) {
+            mask |= static_cast<std::uint32_t>(contracts::WmCapabilityFlags::WorkspaceControl);
+        }
+    }
+    return mask;
+}
+
 void Service::Impl::SendWorkerBind(Worker &worker, Job &job)
 {
     launch::SandboxPolicy granted_policy{};
     try {
         const auto package = launch::LoadRegisteredPackage(config.apps_root, job.request.app_id);
-        const auto domain = ResolveAppTrustDomain(job, package);
-        const auto granted_caps = FilterGrantedCapabilities(domain, package.manifest.capabilities);
+        const auto granted_caps = FilterCapabilitiesForPackage(package);
         granted_policy = ResolveSandboxPolicy(granted_caps);
         (void)authority.RegisterWorker(worker.pid, package.manifest.app_id, granted_caps);
     } catch (const std::exception &error) {
@@ -273,10 +304,10 @@ void Service::Impl::Maintain()
         }
     }
     for (auto it = jobs.begin(); it != jobs.end();) {
-        // Keep private Shell identities until session shutdown. WM
+        // Keep session autostart identities until session shutdown. WM
         // registration/unmap replies may arrive after the worker is reaped;
         // their original identity must remain available for validation.
-        if (!it->second->IsShell() && it->second->state.Terminal() &&
+        if (!it->second->autostart_session && it->second->state.Terminal() &&
             (!it->second->state.Pid() || it->second->state.ExitCode()) &&
             !Find(it->second->owner)) {
             it = jobs.erase(it);

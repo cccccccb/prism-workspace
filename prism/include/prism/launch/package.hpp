@@ -1,6 +1,6 @@
 #pragma once
 #include "prism/contracts/launch.hpp"
-#include "prism/contracts/shell_surface.hpp"
+#include "prism/contracts/layer_surface.hpp"
 #include "prism/contracts/theme.hpp"
 #include <filesystem>
 #include <optional>
@@ -48,28 +48,33 @@ struct LumenUiPackage {
     std::optional<std::string> ir_cache;
 };
 
-struct ShellManifestSpec {
-    std::string slot;
-    contracts::SurfaceLayer layer{contracts::SurfaceLayer::Chrome};
+struct LayerManifestSpec {
+    std::string namespace_name;
+    contracts::LayerPlane plane{contracts::LayerPlane::Top};
     std::uint8_t anchor{};
-    contracts::ShellExclusiveEdge exclusive_edge{contracts::ShellExclusiveEdge::None};
-    std::uint16_t width{};
-    std::uint16_t height{};
-    std::uint16_t exclusive_thickness{};
+    std::optional<std::int32_t> exclusive_zone;
+    std::string exclusive_edge;
+    std::uint32_t width{};
+    std::uint32_t height{};
     std::string width_token;
     std::string height_token;
     std::string bleed_token;
-    std::uint32_t policies{};
+    std::int32_t margin_top{};
+    std::int32_t margin_right{};
+    std::int32_t margin_bottom{};
+    std::int32_t margin_left{};
+    contracts::LayerKeyboardMode keyboard_mode{contracts::LayerKeyboardMode::None};
 };
 
 struct AppManifest {
     std::string app_id;
     std::string name;
     std::string version;
+    bool hidden{false};
     PackageFrontend master;
     std::optional<PackageFrontend> preview;
     std::optional<LumenUiPackage> lumen_ui;
-    std::optional<ShellManifestSpec> shell;
+    std::optional<LayerManifestSpec> layer;
     std::string module;
     std::string assets;
     std::vector<std::string> capabilities;
@@ -77,8 +82,9 @@ struct AppManifest {
     int height{400};
 };
 
-contracts::ShellSurfaceSpec ResolveShellSurfaceSpec(const ShellManifestSpec &spec,
-                                                    const contracts::ThemeSnapshot &theme) noexcept;
+contracts::LayerSurfaceConfig
+ResolveLayerSurfaceConfig(const LayerManifestSpec &spec,
+                          const contracts::ThemeSnapshot &theme) noexcept;
 
 struct AppPackage {
     AppManifest manifest;

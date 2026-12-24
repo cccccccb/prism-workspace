@@ -2,6 +2,7 @@
 #include "prism-surface-effects-client.h"
 #include "prism/contracts/rounded_region.hpp"
 #include "wayland_window_p.hpp"
+#include "wlr-layer-shell-unstable-v1-client.h"
 #include "xdg-dialog-v1-client.h"
 #include "xdg-foreign-unstable-v2-client.h"
 #include "xdg-shell-client-protocol.h"
@@ -650,6 +651,9 @@ void WaylandWindow::Close()
     if (self_dialog_) {
         xdg_dialog_v1_destroy(self_dialog_);
     }
+    if (layer_surface_) {
+        zwlr_layer_surface_v1_destroy(layer_surface_);
+    }
     if (toplevel_) {
         xdg_toplevel_destroy(toplevel_);
     }
@@ -661,6 +665,13 @@ void WaylandWindow::Close()
     }
     if (seat_) {
         wl_seat_release(seat_);
+    }
+    if (layer_shell_) {
+        if (zwlr_layer_shell_v1_get_version(layer_shell_) >= 3) {
+            zwlr_layer_shell_v1_destroy(layer_shell_);
+        } else {
+            wl_proxy_destroy(reinterpret_cast<wl_proxy *>(layer_shell_));
+        }
     }
     if (shell_) {
         xdg_wm_base_destroy(shell_);
@@ -695,6 +706,7 @@ void WaylandWindow::Close()
     pointer_ = nullptr;
     keyboard_ = nullptr;
     shell_ = nullptr;
+    layer_shell_ = nullptr;
     dialog_manager_ = nullptr;
     self_dialog_ = nullptr;
     foreign_exporter_ = nullptr;
@@ -706,6 +718,8 @@ void WaylandWindow::Close()
     surface_ = nullptr;
     xdg_surface_ = nullptr;
     toplevel_ = nullptr;
+    layer_surface_ = nullptr;
+    applied_layer_config_.reset();
     configured_ = false;
     mapped_ = false;
     committed_logical_size_ = {};

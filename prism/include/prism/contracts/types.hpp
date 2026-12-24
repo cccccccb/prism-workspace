@@ -1,6 +1,6 @@
 #pragma once
 
-#include "prism/contracts/shell_surface.hpp"
+#include "prism/contracts/layer_surface.hpp"
 #include <cstdint>
 
 namespace prism::contracts {

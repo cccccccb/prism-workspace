@@ -192,8 +192,7 @@ void WlrServer::RefreshOverviewGeometries(bool animate_from_native, int slide_di
     bool changed = false;
 
     for (auto &view : xdg_views_) {
-        if (!view || view->IsShell() || view->dialog || !view->mapped || !view->visible ||
-            !view->managed) {
+        if (!view || view->dialog || !view->mapped || !view->visible || !view->managed) {
             continue;
         }
 
@@ -430,7 +429,8 @@ bool WlrServer::HandleOverviewPointerButton(double lx, double ly, uint32_t butto
 void WlrServer::HandleWorkspaceCommand(const launch::ControlMessage &message)
 {
     const auto principal = LayoutPrincipal(message.permit);
-    const bool allowed = principal.shell.HasPolicy(contracts::ShellPolicyFlags::WorkspaceControl);
+    const bool allowed = contracts::HasWmCapability(principal.wm_capabilities,
+                                                    contracts::WmCapabilityFlags::WorkspaceControl);
     if (!principal.mapped || !allowed || !compositor_) {
         return;
     }

@@ -150,17 +150,14 @@ std::vector<std::string> BuildWorkerEnvironment(const ServiceConfig &config)
 
 } // namespace
 
-void Service::Impl::ShellUnavailable(Job &job)
+void Service::Impl::AutostartUnavailable(Job &job)
 {
-    if (!job.IsShell() || job.shell_unavailable || shutting_down) {
+    if (!job.autostart_session || job.autostart_unavailable || shutting_down) {
         return;
     }
 
-    // Shell failure revokes that endpoint, but must not remove the WM's
-    // independent recovery paths or terminate unrelated applications. This
-    // policy keeps the session alive without automatically restarting Shell.
-    job.shell_unavailable = true;
-    std::cerr << "shell unavailable app=" << job.request.app_id
+    job.autostart_unavailable = true;
+    std::cerr << "autostart app unavailable app=" << job.request.app_id
               << " instance=" << job.instance.value << " pid=" << job.state.Pid()
               << " policy=keep-session restart=disabled" << std::endl;
 }
@@ -239,7 +236,7 @@ void Service::Impl::ReadWorker(Worker &worker)
                     if (event->milestone == LaunchMilestone::Failed) {
                         SendControl(launch::ControlType::Revoke, job);
                         FinishWorker(worker); // Blocked cleanup still reaches TERM then KILL.
-                        ShellUnavailable(job);
+                        AutostartUnavailable(job);
                     }
                 }
             } else if (const auto *request = std::get_if<LaunchRequest>(&message)) {
@@ -370,7 +367,7 @@ void Service::Impl::Reap()
                     }
                 }
             }
-            ShellUnavailable(job);
+            AutostartUnavailable(job);
         } else if (worker.phase == Worker::Phase::Preparing) {
             retry_at = Now() + 1000000000ULL;
         }

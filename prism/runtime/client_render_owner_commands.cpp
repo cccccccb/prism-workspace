@@ -17,6 +17,10 @@ bool ClientRenderOwner::DrainCommands()
             PublishStatus();
             return true;
         }
+        if (const auto *layer = std::get_if<runtime::UpdateLayerSurfaceCommand>(&*command)) {
+            window_.UpdateLayerSurface(layer->config);
+            continue;
+        }
         if (auto *installed = std::get_if<runtime::InstallUiCommand>(&*command)) {
             if (!installed->ui.owner || !installed->ui.generation) {
                 throw std::runtime_error("Invalid render UI installation");

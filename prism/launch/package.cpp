@@ -137,10 +137,11 @@ struct ManifestDocument {
     std::string app_id;
     std::string name;
     std::string version;
+    bool hidden{false};
     PackageFrontend master;
     std::optional<PackageFrontend> preview;
     std::optional<LumenUiPackage> lumen_ui;
-    std::optional<ShellManifestSpec> shell;
+    std::optional<LayerManifestSpec> layer;
     std::string module;
     std::string assets{"assets"};
     std::vector<std::string> capabilities;
@@ -165,122 +166,112 @@ static LumenUiPackage ParseLumenUi(const Json &json)
     return ui;
 }
 
-static contracts::SurfaceLayer ParseSurfaceLayer(std::string_view name)
+static contracts::LayerPlane ParseLayerPlane(std::string_view name)
 {
     if (name == "background") {
-        return contracts::SurfaceLayer::Background;
+        return contracts::LayerPlane::Background;
     }
-    if (name == "chrome") {
-        return contracts::SurfaceLayer::Chrome;
+    if (name == "bottom") {
+        return contracts::LayerPlane::Bottom;
+    }
+    if (name == "top") {
+        return contracts::LayerPlane::Top;
     }
     if (name == "overlay") {
-        return contracts::SurfaceLayer::Overlay;
+        return contracts::LayerPlane::Overlay;
     }
-    throw LaunchFailure(contracts::LaunchError::InvalidPackage, "Unknown shell surface layer");
+    throw LaunchFailure(contracts::LaunchError::InvalidPackage, "Unknown layer plane");
 }
 
-static contracts::ShellAnchor ParseShellAnchorToken(std::string_view name)
+static contracts::LayerAnchor ParseLayerAnchorToken(std::string_view name)
 {
     if (name == "top") {
-        return contracts::ShellAnchor::Top;
+        return contracts::LayerAnchor::Top;
     }
     if (name == "bottom") {
-        return contracts::ShellAnchor::Bottom;
+        return contracts::LayerAnchor::Bottom;
     }
     if (name == "left") {
-        return contracts::ShellAnchor::Left;
+        return contracts::LayerAnchor::Left;
     }
     if (name == "right") {
-        return contracts::ShellAnchor::Right;
+        return contracts::LayerAnchor::Right;
     }
-    throw LaunchFailure(contracts::LaunchError::InvalidPackage, "Unknown shell anchor edge");
+    throw LaunchFailure(contracts::LaunchError::InvalidPackage, "Unknown layer anchor edge");
 }
 
-static contracts::ShellExclusiveEdge ParseExclusiveEdge(std::string_view name)
+static contracts::LayerKeyboardMode ParseKeyboardMode(std::string_view name)
 {
     if (name == "none") {
-        return contracts::ShellExclusiveEdge::None;
+        return contracts::LayerKeyboardMode::None;
     }
-    if (name == "top") {
-        return contracts::ShellExclusiveEdge::Top;
+    if (name == "exclusive") {
+        return contracts::LayerKeyboardMode::Exclusive;
     }
-    if (name == "bottom") {
-        return contracts::ShellExclusiveEdge::Bottom;
+    if (name == "on_demand") {
+        return contracts::LayerKeyboardMode::OnDemand;
     }
-    if (name == "left") {
-        return contracts::ShellExclusiveEdge::Left;
-    }
-    if (name == "right") {
-        return contracts::ShellExclusiveEdge::Right;
-    }
-    throw LaunchFailure(contracts::LaunchError::InvalidPackage, "Unknown shell exclusive edge");
+    throw LaunchFailure(contracts::LaunchError::InvalidPackage, "Unknown layer keyboard mode");
 }
 
-static contracts::ShellPolicyFlags ParseShellPolicyToken(std::string_view name)
-{
-    if (name == "hide_in_fullscreen") {
-        return contracts::ShellPolicyFlags::HideInFullscreen;
-    }
-    if (name == "hide_in_immersive") {
-        return contracts::ShellPolicyFlags::HideInImmersive;
-    }
-    if (name == "recovery_reveal") {
-        return contracts::ShellPolicyFlags::RecoveryReveal;
-    }
-    if (name == "layout_control") {
-        return contracts::ShellPolicyFlags::LayoutControl;
-    }
-    if (name == "workspace_control") {
-        return contracts::ShellPolicyFlags::WorkspaceControl;
-    }
-    if (name == "menu_anchor") {
-        return contracts::ShellPolicyFlags::MenuAnchor;
-    }
-    if (name == "no_focus") {
-        return contracts::ShellPolicyFlags::NoFocus;
-    }
-    if (name == "singleton_slot") {
-        return contracts::ShellPolicyFlags::SingletonSlot;
-    }
-    throw LaunchFailure(contracts::LaunchError::InvalidPackage, "Unknown shell policy token");
-}
-
-static std::uint16_t OptionalShellDimension(const Json &json, const char *key)
+static std::uint32_t OptionalLayerDimension(const Json &json, const char *key)
 {
     if (!json.contains(key)) {
         return 0U;
     }
     const auto &value = json.at(key);
-    Require(value.is_number_integer(), "Shell dimension must be an integer");
+    Require(value.is_number_integer(), "Layer dimension must be an integer");
     const auto n = value.get<std::int64_t>();
-    Require(n >= 0 && n <= 8192, "Shell dimension out of range");
-    return static_cast<std::uint16_t>(n);
+    Require(n >= 0 && n <= 8192, "Layer dimension out of range");
+    return static_cast<std::uint32_t>(n);
 }
 
-static ShellManifestSpec ParseShellManifest(const Json &json)
+static std::int32_t OptionalLayerSigned(const Json &json, const char *key)
 {
-    Keys(json, {"slot", "layer", "anchor", "exclusive_edge", "width", "height",
-                "exclusive_thickness", "width_token", "height_token", "bleed_token", "policies"});
-    ShellManifestSpec spec;
-    spec.slot = Text(json, "slot");
-    Require(ValidAppId(spec.slot), "Invalid shell slot identifier");
-    spec.layer = ParseSurfaceLayer(Text(json, "layer"));
+    if (!json.contains(key)) {
+        return 0;
+    }
+    const auto &value = json.at(key);
+    Require(value.is_number_integer(), "Layer margin must be an integer");
+    const auto n = value.get<std::int64_t>();
+    Require(n >= -4096 && n <= 4096, "Layer margin out of range");
+    return static_cast<std::int32_t>(n);
+}
+
+static LayerManifestSpec ParseLayerManifest(const Json &json)
+{
+    Keys(json, {"namespace", "plane", "anchor", "exclusive_zone", "exclusive_edge", "width",
+                "height", "width_token", "height_token", "bleed_token", "margin_top",
+                "margin_right", "margin_bottom", "margin_left", "keyboard_interactivity"});
+    LayerManifestSpec spec;
+    spec.namespace_name = Text(json, "namespace");
+    Require(ValidAppId(spec.namespace_name), "Invalid layer namespace");
+    spec.plane = ParseLayerPlane(Text(json, "plane"));
 
     if (json.contains("anchor")) {
         const auto &anchors = json.at("anchor");
-        Require(anchors.is_array() && anchors.size() <= 4U, "Invalid shell anchor array");
+        Require(anchors.is_array() && anchors.size() <= 4U, "Invalid layer anchor array");
         for (const auto &entry : anchors) {
-            Require(entry.is_string(), "Shell anchor must be a string");
+            Require(entry.is_string(), "Layer anchor must be a string");
             spec.anchor |= static_cast<std::uint8_t>(
-                ParseShellAnchorToken(entry.get_ref<const std::string &>()));
+                ParseLayerAnchorToken(entry.get_ref<const std::string &>()));
         }
     }
-    if (json.contains("exclusive_edge")) {
-        spec.exclusive_edge = ParseExclusiveEdge(Text(json, "exclusive_edge"));
+    if (json.contains("exclusive_zone")) {
+        const auto &ez = json.at("exclusive_zone");
+        Require(ez.is_number_integer(), "Layer exclusive_zone must be an integer");
+        const auto n = ez.get<std::int64_t>();
+        Require(n >= -1 && n <= 4096, "Layer exclusive_zone out of range");
+        spec.exclusive_zone = static_cast<std::int32_t>(n);
     }
-    spec.width = OptionalShellDimension(json, "width");
-    spec.height = OptionalShellDimension(json, "height");
-    spec.exclusive_thickness = OptionalShellDimension(json, "exclusive_thickness");
+    if (json.contains("exclusive_edge")) {
+        spec.exclusive_edge = Text(json, "exclusive_edge");
+        Require(spec.exclusive_edge == "top" || spec.exclusive_edge == "bottom" ||
+                    spec.exclusive_edge == "left" || spec.exclusive_edge == "right",
+                "Unknown layer exclusive_edge");
+    }
+    spec.width = OptionalLayerDimension(json, "width");
+    spec.height = OptionalLayerDimension(json, "height");
     if (json.contains("width_token")) {
         spec.width_token = Text(json, "width_token");
     }
@@ -290,14 +281,12 @@ static ShellManifestSpec ParseShellManifest(const Json &json)
     if (json.contains("bleed_token")) {
         spec.bleed_token = Text(json, "bleed_token");
     }
-    if (json.contains("policies")) {
-        const auto &policies = json.at("policies");
-        Require(policies.is_array() && policies.size() <= 16U, "Invalid shell policies array");
-        for (const auto &entry : policies) {
-            Require(entry.is_string(), "Shell policy must be a string");
-            spec.policies |= static_cast<std::uint32_t>(
-                ParseShellPolicyToken(entry.get_ref<const std::string &>()));
-        }
+    spec.margin_top = OptionalLayerSigned(json, "margin_top");
+    spec.margin_right = OptionalLayerSigned(json, "margin_right");
+    spec.margin_bottom = OptionalLayerSigned(json, "margin_bottom");
+    spec.margin_left = OptionalLayerSigned(json, "margin_left");
+    if (json.contains("keyboard_interactivity")) {
+        spec.keyboard_mode = ParseKeyboardMode(Text(json, "keyboard_interactivity"));
     }
     return spec;
 }
@@ -312,7 +301,7 @@ void from_json(const Json &json, ManifestWindow &window)
 void from_json(const Json &json, ManifestDocument &document)
 {
     Keys(json, {"format_version", "runtime_abi", "app_id", "name", "version", "frontend", "ui",
-                "shell", "module", "assets", "capabilities", "window", "icon", "accent", "hidden"});
+                "layer", "module", "assets", "capabilities", "window", "icon", "accent", "hidden"});
     if (json.contains("icon")) {
         (void)Text(json, "icon");
     }
@@ -321,6 +310,7 @@ void from_json(const Json &json, ManifestDocument &document)
     }
     if (json.contains("hidden")) {
         Require(json.at("hidden").is_boolean(), "Manifest hidden must be a boolean");
+        document.hidden = json.at("hidden").get<bool>();
     }
     Require(json.at("format_version").is_number_unsigned() &&
                 json.at("format_version") == contracts::kAppPackageVersion,
@@ -370,8 +360,8 @@ void from_json(const Json &json, ManifestDocument &document)
         }
     }
 
-    if (json.contains("shell")) {
-        document.shell = ParseShellManifest(json.at("shell"));
+    if (json.contains("layer")) {
+        document.layer = ParseLayerManifest(json.at("layer"));
     }
 
     if (json.contains("window")) {
@@ -385,10 +375,11 @@ AppManifest ToManifest(const ManifestDocument &document)
     manifest.app_id = document.app_id;
     manifest.name = document.name;
     manifest.version = document.version;
+    manifest.hidden = document.hidden;
     manifest.master = document.master;
     manifest.preview = document.preview;
     manifest.lumen_ui = document.lumen_ui;
-    manifest.shell = document.shell;
+    manifest.layer = document.layer;
     manifest.module = document.module;
     manifest.assets = document.assets;
     manifest.capabilities = document.capabilities;
@@ -480,44 +471,52 @@ AppPackage LoadRegisteredPackage(const std::filesystem::path &apps_root, std::st
     return package;
 }
 
-contracts::ShellSurfaceSpec ResolveShellSurfaceSpec(const ShellManifestSpec &spec,
-                                                    const contracts::ThemeSnapshot &theme) noexcept
+static std::uint32_t ResolveThemeDimensionPx(const contracts::ThemeSnapshot &theme,
+                                             std::uint32_t literal, std::string_view token,
+                                             double max_v) noexcept
 {
-    contracts::ShellSurfaceSpec out;
-    out.slot_key = contracts::ComputeShellSlotKey(spec.slot);
-    out.layer = spec.layer;
-    out.anchor = spec.anchor;
-    out.exclusive_edge = spec.exclusive_edge;
-    out.policies = spec.policies;
-
-    auto resolve_px = [&theme](std::uint16_t literal, std::string_view token,
-                               double max_v) noexcept -> std::uint16_t {
-        if (!token.empty()) {
-            if (const auto val = contracts::ThemeNumberValue(theme, token)) {
-                return static_cast<std::uint16_t>(std::clamp(std::round(*val), 0.0, max_v));
-            }
+    if (!token.empty()) {
+        if (const auto val = contracts::ThemeNumberValue(theme, token)) {
+            return static_cast<std::uint32_t>(std::clamp(std::round(*val), 0.0, max_v));
         }
-        return literal;
-    };
+    }
+    return literal;
+}
 
-    const std::uint16_t base_w = resolve_px(spec.width, spec.width_token, 8192.0);
-    const std::uint16_t base_h = resolve_px(spec.height, spec.height_token, 4096.0);
-    const std::uint16_t bleed = resolve_px(0U, spec.bleed_token, 256.0);
+contracts::LayerSurfaceConfig
+ResolveLayerSurfaceConfig(const LayerManifestSpec &spec,
+                          const contracts::ThemeSnapshot &theme) noexcept
+{
+    contracts::LayerSurfaceConfig out;
+    out.namespace_name = spec.namespace_name;
+    out.layer = spec.plane;
+    out.anchor = spec.anchor;
+    out.margin_top = spec.margin_top;
+    out.margin_right = spec.margin_right;
+    out.margin_bottom = spec.margin_bottom;
+    out.margin_left = spec.margin_left;
+    out.keyboard_mode = spec.keyboard_mode;
 
-    const bool horizontal_edge = spec.exclusive_edge == contracts::ShellExclusiveEdge::Top ||
-                                 spec.exclusive_edge == contracts::ShellExclusiveEdge::Bottom;
-    const bool vertical_edge = spec.exclusive_edge == contracts::ShellExclusiveEdge::Left ||
-                               spec.exclusive_edge == contracts::ShellExclusiveEdge::Right;
+    const std::uint32_t base_w =
+        ResolveThemeDimensionPx(theme, spec.width, spec.width_token, 8192.0);
+    const std::uint32_t base_h =
+        ResolveThemeDimensionPx(theme, spec.height, spec.height_token, 4096.0);
+    const std::uint32_t bleed = ResolveThemeDimensionPx(theme, 0U, spec.bleed_token, 256.0);
 
-    out.width =
-        vertical_edge ? static_cast<std::uint16_t>(std::min<int>(8192, base_w + bleed)) : base_w;
-    out.height =
-        horizontal_edge ? static_cast<std::uint16_t>(std::min<int>(4096, base_h + bleed)) : base_h;
+    const bool horizontal_edge = (spec.exclusive_edge == "top" || spec.exclusive_edge == "bottom");
+    const bool vertical_edge = (spec.exclusive_edge == "left" || spec.exclusive_edge == "right");
 
-    if (spec.exclusive_edge != contracts::ShellExclusiveEdge::None) {
-        out.exclusive_thickness = spec.exclusive_thickness > 0U
-                                      ? spec.exclusive_thickness
-                                      : (horizontal_edge ? base_h : (vertical_edge ? base_w : 0U));
+    out.width = vertical_edge ? std::min<std::uint32_t>(8192U, base_w + bleed) : base_w;
+    out.height = horizontal_edge ? std::min<std::uint32_t>(4096U, base_h + bleed) : base_h;
+
+    if (spec.exclusive_zone) {
+        out.exclusive_zone = *spec.exclusive_zone;
+    } else if (horizontal_edge) {
+        out.exclusive_zone = static_cast<std::int32_t>(base_h);
+    } else if (vertical_edge) {
+        out.exclusive_zone = static_cast<std::int32_t>(base_w);
+    } else {
+        out.exclusive_zone = 0;
     }
     return out;
 }

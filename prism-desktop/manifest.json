@@ -20,14 +20,16 @@
     "fs.read",
     "fs.write",
     "shortcuts.bind",
-    "shortcuts.system"
+    "shortcuts.system",
+    "wm.layer_surface",
+    "wm.workspace_control"
   ],
-  "shell": {
-    "slot": "desktop",
-    "layer": "background",
+  "layer": {
+    "namespace": "prism.desktop",
+    "plane": "background",
     "anchor": ["top", "bottom", "left", "right"],
-    "exclusive_edge": "none",
-    "policies": ["workspace_control", "menu_anchor", "no_focus", "singleton_slot"]
+    "exclusive_zone": -1,
+    "keyboard_interactivity": "none"
   },
   "window": {
     "width": 1280,

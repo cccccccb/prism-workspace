@@ -133,8 +133,8 @@ WlrXdgView *WlrServer::FindXdgViewByToplevel(const wlr_xdg_toplevel *toplevel) c
 
 bool WlrServer::ValidateDialogParent(const WlrXdgView *view, const WlrXdgView *parent) const
 {
-    if (!parent || parent == view || !parent->mapped || parent->IsShell() ||
-        parent->dialog_orphaned || !parent->toplevel) {
+    if (!parent || parent == view || !parent->mapped || parent->dialog_orphaned ||
+        !parent->toplevel) {
         return false;
     }
     if (DialogChainDepth(parent) + 1 >= kMaxDialogDepth) {
@@ -211,7 +211,7 @@ bool WlrServer::DialogInputAllowed(WlrXdgView *view) const
 
 bool WlrServer::RefreshDialogRelation(WlrXdgView *view)
 {
-    if (!view || !view->toplevel || view->IsShell()) {
+    if (!view || !view->toplevel) {
         return true;
     }
 

@@ -7,11 +7,11 @@
 
 namespace prism::launcher {
 struct ServiceConfig {
-    std::filesystem::path apps_root, host, themes_root;
+    std::filesystem::path apps_root, host, themes_root, autostart_dir;
     std::string theme_id{"glass"}, color_scheme{"dark"};
     std::string socket_name{"launcher.sock"}, wayland;
     int wm_fd{-1}, parent_pid{};
-    bool start_shell{};
+    bool autostart{};
     unsigned pool_size{1}, max_workers{8}, startup_timeout_ms{15000};
     runtime::TaskBudgetConfig load_budget;
 };

@@ -60,32 +60,11 @@ void Service::Impl::DeliverTheme(Owner owner, const ThemeEvent &event)
     }
 }
 
-void Service::Impl::SendWmShellSpecUpdates()
-{
-    if (!control || !session) {
-        return;
-    }
-    for (auto &[id, job] : jobs) {
-        (void)id;
-        if (!job || job->alias || !job->shell_manifest || job->state.Terminal() ||
-            !job->state.Pid()) {
-            continue;
-        }
-        const auto next_spec = launch::ResolveShellSurfaceSpec(*job->shell_manifest, theme);
-        if (next_spec == job->shell) {
-            continue;
-        }
-        job->shell = next_spec;
-        SendControl(launch::ControlType::UpdateShellSpec, *job);
-    }
-}
-
 void Service::Impl::SendWmTheme()
 {
     if (!control || !session) {
         return;
     }
-    SendWmShellSpecUpdates();
     launch::ControlMessage m;
     m.type = launch::ControlType::InstallTheme;
     m.permit.session = session;
@@ -259,26 +238,12 @@ void Service::Impl::SelectTheme(Owner owner, const ThemeRequest &request)
         return;
     }
 
-    bool shell_geometry_same = SameBspGaps(candidate, committed_theme);
-    if (shell_geometry_same) {
-        for (const auto &[id, job] : jobs) {
-            (void)id;
-            if (!job || job->alias || !job->shell_manifest || job->state.Terminal()) {
-                continue;
-            }
-            if (launch::ResolveShellSurfaceSpec(*job->shell_manifest, candidate) !=
-                launch::ResolveShellSurfaceSpec(*job->shell_manifest, committed_theme)) {
-                shell_geometry_same = false;
-                break;
-            }
-        }
-    }
-    if (!shell_geometry_same) {
+    if (!SameBspGaps(candidate, committed_theme)) {
         DeliverTheme(
             owner,
             ThemeResult(
                 request.request, ThemeStatus::Rejected,
-                "Live Shell/BSP geometry changes require a configure-aware theme transaction"));
+                "Live BSP geometry gap changes require a configure-aware theme transaction"));
         return;
     }
     if (SameThemeAppearance(candidate, committed_theme)) {

@@ -130,4 +130,9 @@
 
 1. **阶段 A**：`prismd` `trust.d/*.json` + 纯 Capability 鉴权 → OS 自审 → x86_64 编译 → `tty8` 实机验证 → 提交。
 2. **阶段 B**：全员内核沙箱化 + `AppTrustDomain` 解耦 + 三大外壳沙箱零回归排查 → OS 自审 → x86_64 编译 → `tty8` 实机验证 → 提交。
-3. **阶段 C**：`ShellSurfaceSpec` + `overlay_tree_` + `manifest.json` `"shell"` 声明 + 主题联动 → OS 自审 → x86_64 + ARM64 编译 → `tty8` 实机全链路验证 → 提交。
+3. **阶段 C**：`ShellSurfaceSpec` + `overlay_tree_` + `manifest.json` `"shell"` 声明 + 主题联动 → OS 自审 → x86_64 + ARM64 编译 → `tty8` 实机全链路验证 → 提交（`5f5f3db`）。
+4. **阶段 D（原生 Wayland `zwlr_layer_shell_v1` 终极解耦）**：
+   - 引入标准 `wlr-layer-shell-unstable-v1`（v4）协议；`prism-wm` 原生启用 `wlr_layer_shell_v1_create(display, 4)` + `wlr_scene_layer_surface_v1_create/configure`，将 `layer_surfaces_` 与 `xdg_views_` 在数据结构和生命周期上彻底分离，并按 `background_tree_ < bottom_tree_ < windows_tree_ < chrome_tree_ < overlay_tree_ < hud_tree_` 完整支持四层叠放。
+   - `WlrServer::FilterGlobal` 按 PID + `WmCapabilityFlags::LayerSurface` 门控 `zwlr_layer_shell_v1`，杜绝三方沙箱应用伪造系统图层。
+   - `prism-launcher` 彻底移除 `ShellPermitGuard`、`ShellSurfaceSpec`、`UpdateShellSpec`、`BootstrapShell` 与 `IsShell()`，改为加载 `/usr/share/prism/session/autostart.d/*.json` 并仅下发 3-bit `WmCapabilityFlags`（`wm.layer_surface` / `wm.layout_control` / `wm.workspace_control`）。
+   - `prism-app-host` 与 `WaylandWindow`/`WaylandPopup` 客户端直连 `zwlr_layer_shell_v1`：根据 `manifest.json` 的 `"layer"` 与当前 `ThemeSnapshot` 直接协商图层尺寸、锚点、独占保留区与弹窗挂载，主题切换时直接经 Wayland 协议更新。

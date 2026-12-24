@@ -18,26 +18,8 @@ bool WlrServer::GroupControlsHidden() const
 {
     return GroupImmersive() ||
            std::any_of(xdg_views_.begin(), xdg_views_.end(), [](const auto &view) {
-               return view->mapped && view->visible && view->fullscreen && !view->IsShell();
+               return view->mapped && view->visible && view->fullscreen;
            });
-}
-
-WlrXdgView *WlrServer::RecoveryTopbar() const
-{
-    for (const auto &view : xdg_views_) {
-        if (!view->IsShell() ||
-            !view->shell_spec.HasPolicy(contracts::ShellPolicyFlags::RecoveryReveal) ||
-            !view->mapped) {
-            continue;
-        }
-        const auto registration = registrations_.find(view->pid);
-        if (registration != registrations_.end() &&
-            registration->second->permit.instance.value == view->instance &&
-            LayoutPrincipal(registration->second->permit).mapped) {
-            return view.get();
-        }
-    }
-    return nullptr;
 }
 
 bool WlrServer::ConsumeGroupPointer(std::uint32_t button, std::uint32_t state,
@@ -71,7 +53,7 @@ bool WlrServer::ConsumeGroupPointer(std::uint32_t button, std::uint32_t state,
     layout_controls_.CancelInput(contracts::LayoutInputKind::Pointer, 0);
     wlr_seat_pointer_notify_clear_focus(seat_);
     wlr_seat_pointer_notify_frame(seat_);
-    if (RecoveryTopbar()) {
+    if (RecoveryLayerSurface()) {
         recovery_visible_ = true;
         ArrangeXdgViews();
     } else {
@@ -85,21 +67,17 @@ void WlrServer::UpdateGroupRecovery()
     if (!recovery_visible_ || !recovery_buttons_.empty() || seat_->pointer_state.button_count) {
         return;
     }
-    const auto *topbar = RecoveryTopbar();
-    if (!topbar) {
+    const auto *bar = RecoveryLayerSurface();
+    if (!bar) {
         recovery_visible_ = false;
         ArrangeXdgViews();
         return;
     }
-    const auto output = PrimaryLogicalBounds();
-    auto bounds =
-        ComputeShellSurfaceRect(topbar->shell_spec, int(output.width), int(output.height));
-    bounds.x += output.x;
-    bounds.y += output.y;
+    const core::Rect bounds{float(bar->x), float(bar->y), float(bar->width), float(bar->height)};
     if (GroupControlsHidden() && Contains(bounds, cursor_->x, cursor_->y)) {
         return;
     }
-    if (layout_controls_.HasPendingInput({topbar->instance}, launch::MonotonicNs())) {
+    if (layout_controls_.HasPendingInput({bar->instance}, launch::MonotonicNs())) {
         return;
     }
 
@@ -113,12 +91,9 @@ bool WlrServer::ConstrainRecoveryFocus(wlr_surface *surface, double x, double y)
         return true;
     }
     auto *root = wlr_surface_get_root_surface(surface);
-    for (const auto &view : xdg_views_) {
-        if (view->toplevel->base->surface == root && view->IsShell() &&
-            view->shell_spec.HasPolicy(contracts::ShellPolicyFlags::RecoveryReveal)) {
-            return x >= view->x && y >= view->y && x < view->x + view->width &&
-                   y < view->y + view->height;
-        }
+    if (const auto *bar = RecoveryLayerSurface();
+        bar && bar->layer_surface && bar->layer_surface->surface == root) {
+        return x >= bar->x && y >= bar->y && x < bar->x + bar->width && y < bar->y + bar->height;
     }
     return true;
 }

@@ -35,6 +35,7 @@ add_library(prism_core
     src/wm/wlr_server_input.cpp
     src/wm/wlr_server_touch.cpp
     src/wm/wlr_server_views.cpp
+    src/wm/wlr_server_layer_shell.cpp
     src/wm/wlr_server_dialog.cpp
     src/wm/wlr_server_dialog_protocol.cpp
     src/wm/wlr_server_popup.cpp
@@ -88,15 +89,28 @@ add_custom_command(
     DEPENDS "${WAYLAND_PROTOCOLS_DIR}/stable/xdg-shell/xdg-shell.xml"
     VERBATIM
 )
-add_custom_target(prism_wayland_protocol_headers DEPENDS "${XDG_SHELL_PROTOCOL_HEADER}")
+set(LAYER_SHELL_PROTOCOL_HEADER "${CMAKE_CURRENT_BINARY_DIR}/wlr-layer-shell-unstable-v1-protocol.h")
+add_custom_command(
+    OUTPUT "${LAYER_SHELL_PROTOCOL_HEADER}"
+    COMMAND "${WAYLAND_SCANNER}" server-header
+            "${CMAKE_SOURCE_DIR}/protocols/wlr-layer-shell-unstable-v1.xml"
+            "${LAYER_SHELL_PROTOCOL_HEADER}"
+    DEPENDS "${CMAKE_SOURCE_DIR}/protocols/wlr-layer-shell-unstable-v1.xml"
+    VERBATIM
+)
+add_custom_target(prism_wayland_protocol_headers
+    DEPENDS "${XDG_SHELL_PROTOCOL_HEADER}" "${LAYER_SHELL_PROTOCOL_HEADER}")
 add_dependencies(prism_core prism_wayland_protocol_headers)
-# wlroots 0.18 exposes C99 [static N] array parameters in public C headers.
-# C++ cannot parse that spelling; mirror only the affected headers with [N].
+# wlroots 0.18 exposes C99 [static N] array parameters and C++ keyword 'namespace'
+# in public C headers. Mirror only the affected headers for C++20 compilation.
 set(WLROOTS_CPP_INCLUDE_DIR "${CMAKE_CURRENT_BINARY_DIR}/wlroots_cpp")
-foreach(WLROOTS_HEADER IN ITEMS wlr_buffer.h wlr_scene.h wlr_matrix.h)
+foreach(WLROOTS_HEADER IN ITEMS wlr_buffer.h wlr_scene.h wlr_matrix.h wlr_layer_shell_v1.h)
     set(WLROOTS_HEADER_SOURCE "${WLROOTS_HEADER_ROOT}/wlr/types/${WLROOTS_HEADER}")
     file(READ "${WLROOTS_HEADER_SOURCE}" WLROOTS_HEADER_TEXT)
     string(REGEX REPLACE "\\[static ([0-9]+)\\]" "[\\1]" WLROOTS_HEADER_TEXT "${WLROOTS_HEADER_TEXT}")
+    if(WLROOTS_HEADER STREQUAL "wlr_layer_shell_v1.h")
+        string(REPLACE "char *namespace;" "char *layer_namespace;" WLROOTS_HEADER_TEXT "${WLROOTS_HEADER_TEXT}")
+    endif()
     file(MAKE_DIRECTORY "${WLROOTS_CPP_INCLUDE_DIR}/wlr/types")
     file(CONFIGURE OUTPUT "${WLROOTS_CPP_INCLUDE_DIR}/wlr/types/${WLROOTS_HEADER}"
         CONTENT "${WLROOTS_HEADER_TEXT}" @ONLY)

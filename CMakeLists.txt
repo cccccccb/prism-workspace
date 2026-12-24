@@ -140,6 +140,9 @@ install(FILES resources/sessions/prism.desktop
 install(DIRECTORY resources/sessions/services.d/
     DESTINATION ${CMAKE_INSTALL_DATADIR}/prism/session/services.d
 )
+install(DIRECTORY resources/sessions/autostart.d/
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/prism/session/autostart.d
+)
 install(DIRECTORY resources/svc/trust.d/
     DESTINATION ${CMAKE_INSTALL_DATADIR}/prism/svc/trust.d
 )

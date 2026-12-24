@@ -225,7 +225,7 @@ bool SurfaceProjection::StartPopup(WlrXdgPopup *popup, SurfaceEffects *, Surface
 {
     auto &s = *impl_;
     if (s.view || s.popup || s.proxy || !popup || !popup->tree || !popup->tree->node.parent ||
-        !popup->owner || !popup->owner->scene_tree || !popup->native || !popup->native->base ||
+        !popup->OwnerTree() || !popup->native || !popup->native->base ||
         !popup->native->base->surface || !popup->native->base->surface->mapped ||
         !popup->native->base->surface->buffer || !ValidSurfaceProjectionPose(from) ||
         !ValidSurfaceProjectionPose(target) || contracts::IsInstantTransition(spec) ||
@@ -248,7 +248,7 @@ bool SurfaceProjection::StartPopupExit(WlrXdgPopup *popup, SurfaceEffects *effec
 {
     auto &s = *impl_;
     if (s.view || s.popup || s.proxy || !popup || !popup->tree || !popup->tree->node.enabled ||
-        !popup->owner || !popup->owner->scene_tree || !popup->native || !popup->native->base ||
+        !popup->OwnerTree() || !popup->native || !popup->native->base ||
         !popup->native->base->surface || !popup->native->base->surface->buffer ||
         !ValidSurfaceProjectionPose(from) || !ValidSurfaceProjectionPose(target) ||
         contracts::IsInstantTransition(spec) || !s.Initialize()) {
@@ -310,12 +310,13 @@ bool SurfaceProjection::Retarget(SurfaceProjectionPose target,
 void SurfaceProjection::Freeze()
 {
     auto &s = *impl_;
-    if (s.popup && s.popup->owner && s.popup->owner->scene_tree && s.proxy &&
-        s.proxy->node.parent && s.proxy->node.parent != s.popup->owner->scene_tree) {
+    if (s.popup && s.popup->OwnerTree() && s.proxy && s.proxy->node.parent &&
+        s.proxy->node.parent != s.popup->OwnerTree()) {
         int gx{}, gy{}, ox{}, oy{};
+        auto *owner_tree = s.popup->OwnerTree();
         projection_detail::GlobalPosition(&s.proxy->node, gx, gy);
-        projection_detail::GlobalPosition(&s.popup->owner->scene_tree->node, ox, oy);
-        wlr_scene_node_reparent(&s.proxy->node, s.popup->owner->scene_tree);
+        projection_detail::GlobalPosition(&owner_tree->node, ox, oy);
+        wlr_scene_node_reparent(&s.proxy->node, owner_tree);
         wlr_scene_node_set_position(&s.proxy->node, gx - ox, gy - oy);
         wlr_scene_node_raise_to_top(&s.proxy->node);
     }

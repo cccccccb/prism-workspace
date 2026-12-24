@@ -97,7 +97,7 @@ void WlrServer::ArrangeGroupTransition()
     }
     std::vector<WlrXdgView *> views;
     for (const auto &view : xdg_views_) {
-        if (!view->IsShell() && view->mapped && view->visible) {
+        if (!view->dialog && view->mapped && view->visible) {
             CloseXdgPopups(view.get());
             views.push_back(view.get());
         }
@@ -159,13 +159,6 @@ void WlrServer::RestoreDesktopGroup(bool all)
     if (changed) {
         ArrangeGroupTransition();
         SynchronizeXdgFocus();
-    }
-}
-
-void WlrServer::HandleShellUnavailable(bool was_shell)
-{
-    if (was_shell) {
-        RestoreDesktopGroup(true);
     }
 }
 

@@ -65,9 +65,12 @@ bool WlrServer::UpdateSurfaceEffects()
     for (auto &view : xdg_views_) {
         views.push_back(view.get());
     }
-    const auto popups = PopupEffectTargets();
+    auto extra_targets = PopupEffectTargets();
+    const auto layer_targets = LayerEffectTargets();
+    extra_targets.insert(extra_targets.end(), layer_targets.begin(), layer_targets.end());
 
-    surface_effects_->Update(scene_, views, focused_xdg_view_, theme_snapshot_.get(), popups);
+    surface_effects_->Update(scene_, views, focused_xdg_view_, theme_snapshot_.get(),
+                             extra_targets);
     effects_cpu_.Record((core::CurrentTimeNs() - start) / 1e6);
     return true;
 }
@@ -260,19 +263,22 @@ void WlrServer::InitSceneGraph()
         return;
     }
 
-    // 1. Layer 0: Background Desktop
+    // 1. Layer 0: Background (wlr-layer-shell BACKGROUND)
     background_tree_ = wlr_scene_tree_create(&scene_->tree);
 
-    // 2. Layer 1: Windows & Application Views
+    // 2. Layer 1: Bottom (wlr-layer-shell BOTTOM)
+    bottom_tree_ = wlr_scene_tree_create(&scene_->tree);
+
+    // 3. Layer 2: Workspace Windows & Dialogs
     windows_tree_ = wlr_scene_tree_create(&scene_->tree);
 
-    // 3. Layer 2: Desktop Chrome (Top Menu Bar, Split Divider, Dock)
+    // 4. Layer 3: Top Chrome (wlr-layer-shell TOP)
     chrome_tree_ = wlr_scene_tree_create(&scene_->tree);
 
-    // 4. Layer 3: System Overlay (Lock Screen, OSD, Floating System Surfaces)
+    // 5. Layer 4: System Overlay (wlr-layer-shell OVERLAY)
     overlay_tree_ = wlr_scene_tree_create(&scene_->tree);
 
-    // 5. Layer 4: HUD (Debug Performance Overlay)
+    // 6. Layer 5: Debug Performance HUD
     hud_tree_ = wlr_scene_tree_create(&scene_->tree);
     wlr_scene_node_set_enabled(&hud_tree_->node, compositor_ && compositor_->IsDebugHudEnabled());
     const float hud_bg[4] = {0.05f, 0.07f, 0.09f, 0.92f};

@@ -121,9 +121,13 @@ bool ClientRenderOwner::OpenWindow()
     window_.SetPresentationHandler(
         std::bind_front(&ClientRenderOwner::QueuePresentationEvent, this));
 
-    const platform::WaylandOpenOptions options{
-        terminal_.Fd(), std::chrono::steady_clock::now() + std::chrono::seconds(10),
-        config_.dialog_mode, config_.dialog_modal, config_.foreign_parent_handle};
+    const platform::WaylandOpenOptions options{terminal_.Fd(),
+                                               std::chrono::steady_clock::now() +
+                                                   std::chrono::seconds(10),
+                                               config_.dialog_mode,
+                                               config_.dialog_modal,
+                                               config_.foreign_parent_handle,
+                                               config_.layer_surface};
     return window_.Open(config_.socket, config_.app_id, config_.title, config_.width,
                         config_.height, options);
 }
