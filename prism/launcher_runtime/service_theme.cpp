@@ -13,16 +13,10 @@ using detail::Require;
 namespace {
 constexpr std::string_view kMotionFollowTheme = "theme";
 
-bool SameShellGeometry(const ThemeSnapshot &a, const ThemeSnapshot &b) noexcept
+bool SameBspGaps(const ThemeSnapshot &a, const ThemeSnapshot &b) noexcept
 {
-    constexpr std::array<std::string_view, 7> kGeometryTokens = {"shell_top_height",
-                                                                 "shell_bottom_height",
-                                                                 "shell_top_shadow_bleed",
-                                                                 "shell_bottom_shadow_bleed",
-                                                                 "dock_width",
-                                                                 "outer_gap",
-                                                                 "inner_gap"};
-    for (const auto token : kGeometryTokens) {
+    constexpr std::array<std::string_view, 2> kGapTokens = {"outer_gap", "inner_gap"};
+    for (const auto token : kGapTokens) {
         if (contracts::ThemeNumberValue(a, token).value_or(0.0) !=
             contracts::ThemeNumberValue(b, token).value_or(0.0)) {
             return false;
@@ -66,11 +60,32 @@ void Service::Impl::DeliverTheme(Owner owner, const ThemeEvent &event)
     }
 }
 
+void Service::Impl::SendWmShellSpecUpdates()
+{
+    if (!control || !session) {
+        return;
+    }
+    for (auto &[id, job] : jobs) {
+        (void)id;
+        if (!job || job->alias || !job->shell_manifest || job->state.Terminal() ||
+            !job->state.Pid()) {
+            continue;
+        }
+        const auto next_spec = launch::ResolveShellSurfaceSpec(*job->shell_manifest, theme);
+        if (next_spec == job->shell) {
+            continue;
+        }
+        job->shell = next_spec;
+        SendControl(launch::ControlType::UpdateShellSpec, *job);
+    }
+}
+
 void Service::Impl::SendWmTheme()
 {
     if (!control || !session) {
         return;
     }
+    SendWmShellSpecUpdates();
     launch::ControlMessage m;
     m.type = launch::ControlType::InstallTheme;
     m.permit.session = session;
@@ -244,7 +259,21 @@ void Service::Impl::SelectTheme(Owner owner, const ThemeRequest &request)
         return;
     }
 
-    if (!SameShellGeometry(candidate, committed_theme)) {
+    bool shell_geometry_same = SameBspGaps(candidate, committed_theme);
+    if (shell_geometry_same) {
+        for (const auto &[id, job] : jobs) {
+            (void)id;
+            if (!job || job->alias || !job->shell_manifest || job->state.Terminal()) {
+                continue;
+            }
+            if (launch::ResolveShellSurfaceSpec(*job->shell_manifest, candidate) !=
+                launch::ResolveShellSurfaceSpec(*job->shell_manifest, committed_theme)) {
+                shell_geometry_same = false;
+                break;
+            }
+        }
+    }
+    if (!shell_geometry_same) {
         DeliverTheme(
             owner,
             ThemeResult(

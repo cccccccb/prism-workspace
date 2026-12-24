@@ -18,14 +18,16 @@ bool WlrServer::GroupControlsHidden() const
 {
     return GroupImmersive() ||
            std::any_of(xdg_views_.begin(), xdg_views_.end(), [](const auto &view) {
-               return view->mapped && view->visible && view->fullscreen && !view->shell_role;
+               return view->mapped && view->visible && view->fullscreen && !view->IsShell();
            });
 }
 
 WlrXdgView *WlrServer::RecoveryTopbar() const
 {
     for (const auto &view : xdg_views_) {
-        if (view->shell_role != static_cast<int>(contracts::WindowRole::TopBar) || !view->mapped) {
+        if (!view->IsShell() ||
+            !view->shell_spec.HasPolicy(contracts::ShellPolicyFlags::RecoveryReveal) ||
+            !view->mapped) {
             continue;
         }
         const auto registration = registrations_.find(view->pid);
@@ -83,16 +85,21 @@ void WlrServer::UpdateGroupRecovery()
     if (!recovery_visible_ || !recovery_buttons_.empty() || seat_->pointer_state.button_count) {
         return;
     }
+    const auto *topbar = RecoveryTopbar();
+    if (!topbar) {
+        recovery_visible_ = false;
+        ArrangeXdgViews();
+        return;
+    }
     const auto output = PrimaryLogicalBounds();
-    auto bounds = theme_.ShellRect(static_cast<int>(contracts::WindowRole::TopBar),
-                                   int(output.width), int(output.height));
+    auto bounds =
+        ComputeShellSurfaceRect(topbar->shell_spec, int(output.width), int(output.height));
     bounds.x += output.x;
     bounds.y += output.y;
     if (GroupControlsHidden() && Contains(bounds, cursor_->x, cursor_->y)) {
         return;
     }
-    if (const auto *topbar = RecoveryTopbar();
-        topbar && layout_controls_.HasPendingInput({topbar->instance}, launch::MonotonicNs())) {
+    if (layout_controls_.HasPendingInput({topbar->instance}, launch::MonotonicNs())) {
         return;
     }
 
@@ -107,8 +114,8 @@ bool WlrServer::ConstrainRecoveryFocus(wlr_surface *surface, double x, double y)
     }
     auto *root = wlr_surface_get_root_surface(surface);
     for (const auto &view : xdg_views_) {
-        if (view->toplevel->base->surface == root &&
-            view->shell_role == static_cast<int>(contracts::WindowRole::TopBar)) {
+        if (view->toplevel->base->surface == root && view->IsShell() &&
+            view->shell_spec.HasPolicy(contracts::ShellPolicyFlags::RecoveryReveal)) {
             return x >= view->x && y >= view->y && x < view->x + view->width &&
                    y < view->y + view->height;
         }

@@ -22,7 +22,7 @@ bool Elapsed(std::uint64_t now, std::uint64_t start, std::uint64_t limit)
 bool Authorized(const LayoutControlPrincipal &principal)
 {
     return principal.instance.value && principal.pid && principal.mapped &&
-           principal.role == WindowRole::TopBar;
+           principal.shell.HasPolicy(ShellPolicyFlags::LayoutControl);
 }
 
 LayoutControlResult Result(const LayoutControlRequest &request, const LayoutSnapshot &snapshot,

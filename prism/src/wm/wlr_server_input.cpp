@@ -555,7 +555,7 @@ WlrXdgView *WlrServer::UpdateXdgPointerFocus(uint32_t time_msec)
         return owner;
     }
     struct wlr_surface *surface = nullptr;
-    for (auto *tree : {chrome_tree_, windows_tree_, background_tree_}) {
+    for (auto *tree : {overlay_tree_, chrome_tree_, windows_tree_, background_tree_}) {
         wlr_scene_node *node{};
         if (tree == windows_tree_ && (HasSurfaceGeometries() || group_geometry_)) {
             wlr_scene_node *child;

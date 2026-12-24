@@ -269,7 +269,10 @@ void WlrServer::InitSceneGraph()
     // 3. Layer 2: Desktop Chrome (Top Menu Bar, Split Divider, Dock)
     chrome_tree_ = wlr_scene_tree_create(&scene_->tree);
 
-    // 4. Layer 3: HUD (Debug Performance Overlay)
+    // 4. Layer 3: System Overlay (Lock Screen, OSD, Floating System Surfaces)
+    overlay_tree_ = wlr_scene_tree_create(&scene_->tree);
+
+    // 5. Layer 4: HUD (Debug Performance Overlay)
     hud_tree_ = wlr_scene_tree_create(&scene_->tree);
     wlr_scene_node_set_enabled(&hud_tree_->node, compositor_ && compositor_->IsDebugHudEnabled());
     const float hud_bg[4] = {0.05f, 0.07f, 0.09f, 0.92f};

@@ -329,11 +329,7 @@ void WlrServer::RestorePopupFocus()
         if (popup->native && popup->native->base->surface->mapped && !popup->dismiss_idle &&
             popup->tree && wlr_scene_node_coords(&popup->tree->node, &x, &y) &&
             ParentReady(*popup) &&
-            (popup->native->seat == seat_ ||
-             (popup->owner &&
-              (popup->owner->shell_role == static_cast<int>(contracts::WindowRole::Desktop) ||
-               popup->owner->shell_role == static_cast<int>(contracts::WindowRole::TopBar) ||
-               popup->owner->shell_role == static_cast<int>(contracts::WindowRole::Dock))))) {
+            (popup->native->seat == seat_ || (popup->owner && popup->owner->IsShell()))) {
             // Shell popups (Desktop context menu / TopBar / Dock) and grabbed popups
             // receive keyboard focus while open and cleanly return focus to focused_xdg_view_.
             wlr_seat_keyboard_enter(seat_, popup->native->base->surface, keyboard->keycodes,

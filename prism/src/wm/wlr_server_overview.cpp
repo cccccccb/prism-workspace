@@ -73,7 +73,7 @@ contracts::LogicalRect WlrServer::ComputeOverviewStageBounds() const
     const auto output = PrimaryLogicalBounds();
     const int width = std::max(1, static_cast<int>(output.width));
     const int height = std::max(1, static_cast<int>(output.height));
-    const auto work = theme_.WorkArea(width, height);
+    const auto work = WorkArea(width, height);
 
     const double work_w = std::max(1.0, static_cast<double>(work.width));
     const double work_h = std::max(1.0, static_cast<double>(work.height));
@@ -168,7 +168,7 @@ void WlrServer::RefreshOverviewGeometries(bool animate_from_native, int slide_di
     const auto output = PrimaryLogicalBounds();
     const int width = std::max(1, static_cast<int>(output.width));
     const int height = std::max(1, static_cast<int>(output.height));
-    auto usable = theme_.WorkArea(width, height);
+    auto usable = WorkArea(width, height);
     usable.x += output.x;
     usable.y += output.y;
 
@@ -192,8 +192,8 @@ void WlrServer::RefreshOverviewGeometries(bool animate_from_native, int slide_di
     bool changed = false;
 
     for (auto &view : xdg_views_) {
-        if (!view || view->shell_role != static_cast<int>(contracts::WindowRole::Toplevel) ||
-            view->dialog || !view->mapped || !view->visible || !view->managed) {
+        if (!view || view->IsShell() || view->dialog || !view->mapped || !view->visible ||
+            !view->managed) {
             continue;
         }
 
@@ -430,10 +430,8 @@ bool WlrServer::HandleOverviewPointerButton(double lx, double ly, uint32_t butto
 void WlrServer::HandleWorkspaceCommand(const launch::ControlMessage &message)
 {
     const auto principal = LayoutPrincipal(message.permit);
-    const bool shell_role = principal.role == contracts::WindowRole::Desktop ||
-                            principal.role == contracts::WindowRole::Dock ||
-                            principal.role == contracts::WindowRole::TopBar;
-    if (!principal.mapped || !shell_role || !compositor_) {
+    const bool allowed = principal.shell.HasPolicy(contracts::ShellPolicyFlags::WorkspaceControl);
+    if (!principal.mapped || !allowed || !compositor_) {
         return;
     }
 

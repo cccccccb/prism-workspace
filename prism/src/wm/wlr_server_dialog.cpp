@@ -133,7 +133,7 @@ WlrXdgView *WlrServer::FindXdgViewByToplevel(const wlr_xdg_toplevel *toplevel) c
 
 bool WlrServer::ValidateDialogParent(const WlrXdgView *view, const WlrXdgView *parent) const
 {
-    if (!parent || parent == view || !parent->mapped || parent->shell_role ||
+    if (!parent || parent == view || !parent->mapped || parent->IsShell() ||
         parent->dialog_orphaned || !parent->toplevel) {
         return false;
     }
@@ -167,7 +167,7 @@ wlr_box WlrServer::DialogWorkArea(wlr_output *target) const
         return output;
     }
 
-    const core::Rect usable = theme_.WorkArea(output.width, output.height);
+    const core::Rect usable = WorkArea(output.width, output.height);
     const int work_x = output.x + static_cast<int>(std::round(usable.x));
     const int work_y = output.y + static_cast<int>(std::round(usable.y));
     const int work_w = std::max(1, static_cast<int>(std::round(usable.width)));
@@ -211,7 +211,7 @@ bool WlrServer::DialogInputAllowed(WlrXdgView *view) const
 
 bool WlrServer::RefreshDialogRelation(WlrXdgView *view)
 {
-    if (!view || !view->toplevel || view->shell_role) {
+    if (!view || !view->toplevel || view->IsShell()) {
         return true;
     }
 

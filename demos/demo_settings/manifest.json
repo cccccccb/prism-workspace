@@ -18,7 +18,6 @@
     "system.info",
     "dialog.show"
   ],
-  "sandbox": "app",
   "window": {
     "width": 760,
     "height": 520

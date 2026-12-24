@@ -13,9 +13,14 @@ struct ShellPermit {
     contracts::RequestId request;
     contracts::InstanceId instance;
     std::uint32_t pid{};
-    contracts::WindowRole role{contracts::WindowRole::Toplevel};
+    contracts::ShellSurfaceSpec shell{};
     ShellToken token{};
     std::uint64_t expires_ns{}; // Compositor's monotonic clock.
+
+    constexpr bool IsShell() const noexcept
+    {
+        return shell.IsShell();
+    }
 };
 
 // Grant is consumed once, before role mapping; failed checks do not consume it.

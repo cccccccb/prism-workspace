@@ -1,5 +1,6 @@
 #pragma once
 
+#include "prism/contracts/shell_surface.hpp"
 #include <cstdint>
 
 namespace prism::contracts {
@@ -64,13 +65,6 @@ struct WindowMetrics {
     LogicalSize logical_size{};
     BufferSize buffer_size{};
     double scale{1.0};
-};
-
-enum class WindowRole : std::uint8_t {
-    Toplevel,
-    Desktop,
-    TopBar,
-    Dock,
 };
 
 } // namespace prism::contracts

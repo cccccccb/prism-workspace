@@ -31,7 +31,7 @@ description: Implement C++20 business modules (.so), integrate prism_app_ipc (Me
 | 读配置错写成 `res.value.value_json` | `prism::proto::settings::GetReply` 的真实路径是 **`res.value.entry.value_json`**（且先判 `res.Ok() && res.value.found`） |
 | 手写 `extern "C"` C ABI 结构体和虚表 | `module.cpp` 固定 5 行：引入头 + `#include "prism/app/module_adapter.hpp"` + **`PRISM_REGISTER_MODULE(ns::Class, ns::Contract)`** |
 | 在业务 `.so` 里直接用 `std::ifstream` / `open()` 读写 `/home`、`/tmp`、`/proc`、`/sys` 或读 `HOME`/`PRISMSOCK` 环境变量 | **运行期全部会被直接拦截失败！** 应用只能读自己包内的 `assets/`；存配置发 `proto::settings::*`，存文件发 `proto::fs::*`，查 CPU/内存/温度发 `proto::system::*`，不要碰宿主机路径 |
-| 在普通应用的 `manifest.json` 里漏写 `"sandbox": "app"` 或偷偷写 `"sandbox": "system"` | 普通应用固定写 **`"sandbox": "app"`**（偷写 `"system"` 也会被启动器忽略并按 `"app"` 运行） |
+| 在 `manifest.json` 里填写已废弃的 `"sandbox"` 字段 | 全部受管应用现已无条件启用完整内核沙箱，**不要写 `"sandbox"` 字段**（未知键会被清单解析器拒绝） |
 | 用了服务但漏写 `manifest.json` 的 `capabilities` | 必须逐项补齐用到的最小权限（`settings.read`/`settings.write`/`fs.read`/`fs.write`/`file_chooser.use`/`dialog.show`/`notify.send`/`system.info`/`apps.read`/`apps.launch`/`service.provide`），否则运行全报 `PermissionDenied` |
 | 让用户打开/保存文件、弹确认框或发提示时自己画弹窗或漏填 `parent_window` | 打开/保存文件发 `proto::file_chooser::Open`（加 `file_chooser.use`）；确认/输入表单弹窗发 `proto::dialog::Show`（加 `dialog.show`）；窗口内 Toast/桌面通知发 `proto::notify::Send`（加 `notify.send`）。凡绑定当前窗口的调用都**必须填 `req.parent_window = bus_.ExportParentWindow();`** |
 | 用字符串 `if (action == "...")` 分发动作，或把 `state` 起名叫 `count` | 统一用 `static constexpr std::array<std::pair<LocalAction, ActionHandler>, N>` 按枚举分发；`app.prism` 中禁止将字段命名为 `count`（与 `LocalSlot::Count` 冲突） |
@@ -55,7 +55,7 @@ description: Implement C++20 business modules (.so), integrate prism_app_ipc (Me
    - 批量发布：`Publish()` 开头写 `const auto batch = writer_.Batch();` 后集中调用 `writer_.Set*(...)`。
 4. **写 5 行 `module.cpp`**：只放 `PRISM_REGISTER_MODULE(prism::my_app::MyClass, prism::my_app::Contract)`。
 5. **核对 `manifest.json` 与 `CMakeLists.txt`**：
-   - `manifest.json`：`format_version: 1`、`runtime_abi: 1`、`ui.entry`、`ui.ir_cache: "app.pir"`、`module: "<MODULE_NAME>.so"`、最小 `capabilities`、**`"sandbox": "app"`**、`window`。
+   - `manifest.json`：`format_version: 1`、`runtime_abi: 1`、`ui.entry`、`ui.ir_cache: "app.pir"`、`module: "<MODULE_NAME>.so"`、最小 `capabilities`、`window`（无需填写 `sandbox`，全部受管应用默认无条件内核沙箱化）。
    - **沙箱期需求速查（直接对号入座，不要直接读宿主机文件）**：
      - 读自己包内的图片/JSON 数据 → 从构造函数 `assets_root` 读取即可（唯一允许直接读的目录）。
      - 存/读用户设置 → `#include "prism/protocols/settings.hpp"`，发 `proto::settings::Get` / `Set` / `Remove` / `ListPrefix`（键名必须以 `app.<你的app_id>.` 开头）+ 权限 `settings.read`/`settings.write`。
@@ -85,6 +85,6 @@ description: Implement C++20 business modules (.so), integrate prism_app_ipc (Me
 - [ ] `prismc compile app.prism` 与 `prismc emit-cpp app.prism` 均 0 错误。
 - [ ] C++ 业务模块编译通过且 **0 告警**；所有单文件 ≤ 800 行，无 `goto`，无长生命周期异步 lambda。
 - [ ] 所有异步 `MessageBus::Send` / `Subscribe` 返回值都保存在类成员 `CallGuard` / `ScopedSubscription` 中，且已实现 `OnServiceReply` / `OnServiceEvent` 转发给 `bus_`。
-- [ ] `manifest.json` 为合法 JSON，已显式填写 `"sandbox": "app"`，且 `capabilities` 只包含实际使用的最小权限集。
+- [ ] `manifest.json` 为合法 JSON，未包含已废弃的 `"sandbox"` 字段，且 `capabilities` 只包含实际使用的最小权限集。
 - [ ] 业务代码里没有直接打开 `/home`、`/tmp`、`/proc`、`/sys` 或读取 `HOME`/`PRISMSOCK`，所有外部读写均通过 `MessageBus` + `prism/protocols/*.hpp` 异步消息完成。
 - [ ] 已执行 `python3 tools/check-code-style.py --format && python3 tools/check-code-style.py` 并看到 `Code style checks passed.`。

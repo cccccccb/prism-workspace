@@ -18,7 +18,7 @@ void Service::Impl::SendControl(launch::ControlType type, const Job &job, std::u
     p.request = {transaction ? transaction : job.request.request.value};
     p.instance = job.instance;
     p.pid = job.state.Pid();
-    p.role = job.role;
+    p.shell = job.shell;
     if (type == launch::ControlType::Grant) {
         launch::RandomBytes(p.token);
         p.expires_ns = Now() + 5000000000ULL;
@@ -82,7 +82,7 @@ void Service::Impl::ReadControl()
                 Require(it != jobs.end(), "Unknown WM transaction");
                 auto &job = *it->second;
                 Require(p.instance == job.instance && p.pid == job.state.Pid() &&
-                            p.role == job.role,
+                            p.shell == job.shell,
                         "WM identity mismatch");
                 if (job.state.Terminal()) {
                     continue;
@@ -108,7 +108,9 @@ void Service::Impl::ReadControl()
                         break;
                     }
                 }
-                Require(found && found->role == p.role, "Unknown WM window");
+                Require(found && found->IsShell() == p.IsShell() &&
+                            found->shell.slot_key == p.shell.slot_key,
+                        "Unknown WM window");
                 if (m.type == launch::ControlType::Mapped && found->state.Terminal()) {
                     continue; // An in-flight map must not revive a retired instance.
                 }

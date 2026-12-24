@@ -46,9 +46,15 @@ struct WlrXdgView {
     std::uint32_t tiled_edges{~std::uint32_t{0}};
     std::uint64_t instance{}, authorized_instance{};
     pid_t pid{};
-    int shell_role{}; // 0 ordinary, 1 desktop, 2 topbar, 3 dock
+    contracts::ShellSurfaceSpec shell_spec{};
     float prism_rim_intensity{0.0f};
     float prism_rim_phase{0.0f};
+
+    bool IsShell() const noexcept
+    {
+        return shell_spec.IsShell();
+    }
+
     WlrXdgView();
     ~WlrXdgView();
 };

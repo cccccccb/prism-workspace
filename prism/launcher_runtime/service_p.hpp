@@ -51,8 +51,15 @@ struct Job {
     }
 
     std::uint64_t alias{};
-    WindowRole role{WindowRole::Toplevel};
+    contracts::ShellSurfaceSpec shell{};
+    std::optional<launch::ShellManifestSpec> shell_manifest;
     bool mapped{}, registered{}, activation_sent{}, bound_sent{}, shell_unavailable{};
+
+    bool IsShell() const noexcept
+    {
+        return shell.IsShell();
+    }
+
     LaunchRequest request;
     Owner owner;
     launch::InstanceState state;
@@ -130,6 +137,7 @@ struct Service::Impl {
                            std::string detail = {}) const;
     void DeliverTheme(Owner owner, const ThemeEvent &event);
     void SendWmTheme();
+    void SendWmShellSpecUpdates();
     void SendWorkerTheme(Worker &worker);
     void PublishThemeToHosts();
     void FinishTheme();

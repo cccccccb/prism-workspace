@@ -361,7 +361,7 @@ SurfaceEffects::Impl::UpdateRimOnlyFastPath(std::span<WlrXdgView *const> views,
     UpdateResult result{true, false};
 
     for (auto *view : views) {
-        if (!view || view->shell_role || view->dialog || !view->mapped || !view->visible ||
+        if (!view || view->IsShell() || view->dialog || !view->mapped || !view->visible ||
             view->presentation) {
             continue;
         }

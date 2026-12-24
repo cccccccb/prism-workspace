@@ -1,5 +1,6 @@
 #pragma once
 
+#include "prism/contracts/shell_surface.hpp"
 #include "prism/contracts/theme.hpp"
 #include "prism/core/types.hpp"
 #include "prism/tree/tree_layout_config.hpp"
@@ -10,28 +11,12 @@ namespace prism::wm {
 // Resolved values only. Theme parsing and named token lookup belong to the
 // launcher and SDK; bootstrap geometry has no reserved bands or decoration.
 struct ThemeGeometry {
-    double topbar_surface_height{};
-    double dock_surface_height{};
-    double topbar_shadow_bleed{};
-    double dock_shadow_bleed{};
-    double dock_max_width{1};
     double outer_gap{};
     double inner_gap{};
 
     static ThemeGeometry FromTheme(const contracts::ThemeSnapshot &theme) noexcept
     {
         ThemeGeometry out;
-        out.topbar_surface_height = std::clamp(
-            contracts::ThemeNumberValue(theme, "shell_top_height").value_or(0.0), 0.0, 4096.0);
-        out.dock_surface_height = std::clamp(
-            contracts::ThemeNumberValue(theme, "shell_bottom_height").value_or(0.0), 0.0, 4096.0);
-        out.topbar_shadow_bleed = std::clamp(
-            contracts::ThemeNumberValue(theme, "shell_top_shadow_bleed").value_or(0.0), 0.0, 256.0);
-        out.dock_shadow_bleed = std::clamp(
-            contracts::ThemeNumberValue(theme, "shell_bottom_shadow_bleed").value_or(0.0), 0.0,
-            256.0);
-        out.dock_max_width =
-            std::clamp(contracts::ThemeNumberValue(theme, "dock_width").value_or(1.0), 1.0, 8192.0);
         out.outer_gap =
             std::clamp(contracts::ThemeNumberValue(theme, "outer_gap").value_or(0.0), 0.0, 256.0);
         out.inner_gap =
@@ -39,36 +24,53 @@ struct ThemeGeometry {
         return out;
     }
 
-    core::Rect ShellRect(int role, int width, int height) const
-    {
-        if (role == 1) {
-            return {0, 0, float(width), float(height)};
-        }
-        if (role == 2) {
-            const int h =
-                std::clamp(int(std::round(topbar_surface_height + topbar_shadow_bleed)), 1, height);
-            return {0, 0, float(width), float(h)};
-        }
-        const int w = std::clamp(int(std::round(dock_max_width)), 1, width);
-        const int h =
-            std::clamp(int(std::round(dock_surface_height + dock_shadow_bleed)), 1, height);
-        return {float((width - w) / 2), float(height - h), float(w), float(h)};
-    }
-
-    core::Rect WorkArea(int width, int height) const
-    {
-        const int top =
-            std::clamp(int(std::round(topbar_surface_height)), 0, std::max(0, height - 1));
-        const int bottom =
-            std::clamp(int(std::round(dock_surface_height)), 0, std::max(0, height - top - 1));
-        return {0, float(top), float(width), float(height - top - bottom)};
-    }
-
     tree::TreeLayoutConfig TreeLayout() const
     {
         return {int(std::round(inner_gap)), int(std::round(outer_gap)), false, 0};
     }
 };
+
+inline core::Rect ComputeShellSurfaceRect(const contracts::ShellSurfaceSpec &spec, int width,
+                                          int height) noexcept
+{
+    using contracts::ShellAnchor;
+    const int safe_w = std::max(1, width);
+    const int safe_h = std::max(1, height);
+
+    const bool left = spec.HasAnchor(ShellAnchor::Left);
+    const bool right = spec.HasAnchor(ShellAnchor::Right);
+    const bool top = spec.HasAnchor(ShellAnchor::Top);
+    const bool bottom = spec.HasAnchor(ShellAnchor::Bottom);
+
+    int w = (left && right) ? safe_w
+                            : (spec.width > 0U ? std::clamp<int>(spec.width, 1, safe_w) : safe_w);
+    int h = (top && bottom) ? safe_h
+                            : (spec.height > 0U ? std::clamp<int>(spec.height, 1, safe_h) : safe_h);
+
+    int x = 0;
+    if (left && right) {
+        x = 0;
+    } else if (left) {
+        x = 0;
+    } else if (right) {
+        x = safe_w - w;
+    } else {
+        x = (safe_w - w) / 2;
+    }
+
+    int y = 0;
+    if (top && bottom) {
+        y = 0;
+    } else if (top) {
+        y = 0;
+    } else if (bottom) {
+        y = safe_h - h;
+    } else {
+        y = (safe_h - h) / 2;
+    }
+
+    return {float(x), float(y), float(w), float(h)};
+}
 
 struct DecorationState {
     std::uint64_t generation{};

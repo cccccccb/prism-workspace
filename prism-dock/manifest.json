@@ -22,7 +22,22 @@
     "shortcuts.bind",
     "shortcuts.system"
   ],
-  "sandbox": "app",
+  "shell": {
+    "slot": "dock",
+    "layer": "chrome",
+    "anchor": ["bottom"],
+    "exclusive_edge": "bottom",
+    "width_token": "dock_width",
+    "height_token": "shell_bottom_height",
+    "bleed_token": "shell_bottom_shadow_bleed",
+    "policies": [
+      "hide_in_fullscreen",
+      "hide_in_immersive",
+      "workspace_control",
+      "no_focus",
+      "singleton_slot"
+    ]
+  },
   "window": {
     "width": 1040,
     "height": 72

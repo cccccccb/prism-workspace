@@ -140,6 +140,7 @@ struct ManifestDocument {
     PackageFrontend master;
     std::optional<PackageFrontend> preview;
     std::optional<LumenUiPackage> lumen_ui;
+    std::optional<ShellManifestSpec> shell;
     std::string module;
     std::string assets{"assets"};
     std::vector<std::string> capabilities;
@@ -164,6 +165,143 @@ static LumenUiPackage ParseLumenUi(const Json &json)
     return ui;
 }
 
+static contracts::SurfaceLayer ParseSurfaceLayer(std::string_view name)
+{
+    if (name == "background") {
+        return contracts::SurfaceLayer::Background;
+    }
+    if (name == "chrome") {
+        return contracts::SurfaceLayer::Chrome;
+    }
+    if (name == "overlay") {
+        return contracts::SurfaceLayer::Overlay;
+    }
+    throw LaunchFailure(contracts::LaunchError::InvalidPackage, "Unknown shell surface layer");
+}
+
+static contracts::ShellAnchor ParseShellAnchorToken(std::string_view name)
+{
+    if (name == "top") {
+        return contracts::ShellAnchor::Top;
+    }
+    if (name == "bottom") {
+        return contracts::ShellAnchor::Bottom;
+    }
+    if (name == "left") {
+        return contracts::ShellAnchor::Left;
+    }
+    if (name == "right") {
+        return contracts::ShellAnchor::Right;
+    }
+    throw LaunchFailure(contracts::LaunchError::InvalidPackage, "Unknown shell anchor edge");
+}
+
+static contracts::ShellExclusiveEdge ParseExclusiveEdge(std::string_view name)
+{
+    if (name == "none") {
+        return contracts::ShellExclusiveEdge::None;
+    }
+    if (name == "top") {
+        return contracts::ShellExclusiveEdge::Top;
+    }
+    if (name == "bottom") {
+        return contracts::ShellExclusiveEdge::Bottom;
+    }
+    if (name == "left") {
+        return contracts::ShellExclusiveEdge::Left;
+    }
+    if (name == "right") {
+        return contracts::ShellExclusiveEdge::Right;
+    }
+    throw LaunchFailure(contracts::LaunchError::InvalidPackage, "Unknown shell exclusive edge");
+}
+
+static contracts::ShellPolicyFlags ParseShellPolicyToken(std::string_view name)
+{
+    if (name == "hide_in_fullscreen") {
+        return contracts::ShellPolicyFlags::HideInFullscreen;
+    }
+    if (name == "hide_in_immersive") {
+        return contracts::ShellPolicyFlags::HideInImmersive;
+    }
+    if (name == "recovery_reveal") {
+        return contracts::ShellPolicyFlags::RecoveryReveal;
+    }
+    if (name == "layout_control") {
+        return contracts::ShellPolicyFlags::LayoutControl;
+    }
+    if (name == "workspace_control") {
+        return contracts::ShellPolicyFlags::WorkspaceControl;
+    }
+    if (name == "menu_anchor") {
+        return contracts::ShellPolicyFlags::MenuAnchor;
+    }
+    if (name == "no_focus") {
+        return contracts::ShellPolicyFlags::NoFocus;
+    }
+    if (name == "singleton_slot") {
+        return contracts::ShellPolicyFlags::SingletonSlot;
+    }
+    throw LaunchFailure(contracts::LaunchError::InvalidPackage, "Unknown shell policy token");
+}
+
+static std::uint16_t OptionalShellDimension(const Json &json, const char *key)
+{
+    if (!json.contains(key)) {
+        return 0U;
+    }
+    const auto &value = json.at(key);
+    Require(value.is_number_integer(), "Shell dimension must be an integer");
+    const auto n = value.get<std::int64_t>();
+    Require(n >= 0 && n <= 8192, "Shell dimension out of range");
+    return static_cast<std::uint16_t>(n);
+}
+
+static ShellManifestSpec ParseShellManifest(const Json &json)
+{
+    Keys(json, {"slot", "layer", "anchor", "exclusive_edge", "width", "height",
+                "exclusive_thickness", "width_token", "height_token", "bleed_token", "policies"});
+    ShellManifestSpec spec;
+    spec.slot = Text(json, "slot");
+    Require(ValidAppId(spec.slot), "Invalid shell slot identifier");
+    spec.layer = ParseSurfaceLayer(Text(json, "layer"));
+
+    if (json.contains("anchor")) {
+        const auto &anchors = json.at("anchor");
+        Require(anchors.is_array() && anchors.size() <= 4U, "Invalid shell anchor array");
+        for (const auto &entry : anchors) {
+            Require(entry.is_string(), "Shell anchor must be a string");
+            spec.anchor |= static_cast<std::uint8_t>(
+                ParseShellAnchorToken(entry.get_ref<const std::string &>()));
+        }
+    }
+    if (json.contains("exclusive_edge")) {
+        spec.exclusive_edge = ParseExclusiveEdge(Text(json, "exclusive_edge"));
+    }
+    spec.width = OptionalShellDimension(json, "width");
+    spec.height = OptionalShellDimension(json, "height");
+    spec.exclusive_thickness = OptionalShellDimension(json, "exclusive_thickness");
+    if (json.contains("width_token")) {
+        spec.width_token = Text(json, "width_token");
+    }
+    if (json.contains("height_token")) {
+        spec.height_token = Text(json, "height_token");
+    }
+    if (json.contains("bleed_token")) {
+        spec.bleed_token = Text(json, "bleed_token");
+    }
+    if (json.contains("policies")) {
+        const auto &policies = json.at("policies");
+        Require(policies.is_array() && policies.size() <= 16U, "Invalid shell policies array");
+        for (const auto &entry : policies) {
+            Require(entry.is_string(), "Shell policy must be a string");
+            spec.policies |= static_cast<std::uint32_t>(
+                ParseShellPolicyToken(entry.get_ref<const std::string &>()));
+        }
+    }
+    return spec;
+}
+
 void from_json(const Json &json, ManifestWindow &window)
 {
     Keys(json, {"width", "height"});
@@ -173,9 +311,8 @@ void from_json(const Json &json, ManifestWindow &window)
 
 void from_json(const Json &json, ManifestDocument &document)
 {
-    Keys(json,
-         {"format_version", "runtime_abi", "app_id", "name", "version", "frontend", "ui", "module",
-          "assets", "capabilities", "sandbox", "window", "icon", "accent", "hidden"});
+    Keys(json, {"format_version", "runtime_abi", "app_id", "name", "version", "frontend", "ui",
+                "shell", "module", "assets", "capabilities", "window", "icon", "accent", "hidden"});
     if (json.contains("icon")) {
         (void)Text(json, "icon");
     }
@@ -233,9 +370,8 @@ void from_json(const Json &json, ManifestDocument &document)
         }
     }
 
-    if (json.contains("sandbox")) {
-        Require(Text(json, "sandbox") == "app",
-                "Unsupported sandbox policy (all hosted packages run sandboxed as 'app')");
+    if (json.contains("shell")) {
+        document.shell = ParseShellManifest(json.at("shell"));
     }
 
     if (json.contains("window")) {
@@ -252,6 +388,7 @@ AppManifest ToManifest(const ManifestDocument &document)
     manifest.master = document.master;
     manifest.preview = document.preview;
     manifest.lumen_ui = document.lumen_ui;
+    manifest.shell = document.shell;
     manifest.module = document.module;
     manifest.assets = document.assets;
     manifest.capabilities = document.capabilities;
@@ -341,5 +478,47 @@ AppPackage LoadRegisteredPackage(const std::filesystem::path &apps_root, std::st
                             "Registry application ID mismatch");
     }
     return package;
+}
+
+contracts::ShellSurfaceSpec ResolveShellSurfaceSpec(const ShellManifestSpec &spec,
+                                                    const contracts::ThemeSnapshot &theme) noexcept
+{
+    contracts::ShellSurfaceSpec out;
+    out.slot_key = contracts::ComputeShellSlotKey(spec.slot);
+    out.layer = spec.layer;
+    out.anchor = spec.anchor;
+    out.exclusive_edge = spec.exclusive_edge;
+    out.policies = spec.policies;
+
+    auto resolve_px = [&theme](std::uint16_t literal, std::string_view token,
+                               double max_v) noexcept -> std::uint16_t {
+        if (!token.empty()) {
+            if (const auto val = contracts::ThemeNumberValue(theme, token)) {
+                return static_cast<std::uint16_t>(std::clamp(std::round(*val), 0.0, max_v));
+            }
+        }
+        return literal;
+    };
+
+    const std::uint16_t base_w = resolve_px(spec.width, spec.width_token, 8192.0);
+    const std::uint16_t base_h = resolve_px(spec.height, spec.height_token, 4096.0);
+    const std::uint16_t bleed = resolve_px(0U, spec.bleed_token, 256.0);
+
+    const bool horizontal_edge = spec.exclusive_edge == contracts::ShellExclusiveEdge::Top ||
+                                 spec.exclusive_edge == contracts::ShellExclusiveEdge::Bottom;
+    const bool vertical_edge = spec.exclusive_edge == contracts::ShellExclusiveEdge::Left ||
+                               spec.exclusive_edge == contracts::ShellExclusiveEdge::Right;
+
+    out.width =
+        vertical_edge ? static_cast<std::uint16_t>(std::min<int>(8192, base_w + bleed)) : base_w;
+    out.height =
+        horizontal_edge ? static_cast<std::uint16_t>(std::min<int>(4096, base_h + bleed)) : base_h;
+
+    if (spec.exclusive_edge != contracts::ShellExclusiveEdge::None) {
+        out.exclusive_thickness = spec.exclusive_thickness > 0U
+                                      ? spec.exclusive_thickness
+                                      : (horizontal_edge ? base_h : (vertical_edge ? base_w : 0U));
+    }
+    return out;
 }
 } // namespace prism::launch

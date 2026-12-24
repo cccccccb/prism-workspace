@@ -65,7 +65,7 @@ bool IsInsideSystemAppsRoot(const std::filesystem::path &package_root)
 
 launch::AppTrustDomain ResolveAppTrustDomain(const Job &job, const launch::AppPackage &package)
 {
-    if (job.role != WindowRole::Toplevel || IsInsideSystemAppsRoot(package.root)) {
+    if (job.IsShell() || IsInsideSystemAppsRoot(package.root)) {
         return launch::AppTrustDomain::SystemPackage;
     }
     return launch::AppTrustDomain::UserPackage;
@@ -276,7 +276,7 @@ void Service::Impl::Maintain()
         // Keep private Shell identities until session shutdown. WM
         // registration/unmap replies may arrive after the worker is reaped;
         // their original identity must remain available for validation.
-        if (it->second->role == WindowRole::Toplevel && it->second->state.Terminal() &&
+        if (!it->second->IsShell() && it->second->state.Terminal() &&
             (!it->second->state.Pid() || it->second->state.ExitCode()) &&
             !Find(it->second->owner)) {
             it = jobs.erase(it);

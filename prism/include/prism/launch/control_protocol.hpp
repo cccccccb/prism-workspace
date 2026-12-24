@@ -23,7 +23,8 @@ enum class ControlType : std::uint16_t {
     LayoutSnapshot,
     LayoutControl,
     LayoutControlResult,
-    WorkspaceCommand
+    WorkspaceCommand,
+    UpdateShellSpec
 };
 
 struct ControlMessage {

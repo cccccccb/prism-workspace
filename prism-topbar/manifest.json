@@ -15,7 +15,23 @@
     "shell.host",
     "system.info"
   ],
-  "sandbox": "app",
+  "shell": {
+    "slot": "topbar",
+    "layer": "chrome",
+    "anchor": ["top", "left", "right"],
+    "exclusive_edge": "top",
+    "height_token": "shell_top_height",
+    "bleed_token": "shell_top_shadow_bleed",
+    "policies": [
+      "hide_in_fullscreen",
+      "hide_in_immersive",
+      "recovery_reveal",
+      "layout_control",
+      "workspace_control",
+      "no_focus",
+      "singleton_slot"
+    ]
+  },
   "window": {
     "width": 1280,
     "height": 52

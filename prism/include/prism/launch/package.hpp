@@ -1,5 +1,7 @@
 #pragma once
 #include "prism/contracts/launch.hpp"
+#include "prism/contracts/shell_surface.hpp"
+#include "prism/contracts/theme.hpp"
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -46,6 +48,20 @@ struct LumenUiPackage {
     std::optional<std::string> ir_cache;
 };
 
+struct ShellManifestSpec {
+    std::string slot;
+    contracts::SurfaceLayer layer{contracts::SurfaceLayer::Chrome};
+    std::uint8_t anchor{};
+    contracts::ShellExclusiveEdge exclusive_edge{contracts::ShellExclusiveEdge::None};
+    std::uint16_t width{};
+    std::uint16_t height{};
+    std::uint16_t exclusive_thickness{};
+    std::string width_token;
+    std::string height_token;
+    std::string bleed_token;
+    std::uint32_t policies{};
+};
+
 struct AppManifest {
     std::string app_id;
     std::string name;
@@ -53,12 +69,16 @@ struct AppManifest {
     PackageFrontend master;
     std::optional<PackageFrontend> preview;
     std::optional<LumenUiPackage> lumen_ui;
+    std::optional<ShellManifestSpec> shell;
     std::string module;
     std::string assets;
     std::vector<std::string> capabilities;
     int width{640};
     int height{400};
 };
+
+contracts::ShellSurfaceSpec ResolveShellSurfaceSpec(const ShellManifestSpec &spec,
+                                                    const contracts::ThemeSnapshot &theme) noexcept;
 
 struct AppPackage {
     AppManifest manifest;

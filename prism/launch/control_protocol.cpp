@@ -8,6 +8,8 @@
 
 namespace prism::launch {
 namespace {
+constexpr std::size_t kPermitFrameBytes = 90U;
+
 void Check(bool ok)
 {
     if (!ok) {
@@ -75,9 +77,8 @@ void VerifyControlPeer(int fd, int parent_pid)
 
 std::vector<std::uint8_t> EncodeControl(const ControlMessage &m)
 {
-    Check(static_cast<unsigned>(m.type) >= 1 && static_cast<unsigned>(m.type) <= 15);
-    Check(m.permit.session && static_cast<unsigned>(m.permit.role) <=
-                                  static_cast<unsigned>(contracts::WindowRole::Dock));
+    Check(static_cast<unsigned>(m.type) >= 1 && static_cast<unsigned>(m.type) <= 16);
+    Check(m.permit.session && contracts::ValidShellSurfaceSpec(m.permit.shell));
     std::vector<std::uint8_t> body;
     const auto &p = m.permit;
     Put(body, p.session, 8);
@@ -99,7 +100,14 @@ std::vector<std::uint8_t> EncodeControl(const ControlMessage &m)
         Put(body, p.request.value, 8);
         Put(body, p.instance.value, 8);
         Put(body, p.pid, 4);
-        Put(body, static_cast<unsigned>(p.role), 1);
+        Put(body, p.shell.slot_key, 8);
+        Put(body, static_cast<unsigned>(p.shell.layer), 1);
+        Put(body, p.shell.anchor, 1);
+        Put(body, static_cast<unsigned>(p.shell.exclusive_edge), 1);
+        Put(body, p.shell.width, 2);
+        Put(body, p.shell.height, 2);
+        Put(body, p.shell.exclusive_thickness, 2);
+        Put(body, p.shell.policies, 4);
         body.insert(body.end(), p.token.begin(), p.token.end());
         Put(body, p.expires_ns, 8);
         Put(body, m.success, 1);
@@ -132,9 +140,9 @@ std::size_t ControlFrameSize(std::span<const std::uint8_t> b)
     Reader r{b.first(12)};
     Check(r.Get(4) == 0x50574331 && r.Get(2) == 1);
     auto t = r.Get(2), n = r.Get(4);
-    Check(t >= 1 && t <= 15);
-    if (t <= 8) {
-        Check(n == 70);
+    Check(t >= 1 && t <= 16);
+    if (t <= 8 || t == 16) {
+        Check(n == kPermitFrameBytes);
     } else if (t <= 10) {
         Check(n >= 8 && n <= contracts::kMaxThemePayload + 8);
     } else if (t == 11) {
@@ -142,10 +150,11 @@ std::size_t ControlFrameSize(std::span<const std::uint8_t> b)
     } else if (t == 12) {
         Check(n >= 8 && n <= contracts::kMaxLayoutSnapshotPayload + 8);
     } else if (t == 15) {
-        Check(n >= 70 + 17 && n <= 70 + contracts::kMaxWorkspaceCommandPayload);
+        Check(n >= kPermitFrameBytes + 17 &&
+              n <= kPermitFrameBytes + contracts::kMaxWorkspaceCommandPayload);
     } else {
-        Check(n == 70 + (t == 13 ? contracts::kLayoutControlPayload
-                                 : contracts::kLayoutControlResultPayload));
+        Check(n == kPermitFrameBytes + (t == 13 ? contracts::kLayoutControlPayload
+                                                : contracts::kLayoutControlResultPayload));
     }
     return 12 + n;
 }
@@ -185,9 +194,15 @@ ControlMessage DecodeControl(std::span<const std::uint8_t> b)
     p.request = {h.Get(8)};
     p.instance = {h.Get(8)};
     p.pid = h.Get(4);
-    auto role = h.Get(1);
-    Check(role <= static_cast<unsigned>(contracts::WindowRole::Dock));
-    p.role = static_cast<contracts::WindowRole>(role);
+    p.shell.slot_key = h.Get(8);
+    p.shell.layer = static_cast<contracts::SurfaceLayer>(h.Get(1));
+    p.shell.anchor = static_cast<std::uint8_t>(h.Get(1));
+    p.shell.exclusive_edge = static_cast<contracts::ShellExclusiveEdge>(h.Get(1));
+    p.shell.width = static_cast<std::uint16_t>(h.Get(2));
+    p.shell.height = static_cast<std::uint16_t>(h.Get(2));
+    p.shell.exclusive_thickness = static_cast<std::uint16_t>(h.Get(2));
+    p.shell.policies = static_cast<std::uint32_t>(h.Get(4));
+    Check(contracts::ValidShellSurfaceSpec(p.shell));
     for (auto &v : p.token) {
         v = h.Get(1);
     }

@@ -30,7 +30,7 @@ void WlrServer::NotifyView(WlrXdgView *view, launch::ControlType type)
     message.permit.session = control_session_;
     message.permit.instance = {view->instance};
     message.permit.pid = view->pid;
-    message.permit.role = static_cast<contracts::WindowRole>(view->shell_role);
+    message.permit.shell = view->shell_spec;
     message.success = true;
     if (!control_->Queue(launch::EncodeControl(message))) {
         control_failed_ = true;
@@ -65,10 +65,14 @@ void WlrServer::PumpControl()
                     control_failed_ = true;
                 }
             } else if (m.type == launch::ControlType::Grant) {
-                bool occupied = false;
+                bool occupied = p.IsShell() && !contracts::ValidShellSurfaceSpec(p.shell);
                 for (const auto &[pid, r] : registrations_) {
-                    if (r->permit.instance == p.instance ||
-                        (p.role != contracts::WindowRole::Toplevel && r->permit.role == p.role)) {
+                    const bool slot_conflict =
+                        p.IsShell() && r->permit.IsShell() &&
+                        (p.shell.HasPolicy(contracts::ShellPolicyFlags::SingletonSlot) ||
+                         r->permit.shell.HasPolicy(contracts::ShellPolicyFlags::SingletonSlot)) &&
+                        p.shell.slot_key != 0 && r->permit.shell.slot_key == p.shell.slot_key;
+                    if (r->permit.instance == p.instance || slot_conflict) {
                         occupied = true;
                     }
                 }
@@ -81,7 +85,7 @@ void WlrServer::PumpControl()
                     r->pidfd = syscall(SYS_pidfd_open, p.pid, 0);
                     pollfd dead{r->pidfd, POLLIN, 0};
                     if (r->pidfd >= 0 && poll(&dead, 1, 0) == 0) {
-                        if (p.role != contracts::WindowRole::Toplevel) {
+                        if (p.IsShell()) {
                             r->guard = std::make_unique<launch::ShellPermitGuard>(p);
                         }
                         registrations_.emplace(p.pid, std::move(r));
@@ -89,13 +93,34 @@ void WlrServer::PumpControl()
                     }
                 }
                 control_->Queue(launch::EncodeControl(m));
+            } else if (m.type == launch::ControlType::UpdateShellSpec) {
+                auto r = registrations_.find(p.pid);
+                if (r != registrations_.end() && r->second->permit.instance == p.instance &&
+                    r->second->permit.IsShell() && p.IsShell() &&
+                    contracts::ValidShellSurfaceSpec(p.shell)) {
+                    r->second->permit.shell = p.shell;
+                    for (const auto &view : xdg_views_) {
+                        if (view->instance == p.instance.value &&
+                            view->pid == static_cast<pid_t>(p.pid) && view->IsShell()) {
+                            const bool layer_changed = view->shell_spec.layer != p.shell.layer;
+                            view->shell_spec = p.shell;
+                            if (layer_changed && view->scene_tree) {
+                                if (auto *target_tree = LayerTreeFor(p.shell.layer)) {
+                                    wlr_scene_node_reparent(&view->scene_tree->node, target_tree);
+                                }
+                            }
+                            ArrangeXdgViews();
+                            break;
+                        }
+                    }
+                }
             } else if (m.type == launch::ControlType::Revoke) {
                 auto r = registrations_.find(p.pid);
                 if (r != registrations_.end() && r->second->permit.instance == p.instance) {
-                    const auto role = static_cast<int>(r->second->permit.role);
+                    const bool was_shell = r->second->permit.IsShell();
                     layout_controls_.Revoke(p.instance);
                     registrations_.erase(r);
-                    HandleShellUnavailable(role);
+                    HandleShellUnavailable(was_shell);
                     wl_client *client = nullptr;
                     for (const auto &view : xdg_views_) {
                         if (view->instance == p.instance.value &&
@@ -115,7 +140,7 @@ void WlrServer::PumpControl()
                 for (const auto &view : xdg_views_) {
                     if (view->instance == p.instance.value &&
                         view->pid == static_cast<pid_t>(p.pid) && view->mapped &&
-                        !view->shell_role) {
+                        !view->IsShell()) {
                         FocusXdgView(view.get());
                         m.success = true;
                         break;

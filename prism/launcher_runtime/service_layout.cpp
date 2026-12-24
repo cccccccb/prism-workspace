@@ -30,9 +30,10 @@ Job *Service::Impl::LayoutOwner(const Worker &worker, bool controls) const
         return nullptr;
     }
     auto &job = *found->second;
-    const bool allowed =
-        job.role == WindowRole::TopBar ||
-        (!controls && (job.role == WindowRole::Dock || job.role == WindowRole::Desktop));
+    const bool allowed = controls
+                             ? job.shell.HasPolicy(contracts::ShellPolicyFlags::LayoutControl)
+                             : (job.shell.HasPolicy(contracts::ShellPolicyFlags::LayoutControl) ||
+                                job.shell.HasPolicy(contracts::ShellPolicyFlags::WorkspaceControl));
     if (!allowed || job.alias || !job.registered || !job.bound_sent || job.state.Terminal() ||
         job.state.Pid() != static_cast<unsigned>(worker.pid)) {
         return nullptr;
@@ -81,7 +82,7 @@ void Service::Impl::RequestLayoutControl(Worker &worker, const LayoutControlRequ
     LayoutControlError error = LayoutControlError::None;
     if (!job || !job->mapped) {
         error = LayoutControlError::Unauthorized;
-    } else if (job->role != WindowRole::TopBar ||
+    } else if (!job->shell.HasPolicy(contracts::ShellPolicyFlags::LayoutControl) ||
                request.operation != LayoutControlOperation::GroupGesture) {
         error = LayoutControlError::Unauthorized;
     } else if (!control || control->Closed() || control_failed || !session) {
@@ -102,7 +103,7 @@ void Service::Impl::RequestLayoutControl(Worker &worker, const LayoutControlRequ
     message.permit.request = job->request.request;
     message.permit.instance = job->instance;
     message.permit.pid = job->state.Pid();
-    message.permit.role = job->role;
+    message.permit.shell = job->shell;
     message.control_request = request;
     if (control->Queue(launch::EncodeControl(message))) {
         worker.layout_requests.insert(request.request);
@@ -116,7 +117,9 @@ void Service::Impl::RequestLayoutControl(Worker &worker, const LayoutControlRequ
 void Service::Impl::RequestWorkspaceCommand(Worker &worker, const WorkspaceCommand &command)
 {
     const auto *job = LayoutOwner(worker, false);
-    if (!job || !job->mapped || !control || control->Closed() || control_failed || !session) {
+    if (!job || !job->mapped ||
+        !job->shell.HasPolicy(contracts::ShellPolicyFlags::WorkspaceControl) || !control ||
+        control->Closed() || control_failed || !session) {
         return;
     }
 
@@ -126,7 +129,7 @@ void Service::Impl::RequestWorkspaceCommand(Worker &worker, const WorkspaceComma
     message.permit.request = job->request.request;
     message.permit.instance = job->instance;
     message.permit.pid = job->state.Pid();
-    message.permit.role = job->role;
+    message.permit.shell = job->shell;
     message.workspace_command = command;
     if (!control->Queue(launch::EncodeControl(message))) {
         control_failed = true;
@@ -142,8 +145,8 @@ void Service::Impl::ReceiveLayoutControl(const launch::ControlMessage &message)
     }
     auto &worker = found->second;
     const auto *job = LayoutOwner(worker, true);
-    if (!job || job->instance != permit.instance || job->role != permit.role ||
-        job->request.request != permit.request) {
+    if (!job || job->instance != permit.instance || job->IsShell() != permit.IsShell() ||
+        job->shell.slot_key != permit.shell.slot_key || job->request.request != permit.request) {
         return; // A reused PID never receives a previous instance's response.
     }
 

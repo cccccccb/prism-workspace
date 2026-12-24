@@ -34,8 +34,8 @@ std::optional<SurfaceProjectionPose> ComputePopupHiddenPose(const WlrXdgPopup &p
 {
     const auto &anchor = popup.native->scheduled.rules.anchor_rect;
     const auto &geom = popup.native->current.geometry;
-    const bool is_menu = (popup.owner && popup.owner->shell_role ==
-                                             static_cast<int>(contracts::WindowRole::Desktop)) ||
+    const bool is_menu = (popup.owner && popup.owner->shell_spec.HasPolicy(
+                                             contracts::ShellPolicyFlags::MenuAnchor)) ||
                          IsPointCursorAnchor(anchor);
 
     const auto *choreo = contracts::FindChoreography(motion, is_menu ? kPopupMenuChoreography

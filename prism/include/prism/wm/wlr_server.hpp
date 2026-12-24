@@ -435,6 +435,7 @@ private:
     struct wlr_scene_tree *background_tree_{nullptr};
     struct wlr_scene_tree *windows_tree_{nullptr};
     struct wlr_scene_tree *chrome_tree_{nullptr};
+    struct wlr_scene_tree *overlay_tree_{nullptr};
     struct wlr_scene_tree *hud_tree_{nullptr};
 
     // GPU-native geometry nodes
@@ -542,7 +543,9 @@ private:
     bool ClearGroupFullscreen(std::uint64_t workspace);
     void RestoreDesktopGroup(bool all = false);
     void ArrangeGroupTransition();
-    void HandleShellUnavailable(int role);
+    void HandleShellUnavailable(bool was_shell);
+    struct wlr_scene_tree *LayerTreeFor(contracts::SurfaceLayer layer) const noexcept;
+    core::Rect WorkArea(int width, int height) const;
     WlrXdgView *RecoveryTopbar() const;
     bool ConsumeGroupPointer(std::uint32_t button, std::uint32_t state, wlr_input_device *device);
     void UpdateGroupRecovery();

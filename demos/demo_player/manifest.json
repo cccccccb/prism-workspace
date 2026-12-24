@@ -19,7 +19,6 @@
     "audio.control",
     "media.playback"
   ],
-  "sandbox": "app",
   "window": {
     "width": 720,
     "height": 480

@@ -240,7 +240,7 @@ inline PrismRimParams BuildViewRimParams(const WlrXdgView *view,
                                          const AuroraPalette &palette) noexcept
 {
     PrismRimParams rim;
-    if (!view || view->shell_role || view->dialog || view->prism_rim_intensity <= kRimEpsilon) {
+    if (!view || view->IsShell() || view->dialog || view->prism_rim_intensity <= kRimEpsilon) {
         return rim;
     }
     rim.intensity = view->prism_rim_intensity;

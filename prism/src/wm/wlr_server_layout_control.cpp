@@ -4,14 +4,15 @@ namespace prism::wm {
 
 LayoutControlPrincipal WlrServer::LayoutPrincipal(const launch::ShellPermit &permit) const
 {
-    LayoutControlPrincipal principal{permit.instance, permit.request, permit.pid, permit.role,
+    LayoutControlPrincipal principal{permit.instance, permit.request, permit.pid, permit.shell,
                                      false};
     const auto registration = registrations_.find(permit.pid);
     if (registration == registrations_.end()) {
         return principal;
     }
     const auto &registered = registration->second->permit;
-    if (registered.instance != permit.instance || registered.role != permit.role ||
+    if (registered.instance != permit.instance ||
+        registered.shell.slot_key != permit.shell.slot_key ||
         registered.request != permit.request || registered.session != control_session_) {
         return principal;
     }
@@ -20,11 +21,13 @@ LayoutControlPrincipal WlrServer::LayoutPrincipal(const launch::ShellPermit &per
     if (process.fd < 0 || poll(&process, 1, 0) != 0) {
         return principal;
     }
+    // Authoritative shell spec always comes from the live registration, not wire echoes.
+    principal.shell = registered.shell;
     principal.mapped =
-        std::any_of(xdg_views_.begin(), xdg_views_.end(), [&permit](const auto &view) {
-            return view->instance == permit.instance.value &&
-                   view->pid == static_cast<pid_t>(permit.pid) &&
-                   view->shell_role == static_cast<int>(permit.role) && view->mapped;
+        std::any_of(xdg_views_.begin(), xdg_views_.end(), [&registered](const auto &view) {
+            return view->instance == registered.instance.value &&
+                   view->pid == static_cast<pid_t>(registered.pid) &&
+                   view->shell_spec.slot_key == registered.shell.slot_key && view->mapped;
         });
     return principal;
 }
@@ -57,7 +60,7 @@ void WlrServer::PublishLayoutControlNotifications()
         message.permit.instance = delivery.principal.instance;
         message.permit.request = delivery.principal.launch_request;
         message.permit.pid = delivery.principal.pid;
-        message.permit.role = delivery.principal.role;
+        message.permit.shell = delivery.principal.shell;
         message.control_result = delivery.result;
         if (!control_->Queue(launch::EncodeControl(message))) {
             throw std::runtime_error("WM layout cancellation queue overflow");
@@ -76,7 +79,7 @@ void WlrServer::RecordLayoutInput(wlr_surface *surface, contracts::LayoutInputPr
         const auto registration = registrations_.find(view->pid);
         if (registration != registrations_.end() && view->mapped && view->visible &&
             view->instance == registration->second->permit.instance.value &&
-            view->shell_role == static_cast<int>(registration->second->permit.role)) {
+            view->shell_spec.slot_key == registration->second->permit.shell.slot_key) {
             principal = LayoutPrincipal(registration->second->permit);
         }
         break;

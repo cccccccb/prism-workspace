@@ -1,31 +1,29 @@
 #include "service_p.hpp"
+#include <algorithm>
+#include <filesystem>
+#include <iostream>
 #include <stdexcept>
 #include <string_view>
 #include <utility>
 #include <variant>
+#include <vector>
 
 namespace prism::launcher {
 using detail::Now;
 using detail::Require;
 
 namespace {
-struct ShellPackage {
-    const char *app;
-    WindowRole role;
-};
-
-constexpr ShellPackage kShellPackages[]{{"prism_desktop", WindowRole::Desktop},
-                                        {"prism_topbar", WindowRole::TopBar},
-                                        {"prism_dock", WindowRole::Dock}};
-
-bool IsShellPackage(std::string_view app)
+bool IsInsideDirectory(const std::filesystem::path &candidate,
+                       const std::filesystem::path &root) noexcept
 {
-    for (const auto &package : kShellPackages) {
-        if (app == package.app) {
-            return true;
+    auto r = root.begin();
+    auto c = candidate.begin();
+    for (; r != root.end(); ++r, ++c) {
+        if (c == candidate.end() || *c != *r) {
+            return false;
         }
     }
-    return false;
+    return true;
 }
 } // namespace
 
@@ -83,8 +81,7 @@ void Service::Impl::Subscribe(Owner owner, InstanceSubscribe request)
     endpoint->subscription = request.request.value;
     DeliverUpdate(owner, {{}, {}, 0, InstanceChange::Reset, {}});
     for (const auto &[id, job] : jobs) {
-        if (!job->alias && job->role == WindowRole::Toplevel && job->mapped &&
-            !job->state.Terminal()) {
+        if (!job->alias && !job->IsShell() && job->mapped && !job->state.Terminal()) {
             DeliverUpdate(owner, {{},
                                   job->instance,
                                   job->state.Pid(),
@@ -101,7 +98,7 @@ void Service::Impl::WindowChanged(Job &job, bool mapped)
         return;
     }
     job.mapped = mapped;
-    if (job.alias || job.role != WindowRole::Toplevel) {
+    if (job.alias || job.IsShell()) {
         return;
     }
 
@@ -144,15 +141,51 @@ void Service::Impl::Fail(Job &job, LaunchError error, std::string detail)
 
 void Service::Impl::BootstrapShell()
 {
-    for (const auto &package : kShellPackages) {
-        launch::LoadRegisteredPackage(config.apps_root, package.app);
+    std::error_code ec;
+    const auto canon_root = std::filesystem::canonical(config.apps_root, ec);
+    if (ec || !std::filesystem::is_directory(canon_root, ec)) {
+        return;
+    }
 
-        auto id = next_job++;
-        auto job = std::make_unique<Job>(
-            id, LaunchRequest{{id}, package.app, LaunchMode::NewInstance}, Owner{});
-        job->role = package.role;
-        Event(*job, LaunchMilestone::Accepted);
-        jobs.emplace(id, std::move(job));
+    std::vector<std::string> candidates;
+    for (const auto &entry : std::filesystem::directory_iterator(canon_root, ec)) {
+        if (ec) {
+            break;
+        }
+        const auto canon_entry = std::filesystem::canonical(entry.path(), ec);
+        if (ec || !IsInsideDirectory(canon_entry, canon_root) ||
+            !std::filesystem::is_directory(canon_entry, ec)) {
+            continue;
+        }
+        const std::string app_id = entry.path().filename().string();
+        if (launch::ValidAppId(app_id)) {
+            candidates.push_back(app_id);
+        }
+    }
+    std::sort(candidates.begin(), candidates.end());
+
+    for (const auto &app_id : candidates) {
+        try {
+            const auto package = launch::LoadRegisteredPackage(canon_root, app_id);
+            if (!package.manifest.shell) {
+                continue;
+            }
+            const auto spec = launch::ResolveShellSurfaceSpec(*package.manifest.shell, theme);
+            if (!spec.IsShell() || !contracts::ValidShellSurfaceSpec(spec)) {
+                continue;
+            }
+
+            auto id = next_job++;
+            auto job = std::make_unique<Job>(
+                id, LaunchRequest{{id}, app_id, LaunchMode::NewInstance}, Owner{});
+            job->shell = spec;
+            job->shell_manifest = package.manifest.shell;
+            Event(*job, LaunchMilestone::Accepted);
+            jobs.emplace(id, std::move(job));
+        } catch (const std::exception &err) {
+            std::cerr << "launcher bootstrap skipped app=" << app_id << " detail=" << err.what()
+                      << std::endl;
+        }
     }
 }
 
@@ -218,15 +251,15 @@ void Service::Impl::Request(Owner owner, LaunchRequest source)
 
     std::uint64_t activation_target = 0;
     try {
-        if (IsShellPackage(source.app_id)) {
+        const auto package = launch::LoadRegisteredPackage(config.apps_root, source.app_id);
+        if (package.manifest.shell.has_value()) {
             throw launch::LaunchFailure(LaunchError::InvalidRequest,
                                         "Shell packages are private session applications");
         }
-        launch::LoadRegisteredPackage(config.apps_root, source.app_id);
         if (source.mode == LaunchMode::ActivateOrCreate) {
             for (const auto &[id, job] : jobs) {
-                if (!job->alias && job->role == WindowRole::Toplevel &&
-                    job->request.app_id == source.app_id && !job->state.Terminal()) {
+                if (!job->alias && !job->IsShell() && job->request.app_id == source.app_id &&
+                    !job->state.Terminal()) {
                     if (!control) {
                         throw launch::LaunchFailure(LaunchError::InvalidRequest,
                                                     "Existing instance activation requires a "
@@ -273,9 +306,9 @@ bool Service::Impl::QueueBusLaunch(std::string_view app_id, std::uint64_t &out_j
         out_error = "Launcher session is stopping";
         return false;
     }
-    if (app_id.empty() || IsShellPackage(app_id)) {
-        out_status = svc::Status::PermissionDenied;
-        out_error = "Shell packages are private session applications";
+    if (app_id.empty()) {
+        out_status = svc::Status::InvalidArgument;
+        out_error = "Application ID is required";
         return false;
     }
     if (jobs.size() >= 4096U) {
@@ -299,11 +332,16 @@ bool Service::Impl::QueueBusLaunch(std::string_view app_id, std::uint64_t &out_j
 
     std::uint64_t activation_target = 0U;
     try {
-        launch::LoadRegisteredPackage(config.apps_root, std::string(app_id));
+        const auto package = launch::LoadRegisteredPackage(config.apps_root, std::string(app_id));
+        if (package.manifest.shell.has_value()) {
+            out_status = svc::Status::PermissionDenied;
+            out_error = "Shell packages are private session applications";
+            return false;
+        }
         if (control) {
             for (const auto &[id, job] : jobs) {
-                if (!job->alias && job->role == WindowRole::Toplevel &&
-                    job->request.app_id == app_id && !job->state.Terminal()) {
+                if (!job->alias && !job->IsShell() && job->request.app_id == app_id &&
+                    !job->state.Terminal()) {
                     activation_target = id;
                     break;
                 }

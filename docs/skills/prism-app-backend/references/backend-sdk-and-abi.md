@@ -43,7 +43,6 @@
     "settings.read",
     "settings.write"
   ],
-  "sandbox": "app",
   "window": {
     "width": 420,
     "height": 280
@@ -51,9 +50,9 @@
 }
 ```
 
-### `sandbox` 字段怎么填（固定二选一）
-- **`"app"`（所有普通应用必填）**：只能读自己包内的 `assets/`，所有配置/文件/系统信息必须走下方对应的 `capabilities` 服务接口；不要写 `"system"`，普通应用写 `"system"` 也会被自动降为 `"app"`。
-- **`"system"`（仅限系统桌面外壳组件）**：仅 `prism_topbar`、`prism_dock`、`prism_desktop` 等内置系统外壳使用，普通应用与 Demo 严禁使用。
+### 全员强制内核沙箱与信任域
+- **无需配置 `sandbox` 字段**：全部受管应用（包括 `prism_topbar`、`prism_dock`、`prism_desktop` 等系统外壳与所有三方应用）均无条件在完整内核沙箱中运行，只能直接读自己包内的 `assets/`，一切配置/文件/系统信息必须走 `capabilities` 服务接口。
+- **信任域与权限隔离**：权限边界完全由包安装路径派生的 `AppTrustDomain`（系统包目录 vs 用户包目录）与最小 `capabilities` 集合决定；用户包中声明的系统特权能力或 `"shell"` 外壳表面声明均会被启动器直接拦截。
 
 ### `capabilities` 精确白名单（按最小权限原则勾选）
 - `"settings.read"` / `"settings.write"`：读写 `app.<app_id>.*` 沙箱配置

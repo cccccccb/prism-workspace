@@ -22,7 +22,13 @@
     "shortcuts.bind",
     "shortcuts.system"
   ],
-  "sandbox": "app",
+  "shell": {
+    "slot": "desktop",
+    "layer": "background",
+    "anchor": ["top", "bottom", "left", "right"],
+    "exclusive_edge": "none",
+    "policies": ["workspace_control", "menu_anchor", "no_focus", "singleton_slot"]
+  },
   "window": {
     "width": 1280,
     "height": 720

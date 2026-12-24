@@ -62,7 +62,7 @@ flowchart LR
 
 ### 2.1 分层组合应用沙箱与权威身份绑定
 
-- **分层沙箱（`prism/host/process_sandbox.cpp`）**：普通应用（`"sandbox": "app"`）启动时依次应用 **User + Mount（+ PID/Net）Namespace → Seccomp-BPF → 可选 Landlock LSM**；应用仅可直接读取自身包内 `assets/`，所有外部配置、文件、宿主机授权、对话框、通知与硬件信息均通过 `prismd` 异步消息完成。
+- **分层沙箱（`prism/host/process_sandbox.cpp`）**：所有受管应用（含系统桌面外壳与三方应用）启动时均无条件依次应用 **User + Mount + IPC + Net Namespace → `pivot_root` → `NO_NEW_PRIVS` → Landlock LSM → Seccomp-BPF**；应用仅可直接读取自身包内 `assets/`，所有外部配置、文件、宿主机授权、对话框、通知与硬件信息均通过 `prismd` 异步消息完成。
 - **权威 PID 绑定**：`prism-launcher` 在 `WorkerBind` 前经 `broker.register_worker` 将 `(pid, proc_start_ticks, app_id, capabilities)` 权威注册给 `prismd`；`prismd` 收到连接时用 `SO_PEERCRED` + `/proc/<pid>/stat` 启动时间戳自动锁定身份，严禁客户端自报或提权。
 
 ---

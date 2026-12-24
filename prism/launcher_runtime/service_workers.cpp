@@ -152,7 +152,7 @@ std::vector<std::string> BuildWorkerEnvironment(const ServiceConfig &config)
 
 void Service::Impl::ShellUnavailable(Job &job)
 {
-    if (job.role == WindowRole::Toplevel || job.shell_unavailable || shutting_down) {
+    if (!job.IsShell() || job.shell_unavailable || shutting_down) {
         return;
     }
 

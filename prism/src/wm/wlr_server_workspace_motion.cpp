@@ -176,7 +176,7 @@ int WlrServer::CaptureWorkspaceExitTransition()
             break;
         }
         auto *view = item.get();
-        if (!view || !view->mapped || !view->visible || view->shell_role || !view->managed ||
+        if (!view || !view->mapped || !view->visible || view->IsShell() || !view->managed ||
             view->dialog) {
             continue;
         }
@@ -249,7 +249,7 @@ void WlrServer::StartWorkspaceEnterTransition(int direction)
             break;
         }
         auto *view = item.get();
-        if (!view || !view->mapped || !view->visible || view->shell_role || !view->managed ||
+        if (!view || !view->mapped || !view->visible || view->IsShell() || !view->managed ||
             view->dialog || window_projections_.contains(view) ||
             workspace_enters_.contains(view)) {
             continue;

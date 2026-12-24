@@ -22,7 +22,6 @@
     "dialog.show",
     "notify.send"
   ],
-  "sandbox": "app",
   "window": {
     "width": 900,
     "height": 640
