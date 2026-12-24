@@ -74,6 +74,8 @@ enum class Keyword : std::uint8_t {
     Layout,
     On,
     FocusRing,
+    Enter,
+    Exit,
     If,
     Else,
     For,
@@ -96,6 +98,7 @@ enum class BuiltinRoot : std::uint8_t {
 enum class SpecialArgKind : std::uint8_t {
     None = 0,
     Preset,
+    Key,
 };
 
 struct Token {
@@ -242,6 +245,11 @@ struct FocusRingAst {
     compiler::SourceSpan span{};
 };
 
+struct LifecyclePoseAst {
+    std::vector<PropArg> properties;
+    compiler::SourceSpan span{};
+};
+
 struct UiNode;
 using UiNodePtr = std::shared_ptr<const UiNode>;
 
@@ -249,6 +257,8 @@ struct ElementNode {
     std::string name;
     std::vector<PropArg> args;
     std::vector<MotionRule> motions;
+    std::optional<LifecyclePoseAst> enter_pose;
+    std::optional<LifecyclePoseAst> exit_pose;
     std::vector<UiNodePtr> children;
 };
 
@@ -307,6 +317,8 @@ struct PresetDecl {
     std::vector<StateRuleAst> states;
     std::vector<MotionRule> motions;
     std::optional<FocusRingAst> focus_ring;
+    std::optional<LifecyclePoseAst> enter_pose;
+    std::optional<LifecyclePoseAst> exit_pose;
     compiler::SourceSpan span{};
 };
 

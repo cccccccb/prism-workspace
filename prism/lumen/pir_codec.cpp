@@ -183,6 +183,20 @@ static PropAssign ReadPropAssign(BinaryReader &r)
     return p;
 }
 
+static void WriteLifecyclePose(BinaryWriter &out, const LifecyclePoseDesc &pose)
+{
+    out.WriteRange(pose.props);
+    out.WriteSlice(pose.motion_name);
+}
+
+static LifecyclePoseDesc ReadLifecyclePose(BinaryReader &in)
+{
+    LifecyclePoseDesc pose;
+    pose.props = in.ReadRange();
+    pose.motion_name = in.ReadSlice();
+    return pose;
+}
+
 static void WritePresetDesc(BinaryWriter &out, const PresetDesc &p)
 {
     out.WriteSlice(p.name);
@@ -194,6 +208,8 @@ static void WritePresetDesc(BinaryWriter &out, const PresetDesc &p)
     out.WriteF64(p.focus_ring.border_width);
     out.WriteSlice(p.focus_ring.border_color_token);
     out.WriteSlice(p.focus_ring.motion_name);
+    WriteLifecyclePose(out, p.enter_pose);
+    WriteLifecyclePose(out, p.exit_pose);
 }
 
 static PresetDesc ReadPresetDesc(BinaryReader &in)
@@ -208,6 +224,8 @@ static PresetDesc ReadPresetDesc(BinaryReader &in)
     p.focus_ring.border_width = in.ReadF64();
     p.focus_ring.border_color_token = in.ReadSlice();
     p.focus_ring.motion_name = in.ReadSlice();
+    p.enter_pose = ReadLifecyclePose(in);
+    p.exit_pose = ReadLifecyclePose(in);
     return p;
 }
 
@@ -220,9 +238,12 @@ static void WriteTemplateNode(BinaryWriter &out, const TemplateNode &n)
     out.WriteU32(n.preset_id);
     out.WriteU32(n.chunk_id);
     out.WriteU32(n.control_flow_index);
+    out.WriteU32(n.key_expr);
     out.WriteRange(n.static_props);
     out.WriteRange(n.dynamic_bindings);
     out.WriteRange(n.transitions);
+    WriteLifecyclePose(out, n.enter_pose);
+    WriteLifecyclePose(out, n.exit_pose);
     out.WriteU8(static_cast<std::uint8_t>(n.purity));
     out.WriteU8(static_cast<std::uint8_t>((n.fixed_size ? 1U : 0U) | (n.has_backdrop ? 2U : 0U) |
                                           (n.needs_presentation_scope ? 4U : 0U)));
@@ -238,9 +259,12 @@ static TemplateNode ReadTemplateNode(BinaryReader &in)
     n.preset_id = in.ReadU32();
     n.chunk_id = in.ReadU32();
     n.control_flow_index = in.ReadU32();
+    n.key_expr = in.ReadU32();
     n.static_props = in.ReadRange();
     n.dynamic_bindings = in.ReadRange();
     n.transitions = in.ReadRange();
+    n.enter_pose = ReadLifecyclePose(in);
+    n.exit_pose = ReadLifecyclePose(in);
     n.purity = static_cast<Purity>(in.ReadU8());
     const std::uint8_t flags = in.ReadU8();
     n.fixed_size = (flags & 1U) != 0U;

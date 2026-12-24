@@ -286,6 +286,10 @@ PresetDecl LumenParser::ParsePreset(bool is_public, compiler::SourcePosition sta
             decl.motions.push_back(ParseMotionRule());
         } else if (CheckKeyword(Keyword::FocusRing)) {
             decl.focus_ring = ParseFocusRing();
+        } else if (CheckKeyword(Keyword::Enter)) {
+            decl.enter_pose = ParseLifecyclePose(Keyword::Enter);
+        } else if (CheckKeyword(Keyword::Exit)) {
+            decl.exit_pose = ParseLifecyclePose(Keyword::Exit);
         } else {
             const auto prop_start = Peek().span.begin;
             PropArg prop;
@@ -347,6 +351,19 @@ FocusRingAst LumenParser::ParseFocusRing()
     Expect(TokenKind::CloseBrace, "Expected '}' after focusRing properties");
     ring.span = {origin_.id, start, Peek().span.begin};
     return ring;
+}
+
+LifecyclePoseAst LumenParser::ParseLifecyclePose(Keyword keyword)
+{
+    const auto start =
+        ExpectKeyword(keyword, keyword == Keyword::Enter ? "Expected 'enter'" : "Expected 'exit'")
+            .span.begin;
+    LifecyclePoseAst pose;
+    Expect(TokenKind::OpenBrace, "Expected '{' after lifecycle pose keyword");
+    pose.properties = ParsePropArgs(TokenKind::CloseBrace);
+    Expect(TokenKind::CloseBrace, "Expected '}' after lifecycle pose properties");
+    pose.span = {origin_.id, start, Peek().span.begin};
+    return pose;
 }
 
 ComponentDecl LumenParser::ParseComponent(bool is_public, compiler::SourcePosition start)
@@ -502,6 +519,8 @@ std::vector<PropArg> LumenParser::ParsePropArgs(TokenKind closing_token)
         if (named_simple || named_dotted) {
             if (named_simple && CheckKeyword(Keyword::Preset)) {
                 arg.special = SpecialArgKind::Preset;
+            } else if (named_simple && CheckKeyword(Keyword::Key)) {
+                arg.special = SpecialArgKind::Key;
             }
             arg.name = ParsePropKeyName();
             Expect(TokenKind::Colon, "Expected ':'");
@@ -563,6 +582,10 @@ UiNodePtr LumenParser::ParseElementNode()
         while (!Check(TokenKind::CloseBrace) && !Check(TokenKind::EndOfFile)) {
             if (CheckKeyword(Keyword::Motion)) {
                 element.motions.push_back(ParseMotionRule());
+            } else if (CheckKeyword(Keyword::Enter)) {
+                element.enter_pose = ParseLifecyclePose(Keyword::Enter);
+            } else if (CheckKeyword(Keyword::Exit)) {
+                element.exit_pose = ParseLifecyclePose(Keyword::Exit);
             } else {
                 element.children.push_back(ParseUiNode());
             }

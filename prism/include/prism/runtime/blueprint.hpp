@@ -5,6 +5,7 @@
 #include "prism/runtime/contour_recipe.hpp"
 #include "prism/runtime/event_binding.hpp"
 #include "prism/runtime/gesture_spec.hpp"
+#include "prism/runtime/lifecycle_motion.hpp"
 #include <memory>
 #include <optional>
 
@@ -41,10 +42,13 @@ struct Blueprint {
     std::vector<GradientSpecRef> gradient_specs;
     std::vector<TransitionSpec> transitions;
     std::vector<StateRule> state_rules;
+    LifecyclePose enter_pose;
+    LifecyclePose exit_pose;
     EventBindings events;
     std::optional<GestureSpec> gesture;
     PropertyMask allowed_properties{PropertyMask::All()};
     std::uint64_t source_key{0};
+    std::uint64_t remount_key{0};
     std::vector<Blueprint> children;
     std::shared_ptr<const NodePropertyContract> property_contract;
     std::shared_ptr<const ComponentModelContract> model_contract;

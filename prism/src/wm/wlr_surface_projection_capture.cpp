@@ -228,7 +228,7 @@ bool SurfaceProjection::Impl::GroupIfChanged(projection_detail::Capture &capture
         pending_content_keys.push_back(key);
     }
     if (cacheable && !content_dirty && source && source_bounds == capture.bounds &&
-        content_keys == pending_content_keys) {
+        std::abs(source_scale - render_scale) < 1e-4 && content_keys == pending_content_keys) {
         ++counters.group_cache_hits;
         return true;
     }
@@ -243,7 +243,9 @@ bool SurfaceProjection::Impl::GroupIfChanged(projection_detail::Capture &capture
 
 bool SurfaceProjection::Impl::Group(projection_detail::Capture &capture)
 {
-    auto group = Allocate(int(capture.bounds.width), int(capture.bounds.height));
+    const int phys_w = std::max(1, int(std::lround(capture.bounds.width * render_scale)));
+    const int phys_h = std::max(1, int(std::lround(capture.bounds.height * render_scale)));
+    auto group = Allocate(phys_w, phys_h);
     if (!group) {
         return false;
     }
@@ -258,13 +260,19 @@ bool SurfaceProjection::Impl::Group(projection_detail::Capture &capture)
         return false;
     }
     wlr_render_rect_options clear{};
-    clear.box = {0, 0, int(capture.bounds.width), int(capture.bounds.height)};
+    clear.box = {0, 0, phys_w, phys_h};
     clear.blend_mode = WLR_RENDER_BLEND_MODE_NONE;
     wlr_render_pass_add_rect(pass, &clear);
     for (const auto &leaf : capture.leaves) {
-        auto box = leaf->box;
-        box.x -= int(capture.bounds.x);
-        box.y -= int(capture.bounds.y);
+        const double lx = (double(leaf->box.x) - capture.bounds.x) * render_scale;
+        const double ly = (double(leaf->box.y) - capture.bounds.y) * render_scale;
+        const double lr = (double(leaf->box.x + leaf->box.width) - capture.bounds.x) * render_scale;
+        const double lb =
+            (double(leaf->box.y + leaf->box.height) - capture.bounds.y) * render_scale;
+        const int bx = int(std::lround(lx));
+        const int by = int(std::lround(ly));
+        const wlr_box box{bx, by, std::max(1, int(std::lround(lr)) - bx),
+                          std::max(1, int(std::lround(lb)) - by)};
         if (leaf->rectangle) {
             wlr_render_rect_options options{};
             options.box = box;
@@ -286,7 +294,7 @@ bool SurfaceProjection::Impl::Group(projection_detail::Capture &capture)
         return false;
     }
     ++counters.group_passes;
-    counters.group_pixels += std::uint64_t(capture.bounds.width * capture.bounds.height);
+    counters.group_pixels += std::uint64_t(phys_w) * std::uint64_t(phys_h);
     counters.source_leaves += capture.leaves.size();
     group->texture = wlr_texture_from_buffer(renderer, group->buffer);
     if (!group->texture) {
@@ -295,6 +303,7 @@ bool SurfaceProjection::Impl::Group(projection_detail::Capture &capture)
 
     group_pool.Submitted(group->buffer);
     source = std::move(group);
+    source_scale = render_scale;
     return true;
 }
 

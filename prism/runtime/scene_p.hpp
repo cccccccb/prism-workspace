@@ -5,6 +5,7 @@
 #include "prism/runtime/node_property_contract.hpp"
 #include "prism/runtime/presentation.hpp"
 #include "prism/runtime/scene.hpp"
+#include "prism/runtime/subtree_paint.hpp"
 #include "prism/runtime/text_buffer.hpp"
 #include "scene_node_layout_p.hpp"
 #include "scene_node_properties_p.hpp"
@@ -18,6 +19,7 @@
 #include <set>
 #include <stdexcept>
 #include <type_traits>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -28,6 +30,8 @@ struct NodeDescriptor {
     std::vector<PropertyBinding> bindings;
     std::vector<TransitionSpec> transitions;
     std::vector<StateRule> state_rules;
+    LifecyclePose enter_pose;
+    LifecyclePose exit_pose;
     PropertyMask allowed_properties{PropertyMask::All()};
     std::uint64_t source_key{0};
     std::shared_ptr<const NodePropertyContract> property_contract;
@@ -92,6 +96,7 @@ struct NodeRuntimeState {
     mutable std::shared_ptr<const PreparedTextLayout> text_preparation;
     std::vector<std::pair<std::size_t, contracts::LogicalRect>> text_cells;
     std::uint64_t control_revision{};
+    std::uint64_t remount_key{0};
     InteractionState interaction{};
     std::unique_ptr<ControlValueSession> control_session;
 };
@@ -424,12 +429,73 @@ struct Scene::AnimationState {
         PropertyValue Evaluate(const animation::MotionSample &sample) const;
     };
 
+    struct ExitGhost {
+        struct Channel {
+            DslProperty property{DslProperty::Opacity};
+            animation::ScalarTimeline timeline;
+            bool active{false};
+            double value{0.0};
+            double velocity{0.0};
+            double target{0.0};
+
+            Channel(const animation::AnimationClock &clock, DslProperty prop, double initial)
+                : property(prop), timeline(clock), value(initial), target(initial)
+            {
+            }
+
+            bool Start(double from, double dst, double initial_velocity,
+                       const animation::MotionSpec &motion, std::uint64_t now);
+            bool Advance(std::uint64_t now, bool &any_running);
+            void UpdateDeadline(std::uint64_t now, std::uint64_t &next) const;
+        };
+
+        std::uint64_t source_key{0};
+        SubtreePaint paint;
+        VisualPresentation current{};
+        std::vector<std::unique_ptr<Channel>> channels;
+        std::vector<contracts::ResourceId> image_ids;
+
+        bool Advance(std::uint64_t now);
+        void UpdateDeadline(std::uint64_t now, std::uint64_t &next) const;
+        const Channel *FindChannel(DslProperty prop) const noexcept;
+    };
+
+    struct LiveScalarSample {
+        double value{0.0};
+        double velocity{0.0};
+        bool has_track{false};
+    };
+
     explicit AnimationState(const animation::AnimationClock &value) : clock(value)
     {
     }
 
+    static std::uint64_t LifecycleIdentity(const Node &node) noexcept;
+    static std::uint64_t CombineLifecycleKey(std::uint64_t source_key,
+                                             std::uint64_t remount_key) noexcept;
+    static LiveScalarSample SampleNodeScalar(const Node &node, const AnimationState *anim,
+                                             DslProperty prop, std::uint64_t now);
+    static bool HasExitingAncestor(const Scene &source, const Node &node,
+                                   const std::unordered_map<std::uint64_t, Node *> *surviving_keys,
+                                   const std::vector<const Node *> *removed_set);
+    void StartSingleEnterTrack(const std::optional<contracts::ThemeSnapshot> &theme, Node &node,
+                               const LifecyclePose &enter, DslProperty prop, double from_val,
+                               double initial_velocity, double target_val, std::uint64_t now);
+    bool StartEnterTracksForNode(const std::optional<contracts::ThemeSnapshot> &theme, Node &node,
+                                 const ExitGhost *interrupted, std::uint64_t now);
+    static std::unique_ptr<ExitGhost>
+    CreateExitGhost(const Node &node, const AnimationState *source_anim,
+                    const animation::AnimationClock &clock,
+                    const std::optional<contracts::ThemeSnapshot> &theme, std::uint64_t source_key,
+                    const RenderTree &render_tree, contracts::ResourceId font, std::uint64_t now);
+    bool CaptureRemountExitGhost(const Scene &scene, const Node &node,
+                                 std::uint64_t old_lifecycle_key, std::uint64_t now);
+    bool SpawnRemountEnterTracks(const std::optional<contracts::ThemeSnapshot> &theme, Node &node,
+                                 std::uint64_t new_lifecycle_key, std::uint64_t now);
+
     const animation::AnimationClock &clock;
     std::map<Key, std::unique_ptr<Track>> tracks;
+    std::vector<std::unique_ptr<ExitGhost>> exit_ghosts;
 };
 
 namespace scene_detail {

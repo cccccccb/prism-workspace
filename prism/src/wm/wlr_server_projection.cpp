@@ -34,28 +34,49 @@ SurfaceProjectionPose RestingPose(const SurfaceProjectionPose &hidden) noexcept
     return pose;
 }
 
-SurfaceProjectionPose ComputePopupHiddenPose(const WlrXdgPopup &popup,
-                                             const contracts::MotionSet &motion)
+bool IsPointCursorAnchor(const wlr_box &anchor) noexcept
+{
+    // Wayland xdg-shell represents pointer-anchored context menus as a 1x1 (or 0x0) anchor rect.
+    return anchor.width <= 1 && anchor.height <= 1;
+}
+
+double OutputScaleAt(wlr_output_layout *layout,
+                     const std::vector<std::unique_ptr<WlrOutput>> &outputs, double cx,
+                     double cy) noexcept
+{
+    if (layout) {
+        if (auto *out = wlr_output_layout_output_at(layout, cx, cy); out && out->enabled) {
+            return std::clamp<double>(out->scale, 1.0, 4.0);
+        }
+    }
+    for (const auto &item : outputs) {
+        if (item && item->wlr_output && item->wlr_output->enabled) {
+            return std::clamp<double>(item->wlr_output->scale, 1.0, 4.0);
+        }
+    }
+    return 1.0;
+}
+
+std::optional<SurfaceProjectionPose> ComputePopupHiddenPose(const WlrXdgPopup &popup,
+                                                            const contracts::MotionSet &motion)
 {
     const auto &anchor = popup.native->scheduled.rules.anchor_rect;
     const auto &geom = popup.native->current.geometry;
     const bool is_menu = (popup.owner && popup.owner->shell_role ==
                                              static_cast<int>(contracts::WindowRole::Desktop)) ||
-                         (anchor.width <= 2 && anchor.height <= 2);
+                         IsPointCursorAnchor(anchor);
 
-    contracts::MotionPose2D pose{};
-    if (const auto *choreo = contracts::FindChoreography(
-            motion, is_menu ? kPopupMenuChoreography : kPopupPanelChoreography)) {
-        pose = choreo->enter_pose;
-    } else if (is_menu) {
-        pose = {0.0, -6.0, 0.94, 0.0, 0.0, 0.0};
-    } else {
-        pose = {0.0, 10.0, 0.95, 0.5, 1.0, 0.0};
+    const auto *choreo = contracts::FindChoreography(motion, is_menu ? kPopupMenuChoreography
+                                                                     : kPopupPanelChoreography);
+    if (!choreo) {
+        return std::nullopt;
     }
 
+    contracts::MotionPose2D pose = choreo->enter_pose;
     const double anchor_cx = anchor.x + anchor.width * 0.5;
     const double anchor_cy = anchor.y + anchor.height * 0.5;
-    const double mag_y = std::max(4.0, std::abs(pose.translate_y));
+    const double mag_y = std::abs(pose.translate_y);
+    const double mag_x = std::abs(pose.translate_x) > 1e-6 ? std::abs(pose.translate_x) : mag_y;
 
     if (is_menu) {
         pose.origin_x = (geom.x + geom.width <= anchor_cx + 4.0) ? 1.0 : 0.0;
@@ -75,16 +96,16 @@ SurfaceProjectionPose ComputePopupHiddenPose(const WlrXdgPopup &popup,
     } else if (geom.x >= anchor_cx) {
         pose.origin_x = 0.0;
         pose.origin_y = 0.5;
-        pose.translate_x = -6.0;
+        pose.translate_x = -mag_x;
         pose.translate_y = 0.0;
     } else {
         pose.origin_x = 1.0;
         pose.origin_y = 0.5;
-        pose.translate_x = 6.0;
+        pose.translate_x = mag_x;
         pose.translate_y = 0.0;
     }
 
-    return {pose, {}};
+    return SurfaceProjectionPose{pose, {}};
 }
 } // namespace
 
@@ -228,7 +249,7 @@ void WlrServer::ReconcileDialogPresentations()
 void WlrServer::ReconcilePopupPresentations()
 {
     if (!theme_snapshot_ || contracts::IsReducedMotion(theme_snapshot_->motion) ||
-        outputs_.size() != 1 || outputs_.front()->wlr_output->scale != 1) {
+        outputs_.empty()) {
         ClearPopupPresentations();
         for (const auto &item : xdg_popups_) {
             if (item && item->native && item->native->base && item->native->base->surface &&
@@ -256,10 +277,16 @@ void WlrServer::ReconcilePopupPresentations()
         }
 
         const auto hidden = ComputePopupHiddenPose(*popup, motion);
-        const auto open = RestingPose(hidden);
+        if (!hidden) {
+            continue;
+        }
+        const auto open = RestingPose(*hidden);
+        const double scale =
+            OutputScaleAt(output_layout_, outputs_, popup->owner->x + popup->owner->width * 0.5,
+                          popup->owner->y + popup->owner->height * 0.5);
         auto projection = std::make_unique<SurfaceProjection>(
-            renderer_, offscreen_allocator_ ? offscreen_allocator_ : allocator_);
-        if (projection->StartPopup(popup, surface_effects_.get(), hidden, open, spec)) {
+            renderer_, offscreen_allocator_ ? offscreen_allocator_ : allocator_, scale);
+        if (projection->StartPopup(popup, surface_effects_.get(), *hidden, open, spec)) {
             popup_projections_[popup] = std::move(projection);
         }
     }
@@ -276,7 +303,7 @@ void WlrServer::BeginPopupExitPresentation(WlrXdgPopup *popup)
 
     const bool can_animate = theme_snapshot_ &&
                              !contracts::IsReducedMotion(theme_snapshot_->motion) &&
-                             outputs_.size() == 1 && outputs_.front()->wlr_output->scale == 1;
+                             !outputs_.empty();
     const auto spec = can_animate ? PopupTransition(theme_snapshot_->motion, false)
                                   : contracts::MotionTransition{};
 
@@ -284,14 +311,15 @@ void WlrServer::BeginPopupExitPresentation(WlrXdgPopup *popup)
         auto projection = std::move(active->second);
         popup_projections_.erase(active);
         if (can_animate && !contracts::IsInstantTransition(spec) && popup->native) {
-            const auto hidden = ComputePopupHiddenPose(*popup, theme_snapshot_->motion);
-            projection->Freeze();
-            if (projection->Retarget(hidden, spec)) {
-                if (popup_exits_.size() >= 4) {
-                    popup_exits_.erase(popup_exits_.begin());
+            if (const auto hidden = ComputePopupHiddenPose(*popup, theme_snapshot_->motion)) {
+                projection->Freeze();
+                if (projection->Retarget(*hidden, spec)) {
+                    if (popup_exits_.size() >= 4) {
+                        popup_exits_.erase(popup_exits_.begin());
+                    }
+                    popup_exits_.push_back({popup->owner, std::move(projection)});
+                    ScheduleFrames(FrameReason::Layout);
                 }
-                popup_exits_.push_back({popup->owner, std::move(projection)});
-                ScheduleFrames(FrameReason::Layout);
             }
         }
         return;
@@ -304,10 +332,16 @@ void WlrServer::BeginPopupExitPresentation(WlrXdgPopup *popup)
     }
 
     const auto hidden = ComputePopupHiddenPose(*popup, theme_snapshot_->motion);
-    const auto open = RestingPose(hidden);
+    if (!hidden) {
+        return;
+    }
+    const auto open = RestingPose(*hidden);
+    const double scale =
+        OutputScaleAt(output_layout_, outputs_, popup->owner->x + popup->owner->width * 0.5,
+                      popup->owner->y + popup->owner->height * 0.5);
     auto projection = std::make_unique<SurfaceProjection>(
-        renderer_, offscreen_allocator_ ? offscreen_allocator_ : allocator_);
-    if (projection->StartPopupExit(popup, surface_effects_.get(), open, hidden, spec)) {
+        renderer_, offscreen_allocator_ ? offscreen_allocator_ : allocator_, scale);
+    if (projection->StartPopupExit(popup, surface_effects_.get(), open, *hidden, spec)) {
         if (popup_exits_.size() >= 4) {
             popup_exits_.erase(popup_exits_.begin());
         }

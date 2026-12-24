@@ -19,6 +19,18 @@ struct SurfaceOffset {
     }
 };
 
+std::array<double, 5> PoseDelta(const SurfaceProjectionPose &a,
+                                const SurfaceProjectionPose &b) noexcept
+{
+    return {
+        b.plane.translate_x - a.plane.translate_x,
+        b.plane.translate_y - a.plane.translate_y,
+        (b.plane.scale - a.plane.scale) * 100.0,
+        (b.plane.opacity - a.plane.opacity) * 100.0,
+        b.projection.rotate_x_degrees - a.projection.rotate_x_degrees,
+    };
+}
+
 } // namespace
 
 void SurfaceProjection::Impl::Connect(Listener &listener, wl_signal *signal,
@@ -29,7 +41,9 @@ void SurfaceProjection::Impl::Connect(Listener &listener, wl_signal *signal,
     wl_signal_add(signal, &listener.listener);
 }
 
-SurfaceProjection::Impl::Impl(wlr_renderer *r, wlr_allocator *a) : renderer(r), allocator(a)
+SurfaceProjection::Impl::Impl(wlr_renderer *r, wlr_allocator *a, double scale)
+    : renderer(r), allocator(a),
+      render_scale(std::isfinite(scale) ? std::clamp(scale, 1.0, 4.0) : 1.0)
 {
     wl_list_init(&output_enter.listener.link);
     wl_list_init(&output_leave.listener.link);
@@ -50,17 +64,11 @@ SurfaceProjection::Impl::~Impl()
     wl_list_remove(&output_sample.listener.link);
     wl_list_remove(&frame_done.listener.link);
     wl_list_remove(&proxy_destroy.listener.link);
-
-    if (program) {
-        projection_detail::ContextScope context(renderer);
-        if (context.current) {
-            glDeleteProgram(program);
-        }
-    }
 }
 
-SurfaceProjection::SurfaceProjection(wlr_renderer *renderer, wlr_allocator *allocator)
-    : impl_(std::make_unique<Impl>(renderer, allocator))
+SurfaceProjection::SurfaceProjection(wlr_renderer *renderer, wlr_allocator *allocator,
+                                     double render_scale)
+    : impl_(std::make_unique<Impl>(renderer, allocator, render_scale))
 {
 }
 
@@ -170,13 +178,13 @@ bool SurfaceProjection::StartPopup(WlrXdgPopup *popup, SurfaceEffects *, Surface
     s.from = s.submitted = from;
     s.target = target;
     s.window_bounds = s.TargetWindowBounds();
-    s.proxy = wlr_scene_buffer_create(popup->owner->scene_tree, nullptr);
+    s.proxy = wlr_scene_buffer_create(popup->tree->node.parent, nullptr);
     if (!s.proxy) {
         s.popup = nullptr;
         return false;
     }
     s.proxy->point_accepts_input = projection_detail::RejectInput;
-    wlr_scene_node_raise_to_top(&s.proxy->node);
+    wlr_scene_node_place_above(&s.proxy->node, &popup->tree->node);
     s.Connect(s.output_enter, &s.proxy->events.output_enter, Impl::Enter);
     s.Connect(s.output_leave, &s.proxy->events.output_leave, Impl::Leave);
     s.Connect(s.output_sample, &s.proxy->events.output_sample, Impl::Sample);
@@ -205,13 +213,13 @@ bool SurfaceProjection::StartPopupExit(WlrXdgPopup *popup, SurfaceEffects *effec
     s.from = s.submitted = from;
     s.target = target;
     s.window_bounds = s.TargetWindowBounds();
-    s.proxy = wlr_scene_buffer_create(popup->owner->scene_tree, nullptr);
+    s.proxy = wlr_scene_buffer_create(popup->tree->node.parent, nullptr);
     if (!s.proxy) {
         s.popup = nullptr;
         return false;
     }
     s.proxy->point_accepts_input = projection_detail::RejectInput;
-    wlr_scene_node_raise_to_top(&s.proxy->node);
+    wlr_scene_node_place_above(&s.proxy->node, &popup->tree->node);
     s.Connect(s.output_enter, &s.proxy->events.output_enter, Impl::Enter);
     s.Connect(s.output_leave, &s.proxy->events.output_leave, Impl::Leave);
     s.Connect(s.output_sample, &s.proxy->events.output_sample, Impl::Sample);
@@ -241,19 +249,51 @@ bool SurfaceProjection::Retarget(SurfaceProjectionPose target,
         return false;
     }
 
-    s.from = s.submitted;
+    const auto now = s.clock.NowNs();
+    const auto live = s.timeline.SampleAt(now);
+    const SurfaceProjectionPose current =
+        (live.state == animation::MotionState::Running)
+            ? MixSurfaceProjectionPose(s.from, s.target, live.value)
+            : s.submitted;
+
+    double initial_velocity = 0.0;
+    if (live.state == animation::MotionState::Running && std::isfinite(live.velocity) &&
+        std::abs(live.velocity) > 1e-6) {
+        const auto d_old = PoseDelta(s.from, s.target);
+        const auto d_new = PoseDelta(current, target);
+        double dot_vn = 0.0;
+        double dot_nn = 0.0;
+        for (std::size_t i = 0; i < d_old.size(); ++i) {
+            dot_vn += (d_old[i] * live.velocity) * d_new[i];
+            dot_nn += d_new[i] * d_new[i];
+        }
+        if (dot_nn > 1e-6) {
+            initial_velocity = std::clamp(dot_vn / dot_nn, -6.0, 6.0);
+        }
+    }
+
+    s.from = s.submitted = current;
     s.target = target;
     s.prepared = false;
     s.sampled = false;
     s.submitted_state = animation::MotionState::Running;
     s.dirty = true;
-    return s.timeline.RestartAt(0.0, 1.0, 0.0, animation::ToMotionSpec(spec), s.clock.NowNs())
+    return s.timeline.RestartAt(0.0, 1.0, initial_velocity, animation::ToMotionSpec(spec), now)
         .accepted;
 }
 
 void SurfaceProjection::Freeze()
 {
     auto &s = *impl_;
+    if (s.popup && s.popup->owner && s.popup->owner->scene_tree && s.proxy &&
+        s.proxy->node.parent && s.proxy->node.parent != s.popup->owner->scene_tree) {
+        int gx{}, gy{}, ox{}, oy{};
+        projection_detail::GlobalPosition(&s.proxy->node, gx, gy);
+        projection_detail::GlobalPosition(&s.popup->owner->scene_tree->node, ox, oy);
+        wlr_scene_node_reparent(&s.proxy->node, s.popup->owner->scene_tree);
+        wlr_scene_node_set_position(&s.proxy->node, gx - ox, gy - oy);
+        wlr_scene_node_raise_to_top(&s.proxy->node);
+    }
     s.Restore();
     s.Detach();
     s.view = nullptr;

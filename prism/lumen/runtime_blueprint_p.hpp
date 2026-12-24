@@ -15,6 +15,7 @@ contracts::Color UnpackColor(std::uint32_t rgba) noexcept;
 std::string NormalizePropString(runtime::DslProperty prop, std::string value);
 std::uint64_t MakeNodeSourceKey(std::uint32_t template_node, bool has_row, std::uint32_t list_slot,
                                 std::int64_t row_key) noexcept;
+std::uint64_t HashKeyValue(const RuntimeValue &value) noexcept;
 std::int64_t EvaluateRowKey(const ir::CompiledPackageIR &ir, const StateStore &state,
                             const ir::KeyedListDesc &list_desc, const StructRow &row,
                             std::size_t fallback_index) noexcept;

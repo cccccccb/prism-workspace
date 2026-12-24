@@ -295,6 +295,7 @@ bool ClientApplication::Impl::InstallBlueprint(runtime::UiLoadId load, runtime::
         if (preserved_focus && !preserved_focus->action.empty() && app.scene) {
             app.scene->RestoreFocusedText(*preserved_focus);
         }
+        app.SyncAnimationSampling();
     } catch (const std::exception &error) {
         for (auto value : images) {
             if (!app.scene_images.contains(value) && !app.preloaded_images.contains(value)) {

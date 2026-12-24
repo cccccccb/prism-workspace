@@ -297,6 +297,8 @@ bool Scene::CommitRegions(PreparedRegionTransaction &prepared, const BindingValu
             removed[i] = Find(plan.removed[i]);
         }
 
+        // Capture exit ghosts before removing retired node records or tracks.
+        CaptureRegionExitGhosts(removed);
         // Retired node descriptors must be read before their record slots can
         // be reused by the incoming generation. All page allocation is done.
         DropAnimationsForNodes(removed);
@@ -351,6 +353,7 @@ bool Scene::CommitRegions(PreparedRegionTransaction &prepared, const BindingValu
         for (auto *node : added) {
             ResolveNodeStateTargets(*EditNode(node->id), now, false);
         }
+        SpawnRegionEnterTracks(added, now);
         state_styles_dirty_ = true;
         ResolveStateTargets(now, true);
         // No live operation may query the retired candidate. Keep its record

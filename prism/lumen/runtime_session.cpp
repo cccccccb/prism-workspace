@@ -447,9 +447,15 @@ BatchDelta LumenSession::ComputeDeltaForSlots(std::span<const std::uint32_t> dir
         for (auto it = begin; it != ir_->slot_deps.end() && it->slot_id == slot_id; ++it) {
             delta.impact = delta.impact | it->impact;
             AppendUnique(delta.dirty_chunks, it->chunk_id);
-            if (it->template_node < ir_->nodes.size() &&
-                ir_->nodes[it->template_node].kind == ir::ControlKind::Conditional) {
-                delta.structure_changed = true;
+            if (it->template_node < ir_->nodes.size()) {
+                const auto &tnode = ir_->nodes[it->template_node];
+                const bool dynamic_key_remount =
+                    it->binding_index == ir::kInvalidIndex && tnode.key_expr != ir::kInvalidIndex &&
+                    (it->template_node >= patch_index_.node_has_dynamic_subtree.size() ||
+                     patch_index_.node_has_dynamic_subtree[it->template_node] != 0U);
+                if (tnode.kind == ir::ControlKind::Conditional || dynamic_key_remount) {
+                    delta.structure_changed = true;
+                }
             }
         }
     }

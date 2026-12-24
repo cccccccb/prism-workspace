@@ -6,7 +6,12 @@ void ClientApplication::Impl::CommitScene(runtime::UiLoadId load,
                                           const std::set<std::uint64_t> &images)
 {
     auto next_images = images;
+    std::set<std::uint64_t> next_ghost_images;
     next->EnableAnimations();
+    if (scene) {
+        next->AdoptTransitionsFrom(*scene);
+        next->CollectExitGhostImages(next_ghost_images);
+    }
     QueueRenderInstallUi(load);
 
     frame_coordinator.Cancel(*this);
@@ -17,11 +22,14 @@ void ClientApplication::Impl::CommitScene(runtime::UiLoadId load,
         AddSceneStats(render_stats, scene->GetRenderStats());
     }
     ResetPopupSurface();
-    ReleaseUnusedImages(images);
+    std::set<std::uint64_t> keep = next_images;
+    keep.insert(next_ghost_images.begin(), next_ghost_images.end());
+    ReleaseUnusedImages(keep);
     preloaded_images.clear();
     preloaded_ui = {};
     scene = std::move(next);
     scene_images.swap(next_images);
+    ghost_pinned_images.swap(next_ghost_images);
     installed_ui = load;
     animation_worker_active = false;
     frame_preparation_pending = false;
@@ -103,6 +111,7 @@ bool ClientApplication::Impl::CommitInstall(const runtime::BindingValues &bindin
         }
         auto next_images = stage.result_images;
         const auto old_images = scene_images;
+        const auto old_ghost_images = ghost_pinned_images;
         if (!scene->CommitRegions(*stage.region_preparation, current, &failure)) {
             if (diagnostic) {
                 *diagnostic = {runtime::LoadStage::Install, stage.units.front().prepared.Source(),
@@ -111,14 +120,25 @@ bool ClientApplication::Impl::CommitInstall(const runtime::BindingValues &bindin
             return false;
         }
 
+        std::set<std::uint64_t> next_ghost_images;
+        scene->CollectExitGhostImages(next_ghost_images);
+
         // Retired CPU metadata is destruction-only and never renders again.
         // Image lifetime follows active/render owners, not deferred Scene metadata.
         // The following frame is published after the new region tree is ready.
         QueueRenderInvalidate(installed_ui);
         queued_frame.reset();
         scene_images.swap(next_images);
+        ghost_pinned_images.swap(next_ghost_images);
         for (auto value : old_images) {
-            if (!scene_images.contains(value) && !preloaded_images.contains(value)) {
+            if (!scene_images.contains(value) && !ghost_pinned_images.contains(value) &&
+                !preloaded_images.contains(value)) {
+                DropImage({value});
+            }
+        }
+        for (auto value : old_ghost_images) {
+            if (!scene_images.contains(value) && !ghost_pinned_images.contains(value) &&
+                !preloaded_images.contains(value)) {
                 DropImage({value});
             }
         }

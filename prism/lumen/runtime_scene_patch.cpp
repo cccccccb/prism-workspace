@@ -126,8 +126,64 @@ struct PatchEvalContext {
     const StateStore &state;
     const std::vector<std::uint32_t> &node_list_owner;
     std::vector<std::uint8_t> &visited_bindings;
+    std::vector<std::uint8_t> &visited_remounts;
     std::vector<runtime::NodePatch> &out;
 };
+
+bool EmitRemountPatch(PatchEvalContext &ctx, std::uint32_t node_id)
+{
+    if (node_id >= ctx.ir.nodes.size() || node_id >= ctx.visited_remounts.size() ||
+        ctx.visited_remounts[node_id]) {
+        return true;
+    }
+    ctx.visited_remounts[node_id] = 1;
+
+    const auto &node = ctx.ir.nodes[node_id];
+    if (node.key_expr == ir::kInvalidIndex) {
+        return true;
+    }
+
+    const std::uint32_t list_idx =
+        node_id < ctx.node_list_owner.size() ? ctx.node_list_owner[node_id] : ir::kInvalidIndex;
+    if (list_idx != ir::kInvalidIndex) {
+        const auto &list_desc = ctx.ir.keyed_lists[list_idx];
+        const auto &rows = ctx.state.List(list_desc.source_slot).rows;
+        const std::size_t limit = std::min<std::size_t>(rows.size(), list_desc.max_items);
+        for (std::size_t i = 0; i < limit; ++i) {
+            const StructRow &row = rows[i];
+            if (list_desc.filter_expr != ir::kInvalidIndex) {
+                const ExprEvalContext fctx{ctx.ir, ctx.state, &row};
+                if (!EvaluateBoolExpr(fctx, list_desc.filter_expr)) {
+                    continue;
+                }
+            }
+            if (!NodeIsMountedInConditionals(ctx.ir, ctx.state, node_id, &row)) {
+                continue;
+            }
+            const ExprEvalContext eval_ctx{ctx.ir, ctx.state, &row};
+            const std::int64_t row_key =
+                detail::EvaluateRowKey(ctx.ir, ctx.state, list_desc, row, i);
+            runtime::NodePatch patch;
+            patch.source_key =
+                detail::MakeNodeSourceKey(node_id, true, list_desc.source_slot, row_key);
+            patch.value =
+                runtime::RemountKeyRef{detail::HashKeyValue(EvaluateExpr(eval_ctx, node.key_expr))};
+            ctx.out.push_back(std::move(patch));
+        }
+        return true;
+    }
+
+    if (!NodeIsMountedInConditionals(ctx.ir, ctx.state, node_id, nullptr)) {
+        return true;
+    }
+    const ExprEvalContext eval_ctx{ctx.ir, ctx.state, nullptr};
+    runtime::NodePatch patch;
+    patch.source_key = detail::MakeNodeSourceKey(node_id, false, 0, 0);
+    patch.value =
+        runtime::RemountKeyRef{detail::HashKeyValue(EvaluateExpr(eval_ctx, node.key_expr))};
+    ctx.out.push_back(std::move(patch));
+    return true;
+}
 
 bool EmitBindingPatch(PatchEvalContext &ctx, std::uint32_t binding_idx)
 {
@@ -191,6 +247,7 @@ void LumenSession::RebuildPatchIndex()
 {
     patch_index_.node_list_owner.clear();
     patch_index_.list_bindings.clear();
+    patch_index_.node_has_dynamic_subtree.clear();
     if (!ir_) {
         return;
     }
@@ -198,6 +255,7 @@ void LumenSession::RebuildPatchIndex()
     const std::size_t node_count = ir_->nodes.size();
     patch_index_.node_list_owner.assign(node_count, ir::kInvalidIndex);
     patch_index_.list_bindings.resize(ir_->keyed_lists.size());
+    patch_index_.node_has_dynamic_subtree.assign(node_count, 0U);
 
     // Single O(N) pass: IR nodes are emitted in topological parent-before-child order,
     // with a bounded fallback walk if an out-of-order parent is ever encountered.
@@ -226,6 +284,21 @@ void LumenSession::RebuildPatchIndex()
         }
     }
 
+    for (std::uint32_t i = 0; i < node_count; ++i) {
+        const auto kind = ir_->nodes[i].kind;
+        if (kind != ir::ControlKind::Conditional && kind != ir::ControlKind::KeyedList) {
+            continue;
+        }
+        std::uint32_t cur = i;
+        while (cur != ir::kInvalidIndex && cur < node_count) {
+            if (patch_index_.node_has_dynamic_subtree[cur] != 0U) {
+                break;
+            }
+            patch_index_.node_has_dynamic_subtree[cur] = 1U;
+            cur = ir_->nodes[cur].parent;
+        }
+    }
+
     for (std::uint32_t b_idx = 0; b_idx < ir_->dyn_bindings.size(); ++b_idx) {
         const std::uint32_t node_id = ir_->dyn_bindings[b_idx].node_index;
         if (node_id < node_count) {
@@ -250,7 +323,9 @@ LumenSession::EvaluateScenePatches(const BatchDelta &delta) const
     }
 
     std::vector<std::uint8_t> visited_bindings(ir_->dyn_bindings.size(), 0);
-    PatchEvalContext ctx{*ir_, state_, patch_index_.node_list_owner, visited_bindings, out};
+    std::vector<std::uint8_t> visited_remounts(ir_->nodes.size(), 0);
+    PatchEvalContext ctx{
+        *ir_, state_, patch_index_.node_list_owner, visited_bindings, visited_remounts, out};
 
     for (const std::uint32_t slot_id : delta.dirty_slots) {
         const auto begin = std::lower_bound(
@@ -265,10 +340,15 @@ LumenSession::EvaluateScenePatches(const BatchDelta &delta) const
             if (node.kind == ir::ControlKind::Conditional) {
                 continue;
             }
-            const bool ok =
-                node.kind == ir::ControlKind::KeyedList
-                    ? EmitKeyedListPatches(ctx, patch_index_.list_bindings, node.control_flow_index)
-                    : EmitBindingPatch(ctx, it->binding_index);
+            bool ok = true;
+            if (node.kind == ir::ControlKind::KeyedList) {
+                ok = EmitKeyedListPatches(ctx, patch_index_.list_bindings, node.control_flow_index);
+            } else if (it->binding_index == ir::kInvalidIndex &&
+                       node.key_expr != ir::kInvalidIndex) {
+                ok = EmitRemountPatch(ctx, it->template_node);
+            } else {
+                ok = EmitBindingPatch(ctx, it->binding_index);
+            }
             if (!ok) {
                 return std::nullopt;
             }

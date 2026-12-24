@@ -129,7 +129,8 @@ void Scene::EnableAnimations(const animation::AnimationClock *clock)
 
 bool Scene::HasActiveAnimations() const noexcept
 {
-    return animation_state_ && !animation_state_->tracks.empty();
+    return animation_state_ &&
+           (!animation_state_->tracks.empty() || !animation_state_->exit_ghosts.empty());
 }
 
 std::uint64_t Scene::AnimationNowNs() const noexcept
@@ -276,7 +277,22 @@ bool Scene::AdvanceAnimations(std::uint64_t now)
             ++it;
         }
     }
+    for (auto it = animation_state_->exit_ghosts.begin();
+         it != animation_state_->exit_ghosts.end();) {
+        const auto before = (*it)->current;
+        const bool running = (*it)->Advance(now);
+        if ((*it)->current != before) {
+            changed = true;
+        }
+        if (!running) {
+            it = animation_state_->exit_ghosts.erase(it);
+            changed = true;
+        } else {
+            ++it;
+        }
+    }
     if (changed) {
+        Invalidate(Dirty::Paint);
         RecordAnimationSample(now);
     }
     return changed;
@@ -295,6 +311,9 @@ std::optional<std::uint64_t> Scene::NextAnimationDeadlineNs(std::uint64_t now) c
         const auto fallback = AddSaturated(now, kFallbackSampleNs);
         const auto candidate = end ? std::min(*end, fallback) : fallback;
         next = std::min(next, candidate);
+    }
+    for (const auto &ghost : animation_state_->exit_ghosts) {
+        ghost->UpdateDeadline(now, next);
     }
     return next == std::numeric_limits<std::uint64_t>::max()
                ? std::optional<std::uint64_t>(AddSaturated(now, kMinimumWakeNs))
@@ -320,13 +339,13 @@ void Scene::ApplyPresentation(const Node &node, SnapshotNode &snapshot) const
         return;
     }
 
-    for (const auto &spec : node.Content().descriptor->transitions) {
-        const auto found = animation_state_->tracks.find({node.id.index, spec.property});
-        if (found == animation_state_->tracks.end() || found->second->node != node.id) {
-            continue;
+    const auto begin =
+        animation_state_->tracks.lower_bound({node.id.index, static_cast<DslProperty>(0)});
+    for (auto it = begin; it != animation_state_->tracks.end() && it->first.first == node.id.index;
+         ++it) {
+        if (it->second->node == node.id) {
+            ApplySnapshotProperty(snapshot, it->second->property, it->second->presented);
         }
-
-        ApplySnapshotProperty(snapshot, spec.property, found->second->presented);
     }
 }
 
@@ -336,7 +355,8 @@ void Scene::CancelAnimations() noexcept
         return;
     }
 
-    bool changed = false;
+    bool changed = !animation_state_->exit_ghosts.empty();
+    animation_state_->exit_ghosts.clear();
     for (const auto &[key, owned] : animation_state_->tracks) {
         (void)key;
         Node *node = EditNode(owned->node);
@@ -348,6 +368,7 @@ void Scene::CancelAnimations() noexcept
         }
     }
     if (changed) {
+        Invalidate(Dirty::Paint);
         RecordAnimationSample(animation_state_->clock.NowNs());
     }
     animation_state_->tracks.clear();
@@ -404,11 +425,13 @@ void Scene::DropAnimationsForNodes(const std::vector<const Node *> &nodes) noexc
     }
 
     for (const Node *node : nodes) {
-        for (const auto &spec : node->Content().descriptor->transitions) {
-            const AnimationState::Key key{node->id.index, spec.property};
-            const auto found = animation_state_->tracks.find(key);
-            if (found != animation_state_->tracks.end() && found->second->node == node->id) {
-                animation_state_->tracks.erase(found);
+        auto it =
+            animation_state_->tracks.lower_bound({node->id.index, static_cast<DslProperty>(0)});
+        while (it != animation_state_->tracks.end() && it->first.first == node->id.index) {
+            if (it->second->node == node->id) {
+                it = animation_state_->tracks.erase(it);
+            } else {
+                ++it;
             }
         }
     }

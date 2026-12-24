@@ -189,11 +189,82 @@ void IrLowerer::RegisterConst(std::uint32_t module_id, const ConstDecl &decl)
     const_values_[decl.name] = value;
 }
 
+ir::LifecyclePoseDesc IrLowerer::CompileLifecyclePose(std::uint32_t module_id,
+                                                      const LifecyclePoseAst &pose,
+                                                      const EvalScope &scope,
+                                                      std::vector<ir::PropAssign> &prop_pool,
+                                                      const ir::LifecyclePoseDesc *base,
+                                                      const std::vector<ir::PropAssign> *base_pool)
+{
+    ir::LifecyclePoseDesc out{};
+    std::vector<ir::PropAssign> merged;
+    if (base && base_pool) {
+        out.motion_name = base->motion_name;
+        merged.reserve(base->props.count + pose.properties.size());
+        for (std::uint32_t i = 0; i < base->props.count; ++i) {
+            merged.push_back((*base_pool)[base->props.offset + i]);
+        }
+    } else {
+        merged.reserve(pose.properties.size());
+    }
+
+    for (const auto &prop : pose.properties) {
+        if (prop.name == "motion") {
+            const BoundExpr val = CompileExpr(*prop.value, scope, ir::ValueType::String);
+            if (!val.is_static || val.static_value.kind != ir::ValueKind::String) {
+                Error(module_id, prop.span,
+                      "Lifecycle pose 'motion' must be a compile-time string literal");
+            }
+            out.motion_name = {val.static_value.u32_a, val.static_value.u32_b};
+            continue;
+        }
+
+        std::vector<ir::PropId> targets;
+        ExpandPropShorthand(prop.name, targets);
+        if (targets.empty()) {
+            Error(module_id, prop.span, "Unknown lifecycle pose property '" + prop.name + "'");
+        }
+        for (const ir::PropId pid : targets) {
+            const auto &meta = ui::MetaOf(pid);
+            if (!meta.Has(ui::PropFlags::VisualOnlyTransform) ||
+                !meta.Has(ui::PropFlags::Animatable)) {
+                Error(module_id, prop.span,
+                      "Lifecycle pose only permits animatable Visual transform properties");
+            }
+            const auto *pdesc = DescribeProp(pid);
+            const BoundExpr val = CompileExpr(*prop.value, scope, pdesc->type, pdesc->enum_domain);
+            if (!val.is_static || val.static_value.kind != ir::ValueKind::Number) {
+                Error(module_id, prop.span,
+                      "Lifecycle pose values must be compile-time numeric constants");
+            }
+            bool replaced = false;
+            for (auto &existing : merged) {
+                if (existing.prop == pid) {
+                    existing.value = val.static_value;
+                    replaced = true;
+                    break;
+                }
+            }
+            if (!replaced) {
+                merged.push_back({pid, val.static_value});
+            }
+        }
+    }
+
+    const std::uint32_t start = static_cast<std::uint32_t>(prop_pool.size());
+    prop_pool.insert(prop_pool.end(), merged.begin(), merged.end());
+    out.props = {start, static_cast<std::uint32_t>(merged.size())};
+    return out;
+}
+
 void IrLowerer::RegisterPreset(std::uint32_t module_id, const PresetDecl &decl)
 {
     EvalScope scope;
     scope.module_id = module_id;
     scope.allow_global_state = false;
+
+    ir::LifecyclePoseDesc enter_pose{};
+    ir::LifecyclePoseDesc exit_pose{};
 
     const std::uint32_t base_prop_start = static_cast<std::uint32_t>(ir_.preset_props.size());
     if (!decl.base_preset.empty()) {
@@ -205,6 +276,8 @@ void IrLowerer::RegisterPreset(std::uint32_t module_id, const PresetDecl &decl)
         for (std::uint32_t i = 0; i < base.base_props.count; ++i) {
             ir_.preset_props.push_back(ir_.preset_props[base.base_props.offset + i]);
         }
+        enter_pose = base.enter_pose;
+        exit_pose = base.exit_pose;
     }
 
     for (const auto &prop : decl.properties) {
@@ -290,12 +363,27 @@ void IrLowerer::RegisterPreset(std::uint32_t module_id, const PresetDecl &decl)
         }
     }
 
+    if (decl.enter_pose) {
+        const auto base_enter = enter_pose;
+        enter_pose =
+            CompileLifecyclePose(module_id, *decl.enter_pose, scope, ir_.preset_props,
+                                 base_enter.Empty() ? nullptr : &base_enter, &ir_.preset_props);
+    }
+    if (decl.exit_pose) {
+        const auto base_exit = exit_pose;
+        exit_pose =
+            CompileLifecyclePose(module_id, *decl.exit_pose, scope, ir_.preset_props,
+                                 base_exit.Empty() ? nullptr : &base_exit, &ir_.preset_props);
+    }
+
     const std::uint32_t preset_id = static_cast<std::uint32_t>(ir_.presets.size());
     ir_.presets.push_back({InternString(decl.name),
                            {base_prop_start, base_prop_count},
                            {state_start, state_count},
                            {trans_start, trans_count},
-                           focus_ring});
+                           focus_ring,
+                           enter_pose,
+                           exit_pose});
     preset_ids_[decl.name] = preset_id;
     module_symbols_[module_id].presets[decl.name] = preset_id;
 }

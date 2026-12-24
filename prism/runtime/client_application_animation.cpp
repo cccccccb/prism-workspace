@@ -32,7 +32,12 @@ bool ClientApplication::Impl::HasActiveAnimations() const noexcept
 
 bool ClientApplication::Impl::AdvanceAnimations(std::uint64_t now)
 {
-    return scene && scene->AdvanceAnimations(now);
+    if (!scene) {
+        return false;
+    }
+    const bool changed = scene->AdvanceAnimations(now);
+    ReconcileGhostPinnedImages();
+    return changed;
 }
 
 std::optional<std::uint64_t>

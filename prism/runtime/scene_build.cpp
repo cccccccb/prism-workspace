@@ -560,7 +560,8 @@ std::size_t FrameBuildWorkflow::RunPaintStart(std::size_t, std::chrono::steady_c
     work_.paint_state = scene_.paint_state_ ? scene_.paint_state_ : MakePaintBuilderState();
     work_.next->paint_state = work_.paint_state;
     work_.paint = std::make_unique<DisplayListBuildWork>(*work_.next, work_.window, scene_.font_,
-                                                         scene_.generation_ + 1);
+                                                         scene_.generation_ + 1,
+                                                         scene_.BuildExitGhostCommands());
     work_.Next(Phase::Paint);
     return 1;
 }

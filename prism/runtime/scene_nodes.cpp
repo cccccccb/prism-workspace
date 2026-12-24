@@ -22,6 +22,7 @@ Scene::Node Scene::Node::Project(NodeRecords &records) const
     result.runtime.popup_anchor = runtime.popup_anchor;
     result.runtime.popup_anchor_rect = runtime.popup_anchor_rect;
     result.runtime.control_revision = runtime.control_revision;
+    result.runtime.remount_key = runtime.remount_key;
     return result;
 }
 
@@ -82,6 +83,8 @@ Scene::Node *Scene::MakeShallowNode(Blueprint blueprint, std::size_t depth,
     }
     node->EditContent().kind = blueprint.kind;
     descriptor->source_key = blueprint.source_key;
+    descriptor->enter_pose = blueprint.enter_pose;
+    descriptor->exit_pose = blueprint.exit_pose;
     descriptor->property_contract = std::move(blueprint.property_contract);
     descriptor->model_contract = std::move(blueprint.model_contract);
     descriptor->component_trace = std::move(blueprint.component_trace);
@@ -315,6 +318,7 @@ Scene::Node *Scene::MakeShallowNode(Blueprint blueprint, std::size_t depth,
         node->EditContent().value = node->Content().number_domain.minimum;
     }
     descriptor->state_rules = std::move(blueprint.state_rules);
+    node->runtime.remount_key = blueprint.remount_key;
     PrepareNodeStates(*node);
     const std::uint64_t source_key = descriptor->source_key;
     Node *adopted = AdoptNode(std::move(node));
@@ -339,10 +343,13 @@ Blueprint Scene::CurrentBlueprint(const Node &node) const
     result.bindings = node.Content().descriptor->bindings;
     result.transitions = node.Content().descriptor->transitions;
     result.state_rules = node.Content().descriptor->state_rules;
+    result.enter_pose = node.Content().descriptor->enter_pose;
+    result.exit_pose = node.Content().descriptor->exit_pose;
     result.events = node.Content().events;
     result.gesture = node.Content().gesture;
     result.allowed_properties = node.Content().descriptor->allowed_properties;
     result.source_key = node.Content().descriptor->source_key;
+    result.remount_key = node.runtime.remount_key;
     result.property_contract = node.Content().descriptor->property_contract;
     result.model_contract = node.Content().descriptor->model_contract;
     result.component_trace = node.Content().descriptor->component_trace;

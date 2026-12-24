@@ -202,19 +202,20 @@ public:
         }
 
         const auto &ov = overview_model_.Data();
-        const bool clock_dirty =
-            (ov.active_workspace_name != active_workspace_) || (ov.active != overview_active_);
+        const bool workspace_changed = ov.active_workspace_name != active_workspace_;
+        const std::string prev_time = clock_time_;
         active_workspace_ = ov.active_workspace_name;
         overview_active_ = ov.active;
-        if (clock_dirty) {
+        if (workspace_changed) {
             FormatClockStrings();
         }
 
         const auto batch = writer_.Batch();
-        if (clock_dirty) {
-            writer_.SetShowClock(show_clock_);
-            writer_.SetClockTime(clock_time_);
+        if (workspace_changed) {
             writer_.SetClockSubtitle(clock_subtitle_);
+            if (clock_time_ != prev_time) {
+                WriteClockDigits();
+            }
         }
         if (ov.active) {
             WriteOverviewSlots();
@@ -628,12 +629,22 @@ private:
         WriteWallpaperSlots();
     }
 
+    void WriteClockDigits()
+    {
+        const std::string_view t =
+            clock_time_.size() >= 5 ? std::string_view(clock_time_) : std::string_view("00:00");
+        writer_.SetClockH0(t.substr(0, 1));
+        writer_.SetClockH1(t.substr(1, 1));
+        writer_.SetClockM0(t.substr(3, 1));
+        writer_.SetClockM1(t.substr(4, 1));
+    }
+
     void PublishClockState()
     {
         const auto batch = writer_.Batch();
         writer_.SetShowClock(show_clock_);
-        writer_.SetClockTime(clock_time_);
         writer_.SetClockSubtitle(clock_subtitle_);
+        WriteClockDigits();
     }
 
     void PublishAll()
@@ -641,8 +652,8 @@ private:
         const auto batch = writer_.Batch();
         WriteWallpaperSlots();
         writer_.SetShowClock(show_clock_);
-        writer_.SetClockTime(clock_time_);
         writer_.SetClockSubtitle(clock_subtitle_);
+        WriteClockDigits();
         WriteOverviewSlots();
     }
 

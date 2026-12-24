@@ -2,12 +2,14 @@
 #include "prism/runtime/render_tree.hpp"
 #include "prism/runtime/subtree_paint.hpp"
 #include <optional>
+#include <vector>
 
 namespace prism::runtime {
 class DisplayListBuildWork {
 public:
     DisplayListBuildWork(const RenderTree &, contracts::WindowId, contracts::ResourceId,
-                         std::uint64_t generation);
+                         std::uint64_t generation,
+                         std::vector<contracts::DrawCommand> before_floating = {});
     ~DisplayListBuildWork();
     bool Advance(std::size_t, std::chrono::steady_clock::time_point);
     bool Ready() const noexcept;
@@ -30,6 +32,12 @@ public:
                  contracts::ResourceId font, std::uint64_t generation);
     static std::optional<SubtreePaint> CaptureSubtree(const RenderTree &, contracts::NodeId root,
                                                       contracts::ResourceId font);
+    // Captures in-window subtree content for lifecycle exit animations:
+    // preserves ancestor clips inside window root, strips root's own
+    // presentation scope to avoid double transforms, and collects image IDs.
+    static std::optional<SubtreePaint>
+    CaptureSubtreeContent(const RenderTree &, contracts::NodeId root, contracts::ResourceId font,
+                          std::vector<contracts::ResourceId> *image_ids = nullptr);
     // Replays the full resolved tree in its original order, with one group
     // opacity at the selected subtree. Zero omits it; one preserves Build's
     // exact commands. The same resource eligibility as BuildSubtree applies.

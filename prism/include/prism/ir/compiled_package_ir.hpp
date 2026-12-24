@@ -175,12 +175,24 @@ struct FocusRingDesc {
     StringSlice motion_name{};
 };
 
+struct LifecyclePoseDesc {
+    IndexRange props{};
+    StringSlice motion_name{};
+
+    bool Empty() const noexcept
+    {
+        return props.count == 0U;
+    }
+};
+
 struct PresetDesc {
     StringSlice name{};
     IndexRange base_props{};
     IndexRange state_overrides{};
     IndexRange transitions{};
     FocusRingDesc focus_ring{};
+    LifecyclePoseDesc enter_pose{};
+    LifecyclePoseDesc exit_pose{};
 };
 
 struct AssetDesc {
@@ -272,9 +284,12 @@ struct TemplateNode {
     std::uint32_t preset_id{kInvalidIndex};
     std::uint32_t chunk_id{kInvalidIndex};
     std::uint32_t control_flow_index{kInvalidIndex};
+    std::uint32_t key_expr{kInvalidIndex};
     IndexRange static_props{};
     IndexRange dynamic_bindings{};
     IndexRange transitions{};
+    LifecyclePoseDesc enter_pose{};
+    LifecyclePoseDesc exit_pose{};
     Purity purity{Purity::PureStatic};
     bool fixed_size{false};
     bool has_backdrop{false};

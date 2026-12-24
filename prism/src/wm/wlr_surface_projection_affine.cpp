@@ -38,9 +38,10 @@ bool SurfaceProjection::Impl::PresentAffine(const contracts::ProjectiveTransform
         return false;
     }
     // Floating crop preserves the original pixel-center sampling under subpixel
-    // translation/scaling. Group targets have exact dimensions, without padding.
-    const wlr_fbox crop{(x - mapped->x) / m[0], (y - mapped->y) / m[4], width / m[0],
-                        height / m[4]};
+    // translation/scaling and physical HiDPI density. Group targets have exact dimensions.
+    const wlr_fbox crop{((x - mapped->x) / m[0]) * source_scale,
+                        ((y - mapped->y) / m[4]) * source_scale, (width / m[0]) * source_scale,
+                        (height / m[4]) * source_scale};
     // The public render-pass contract requires the entire source box inside
     // the texture, even when out-of-range edges contain no sampled centers.
     // Clamping the crop would change the mapping, so use Project in that case.

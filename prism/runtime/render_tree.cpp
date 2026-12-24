@@ -105,6 +105,8 @@ RenderNode InitRenderNodeHeader(const SnapshotNode &source, const RenderNode *ol
     node.bounds = source.bounds;
     node.contour = source.contour;
     node.visible = visible;
+    node.floating = IsFloatingKind(source.kind);
+    node.has_floating_subtree = node.floating;
     node.clip = source.style.ClipsContent() || IsFloatingKind(source.kind) ||
                 source.kind == Kind::ScrollView || source.kind == Kind::TextField ||
                 source.kind == Kind::TextArea;
@@ -297,6 +299,11 @@ bool RenderTreeBuildWork::Advance(std::size_t budget,
             } else {
                 const std::uint32_t idx = post_order_[post_cursor_++];
                 auto &built = tree_.nodes[idx];
+                bool floating_sub = built.floating;
+                for (const auto child : built.children) {
+                    floating_sub |= tree_.nodes[child.index].has_floating_subtree;
+                }
+                built.has_floating_subtree = floating_sub;
                 built.subtree_revision = ComputeSubtreeRevision(tree_, built);
             }
             --budget;

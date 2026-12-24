@@ -233,6 +233,7 @@ struct PaintTraversal {
         contracts::NodeId id;
         std::size_t cursor{};
         enum class Phase { Begin, Primitives, Children, Inner, Outer } phase{Phase::Begin};
+        bool to_floating{false};
         PaintBuilderState::Primitives primitives;
         PaintBuilderState::PrimitiveCommands primitive_commands;
         std::unique_ptr<contracts::PaintPublicationWork> publication;
@@ -242,14 +243,19 @@ struct PaintTraversal {
     const RenderTree &tree;
     contracts::ResourceId font;
     std::optional<SubtreeOpacity> opacity;
+    const bool has_overlays;
+    std::vector<contracts::DrawCommand> before_floating;
+    std::vector<contracts::DrawCommand> floating_commands;
     contracts::DisplayList result;
     std::vector<Frame> pending;
     std::size_t completed{};
     bool failed{};
 
     PaintTraversal(const RenderTree &source, contracts::NodeId root, contracts::ResourceId resource,
-                   const SubtreeOpacity *selected)
-        : tree(source), font(resource)
+                   const SubtreeOpacity *selected,
+                   std::vector<contracts::DrawCommand> overlays = {})
+        : tree(source), font(resource), has_overlays(!overlays.empty()),
+          before_floating(std::move(overlays))
     {
         if (!tree.paint_state) {
             throw std::invalid_argument("RenderTree has no paint producer");
@@ -269,6 +275,8 @@ struct PaintTraversal {
         const auto &node = tree.Get(frame.id);
         const bool selected = opacity && frame.id == opacity->root;
         auto &state = *tree.paint_state;
+        const bool split_floating = has_overlays && !frame.to_floating &&
+                                    (frame.id == tree.root || node.has_floating_subtree);
         if (frame.phase == Frame::Phase::Begin) {
             if (!node.visible || node.bounds.width <= 0 || node.bounds.height <= 0 ||
                 (selected && opacity->value == 0)) {
@@ -276,7 +284,7 @@ struct PaintTraversal {
                 return 1;
             }
 
-            if (!opacity && state.MatchesSubtree(node, font)) {
+            if (!opacity && !split_floating && state.MatchesSubtree(node, font)) {
                 auto cached = state.GetSubtree(frame.id);
                 std::vector<contracts::PaintScope> scopes;
                 contracts::DisplayList local;
@@ -289,8 +297,11 @@ struct PaintTraversal {
 
                 contracts::DrawCommand command =
                     contracts::PaintInstance{std::move(cached), std::move(scopes)};
+                const bool emit_floating = frame.to_floating;
                 pending.pop_back();
-                auto &output = pending.empty() ? result.commands : pending.back().inner.commands;
+                auto &output = emit_floating ? floating_commands
+                                             : (pending.empty() ? result.commands
+                                                                : pending.back().inner.commands);
                 output.push_back(std::move(command));
                 return 1;
             }
@@ -339,10 +350,23 @@ struct PaintTraversal {
                 if (pending.size() >= 256) {
                     throw std::invalid_argument("RenderTree paint depth exceeds 256");
                 }
+                const auto child_id = node.children[frame.cursor++];
                 Frame child;
-                child.id = node.children[frame.cursor++];
+                child.id = child_id;
+                child.to_floating =
+                    has_overlays && !frame.to_floating && tree.Get(child_id).floating;
                 pending.push_back(std::move(child));
             } else {
+                if (has_overlays && frame.id == tree.root) {
+                    frame.inner.commands.insert(frame.inner.commands.end(),
+                                                std::make_move_iterator(before_floating.begin()),
+                                                std::make_move_iterator(before_floating.end()));
+                    before_floating.clear();
+                    frame.inner.commands.insert(frame.inner.commands.end(),
+                                                std::make_move_iterator(floating_commands.begin()),
+                                                std::make_move_iterator(floating_commands.end()));
+                    floating_commands.clear();
+                }
                 frame.inner.commands.emplace_back(
                     contracts::PaintInstance{frame.primitives[2], {}});
                 frame.publication = state.BeginPublish(frame.id, PaintBuilderState::Part::Inner,
@@ -376,7 +400,7 @@ struct PaintTraversal {
             return used;
         }
 
-        if (!opacity) {
+        if (!opacity && !split_floating) {
             state.RememberSubtree(node, font, content);
         }
 
@@ -395,8 +419,11 @@ struct PaintTraversal {
         }
         contracts::DrawCommand command =
             contracts::PaintInstance{std::move(content), std::move(scopes)};
+        const bool emit_floating = frame.to_floating;
         pending.pop_back();
-        auto &output = pending.empty() ? result.commands : pending.back().inner.commands;
+        auto &output = emit_floating
+                           ? floating_commands
+                           : (pending.empty() ? result.commands : pending.back().inner.commands);
         output.push_back(std::move(command));
         return used;
     }
@@ -509,6 +536,26 @@ bool FindExportablePath(const RenderTree &tree, contracts::NodeId root,
     std::fill(visited.begin(), visited.end(), false);
     return Exportable(tree, root, visited, 0);
 }
+
+void CollectSubtreeImages(const RenderTree &tree, contracts::NodeId id, std::vector<bool> &visited,
+                          std::size_t depth, std::vector<contracts::ResourceId> &out)
+{
+    const auto *node = FindNode(tree, id);
+    if (!node || !Drawable(*node) || visited[id.index] || depth >= 256) {
+        return;
+    }
+    visited[id.index] = true;
+    for (const auto &visual : node->visuals.Values()) {
+        if (const auto *img = std::get_if<ImageVisual>(&visual)) {
+            if (img->image && std::find(out.begin(), out.end(), img->image) == out.end()) {
+                out.push_back(img->image);
+            }
+        }
+    }
+    for (const auto child : node->children) {
+        CollectSubtreeImages(tree, child, visited, depth + 1, out);
+    }
+}
 } // namespace
 
 struct DisplayListBuildWork::Impl {
@@ -517,8 +564,8 @@ struct DisplayListBuildWork::Impl {
     PaintBuilderState::PruneCursor prune;
 
     Impl(const RenderTree &tree, contracts::WindowId window, contracts::ResourceId font,
-         std::uint64_t generation)
-        : traversal(tree, tree.root, font, nullptr)
+         std::uint64_t generation, std::vector<contracts::DrawCommand> before_floating)
+        : traversal(tree, tree.root, font, nullptr, std::move(before_floating))
     {
         traversal.result.window = window;
         traversal.result.generation = generation;
@@ -526,8 +573,9 @@ struct DisplayListBuildWork::Impl {
 };
 
 DisplayListBuildWork::DisplayListBuildWork(const RenderTree &tree, contracts::WindowId window,
-                                           contracts::ResourceId font, std::uint64_t generation)
-    : impl_(std::make_unique<Impl>(tree, window, font, generation))
+                                           contracts::ResourceId font, std::uint64_t generation,
+                                           std::vector<contracts::DrawCommand> before_floating)
+    : impl_(std::make_unique<Impl>(tree, window, font, generation, std::move(before_floating)))
 {
 }
 
@@ -613,6 +661,53 @@ std::optional<SubtreePaint> DisplayListBuilder::CaptureSubtree(const RenderTree 
     // A moved-from vector is valid but its size is unspecified.
     context.commands.clear();
     for (std::size_t i = path.size() - 1; i > 0; --i) {
+        PopContext(tree.Get(path[i - 1]), context);
+    }
+    paint.context_after = std::move(context.commands);
+    return paint;
+}
+
+std::optional<SubtreePaint>
+DisplayListBuilder::CaptureSubtreeContent(const RenderTree &tree, contracts::NodeId root,
+                                          contracts::ResourceId font,
+                                          std::vector<contracts::ResourceId> *image_ids)
+{
+    std::vector<contracts::NodeId> path;
+    std::vector<bool> visited(tree.nodes.size(), false);
+    if (!FindPath(tree, tree.root, root, path, visited) || path.size() < 2) {
+        return std::nullopt;
+    }
+
+    if (image_ids) {
+        std::fill(visited.begin(), visited.end(), false);
+        CollectSubtreeImages(tree, root, visited, 0, *image_ids);
+    }
+
+    SubtreePaint paint;
+    paint.bounds = tree.Get(root).bounds;
+    contracts::DisplayList context;
+    // Skip path[0] (window root): exit ghosts are injected inside root's own
+    // presentation and clip context, preserving window rounded corners.
+    for (std::size_t i = 1; i + 1 < path.size(); ++i) {
+        const auto &ancestor = tree.Get(path[i]);
+        PushPresentation(ancestor, context);
+        if (ancestor.clip) {
+            EmitClip(ancestor, context);
+        }
+    }
+    paint.context_before = std::move(context.commands);
+    context.commands.clear();
+    Emit(tree, root, font, context);
+    // Strip root's own outer presentation scopes so ExitGhost owns the sole
+    // transform/opacity wrapper without double-application on interruption.
+    for (auto &cmd : context.commands) {
+        if (auto *inst = std::get_if<contracts::PaintInstance>(&cmd)) {
+            inst->scopes.clear();
+        }
+    }
+    paint.commands = std::move(context.commands);
+    context.commands.clear();
+    for (std::size_t i = path.size() - 1; i > 1; --i) {
         PopContext(tree.Get(path[i - 1]), context);
     }
     paint.context_after = std::move(context.commands);

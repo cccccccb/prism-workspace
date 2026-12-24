@@ -6,6 +6,7 @@
 #include "prism/runtime/blueprint.hpp"
 
 #include <array>
+#include <bit>
 #include <cmath>
 #include <optional>
 #include <string>
@@ -60,6 +61,39 @@ std::uint64_t MakeNodeSourceKey(std::uint32_t template_node, bool has_row, std::
     mix(static_cast<std::uint64_t>(list_slot) + 0x9E3779B9ULL);
     mix(static_cast<std::uint64_t>(row_key));
     return h == 0ULL ? 1ULL : h;
+}
+
+std::uint64_t HashKeyValue(const RuntimeValue &value) noexcept
+{
+    std::uint64_t h = 14695981039346656037ULL;
+    auto mix_byte = [&h](std::uint8_t byte) noexcept {
+        h ^= byte;
+        h *= 1099511628211ULL;
+    };
+    if (const auto *s = std::get_if<std::string>(&value)) {
+        mix_byte(1U);
+        for (const unsigned char ch : *s) {
+            mix_byte(ch);
+        }
+    } else if (const auto *n = std::get_if<double>(&value)) {
+        mix_byte(2U);
+        std::uint64_t bits = 0U;
+        if (std::isnan(*n)) {
+            bits = 0x7FF8000000000000ULL;
+        } else {
+            const double normalized = (*n == 0.0) ? 0.0 : *n;
+            bits = std::bit_cast<std::uint64_t>(normalized);
+        }
+        for (int shift = 0; shift < 64; shift += 8) {
+            mix_byte(static_cast<std::uint8_t>((bits >> shift) & 0xFFU));
+        }
+    } else if (const auto *b = std::get_if<bool>(&value)) {
+        mix_byte(3U);
+        mix_byte(*b ? 1U : 0U);
+    } else {
+        mix_byte(0U);
+    }
+    return h == 0U ? 1ULL : h;
 }
 
 std::int64_t EvaluateRowKey(const ir::CompiledPackageIR &ir, const StateStore &state,
@@ -256,6 +290,26 @@ static bool HasArrowNotch(const runtime::Blueprint &bp) noexcept
     return false;
 }
 
+static void MergeLifecyclePose(runtime::LifecyclePose &dst, const runtime::LifecyclePose &src)
+{
+    if (!src.motion.empty()) {
+        dst.motion = src.motion;
+    }
+    for (const auto &assign : src.properties) {
+        bool replaced = false;
+        for (auto &existing : dst.properties) {
+            if (existing.id == assign.id) {
+                existing.value = assign.value;
+                replaced = true;
+                break;
+            }
+        }
+        if (!replaced) {
+            dst.properties.push_back(assign);
+        }
+    }
+}
+
 class BlueprintMaterializer {
 public:
     BlueprintMaterializer(const ir::CompiledPackageIR &ir, const StateStore &state)
@@ -288,6 +342,10 @@ public:
         }
 
         const ExprEvalContext ctx{ir_, state_, item_row};
+        if (node.key_expr != ir::kInvalidIndex) {
+            bp.remount_key = detail::HashKeyValue(EvaluateExpr(ctx, node.key_expr));
+        }
+
         for (std::uint32_t i = 0; i < node.dynamic_bindings.count; ++i) {
             const auto &dyn = ir_.dyn_bindings[node.dynamic_bindings.offset + i];
             const auto mapped = MapPropId(dyn.prop);
@@ -302,6 +360,17 @@ public:
             const auto &tr = ir_.transitions[node.transitions.offset + i];
             if (const auto mapped = MapPropId(tr.prop)) {
                 AddTransition(bp, *mapped, std::string(ir_.String(tr.motion_name)));
+            }
+        }
+
+        if (bp.kind == runtime::Kind::Visual) {
+            if (!node.enter_pose.Empty()) {
+                MergeLifecyclePose(bp.enter_pose,
+                                   ConvertLifecyclePose(node.enter_pose, ir_.static_props));
+            }
+            if (!node.exit_pose.Empty()) {
+                MergeLifecyclePose(bp.exit_pose,
+                                   ConvertLifecyclePose(node.exit_pose, ir_.static_props));
             }
         }
 
@@ -366,6 +435,34 @@ private:
                 AddTransition(bp, *mapped, std::string(ir_.String(tr.motion_name)));
             }
         }
+
+        if (bp.kind == runtime::Kind::Visual) {
+            if (!preset.enter_pose.Empty()) {
+                bp.enter_pose = ConvertLifecyclePose(preset.enter_pose, ir_.preset_props);
+            }
+            if (!preset.exit_pose.Empty()) {
+                bp.exit_pose = ConvertLifecyclePose(preset.exit_pose, ir_.preset_props);
+            }
+        }
+    }
+
+    runtime::LifecyclePose ConvertLifecyclePose(const ir::LifecyclePoseDesc &desc,
+                                                const std::vector<ir::PropAssign> &pool) const
+    {
+        runtime::LifecyclePose pose;
+        if (desc.motion_name.length > 0U) {
+            pose.motion = std::string(ir_.String(desc.motion_name));
+        }
+        pose.properties.reserve(desc.props.count);
+        for (std::uint32_t i = 0; i < desc.props.count; ++i) {
+            const auto &assign = pool[desc.props.offset + i];
+            const auto mapped = MapPropId(assign.prop);
+            if (!mapped || assign.value.kind != ir::ValueKind::Number) {
+                continue;
+            }
+            pose.properties.push_back({*mapped, assign.value.number_value});
+        }
+        return pose;
     }
 
     static void AddTransition(runtime::Blueprint &bp, runtime::DslProperty prop, std::string motion)

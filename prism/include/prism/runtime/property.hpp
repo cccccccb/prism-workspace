@@ -46,9 +46,15 @@ struct GradientSpecRef {
     bool operator==(const GradientSpecRef &) const = default;
 };
 
+struct RemountKeyRef {
+    std::uint64_t remount_key{0};
+
+    bool operator==(const RemountKeyRef &) const = default;
+};
+
 struct NodePatch {
     std::uint64_t source_key{0};
     DslProperty property{DslProperty::Width};
-    std::variant<PropertyValue, ThemeRef, GradientSpecRef> value;
+    std::variant<PropertyValue, ThemeRef, GradientSpecRef, RemountKeyRef> value;
 };
 } // namespace prism::runtime

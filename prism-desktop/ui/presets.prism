@@ -55,6 +55,9 @@ pub preset DesktopStripCardSurface {
     on hovered { background: #23354DC8 borderColor: @infoBorder scale: 1.04 }
     on pressed { scale: 0.96 }
 
+    enter { opacity: 0, scale: 0.88, motion: "popup.open" }
+    exit  { opacity: 0, scale: 0.88, motion: "popup.close" }
+
     motion (background, borderColor, scaleX, scaleY): "control.feedback"
 }
 
@@ -70,6 +73,9 @@ pub preset DesktopStripAddBtnSurface {
 
     on hovered { background: @accentSoft borderColor: @infoBorder scale: 1.04 }
     on pressed { scale: 0.94 }
+
+    enter { opacity: 0, scale: 0.88, motion: "popup.open" }
+    exit  { opacity: 0, scale: 0.88, motion: "popup.close" }
 
     motion (background, borderColor, scaleX, scaleY): "control.feedback"
 }
@@ -100,5 +106,78 @@ pub preset DesktopPeekCardSurface {
     on hovered { background: #19283EC4 borderColor: @infoBorder }
     on pressed { background: #1E314AD4 }
 
+    enter { opacity: 0, scale: 0.94, motion: "group.geometry" }
+    exit  { opacity: 0, scale: 0.94, motion: "panel.visibility" }
+
     motion (background, borderColor): "control.feedback"
+}
+
+pub preset AmbientClockSurface {
+    cornerRadius: 16
+    background: #0C152272
+    borderWidth: 1
+    borderColor: #FFFFFF1E
+    paddingX: 18
+    paddingY: 12
+
+    enter { opacity: 0, translateY: -8, scale: 0.96, motion: "group.geometry" }
+    exit  { opacity: 0, translateY: -8, scale: 0.96, motion: "panel.visibility" }
+}
+
+pub preset ClockDigitRoll {
+    width: 28
+    height: 54
+    align: .center
+    justify: .center
+
+    enter { opacity: 0, translateY: 16, motion: "digit.tick" }
+    exit  { opacity: 0, translateY: -16, motion: "digit.tick" }
+}
+
+pub preset OverviewScrimMotion {
+    background: #070D185C
+
+    enter { opacity: 0, motion: "panel.visibility" }
+    exit  { opacity: 0, motion: "panel.visibility" }
+}
+
+pub preset OverviewStageFrameMotion {
+    cornerRadius: 18
+    background: #0C152448
+    borderWidth: 1.5
+    borderColor: @auroraSpectrum
+    shadowBlur: 28
+    shadowY: 8
+    shadowColor: #04081290
+
+    enter { opacity: 0, scale: 0.93, translateY: 12, motion: "group.geometry" }
+    exit  { opacity: 0, scale: 0.95, translateY: 8, motion: "panel.visibility" }
+}
+
+pub preset OverviewPillMotion {
+    paddingX: 12
+    cornerRadius: 11
+    background: #131F30EB
+    borderWidth: 1
+    borderColor: @aiPillBorder
+    align: .center
+    justify: .center
+
+    enter { opacity: 0, translateY: 8, motion: "group.geometry" }
+    exit  { opacity: 0, translateY: 6, motion: "panel.visibility" }
+}
+
+pub preset OverviewStripMotion {
+    paddingX: 8
+    paddingY: 7
+    cornerRadius: 14
+    background: #131E2DE0
+    borderWidth: 1
+    borderColor: @border
+    shadowBlur: 20
+    shadowY: 6
+    shadowColor: @dockShadow
+
+    enter { opacity: 0, translateY: 18, scale: 0.96, motion: "group.geometry" }
+    exit  { opacity: 0, translateY: 14, scale: 0.96, motion: "panel.visibility" }
 }

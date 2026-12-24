@@ -4,6 +4,7 @@ namespace prism::sdk {
 void ClientApplication::Impl::ReleaseUnusedImages(const std::set<std::uint64_t> &keep)
 {
     std::set<std::uint64_t> previous = scene_images;
+    previous.insert(ghost_pinned_images.begin(), ghost_pinned_images.end());
     previous.insert(preloaded_images.begin(), preloaded_images.end());
     for (auto value : previous) {
         if (!keep.contains(value)) {
@@ -13,10 +14,33 @@ void ClientApplication::Impl::ReleaseUnusedImages(const std::set<std::uint64_t> 
     }
 }
 
+void ClientApplication::Impl::ReconcileGhostPinnedImages()
+{
+    if (ghost_pinned_images.empty()) {
+        return;
+    }
+
+    std::set<std::uint64_t> active_ghost_images;
+    if (scene) {
+        scene->CollectExitGhostImages(active_ghost_images);
+    }
+
+    for (auto value : ghost_pinned_images) {
+        if (active_ghost_images.contains(value) || scene_images.contains(value) ||
+            preloaded_images.contains(value) ||
+            (install && install->owned_images.contains(value))) {
+            continue;
+        }
+        DropImage({value});
+    }
+    ghost_pinned_images.swap(active_ghost_images);
+}
+
 void ClientApplication::Impl::ClearPreloadedImages()
 {
     for (auto value : preloaded_images) {
-        if (!scene_images.contains(value) && (!install || !install->owned_images.contains(value))) {
+        if (!scene_images.contains(value) && !ghost_pinned_images.contains(value) &&
+            (!install || !install->owned_images.contains(value))) {
             DropImage({value});
         }
     }

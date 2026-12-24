@@ -92,6 +92,10 @@ pub preset GhostBtn {
 ```
 - `preset` 在编译期静态合成并共享于 IR 的 `PresetTable` 中，支持单层组合 `use BasePreset { ... }`，禁止循环继承。
 - 支持简写：`scale` 同步展开为 `scaleX`/`scaleY`；`motion (a, b): "name"` 展开为多属性 `TransitionSpec`。
+- **声明式进出场生命周期姿态（`enter` / `exit`）与重挂身份（`key:`）**：
+  - `preset` 与 `Visual` 支持 `enter { ... }` 和 `exit { ... }` 块，声明元素首次挂载（进入）与卸载（退出幽灵帧）的纯视觉变换姿态（合法属性由元数据 `VisualOnlyTransform && Animatable` 决定，如 `opacity`、`scale`、`scaleX`、`scaleY`、`translateX`、`translateY`），并可可选指定独立曲线 `motion: "<token>"`（未指定时回退到对应属性的 `motion(...)` 声明；均未声明则不播动画）。
+  - 任意非选项元素支持 `key: <expr>`（`number` / `string` / `bool`），当键值变化时运行期将其视为旧节点退出 + 新节点进入，从而在单个槽位内驱动翻页/时钟滚动等进出场动效（`Radio` / `Segment` 保留原有选项值 `key:` 语义）。
+  - 注意：`Visual` 不得包裹交互控件（如 `InteractionTarget`）；交互面板的进出场动画应将 `Visual` 作为无交互背景/装饰节点使用，或置于每个交互项内部。
 
 ### 3.4 不可变组件（`component`）与区域视图（`view`）
 - `component Name(prop: Type = default, ...) { ... }` 遵循**严格不可变 props 边界**：不可直接读取全局 `state`，必须通过参数传入，支撑后台无锁并行准备与跨实例共享模板。

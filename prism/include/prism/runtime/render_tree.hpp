@@ -99,6 +99,8 @@ struct RenderNode {
     contracts::LogicalRect bounds{};
     std::shared_ptr<const contracts::Contour> contour;
     bool visible{true};
+    bool floating{false};
+    bool has_floating_subtree{false};
     bool clip{false};
     double clip_radius{0};
     bool presentation_scope{false};

@@ -100,6 +100,7 @@ struct ClientApplication::Impl {
                           std::string *diagnostic);
     void LinkBlueprintImages(runtime::Blueprint &node, std::set<std::uint64_t> &images);
     void ReleaseUnusedImages(const std::set<std::uint64_t> &keep);
+    void ReconcileGhostPinnedImages();
     void ClearPreloadedImages();
     void DiscardInstall(runtime::UiInstallState state);
     void DropImage(contracts::ResourceId id);
@@ -179,6 +180,7 @@ struct ClientApplication::Impl {
     bool PollResources();
     void FailFrontend();
     std::set<std::uint64_t> scene_images;
+    std::set<std::uint64_t> ghost_pinned_images;
     std::set<std::uint64_t> preloaded_images;
     runtime::UiLoadId preloaded_ui{};
     std::set<std::uint64_t> registered_images;

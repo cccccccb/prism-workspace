@@ -19,6 +19,7 @@ enum class PatchKind : std::uint8_t {
     ThemeValue,
     ThemeGradient,
     InlineGradient,
+    RemountKey,
 };
 
 bool IsPatchableProperty(DslProperty target) noexcept
@@ -48,6 +49,7 @@ struct Scene::NodePatchApplier {
         ThemeRef theme_ref;
         GradientSpecRef gradient_spec;
         std::optional<contracts::Gradient> gradient;
+        std::uint64_t remount_key{0};
     };
 
     Scene &scene;
@@ -115,7 +117,7 @@ struct Scene::NodePatchApplier {
 
     std::optional<ResolvedPatch> ResolveOne(const NodePatch &patch) const
     {
-        if (patch.source_key == 0 || !IsPatchableProperty(patch.property)) {
+        if (patch.source_key == 0) {
             return std::nullopt;
         }
         const auto found = scene.keyed_nodes_.find(patch.source_key);
@@ -123,7 +125,20 @@ struct Scene::NodePatchApplier {
             return std::nullopt;
         }
         const Node *node = scene.Find(found->second);
-        if (!node ||
+        if (!node) {
+            return std::nullopt;
+        }
+
+        if (const auto *remount = std::get_if<RemountKeyRef>(&patch.value)) {
+            ResolvedPatch out;
+            out.node_id = node->id;
+            out.kind = PatchKind::RemountKey;
+            out.affects = Dirty::Paint;
+            out.remount_key = remount->remount_key;
+            return out;
+        }
+
+        if (!IsPatchableProperty(patch.property) ||
             !(node->Content().descriptor->allowed_properties & PropertyBit(patch.property))) {
             return std::nullopt;
         }
@@ -144,8 +159,10 @@ struct Scene::NodePatchApplier {
                     return ResolveLiteral(*node, payload, out);
                 } else if constexpr (std::is_same_v<PayloadT, ThemeRef>) {
                     return ResolveTheme(*node, *descriptor, payload, out);
-                } else {
+                } else if constexpr (std::is_same_v<PayloadT, GradientSpecRef>) {
                     return ResolveGradientSpec(payload, out);
+                } else {
+                    return false;
                 }
             },
             patch.value);
@@ -218,6 +235,8 @@ struct Scene::NodePatchApplier {
             content.authored.SetAuthored(entry.prop, entry.literal);
             scene.ApplyCachedProperty(*node, entry.prop, entry.literal);
             break;
+        case PatchKind::RemountKey:
+            return;
         }
 
         if (previous_value && *previous_value != entry.literal) {
@@ -268,8 +287,43 @@ bool Scene::ApplyNodePatches(std::span<const NodePatch> patches)
     const std::uint64_t now = AnimationNowNs();
     Dirty affected = Dirty::None;
     bool input_affected = false;
+
+    std::vector<std::pair<contracts::NodeId, std::uint64_t>> remounted;
     for (const auto &entry : resolved) {
-        applier.CommitOne(entry, now, affected, input_affected);
+        if (entry.kind != PatchKind::RemountKey) {
+            continue;
+        }
+        Node *node = EditNode(entry.node_id);
+        if (!node || node->runtime.remount_key == entry.remount_key) {
+            continue;
+        }
+        const std::uint64_t old_key = AnimationState::LifecycleIdentity(*node);
+        if (animation_state_) {
+            (void)animation_state_->CaptureRemountExitGhost(*this, *node, old_key, now);
+            DropAnimationsForNodes({node});
+        }
+        node->runtime.remount_key = entry.remount_key;
+        ++node->revision;
+        affected = affected | Dirty::Paint;
+        remounted.emplace_back(node->id, AnimationState::LifecycleIdentity(*node));
+    }
+
+    for (const auto &entry : resolved) {
+        if (entry.kind != PatchKind::RemountKey) {
+            applier.CommitOne(entry, now, affected, input_affected);
+        }
+    }
+
+    if (animation_state_ && !remounted.empty()) {
+        bool started = false;
+        for (const auto &[id, new_key] : remounted) {
+            if (Node *node = EditNode(id)) {
+                started |= animation_state_->SpawnRemountEnterTracks(theme_, *node, new_key, now);
+            }
+        }
+        if (started) {
+            RecordAnimationSample(now);
+        }
     }
 
     applier.Finalize(now, affected, input_affected);

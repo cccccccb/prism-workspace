@@ -144,6 +144,79 @@ GLuint CreateProgram()
     return program;
 }
 
+struct CachedProgram {
+    wlr_renderer *renderer{};
+    ProgramHandle handle{};
+    wl_listener destroy{};
+
+    ~CachedProgram()
+    {
+        wl_list_remove(&destroy.link);
+        if (handle.program && renderer) {
+            ContextScope context(renderer);
+            if (context.current) {
+                glDeleteProgram(handle.program);
+            }
+        }
+    }
+
+    static std::vector<std::unique_ptr<CachedProgram>> &Cache()
+    {
+        static std::vector<std::unique_ptr<CachedProgram>> entries;
+        return entries;
+    }
+
+    static void RendererGone(wl_listener *listener, void *)
+    {
+        auto &entries = Cache();
+        for (auto it = entries.begin(); it != entries.end(); ++it) {
+            if (&(*it)->destroy == listener) {
+                (*it)->renderer = nullptr;
+                (*it)->handle.program = 0;
+                entries.erase(it);
+                return;
+            }
+        }
+    }
+};
+
+ProgramHandle AcquireProgram(wlr_renderer *renderer)
+{
+    if (!renderer || !wlr_renderer_is_gles2(renderer)) {
+        return {};
+    }
+    auto &entries = CachedProgram::Cache();
+    for (const auto &entry : entries) {
+        if (entry->renderer == renderer && entry->handle.program != 0) {
+            return entry->handle;
+        }
+    }
+
+    ContextScope context(renderer);
+    if (!context.current) {
+        return {};
+    }
+    const GLuint program = CreateProgram();
+    if (!program) {
+        return {};
+    }
+
+    auto entry = std::make_unique<CachedProgram>();
+    entry->renderer = renderer;
+    entry->handle.program = program;
+    entry->handle.image_location = glGetUniformLocation(program, "image");
+    entry->handle.opacity_location = glGetUniformLocation(program, "opacity");
+    entry->handle.source_box_location = glGetUniformLocation(program, "source_box");
+    entry->handle.output_box_location = glGetUniformLocation(program, "output_box");
+    entry->handle.projection_location = glGetUniformLocation(program, "projection");
+    wl_list_init(&entry->destroy.link);
+    entry->destroy.notify = CachedProgram::RendererGone;
+    wl_signal_add(&renderer->events.destroy, &entry->destroy);
+    const ProgramHandle handle = entry->handle;
+    entries.push_back(std::move(entry));
+    return handle;
+}
+
 } // namespace prism::wm::projection_detail
 
 namespace prism::wm {
@@ -157,18 +230,13 @@ bool SurfaceProjection::Impl::Initialize()
         return true;
     }
 
-    projection_detail::ContextScope context(renderer);
-    if (!context.current) {
-        return false;
-    }
-    program = projection_detail::CreateProgram();
-    if (program) {
-        image_location = glGetUniformLocation(program, "image");
-        opacity_location = glGetUniformLocation(program, "opacity");
-        source_box_location = glGetUniformLocation(program, "source_box");
-        output_box_location = glGetUniformLocation(program, "output_box");
-        projection_location = glGetUniformLocation(program, "projection");
-    }
+    const auto handle = projection_detail::AcquireProgram(renderer);
+    program = handle.program;
+    image_location = handle.image_location;
+    opacity_location = handle.opacity_location;
+    source_box_location = handle.source_box_location;
+    output_box_location = handle.output_box_location;
+    projection_location = handle.projection_location;
     return program != 0;
 }
 
@@ -194,7 +262,9 @@ bool SurfaceProjection::Impl::Project(const contracts::ProjectiveTransform &tran
         return false;
     }
 
-    auto output = Allocate(int(bounds.width), int(bounds.height), true);
+    const int phys_w = std::max(1, int(std::lround(bounds.width * render_scale)));
+    const int phys_h = std::max(1, int(std::lround(bounds.height * render_scale)));
+    auto output = Allocate(phys_w, phys_h, true);
     if (!output) {
         return false;
     }
@@ -212,9 +282,9 @@ bool SurfaceProjection::Impl::Project(const contracts::ProjectiveTransform &tran
     glDisable(GL_SCISSOR_TEST);
     glClearColor(0, 0, 0, 0);
     glClear(GL_COLOR_BUFFER_BIT);
-    // Rasterize at the original density into the valid lower-left GL rectangle.
+    // Rasterize at output physical density into the valid lower-left GL rectangle.
     // Scene texture coordinates use the same buffer origin; crop padding below.
-    glViewport(0, 0, int(bounds.width), int(bounds.height));
+    glViewport(0, 0, phys_w, phys_h);
     glUseProgram(program);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glActiveTexture(GL_TEXTURE0);
@@ -251,7 +321,7 @@ bool SurfaceProjection::Impl::Project(const contracts::ProjectiveTransform &tran
     projection_detail::GlobalPosition(&proxy->node.parent->node, parent_x, parent_y);
     wlr_scene_node_set_position(&proxy->node, int(bounds.x) - parent_x, int(bounds.y) - parent_y);
     // Full replacement damages both old and new bounds through the scene API.
-    const wlr_fbox crop{0, 0, bounds.width, bounds.height};
+    const wlr_fbox crop{0, 0, double(phys_w), double(phys_h)};
     wlr_scene_buffer_set_source_box(proxy, &crop);
     wlr_scene_buffer_set_dest_size(proxy, int(bounds.width), int(bounds.height));
     wlr_scene_buffer_set_opacity(proxy, 1);
@@ -259,7 +329,7 @@ bool SurfaceProjection::Impl::Project(const contracts::ProjectiveTransform &tran
     project_pool.Submitted(output->buffer);
     result = std::move(output);
     ++counters.projection_passes;
-    counters.projection_pixels += std::uint64_t(bounds.width * bounds.height);
+    counters.projection_pixels += std::uint64_t(phys_w) * std::uint64_t(phys_h);
     return true;
 }
 

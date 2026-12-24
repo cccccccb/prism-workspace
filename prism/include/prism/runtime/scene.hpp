@@ -1,5 +1,4 @@
 #pragma once
-
 #include "prism/contracts/display_list.hpp"
 #include "prism/contracts/events.hpp"
 #include "prism/contracts/font.hpp"
@@ -16,7 +15,6 @@
 #include "prism/runtime/popup_surface.hpp"
 #include "prism/runtime/text_layout.hpp"
 #include "prism/runtime/ui_install.hpp"
-
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -242,6 +240,8 @@ public:
     // Enable transitions only after the initial Prepared UI has been installed.
     // A supplied clock must outlive this Scene.
     void EnableAnimations(const animation::AnimationClock *clock = nullptr);
+    void AdoptTransitionsFrom(Scene &previous);
+    void CollectExitGhostImages(std::set<std::uint64_t> &out) const;
     bool HasActiveAnimations() const noexcept;
     std::uint64_t AnimationNowNs() const noexcept;
     const animation::AnimationClock &AnimationClockSource() const noexcept;
@@ -556,6 +556,9 @@ private:
     void CancelHiddenAnimations() noexcept;
     void ReconcileCommittedAnimations(const std::vector<std::pair<Node *, Node *>> &pairs) noexcept;
     void DropAnimationsForNodes(const std::vector<const Node *> &nodes) noexcept;
+    void CaptureRegionExitGhosts(const std::vector<const Node *> &removed);
+    void SpawnRegionEnterTracks(const std::vector<const Node *> &added, std::uint64_t now);
+    std::vector<contracts::DrawCommand> BuildExitGhostCommands() const;
     void ApplyCachedProperty(Node &node, DslProperty property, const PropertyValue &value);
     PropertyValue CurrentProperty(const Node &node, DslProperty property) const;
     std::optional<HitResult> Hit(const Node &node, contracts::LogicalPoint point) const;

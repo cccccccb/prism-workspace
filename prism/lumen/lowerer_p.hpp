@@ -111,6 +111,11 @@ private:
     void RegisterStruct(std::uint32_t module_id, const StructDecl &decl);
     void RegisterConst(std::uint32_t module_id, const ConstDecl &decl);
     void RegisterPreset(std::uint32_t module_id, const PresetDecl &decl);
+    ir::LifecyclePoseDesc
+    CompileLifecyclePose(std::uint32_t module_id, const LifecyclePoseAst &pose,
+                         const EvalScope &scope, std::vector<ir::PropAssign> &prop_pool,
+                         const ir::LifecyclePoseDesc *base = nullptr,
+                         const std::vector<ir::PropAssign> *base_pool = nullptr);
     void LowerApp(std::uint32_t module_id, const AppDecl &app);
     void LowerPreview(std::uint32_t module_id, const PreviewDecl &preview);
 

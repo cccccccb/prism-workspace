@@ -29,7 +29,7 @@ public:
         std::uint64_t frame_callbacks{}, presentation_samples{};
     };
 
-    SurfaceProjection(wlr_renderer *, wlr_allocator *);
+    SurfaceProjection(wlr_renderer *, wlr_allocator *, double render_scale = 1.0);
     ~SurfaceProjection();
     SurfaceProjection(const SurfaceProjection &) = delete;
     SurfaceProjection &operator=(const SurfaceProjection &) = delete;

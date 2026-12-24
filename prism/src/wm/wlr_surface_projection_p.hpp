@@ -114,6 +114,16 @@ struct Capture {
     bool Add(wlr_scene_node *, int x, int y);
 };
 
+struct ProgramHandle {
+    GLuint program{};
+    GLint image_location{-1};
+    GLint opacity_location{-1};
+    GLint source_box_location{-1};
+    GLint output_box_location{-1};
+    GLint projection_location{-1};
+};
+
+ProgramHandle AcquireProgram(wlr_renderer *renderer);
 bool Bounded(contracts::LogicalRect) noexcept;
 contracts::LogicalRect Rounded(contracts::LogicalRect) noexcept;
 void GlobalPosition(wlr_scene_node *, int &x, int &y);
@@ -163,6 +173,8 @@ struct SurfaceProjection::Impl {
 
     wlr_renderer *renderer{};
     wlr_allocator *allocator{};
+    double render_scale{1.0};
+    double source_scale{1.0};
     wlr_scene_buffer *proxy{};
     WlrXdgView *view{};
     WlrXdgPopup *popup{};
@@ -190,7 +202,7 @@ struct SurfaceProjection::Impl {
     bool dirty{true}, retry{}, prepared{}, sampled{}, frozen{}, native_restored{true};
     WorkCounters counters;
 
-    Impl(wlr_renderer *, wlr_allocator *);
+    Impl(wlr_renderer *, wlr_allocator *, double scale = 1.0);
     ~Impl();
     bool Initialize();
     wlr_surface *TargetSurface() const noexcept;

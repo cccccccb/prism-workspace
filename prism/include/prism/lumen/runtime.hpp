@@ -242,6 +242,7 @@ private:
     struct PatchIndex {
         std::vector<std::uint32_t> node_list_owner;
         std::vector<std::vector<std::uint32_t>> list_bindings;
+        std::vector<std::uint8_t> node_has_dynamic_subtree;
     };
 
     BatchDelta ComputeDeltaForSlots(std::span<const std::uint32_t> dirty_slots);

@@ -161,8 +161,24 @@ std::uint32_t IrLowerer::LowerElement(const ElementNode &elem, compiler::SourceS
             }
             ir_.nodes[node_id].preset_id = *pid;
             const auto &pdesc = ir_.presets[*pid];
-            if (pdesc.transitions.count > 0 || pdesc.focus_ring.enabled) {
+            if (pdesc.transitions.count > 0 || pdesc.focus_ring.enabled ||
+                !pdesc.enter_pose.Empty() || !pdesc.exit_pose.Empty()) {
                 ir_.nodes[node_id].needs_presentation_scope = true;
+            }
+            continue;
+        }
+
+        if (arg.special == SpecialArgKind::Key && !ui::IsChoiceOption(ctrl->kind)) {
+            const BoundExpr bound = CompileExpr(*arg.value, scope);
+            if (bound.type != ir::ValueType::String && bound.type != ir::ValueType::Number &&
+                bound.type != ir::ValueType::Bool) {
+                Error(scope.module_id, arg.span,
+                      "'key' expression must evaluate to string, number, or bool");
+            }
+            ir_.nodes[node_id].key_expr = MaterializeBoundExpr(bound);
+            for (const std::uint32_t slot_id : bound.touched_slots) {
+                pending_deps_.push_back(
+                    {slot_id, node_id, ir::kInvalidIndex, ir::ImpactFlags::FullLayout});
             }
             continue;
         }
@@ -246,6 +262,22 @@ std::uint32_t IrLowerer::LowerElement(const ElementNode &elem, compiler::SourceS
         }
         ir_.nodes[node_id].transitions = {
             tstart, static_cast<std::uint32_t>(ir_.transitions.size()) - tstart};
+        ir_.nodes[node_id].needs_presentation_scope = true;
+    }
+
+    if (elem.enter_pose || elem.exit_pose) {
+        if (ctrl->kind != ir::ControlKind::Visual) {
+            Error(scope.module_id, elem.enter_pose ? elem.enter_pose->span : elem.exit_pose->span,
+                  "enter/exit lifecycle poses are only supported on Visual");
+        }
+        if (elem.enter_pose) {
+            ir_.nodes[node_id].enter_pose =
+                CompileLifecyclePose(scope.module_id, *elem.enter_pose, scope, ir_.static_props);
+        }
+        if (elem.exit_pose) {
+            ir_.nodes[node_id].exit_pose =
+                CompileLifecyclePose(scope.module_id, *elem.exit_pose, scope, ir_.static_props);
+        }
         ir_.nodes[node_id].needs_presentation_scope = true;
     }
 
