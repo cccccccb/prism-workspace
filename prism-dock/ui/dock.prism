@@ -114,7 +114,8 @@ app PrismDock {
         running_unpinned_apps: list<DockAppEntry> = []
         has_unpinned_running: bool = false
 
-        // Left Capsule App Center & AI Lens
+        // Left Capsule App Center, Workspaces Overview & AI Lens
+        overview_active: bool = false
         app_search_query: string = ""
         catalog_apps: list<DockAppEntry> = []
         catalog_count_label: string = ""
@@ -198,8 +199,12 @@ app PrismDock {
                                           action: actions.open_workspaces(),
                                           tooltip: "Workspaces",
                                           a11y.role: .button, a11y.label: "Workspaces") {
-                            Visual(preset: DockNavBtnSurface) {
-                                Icon("layout-bsp", width: 16, height: 16, foreground: @text)
+                            Visual(preset: DockNavBtnSurface,
+                                   background: state.overview_active ? @dockMatrixCellActive : @none,
+                                   borderWidth: state.overview_active ? 1 : 0,
+                                   borderColor: state.overview_active ? @infoBorder : @none) {
+                                Icon("layout-bsp", width: 16, height: 16,
+                                     foreground: state.overview_active ? @accent : @text)
                             }
                         }
 
@@ -524,31 +529,6 @@ app PrismDock {
                                 }
                             }
                         }
-                    }
-                }
-            }
-
-            // =====================================================================
-            // POPOVER 2: WORKSPACES (Minimal frosted glass visual stub)
-            // =====================================================================
-            Popup(for: "open_workspaces", width: 184, minHeight: 74, maxHeight: 120,
-                  material: "panel", placement: .above, anchorAlign: .start, gap: 19,
-                  arrow: .none, dismissPolicy: .lightDismiss,
-                  borderColor: @border, shadowBlur: 20, padding: 12,
-                  a11y.role: .dialog, a11y.label: "Workspaces") {
-                VStack(fitHeight: true, align: .center, spacing: 10) {
-                    HStack(fitWidth: true, fitHeight: true, align: .center, spacing: 7) {
-                        Icon("layout-bsp", width: 15, height: 15, foreground: @accent)
-                        Text("Workspace 1", font: 12.5, fontWeight: .semibold,
-                             foreground: @text)
-                    }
-                    HStack(fitWidth: true, height: 6, align: .center, spacing: 6) {
-                        Card(width: 22, height: 4, cornerRadius: 2,
-                             background: @auroraSpectrum) {}
-                        Card(width: 6, height: 4, cornerRadius: 2,
-                             background: @progressTrack) {}
-                        Card(width: 6, height: 4, cornerRadius: 2,
-                             background: @progressTrack) {}
                     }
                 }
             }

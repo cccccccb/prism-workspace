@@ -5,7 +5,9 @@ prism_add_lumen_app(
     ENTRY_PRISM ui/desktop.prism
     CONTRACT_NAMESPACE prism::desktop
     CONTRACT_HEADER desktop_contract.hpp
-    SOURCES src/module.cpp
+    SOURCES
+        src/overview_model.cpp
+        src/module.cpp
 )
 
 target_link_libraries(prism_desktop_module PRIVATE

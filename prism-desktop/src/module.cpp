@@ -1,4 +1,5 @@
 #include "desktop_contract.hpp"
+#include "overview_model.hpp"
 
 #include "prism/app/message_bus.hpp"
 #include "prism/app/module_adapter.hpp"
@@ -138,6 +139,31 @@ bool ParseJsonBool(std::string_view raw, bool fallback)
     return fallback;
 }
 
+template <typename Row>
+void FillMiniTiles(Row &row, const std::array<MiniTileRect, 4> &tiles) noexcept
+{
+    row.has_t0 = tiles[0].valid;
+    row.t0_x = tiles[0].x;
+    row.t0_y = tiles[0].y;
+    row.t0_w = tiles[0].w;
+    row.t0_h = tiles[0].h;
+    row.has_t1 = tiles[1].valid;
+    row.t1_x = tiles[1].x;
+    row.t1_y = tiles[1].y;
+    row.t1_w = tiles[1].w;
+    row.t1_h = tiles[1].h;
+    row.has_t2 = tiles[2].valid;
+    row.t2_x = tiles[2].x;
+    row.t2_y = tiles[2].y;
+    row.t2_w = tiles[2].w;
+    row.t2_h = tiles[2].h;
+    row.has_t3 = tiles[3].valid;
+    row.t3_x = tiles[3].x;
+    row.t3_y = tiles[3].y;
+    row.t3_w = tiles[3].w;
+    row.t3_h = tiles[3].h;
+}
+
 } // namespace
 
 class DesktopModule {
@@ -200,6 +226,30 @@ public:
             LaunchApp("demo_settings");
             break;
 
+        case LocalAction::ExitOverview:
+            SendWorkspaceCommand(PRISM_WORKSPACE_EXIT_OVERVIEW_V1);
+            break;
+
+        case LocalAction::SwitchWorkspace: {
+            SwitchWorkspacePayload payload{};
+            if (ActionDecoder::DecodeSwitchWorkspace(args, payload) && !payload.name.empty()) {
+                SendWorkspaceCommand(PRISM_WORKSPACE_SWITCH_V1, 0, payload.name);
+            }
+            break;
+        }
+
+        case LocalAction::CreateWorkspace:
+            SendWorkspaceCommand(PRISM_WORKSPACE_CREATE_V1);
+            break;
+
+        case LocalAction::RemoveWorkspace: {
+            RemoveWorkspacePayload payload{};
+            if (ActionDecoder::DecodeRemoveWorkspace(args, payload) && !payload.name.empty()) {
+                SendWorkspaceCommand(PRISM_WORKSPACE_REMOVE_V1, 0, payload.name);
+            }
+            break;
+        }
+
         case LocalAction::Count:
             break;
         }
@@ -223,29 +273,22 @@ public:
 
     void LayoutState(const PrismLayoutStateV1 &state)
     {
-        std::string next_ws = active_workspace_;
-        for (std::size_t i = 0; i < state.workspaces_size; ++i) {
-            if (state.workspaces[i].active != 0U && state.workspaces[i].name &&
-                state.workspaces[i].name_size > 0U) {
-                next_ws.assign(state.workspaces[i].name, state.workspaces[i].name_size);
-                break;
-            }
-        }
-
-        bool next_overview = overview_active_;
-        const std::size_t overview_min =
-            offsetof(PrismLayoutStateV1, overview_active) + sizeof(state.overview_active);
-        if (state.struct_size >= overview_min) {
-            next_overview = (state.overview_active != 0U);
-        }
-
-        const bool changed = (next_ws != active_workspace_) || (next_overview != overview_active_);
-        active_workspace_ = std::move(next_ws);
-        overview_active_ = next_overview;
-        if (changed) {
+        overview_model_.Update(state);
+        const auto &ov = overview_model_.Data();
+        const bool clock_dirty =
+            (ov.active_workspace_name != active_workspace_) || (ov.active != overview_active_);
+        active_workspace_ = ov.active_workspace_name;
+        overview_active_ = ov.active;
+        if (clock_dirty) {
             FormatClockStrings();
-            PublishClockState();
         }
+        const auto batch = writer_.Batch();
+        if (clock_dirty) {
+            writer_.SetShowClock(show_clock_);
+            writer_.SetClockTime(clock_time_);
+            writer_.SetClockSubtitle(clock_subtitle_);
+        }
+        WriteOverviewSlots();
     }
 
 private:
@@ -634,7 +677,58 @@ private:
         writer_.SetShowClock(show_clock_);
         writer_.SetClockTime(clock_time_);
         writer_.SetClockSubtitle(clock_subtitle_);
-        writer_.SetOverviewActive(overview_active_);
+        WriteOverviewSlots();
+    }
+
+    void WriteOverviewSlots()
+    {
+        const auto &ov = overview_model_.Data();
+        writer_.SetOverviewActive(ov.active);
+        writer_.SetOverviewWorkspaceLabel(ov.active_workspace_label);
+        writer_.SetOverviewWorkspaceEmpty(ov.active_workspace_empty);
+        writer_.SetStageX(ov.stage_frame_x);
+        writer_.SetStageY(ov.stage_frame_y);
+        writer_.SetStageW(ov.stage_frame_w);
+        writer_.SetStageH(ov.stage_frame_h);
+        writer_.SetStagePillY(ov.stage_pill_y);
+        writer_.SetStripY(ov.strip_y);
+        writer_.SetHasRightPeek(ov.right_peek.visible);
+        writer_.SetRightGhostX(ov.right_ghost_x);
+        writer_.SetRightGhostY(ov.right_ghost_y);
+        writer_.SetRightGhostW(ov.right_ghost_w);
+        writer_.SetRightGhostH(ov.right_ghost_h);
+
+        peek_rows_.clear();
+        const auto append_peek = [&](const OverviewPeekData &p) {
+            if (!p.visible) {
+                return;
+            }
+            OverviewPeekCard row{};
+            row.name = p.name;
+            row.x = p.x;
+            row.y = p.y;
+            row.w = p.w;
+            row.h = p.h;
+            row.empty = p.empty;
+            FillMiniTiles(row, p.tiles);
+            peek_rows_.push_back(row);
+        };
+        append_peek(ov.left_peek);
+        append_peek(ov.right_peek);
+        writer_.SetPeekCards(peek_rows_);
+
+        ws_rows_.clear();
+        ws_rows_.reserve(ov.workspaces.size());
+        for (const auto &ws : ov.workspaces) {
+            OverviewWorkspaceCard row{};
+            row.name = ws.name;
+            row.active = ws.active;
+            row.empty = ws.empty;
+            row.removable = ws.removable;
+            FillMiniTiles(row, ws.tiles);
+            ws_rows_.push_back(row);
+        }
+        writer_.SetOverviewWorkspaces(ws_rows_);
     }
 
     void WriteWallpaperSlots()
@@ -683,6 +777,9 @@ private:
     std::string active_workspace_{"1"};
     std::string clock_time_{"00:00"};
     std::string clock_subtitle_{"Workspace 1"};
+    OverviewModel overview_model_;
+    std::vector<OverviewPeekCard> peek_rows_;
+    std::vector<OverviewWorkspaceCard> ws_rows_;
 };
 
 } // namespace prism::desktop

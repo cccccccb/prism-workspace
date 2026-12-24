@@ -58,6 +58,12 @@ public:
             host_->subscribe_instances) {
             host_->subscribe_instances(host_->context);
         }
+        if (host_ &&
+            host_->struct_size >=
+                offsetof(PrismHostApiV1, subscribe_layout) + sizeof(host_->subscribe_layout) &&
+            host_->subscribe_layout) {
+            host_->subscribe_layout(host_->context, 1U);
+        }
 
         ConnectServices();
         PublishAll();
@@ -87,6 +93,8 @@ public:
             PublishCatalog();
             break;
         case LocalAction::OpenWorkspaces:
+            TogglePopup("");
+            ToggleWorkspaceOverview();
             break;
         case LocalAction::OpenAiLens:
             PublishAiLens();
@@ -220,6 +228,21 @@ public:
     void OnServiceEvent(const PrismServiceEventV1 &event)
     {
         bus_.OnServiceEvent(event);
+    }
+
+    void LayoutState(const PrismLayoutStateV1 &state)
+    {
+        const std::size_t min_size =
+            offsetof(PrismLayoutStateV1, overview_active) + sizeof(state.overview_active);
+        if (state.struct_size < min_size) {
+            return;
+        }
+        const bool next = (state.overview_active != 0U);
+        if (next != overview_active_) {
+            overview_active_ = next;
+            const auto batch = writer_.Batch();
+            writer_.SetOverviewActive(overview_active_);
+        }
     }
 
 private:
@@ -479,12 +502,38 @@ private:
         action_call_ = bus_.Send(req, NoopAckCallback{});
     }
 
+    void TogglePopup(std::string_view popup_for)
+    {
+        if (host_ &&
+            host_->struct_size >=
+                offsetof(PrismHostApiV1, toggle_popup) + sizeof(host_->toggle_popup) &&
+            host_->toggle_popup) {
+            host_->toggle_popup(host_->context, {popup_for.data(), popup_for.size()});
+        }
+    }
+
+    void ToggleWorkspaceOverview()
+    {
+        if (!host_ ||
+            host_->struct_size <
+                offsetof(PrismHostApiV1, workspace_command) + sizeof(host_->workspace_command) ||
+            !host_->workspace_command) {
+            return;
+        }
+        PrismWorkspaceCommandV1 cmd{};
+        cmd.struct_size = sizeof(cmd);
+        cmd.op = PRISM_WORKSPACE_TOGGLE_OVERVIEW_V1;
+        (void)host_->workspace_command(host_->context, &cmd);
+    }
+
     void PublishAll()
     {
         PublishApps();
         PublishCatalog();
         PublishAiLens();
         PublishShellSlots();
+        const auto batch = writer_.Batch();
+        writer_.SetOverviewActive(overview_active_);
     }
 
     void PublishApps()
@@ -695,6 +744,7 @@ private:
     std::string active_footer_action_id_;
     std::size_t matrix_page_{0};
     bool dnd_enabled_{false};
+    bool overview_active_{false};
 
     std::vector<OwnedAppEntry> pinned_owned_;
     std::vector<DockAppEntry> pinned_buf_;

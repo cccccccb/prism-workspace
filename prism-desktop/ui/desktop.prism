@@ -1,7 +1,11 @@
 use ./presets {
     DesktopMenuRowSurface,
     DesktopActionBtnSurface,
-    DesktopWallpaperCardSurface
+    DesktopWallpaperCardSurface,
+    DesktopStripCardSurface,
+    DesktopStripAddBtnSurface,
+    DesktopStripCloseBtnSurface,
+    DesktopPeekCardSurface
 }
 
 pub struct ActiveWallpaper {
@@ -15,6 +19,62 @@ pub struct WallpaperOption {
     selected: bool
 }
 
+pub struct OverviewWorkspaceCard {
+    name: string
+    active: bool
+    empty: bool
+    removable: bool
+    has_t0: bool
+    t0_x: number
+    t0_y: number
+    t0_w: number
+    t0_h: number
+    has_t1: bool
+    t1_x: number
+    t1_y: number
+    t1_w: number
+    t1_h: number
+    has_t2: bool
+    t2_x: number
+    t2_y: number
+    t2_w: number
+    t2_h: number
+    has_t3: bool
+    t3_x: number
+    t3_y: number
+    t3_w: number
+    t3_h: number
+}
+
+pub struct OverviewPeekCard {
+    name: string
+    x: number
+    y: number
+    w: number
+    h: number
+    empty: bool
+    has_t0: bool
+    t0_x: number
+    t0_y: number
+    t0_w: number
+    t0_h: number
+    has_t1: bool
+    t1_x: number
+    t1_y: number
+    t1_w: number
+    t1_h: number
+    has_t2: bool
+    t2_x: number
+    t2_y: number
+    t2_w: number
+    t2_h: number
+    has_t3: bool
+    t3_x: number
+    t3_y: number
+    t3_w: number
+    t3_h: number
+}
+
 app PrismDesktop {
     state {
         active_wallpaper: list<ActiveWallpaper> = []
@@ -22,7 +82,24 @@ app PrismDesktop {
         show_clock: bool = true
         clock_time: string = "00:00"
         clock_subtitle: string = ""
+
+        // Workspaces Zoom Overview state (live from prism-wm LayoutSnapshot)
         overview_active: bool = false
+        overview_workspace_label: string = "Workspace 1"
+        overview_workspace_empty: bool = true
+        stage_x: number = 208
+        stage_y: number = 112
+        stage_w: number = 864
+        stage_h: number = 418
+        stage_pill_y: number = 101
+        strip_y: number = 572
+        has_right_peek: bool = false
+        right_ghost_x: number = 1104
+        right_ghost_y: number = 138
+        right_ghost_w: number = 220
+        right_ghost_h: number = 366
+        peek_cards: list<OverviewPeekCard> = []
+        overview_workspaces: list<OverviewWorkspaceCard> = []
     }
 
     actions {
@@ -32,6 +109,10 @@ app PrismDesktop {
         new_workspace()
         toggle_clock()
         open_settings()
+        exit_overview()
+        switch_workspace(name: string)
+        create_workspace()
+        remove_workspace(name: string)
     }
 
     layout {
@@ -55,7 +136,199 @@ app PrismDesktop {
                 }
             }
 
-            // 3. Frosted-Glass Desktop Right-Click Context Menu (icon + short label only)
+            // 3. Workspaces Zoom Overview Backdrop, Spatial Stage, Peeks & Switcher Strip
+            if (state.overview_active) {
+                // Dimmed scrim over wallpaper; clicking empty area exits Overview
+                InteractionTarget(action: actions.exit_overview(),
+                                  a11y.role: .button, a11y.label: "Exit Workspace Overview") {
+                    Card(background: #070D185C) {}
+                }
+
+                // Left / Right Peeking Neighbor Workspace Cards
+                for peek in state.peek_cards key peek.name {
+                    InteractionTarget(x: peek.x, y: peek.y, width: peek.w, height: peek.h,
+                                      action: actions.switch_workspace(peek.name),
+                                      a11y.role: .button, a11y.label: peek.name) {
+                        Visual(preset: DesktopPeekCardSurface, width: peek.w, height: peek.h) {
+                            if (peek.has_t0) {
+                                Card(x: peek.t0_x, y: peek.t0_y, width: peek.t0_w, height: peek.t0_h,
+                                     cornerRadius: 8, background: #7FB2F024,
+                                     borderWidth: 1, borderColor: #A8D0FF38) {}
+                            }
+                            if (peek.has_t1) {
+                                Card(x: peek.t1_x, y: peek.t1_y, width: peek.t1_w, height: peek.t1_h,
+                                     cornerRadius: 8, background: #7FB2F024,
+                                     borderWidth: 1, borderColor: #A8D0FF38) {}
+                            }
+                            if (peek.has_t2) {
+                                Card(x: peek.t2_x, y: peek.t2_y, width: peek.t2_w, height: peek.t2_h,
+                                     cornerRadius: 8, background: #7FB2F024,
+                                     borderWidth: 1, borderColor: #A8D0FF38) {}
+                            }
+                            if (peek.has_t3) {
+                                Card(x: peek.t3_x, y: peek.t3_y, width: peek.t3_w, height: peek.t3_h,
+                                     cornerRadius: 8, background: #7FB2F024,
+                                     borderWidth: 1, borderColor: #A8D0FF38) {}
+                            }
+                            if (peek.empty) {
+                                Card(x: (peek.w - 32) / 2, y: (peek.h - 32) / 2,
+                                     width: 32, height: 32, cornerRadius: 16,
+                                     background: #DCE6F414, borderWidth: 1,
+                                     borderColor: #DCE6F428,
+                                     align: .center, justify: .center) {
+                                    Text(peek.name, font: 12, fontWeight: .semibold,
+                                         foreground: #DCE6F499)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Ghost '+' Peek Card on the right when currently viewing the last workspace
+                if (!state.has_right_peek) {
+                    InteractionTarget(x: state.right_ghost_x, y: state.right_ghost_y,
+                                      width: state.right_ghost_w, height: state.right_ghost_h,
+                                      action: actions.create_workspace(),
+                                      tooltip: "New Workspace",
+                                      a11y.role: .button, a11y.label: "New Workspace") {
+                        Visual(preset: DesktopPeekCardSurface,
+                               width: state.right_ghost_w, height: state.right_ghost_h,
+                               background: #101A2858, borderColor: #C8DCF520) {
+                            Card(x: 68, y: 165, width: 36, height: 36, cornerRadius: 18,
+                                 background: #DCE6F418, borderWidth: 1, borderColor: #DCE6F42E,
+                                 align: .center, justify: .center) {
+                                Icon(.plus, width: 18, height: 18, foreground: #DCE6F4A0)
+                            }
+                        }
+                    }
+                }
+
+                // Centered Aurora Spatial Stage Frame (wraps live GPU-scaled Layer 1 BSP windows)
+                InteractionTarget(x: state.stage_x, y: state.stage_y,
+                                  width: state.stage_w, height: state.stage_h,
+                                  action: actions.exit_overview(),
+                                  a11y.role: .button, a11y.label: state.overview_workspace_label) {
+                    Card(width: state.stage_w, height: state.stage_h, cornerRadius: 18,
+                         background: #0C152448, borderWidth: 1.5, borderColor: @auroraSpectrum,
+                         shadowBlur: 28, shadowY: 8, shadowColor: #04081290) {
+                        if (state.overview_workspace_empty) {
+                            Card(x: (state.stage_w - 44) / 2, y: (state.stage_h - 44) / 2,
+                                 width: 44, height: 44, cornerRadius: 22,
+                                 background: #DCE6F414, borderWidth: 1, borderColor: #DCE6F42A,
+                                 align: .center, justify: .center) {
+                                Icon("layout-bsp", width: 20, height: 20, foreground: #DCE6F488)
+                            }
+                        }
+                    }
+                }
+
+                // Floating "Workspace N" Pill straddling top edge of the Aurora Stage Frame
+                HStack(x: 0, y: state.stage_pill_y, height: 22, justify: .center, align: .center) {
+                    Card(fitWidth: true, height: 22, paddingX: 12, cornerRadius: 11,
+                         background: #131F30EB, borderWidth: 1, borderColor: @aiPillBorder,
+                         align: .center, justify: .center) {
+                        Text(state.overview_workspace_label, font: 11, fontWeight: .semibold,
+                             foreground: @text)
+                    }
+                }
+
+                // Bottom Frosted-Glass Workspace Switcher Strip (floating 14px above Dock)
+                HStack(x: 0, y: state.strip_y, height: 62, justify: .center, align: .center) {
+                    Card(fitWidth: true, height: 62, paddingX: 8, paddingY: 7, cornerRadius: 14,
+                         background: #131E2DE0, borderWidth: 1, borderColor: @border,
+                         shadowBlur: 20, shadowY: 6, shadowColor: @dockShadow) {
+                        HStack(fitWidth: true, height: 48, align: .center, spacing: 8) {
+                            for ws in state.overview_workspaces key ws.name {
+                                Card(width: 82, height: 48) {
+                                    InteractionTarget(width: 82, height: 48,
+                                                      action: actions.switch_workspace(ws.name),
+                                                      a11y.role: .button, a11y.label: ws.name) {
+                                        Visual(preset: DesktopStripCardSurface,
+                                               background: ws.active ? #1C2F48DE : #162233A8,
+                                               borderWidth: ws.active ? 1.5 : 1,
+                                               borderColor: ws.active ? @accent : @subtleBorder) {
+                                            if (ws.has_t0) {
+                                                Card(x: ws.t0_x, y: ws.t0_y,
+                                                     width: ws.t0_w, height: ws.t0_h,
+                                                     cornerRadius: 3,
+                                                     background: ws.active ? #89BDF840 : #89BDF826,
+                                                     borderWidth: 1,
+                                                     borderColor: ws.active ? #A8D4FF80 : #A8D4FF44) {}
+                                            }
+                                            if (ws.has_t1) {
+                                                Card(x: ws.t1_x, y: ws.t1_y,
+                                                     width: ws.t1_w, height: ws.t1_h,
+                                                     cornerRadius: 3,
+                                                     background: ws.active ? #89BDF840 : #89BDF826,
+                                                     borderWidth: 1,
+                                                     borderColor: ws.active ? #A8D4FF80 : #A8D4FF44) {}
+                                            }
+                                            if (ws.has_t2) {
+                                                Card(x: ws.t2_x, y: ws.t2_y,
+                                                     width: ws.t2_w, height: ws.t2_h,
+                                                     cornerRadius: 3,
+                                                     background: ws.active ? #89BDF840 : #89BDF826,
+                                                     borderWidth: 1,
+                                                     borderColor: ws.active ? #A8D4FF80 : #A8D4FF44) {}
+                                            }
+                                            if (ws.has_t3) {
+                                                Card(x: ws.t3_x, y: ws.t3_y,
+                                                     width: ws.t3_w, height: ws.t3_h,
+                                                     cornerRadius: 3,
+                                                     background: ws.active ? #89BDF840 : #89BDF826,
+                                                     borderWidth: 1,
+                                                     borderColor: ws.active ? #A8D4FF80 : #A8D4FF44) {}
+                                            }
+                                            if (ws.empty) {
+                                                Card(x: 38, y: 21, width: 6, height: 6,
+                                                     cornerRadius: 3,
+                                                     background: ws.active ? @accent : #DCE6F455) {}
+                                            }
+
+                                            // Bottom-right circular workspace index badge
+                                            Card(x: 62, y: 28, width: 16, height: 16,
+                                                 cornerRadius: 8,
+                                                 background: ws.active ? @accent : #1E2C40E0,
+                                                 borderWidth: 1,
+                                                 borderColor: ws.active ? @accent : @subtleBorder,
+                                                 align: .center, justify: .center) {
+                                                Text(ws.name, font: 9.5, fontWeight: .semibold,
+                                                     foreground: ws.active ? #0C1522FF : @mutedText)
+                                            }
+                                        }
+                                    }
+
+                                    // Top-right close micro-button for empty non-sole workspaces
+                                    if (ws.removable) {
+                                        InteractionTarget(x: 64, y: 3, width: 15, height: 15,
+                                                          action: actions.remove_workspace(ws.name),
+                                                          tooltip: "Close workspace",
+                                                          a11y.role: .button,
+                                                          a11y.label: "Close workspace") {
+                                            Visual(preset: DesktopStripCloseBtnSurface) {
+                                                Icon(.close, width: 8, height: 8,
+                                                     foreground: @mutedText)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // '+' New Workspace button
+                            InteractionTarget(width: 38, height: 48,
+                                              action: actions.create_workspace(),
+                                              tooltip: "New Workspace",
+                                              a11y.role: .button, a11y.label: "New Workspace") {
+                                Visual(preset: DesktopStripAddBtnSurface) {
+                                    Icon(.plus, width: 16, height: 16, foreground: @text)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 4. Frosted-Glass Desktop Right-Click Context Menu (icon + short label only)
             Popup(for: "context_menu", width: 204, minHeight: 170, maxHeight: 280,
                   visible: !state.overview_active,
                   material: "panel", placement: .atCursor, gap: 4,
@@ -128,7 +401,7 @@ app PrismDesktop {
                 }
             }
 
-            // 4. Inline Frosted-Glass Wallpaper Quick-Picker
+            // 5. Inline Frosted-Glass Wallpaper Quick-Picker
             Popup(for: "wallpaper_picker", width: 396, minHeight: 196, maxHeight: 340,
                   visible: !state.overview_active,
                   material: "panel", placement: .center, gap: 0,

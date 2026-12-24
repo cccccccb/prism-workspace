@@ -42,3 +42,63 @@ pub preset DesktopWallpaperCardSurface {
 
     motion (borderColor, scaleX, scaleY): "control.feedback"
 }
+
+pub preset DesktopStripCardSurface {
+    width: 82
+    height: 48
+    cornerRadius: 9
+    background: #1A2738B0
+    borderWidth: 1
+    borderColor: @subtleBorder
+    clip: true
+
+    on hovered { background: #23354DC8 borderColor: @infoBorder scale: 1.04 }
+    on pressed { scale: 0.96 }
+
+    motion (background, borderColor, scaleX, scaleY): "control.feedback"
+}
+
+pub preset DesktopStripAddBtnSurface {
+    width: 38
+    height: 48
+    cornerRadius: 9
+    background: #1A273898
+    borderWidth: 1
+    borderColor: @subtleBorder
+    align: .center
+    justify: .center
+
+    on hovered { background: @accentSoft borderColor: @infoBorder scale: 1.04 }
+    on pressed { scale: 0.94 }
+
+    motion (background, borderColor, scaleX, scaleY): "control.feedback"
+}
+
+pub preset DesktopStripCloseBtnSurface {
+    width: 15
+    height: 15
+    cornerRadius: 7.5
+    background: #0D1624D8
+    borderWidth: 1
+    borderColor: @subtleBorder
+    align: .center
+    justify: .center
+
+    on hovered { background: @dangerSurface borderColor: @feedbackError scale: 1.1 }
+    on pressed { scale: 0.9 }
+
+    motion (background, scaleX, scaleY): "control.feedback"
+}
+
+pub preset DesktopPeekCardSurface {
+    cornerRadius: 16
+    background: #121D2DA8
+    borderWidth: 1
+    borderColor: #C8DCF528
+    clip: true
+
+    on hovered { background: #19283EC4 borderColor: @infoBorder }
+    on pressed { background: #1E314AD4 }
+
+    motion (background, borderColor): "control.feedback"
+}
