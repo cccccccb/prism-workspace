@@ -56,10 +56,6 @@ bool ApplyProcessSandbox(const ProcessSandboxConfig &config, SandboxStatus *stat
         *status = SandboxStatus{};
     }
 
-    if (config.profile == launch::SandboxProfile::System) {
-        return EnableNoNewPrivs(status, diagnostic);
-    }
-
     const std::filesystem::path self_exe = ResolveSelfExecutable();
     StripSensitiveAppEnv();
 

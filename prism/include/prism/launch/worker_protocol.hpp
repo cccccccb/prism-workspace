@@ -12,7 +12,7 @@ struct WorkerBind {
     contracts::LaunchRequest request;
     contracts::InstanceId instance;
     bool deferred_presentation{};
-    SandboxProfile sandbox{SandboxProfile::App};
+    SandboxPolicy sandbox{};
 };
 
 struct WorkerReply {

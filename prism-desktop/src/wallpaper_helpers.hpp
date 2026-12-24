@@ -4,18 +4,22 @@
 #include "prism/contracts/shortcut_keys.hpp"
 #include "prism/protocols/shortcuts.hpp"
 
+#include <nlohmann/json.hpp>
+
 #include <array>
 #include <cctype>
 #include <cstdint>
-#include <cstdlib>
 #include <dlfcn.h>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <string_view>
+#include <unistd.h>
 
 namespace prism::desktop {
 
 inline constexpr std::string_view kPngExtension = ".png";
+inline constexpr std::string_view kSandboxWallpaperDir = "wallpapers/";
 inline constexpr std::string_view kShortcutWallpaperPicker = "desktop.wallpaper_picker.toggle";
 
 inline std::filesystem::path ResolveAssetsRoot()
@@ -32,15 +36,69 @@ inline std::filesystem::path ResolveAssetsRoot()
     return "/usr/share/prism/apps/prism_desktop/assets";
 }
 
-inline std::filesystem::path ResolveUserWallpaperDir()
+inline std::filesystem::path UserWallpaperCacheDir()
 {
-    if (const char *xdg = std::getenv("XDG_DATA_HOME"); xdg && *xdg) {
-        return std::filesystem::path(xdg) / PRISM_USER_WALLPAPER_SUBDIR;
+    return std::filesystem::path(PRISM_USER_WALLPAPER_TMP_DIR);
+}
+
+inline bool ValidUserWallpaperFilename(std::string_view fname) noexcept
+{
+    return !fname.empty() && fname.size() <= 128U && fname.find('/') == std::string_view::npos &&
+           fname.find('\\') == std::string_view::npos && fname != "." && fname != "..";
+}
+
+inline std::string ReadFdBounded(int fd, std::size_t max_bytes)
+{
+    std::string bytes;
+    std::array<char, 16384> buf{};
+    while (bytes.size() < max_bytes) {
+        const ssize_t n = ::read(fd, buf.data(), buf.size());
+        if (n <= 0) {
+            break;
+        }
+        bytes.append(buf.data(), static_cast<std::size_t>(n));
     }
-    if (const char *home = std::getenv("HOME"); home && *home) {
-        return std::filesystem::path(home) / ".local/share" / PRISM_USER_WALLPAPER_SUBDIR;
+    return bytes;
+}
+
+inline bool WriteAllFd(int fd, std::string_view bytes) noexcept
+{
+    std::size_t written = 0U;
+    while (written < bytes.size()) {
+        const ssize_t n = ::write(fd, bytes.data() + written, bytes.size() - written);
+        if (n <= 0) {
+            return false;
+        }
+        written += static_cast<std::size_t>(n);
     }
-    return {};
+    return true;
+}
+
+inline bool WriteCacheWallpaperAtomic(std::string_view filename, std::string_view bytes)
+{
+    if (!ValidUserWallpaperFilename(filename)) {
+        return false;
+    }
+    const auto dir = UserWallpaperCacheDir();
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    if (ec) {
+        return false;
+    }
+    const auto tmp_path = dir / (std::string(filename) + ".tmp");
+    const auto dst_path = dir / std::string(filename);
+    {
+        std::ofstream out(tmp_path, std::ios::binary | std::ios::trunc);
+        if (!out) {
+            return false;
+        }
+        out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+        if (!out.good()) {
+            return false;
+        }
+    }
+    std::filesystem::rename(tmp_path, dst_path, ec);
+    return !ec;
 }
 
 inline bool HasPngExtension(const std::filesystem::path &path)
@@ -89,6 +147,24 @@ inline proto::shortcuts::Register BuildDesktopShortcutsRequest()
     wp.scope = proto::shortcuts::ShortcutScope::SystemShell;
     req.items.push_back(std::move(wp));
     return req;
+}
+
+inline std::string UnwrapJsonString(std::string_view raw)
+{
+    const auto parsed = nlohmann::json::parse(raw, nullptr, false);
+    if (!parsed.is_discarded() && parsed.is_string()) {
+        return parsed.get<std::string>();
+    }
+    return std::string(raw);
+}
+
+inline bool ParseJsonBool(std::string_view raw, bool fallback)
+{
+    const auto parsed = nlohmann::json::parse(raw, nullptr, false);
+    if (!parsed.is_discarded() && parsed.is_boolean()) {
+        return parsed.get<bool>();
+    }
+    return fallback;
 }
 
 } // namespace prism::desktop

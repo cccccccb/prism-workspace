@@ -153,19 +153,18 @@ std::uint64_t AppHost::ThemeGeneration() const
 }
 
 bool AppHost::Impl::ApplySandbox(const launch::AppPackage &pkg,
-                                 launch::SandboxProfile granted_profile)
+                                 launch::SandboxPolicy granted_policy)
 {
     if (sandbox_applied || !config.enforce_sandbox) {
         return true;
     }
 
     host::ProcessSandboxConfig sandbox_cfg;
-    sandbox_cfg.profile = granted_profile;
     sandbox_cfg.package_root = pkg.root;
     sandbox_cfg.font_path = config.font_path;
     sandbox_cfg.prismd_socket = svc::ResolveDefaultSocketPath();
     sandbox_cfg.inspect_dir = lumen::ResolveHostInspectDir();
-    sandbox_cfg.allow_network = HasNetworkCapability(pkg);
+    sandbox_cfg.allow_network = granted_policy.allow_network && HasNetworkCapability(pkg);
 
     const char *runtime_dir = std::getenv("XDG_RUNTIME_DIR");
     const std::string display =
@@ -185,21 +184,19 @@ bool AppHost::Impl::ApplySandbox(const launch::AppPackage &pkg,
         return Fail(contracts::LaunchError::RuntimeFailed, "Sandbox enforcement failed: " + diag);
     }
 
-    if (granted_profile == launch::SandboxProfile::App) {
-        std::cout << "sandbox applied app=" << pkg.manifest.app_id
-                  << " ns=" << sandbox_status.namespace_active
-                  << " net_isolated=" << sandbox_status.net_isolated
-                  << " seccomp=" << sandbox_status.seccomp_active
-                  << " landlock=" << sandbox_status.landlock_active
-                  << " landlock_abi=" << sandbox_status.landlock_abi << std::endl;
-    }
+    std::cout << "sandbox applied app=" << pkg.manifest.app_id
+              << " ns=" << sandbox_status.namespace_active
+              << " net_isolated=" << sandbox_status.net_isolated
+              << " seccomp=" << sandbox_status.seccomp_active
+              << " landlock=" << sandbox_status.landlock_active
+              << " landlock_abi=" << sandbox_status.landlock_abi << std::endl;
 
     sandbox_applied = true;
     return true;
 }
 
 bool AppHost::Bind(const launch::AppPackage &package, bool deferred_presentation,
-                   launch::SandboxProfile granted_sandbox)
+                   launch::SandboxPolicy granted_sandbox)
 {
     auto &self = *impl_;
     if (self.bound_once || self.failed || self.closed || !self.config.request.value ||

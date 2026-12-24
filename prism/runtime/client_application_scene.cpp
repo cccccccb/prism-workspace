@@ -21,7 +21,6 @@ contracts::ResourceId ClientApplication::Impl::RequestImage(std::set<std::uint64
     }
     std::string path(image.uri);
     constexpr std::string_view kUserWallpaperPrefix = PRISM_USER_WALLPAPER_URI_PREFIX;
-    constexpr std::string_view kUserWallpaperSubdir = PRISM_USER_WALLPAPER_SUBDIR;
     if (path.starts_with(kUserWallpaperPrefix)) {
         const std::string_view filename =
             std::string_view(path).substr(kUserWallpaperPrefix.size());
@@ -31,16 +30,7 @@ contracts::ResourceId ClientApplication::Impl::RequestImage(std::set<std::uint64
             rel.has_parent_path() || !rel.has_filename()) {
             throw std::invalid_argument("Invalid user wallpaper filename");
         }
-        std::filesystem::path data_home;
-        if (const char *xdg = std::getenv("XDG_DATA_HOME"); xdg && *xdg) {
-            data_home = xdg;
-        } else if (const char *home = std::getenv("HOME"); home && *home) {
-            data_home = std::filesystem::path(home) / ".local/share";
-        }
-        if (data_home.empty()) {
-            throw std::invalid_argument("User wallpaper directory unavailable");
-        }
-        const auto root = std::filesystem::canonical(data_home / kUserWallpaperSubdir);
+        const auto root = std::filesystem::canonical(PRISM_USER_WALLPAPER_TMP_DIR);
         const auto resolved = std::filesystem::canonical(root / filename);
         auto a = root.begin(), b = resolved.begin();
         for (; a != root.end() && b != resolved.end() && *a == *b; ++a, ++b) {

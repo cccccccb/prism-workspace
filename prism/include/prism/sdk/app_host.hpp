@@ -111,7 +111,7 @@ public:
     // Deferred presentation still requires Master submission and backend readiness.
     // It never emits FirstPresented until actual presentation feedback arrives.
     bool Bind(const launch::AppPackage &package, bool deferred_presentation = false,
-              launch::SandboxProfile granted_sandbox = launch::SandboxProfile::App);
+              launch::SandboxPolicy granted_sandbox = {});
     // Negative timeout waits for events/deadlines. Descriptors are borrowed;
     // readiness is returned to the caller after Wayland's read lock is released.
     bool Pump(int timeout_ms, std::span<pollfd> wake_fds = {});

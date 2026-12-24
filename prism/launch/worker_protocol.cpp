@@ -4,8 +4,8 @@
 namespace prism::launch {
 namespace {
 constexpr std::uint8_t kBindFlagDeferred = 0x01U;
-constexpr std::uint8_t kBindFlagSystemSandbox = 0x02U;
-constexpr std::uint8_t kBindFlagMask = kBindFlagDeferred | kBindFlagSystemSandbox;
+constexpr std::uint8_t kBindFlagAllowNetwork = 0x02U;
+constexpr std::uint8_t kBindFlagMask = kBindFlagDeferred | kBindFlagAllowNetwork;
 
 void Put(std::vector<std::uint8_t> &out, std::uint64_t value, unsigned width)
 {
@@ -40,9 +40,8 @@ std::vector<std::uint8_t> EncodeWorker(const WorkerMessage &message)
         Put(body, bind->instance.value, 8);
         auto frame = EncodeMessage(bind->request);
         body.insert(body.end(), frame.begin(), frame.end());
-        const std::uint8_t flags =
-            (bind->deferred_presentation ? kBindFlagDeferred : 0U) |
-            (bind->sandbox == SandboxProfile::System ? kBindFlagSystemSandbox : 0U);
+        const std::uint8_t flags = (bind->deferred_presentation ? kBindFlagDeferred : 0U) |
+                                   (bind->sandbox.allow_network ? kBindFlagAllowNetwork : 0U);
         if (flags != 0U) {
             body.push_back(flags);
         }
@@ -134,8 +133,7 @@ WorkerMessage DecodeWorker(std::span<const std::uint8_t> bytes)
             throw std::invalid_argument("Invalid worker presentation policy");
         }
         const std::uint8_t flags = frame.size() != length ? frame.back() : 0U;
-        const SandboxProfile sandbox =
-            (flags & kBindFlagSystemSandbox) != 0U ? SandboxProfile::System : SandboxProfile::App;
+        const SandboxPolicy sandbox{(flags & kBindFlagAllowNetwork) != 0U};
         return WorkerBind{std::get<contracts::LaunchRequest>(DecodeMessage(frame.first(length))),
                           instance, (flags & kBindFlagDeferred) != 0U, sandbox};
     }

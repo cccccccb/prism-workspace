@@ -14,13 +14,15 @@
   "capabilities": [
     "settings.read",
     "settings.write",
+    "system.settings.write",
     "apps.launch",
     "file_chooser.use",
     "fs.read",
+    "fs.write",
     "shortcuts.bind",
     "shortcuts.system"
   ],
-  "sandbox": "system",
+  "sandbox": "app",
   "window": {
     "width": 1280,
     "height": 720

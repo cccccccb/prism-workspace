@@ -520,8 +520,19 @@ private:
             return;
         }
 
-        const int open_flags = (req.writable ? O_RDWR : O_RDONLY) | O_CLOEXEC;
-        ScopedFd fd(::open(resolved.c_str(), open_flags));
+        if (req.writable && req.create && resolved.has_parent_path()) {
+            std::error_code ec;
+            std::filesystem::create_directories(resolved.parent_path(), ec);
+        }
+
+        int open_flags = (req.writable ? O_RDWR : O_RDONLY) | O_NOFOLLOW | O_CLOEXEC;
+        if (req.writable && req.create) {
+            open_flags |= O_CREAT;
+            if (req.truncate) {
+                open_flags |= O_TRUNC;
+            }
+        }
+        ScopedFd fd(::open(resolved.c_str(), open_flags, 0600));
         if (!fd) {
             ctx.ReplyError(Status::NotFound, "Unable to open requested file");
             return;

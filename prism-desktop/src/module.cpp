@@ -44,24 +44,6 @@ constexpr std::string_view kWallpaperPickerPopup = "wallpaper_picker";
 constexpr std::string_view kSettingsAppId = "demo_settings";
 constexpr std::size_t kMaxWallpaperBytes = 32U * 1024U * 1024U;
 
-std::string UnwrapJsonString(std::string_view raw)
-{
-    const auto parsed = nlohmann::json::parse(raw, nullptr, false);
-    if (!parsed.is_discarded() && parsed.is_string()) {
-        return parsed.get<std::string>();
-    }
-    return std::string(raw);
-}
-
-bool ParseJsonBool(std::string_view raw, bool fallback)
-{
-    const auto parsed = nlohmann::json::parse(raw, nullptr, false);
-    if (!parsed.is_discarded() && parsed.is_boolean()) {
-        return parsed.get<bool>();
-    }
-    return fallback;
-}
-
 template <typename Row>
 void FillMiniTiles(Row &row, const std::array<MiniTileRect, 4> &tiles) noexcept
 {
@@ -301,6 +283,34 @@ private:
         }
     };
 
+    struct PersistWallpaperFdCallback {
+        std::string bytes;
+
+        void operator()(prism::app::ServiceResult<proto::fs::OpenFdReply> r) const
+        {
+            if (r.attached_fd >= 0) {
+                if (r.Ok()) {
+                    (void)WriteAllFd(r.attached_fd, bytes);
+                }
+                ::close(r.attached_fd);
+            }
+        }
+    };
+
+    struct LoadWallpaperFdCallback {
+        DesktopModule *module{nullptr};
+        std::string filename;
+
+        void operator()(prism::app::ServiceResult<proto::fs::OpenFdReply> r) const
+        {
+            if (module) {
+                module->OnSandboxWallpaperLoaded(filename, r.Ok(), r.attached_fd);
+            } else if (r.attached_fd >= 0) {
+                ::close(r.attached_fd);
+            }
+        }
+    };
+
     struct IgnoreSetCallback {
         void operator()(prism::app::ServiceResult<proto::settings::Set::Reply>) const noexcept
         {
@@ -393,11 +403,10 @@ private:
         }
         if (id_or_uri.starts_with(kUserWallpaperPrefix)) {
             const std::string_view fname = id_or_uri.substr(kUserWallpaperPrefix.size());
-            const auto dir = ResolveUserWallpaperDir();
             std::error_code ec;
-            if (!dir.empty() && !fname.empty() && fname.find('/') == std::string_view::npos &&
-                fname.find('\\') == std::string_view::npos &&
-                std::filesystem::is_regular_file(dir / fname, ec)) {
+            if (ValidUserWallpaperFilename(fname) &&
+                std::filesystem::is_regular_file(UserWallpaperCacheDir() / std::string(fname),
+                                                 ec)) {
                 return std::string(id_or_uri);
             }
             return active_wallpaper_uri_;
@@ -412,6 +421,17 @@ private:
 
     void ApplyWallpaperSelection(const std::string &id_or_uri, bool persist)
     {
+        if (id_or_uri.starts_with(kUserWallpaperPrefix)) {
+            const std::string_view fname =
+                std::string_view(id_or_uri).substr(kUserWallpaperPrefix.size());
+            std::error_code ec;
+            if (ValidUserWallpaperFilename(fname) &&
+                !std::filesystem::is_regular_file(UserWallpaperCacheDir() / std::string(fname),
+                                                  ec)) {
+                RequestSandboxWallpaper(std::string(fname));
+                return;
+            }
+        }
         const std::string resolved = ResolveWallpaperUri(id_or_uri);
         if (resolved.empty() || resolved == active_wallpaper_uri_) {
             return;
@@ -421,6 +441,32 @@ private:
             PersistWallpaper();
         }
         PublishWallpaperState();
+    }
+
+    void RequestSandboxWallpaper(std::string filename)
+    {
+        if (!bus_.Available() || !ValidUserWallpaperFilename(filename)) {
+            return;
+        }
+        proto::fs::OpenFd req;
+        req.path = std::string(kSandboxWallpaperDir) + filename;
+        req.writable = false;
+        load_wp_call_ = bus_.Send(req, LoadWallpaperFdCallback{this, std::move(filename)});
+    }
+
+    void OnSandboxWallpaperLoaded(const std::string &filename, bool ok, int fd)
+    {
+        if (fd < 0) {
+            return;
+        }
+        const std::string bytes = ReadFdBounded(fd, kMaxWallpaperBytes);
+        ::close(fd);
+        if (!ok || bytes.empty() || bytes.size() >= kMaxWallpaperBytes || !HasPngSignature(bytes)) {
+            return;
+        }
+        if (WriteCacheWallpaperAtomic(filename, bytes)) {
+            ApplyWallpaperSelection(std::string(kUserWallpaperPrefix) + filename, false);
+        }
     }
 
     void ConnectServices()
@@ -505,47 +551,26 @@ private:
         if (fd < 0) {
             return;
         }
-        std::string bytes;
-        std::array<char, 16384> buf{};
-        while (bytes.size() < kMaxWallpaperBytes) {
-            const ssize_t n = ::read(fd, buf.data(), buf.size());
-            if (n <= 0) {
-                break;
-            }
-            bytes.append(buf.data(), static_cast<std::size_t>(n));
-        }
+        std::string bytes = ReadFdBounded(fd, kMaxWallpaperBytes);
         ::close(fd);
         if (!ok || bytes.empty() || bytes.size() >= kMaxWallpaperBytes || !HasPngSignature(bytes)) {
             return;
         }
 
-        const auto dir = ResolveUserWallpaperDir();
-        if (dir.empty()) {
-            return;
-        }
-        std::error_code ec;
-        std::filesystem::create_directories(dir, ec);
-        if (ec) {
-            return;
-        }
         char hex[24]{};
         std::snprintf(hex, sizeof(hex), "%016llx", static_cast<unsigned long long>(Fnv1a64(bytes)));
         const std::string filename = std::string("custom_") + hex + std::string(kPngExtension);
-        const auto tmp_path = dir / (filename + ".tmp");
-        const auto dst_path = dir / filename;
-        {
-            std::ofstream out(tmp_path, std::ios::binary | std::ios::trunc);
-            if (!out) {
-                return;
-            }
-            out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-            if (!out.good()) {
-                return;
-            }
-        }
-        std::filesystem::rename(tmp_path, dst_path, ec);
-        if (ec) {
+        if (!WriteCacheWallpaperAtomic(filename, bytes)) {
             return;
+        }
+
+        if (bus_.Available()) {
+            proto::fs::OpenFd req;
+            req.path = std::string(kSandboxWallpaperDir) + filename;
+            req.writable = true;
+            req.create = true;
+            req.truncate = true;
+            persist_wp_call_ = bus_.Send(req, PersistWallpaperFdCallback{std::move(bytes)});
         }
         ApplyWallpaperSelection(std::string(kUserWallpaperPrefix) + filename, true);
     }
@@ -738,6 +763,8 @@ private:
     prism::app::CallGuard settings_set_call_;
     prism::app::CallGuard chooser_call_;
     prism::app::CallGuard open_fd_call_;
+    prism::app::CallGuard persist_wp_call_;
+    prism::app::CallGuard load_wp_call_;
     prism::app::CallGuard launch_call_;
     prism::app::CallGuard shortcut_reg_call_;
     prism::app::ScopedSubscription settings_sub_;

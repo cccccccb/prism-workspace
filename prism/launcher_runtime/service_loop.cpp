@@ -1,9 +1,13 @@
+#include "prism/contracts/app_service.h"
 #include "prism/host/event_wait.hpp"
 #include "service_p.hpp"
 #include <algorithm>
+#include <array>
 #include <cerrno>
+#include <filesystem>
 #include <poll.h>
 #include <stdexcept>
+#include <string_view>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -13,33 +17,107 @@ using detail::Require;
 
 namespace {
 
-launch::SandboxProfile ResolveGrantedSandbox(const Job &job,
-                                             const launch::AppManifest &manifest) noexcept
+constexpr std::array<std::string_view, 5> kAlwaysDeniedWorkerCapabilities = {{
+    PRISM_SVC_CAP_FS_GRANT_MINT,
+    PRISM_SVC_CAP_SERVICE_REGISTER_SYSTEM,
+    PRISM_SVC_CAP_SHORTCUTS_COMPOSITOR,
+    PRISM_SVC_CAP_BROKER_REGISTER_WORKER,
+    PRISM_SVC_CAP_BROKER_SET_CONTEXT,
+}};
+
+constexpr std::array<std::string_view, 9> kSystemPackageOnlyCapabilities = {{
+    PRISM_SVC_CAP_SHELL_HOST,
+    PRISM_SVC_CAP_SHELL_PROVIDE,
+    PRISM_SVC_CAP_SHORTCUTS_SYSTEM,
+    PRISM_SVC_CAP_SHORTCUTS_MANAGE,
+    PRISM_SVC_CAP_SYSTEM_SETTINGS_WRITE,
+    PRISM_SVC_CAP_APPS_LAUNCH,
+    PRISM_SVC_CAP_DIALOG_SYSTEM,
+    PRISM_SVC_CAP_NOTIFY_SYSTEM,
+    PRISM_SVC_CAP_AUDIO_CONTROL,
+}};
+
+bool ContainsCapability(std::span<const std::string_view> list, std::string_view cap) noexcept
 {
-    // Only authenticated non-toplevel system shell components may receive the System profile.
-    if (job.role != WindowRole::Toplevel && manifest.sandbox == launch::SandboxProfile::System) {
-        return launch::SandboxProfile::System;
+    return std::find(list.begin(), list.end(), cap) != list.end();
+}
+
+bool IsInsideSystemAppsRoot(const std::filesystem::path &package_root)
+{
+    std::error_code ec;
+    const auto canon_pkg = std::filesystem::canonical(package_root, ec);
+    if (ec || canon_pkg.empty()) {
+        return false;
     }
-    return launch::SandboxProfile::App;
+    const auto canon_sys = std::filesystem::canonical("/usr/share/prism/apps", ec);
+    if (ec || canon_sys.empty()) {
+        return false;
+    }
+    auto sys_it = canon_sys.begin();
+    auto pkg_it = canon_pkg.begin();
+    for (; sys_it != canon_sys.end(); ++sys_it, ++pkg_it) {
+        if (pkg_it == canon_pkg.end() || *pkg_it != *sys_it) {
+            return false;
+        }
+    }
+    return true;
+}
+
+launch::AppTrustDomain ResolveAppTrustDomain(const Job &job, const launch::AppPackage &package)
+{
+    if (job.role != WindowRole::Toplevel || IsInsideSystemAppsRoot(package.root)) {
+        return launch::AppTrustDomain::SystemPackage;
+    }
+    return launch::AppTrustDomain::UserPackage;
+}
+
+std::vector<std::string> FilterGrantedCapabilities(launch::AppTrustDomain domain,
+                                                   const std::vector<std::string> &requested)
+{
+    std::vector<std::string> granted;
+    granted.reserve(requested.size());
+    for (const auto &cap : requested) {
+        if (ContainsCapability(kAlwaysDeniedWorkerCapabilities, cap)) {
+            continue;
+        }
+        if (domain != launch::AppTrustDomain::SystemPackage &&
+            ContainsCapability(kSystemPackageOnlyCapabilities, cap)) {
+            continue;
+        }
+        if (std::find(granted.begin(), granted.end(), cap) == granted.end()) {
+            granted.push_back(cap);
+        }
+    }
+    return granted;
+}
+
+launch::SandboxPolicy ResolveSandboxPolicy(const std::vector<std::string> &granted_caps) noexcept
+{
+    launch::SandboxPolicy policy{};
+    policy.allow_network = std::find(granted_caps.begin(), granted_caps.end(),
+                                     PRISM_SVC_CAP_NET_HTTP) != granted_caps.end();
+    return policy;
 }
 
 } // namespace
 
 void Service::Impl::SendWorkerBind(Worker &worker, Job &job)
 {
-    launch::SandboxProfile granted = launch::SandboxProfile::App;
+    launch::SandboxPolicy granted_policy{};
     try {
         const auto package = launch::LoadRegisteredPackage(config.apps_root, job.request.app_id);
-        granted = ResolveGrantedSandbox(job, package.manifest);
-        (void)authority.RegisterWorker(worker.pid, package.manifest, granted);
+        const auto domain = ResolveAppTrustDomain(job, package);
+        const auto granted_caps = FilterGrantedCapabilities(domain, package.manifest.capabilities);
+        granted_policy = ResolveSandboxPolicy(granted_caps);
+        (void)authority.RegisterWorker(worker.pid, package.manifest.app_id, granted_caps);
     } catch (const std::exception &error) {
         Fail(job, LaunchError::InvalidPackage, error.what());
         return;
     }
 
     job.bound_sent = true;
-    if (!worker.stream->Queue(
-            launch::EncodeWorker(launch::WorkerBind{job.request, job.instance, false, granted}))) {
+    if (!worker.stream->Queue(launch::EncodeWorker(
+            launch::WorkerBind{job.request, job.instance, false, granted_policy}))) {
         Fail(job, LaunchError::RuntimeFailed, "Worker bind failed");
     }
 }

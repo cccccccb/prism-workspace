@@ -130,7 +130,7 @@ struct AppHost::Impl {
     bool OpenPopupAt(std::string_view popup_for, double x, double y);
     std::string ExportParentWindow() const;
     void HandleGesture(const contracts::GestureEvent &event);
-    bool ApplySandbox(const launch::AppPackage &pkg, launch::SandboxProfile granted_profile);
+    bool ApplySandbox(const launch::AppPackage &pkg, launch::SandboxPolicy granted_policy);
     void PrepareBusiness();
     bool StartBusiness();
     void DispatchBusinessWork();

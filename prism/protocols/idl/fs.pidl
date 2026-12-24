@@ -100,6 +100,8 @@ service prism.fs {
     method OpenFd(5) {
         path: string;
         writable: bool = false;
+        create: bool = false;
+        truncate: bool = false;
     } -> OpenFdReply {
         wire: "fs.open_fd";
         cap: "fs.read";

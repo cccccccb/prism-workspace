@@ -77,37 +77,7 @@ std::filesystem::path Resolve(const std::filesystem::path &root, const std::stri
     return resolved;
 }
 
-struct SandboxProfileEntry {
-    std::string_view name;
-    SandboxProfile profile;
-};
-
-constexpr std::array<SandboxProfileEntry, 2> kSandboxProfiles = {{
-    {"app", SandboxProfile::App},
-    {"system", SandboxProfile::System},
-}};
-
 } // namespace
-
-std::string_view SandboxProfileName(SandboxProfile profile) noexcept
-{
-    for (const auto &entry : kSandboxProfiles) {
-        if (entry.profile == profile) {
-            return entry.name;
-        }
-    }
-    return "app";
-}
-
-std::optional<SandboxProfile> ParseSandboxProfile(std::string_view name) noexcept
-{
-    for (const auto &entry : kSandboxProfiles) {
-        if (entry.name == name) {
-            return entry.profile;
-        }
-    }
-    return std::nullopt;
-}
 
 bool ValidAppId(std::string_view id)
 {
@@ -173,7 +143,6 @@ struct ManifestDocument {
     std::string module;
     std::string assets{"assets"};
     std::vector<std::string> capabilities;
-    SandboxProfile sandbox{SandboxProfile::App};
     std::optional<ManifestWindow> window;
 };
 
@@ -265,9 +234,8 @@ void from_json(const Json &json, ManifestDocument &document)
     }
 
     if (json.contains("sandbox")) {
-        const auto parsed = ParseSandboxProfile(Text(json, "sandbox"));
-        Require(parsed.has_value(), "Unsupported sandbox profile (expected 'app' or 'system')");
-        document.sandbox = *parsed;
+        Require(Text(json, "sandbox") == "app",
+                "Unsupported sandbox policy (all hosted packages run sandboxed as 'app')");
     }
 
     if (json.contains("window")) {
@@ -287,7 +255,6 @@ AppManifest ToManifest(const ManifestDocument &document)
     manifest.module = document.module;
     manifest.assets = document.assets;
     manifest.capabilities = document.capabilities;
-    manifest.sandbox = document.sandbox;
     if (document.window) {
         manifest.width = document.window->width;
         manifest.height = document.window->height;

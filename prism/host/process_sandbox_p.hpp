@@ -10,7 +10,6 @@
 namespace prism::host {
 
 struct ProcessSandboxConfig {
-    launch::SandboxProfile profile{launch::SandboxProfile::App};
     std::filesystem::path package_root;
     std::filesystem::path font_path;
     std::filesystem::path wayland_socket;
@@ -28,14 +27,12 @@ struct SandboxStatus {
     int landlock_abi{0};
 };
 
-// Applies irreversible kernel-enforced layered sandboxing:
-//   - SandboxProfile::System: PR_SET_NO_NEW_PRIVS only.
-//   - SandboxProfile::App:
-//       Layer 1 (mandatory): User + Mount + IPC (+ Net unless allow_network) namespaces +
-//                            pivot_root minimal read-only rootfs.
-//       Layer 0 (mandatory): PR_SET_NO_NEW_PRIVS.
-//       Layer 3 (optional):  Landlock LSM defense-in-depth when supported by the kernel.
-//       Layer 2 (mandatory): Native Seccomp-BPF syscall filter (applied last).
+// Applies irreversible kernel-enforced layered sandboxing unconditionally to all hosted apps:
+//   Layer 1 (mandatory): User + Mount + IPC (+ Net unless allow_network) namespaces +
+//                        pivot_root minimal read-only rootfs.
+//   Layer 0 (mandatory): PR_SET_NO_NEW_PRIVS.
+//   Layer 3 (optional):  Landlock LSM defense-in-depth when supported by the kernel.
+//   Layer 2 (mandatory): Native Seccomp-BPF syscall filter (applied last).
 // Fail-closed on any mandatory layer error.
 bool ApplyProcessSandbox(const ProcessSandboxConfig &config, SandboxStatus *status,
                          std::string *diagnostic);

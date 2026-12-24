@@ -17,11 +17,12 @@
     "shell.host",
     "settings.read",
     "settings.write",
+    "system.settings.write",
     "system.info",
     "shortcuts.bind",
     "shortcuts.system"
   ],
-  "sandbox": "system",
+  "sandbox": "app",
   "window": {
     "width": 1040,
     "height": 72

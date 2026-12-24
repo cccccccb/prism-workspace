@@ -15,7 +15,7 @@
     "shell.host",
     "system.info"
   ],
-  "sandbox": "system",
+  "sandbox": "app",
   "window": {
     "width": 1280,
     "height": 52

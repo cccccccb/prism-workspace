@@ -183,8 +183,8 @@ bool PrismdAuthorityClient::CallSync(std::uint32_t method_id,
     return outcome == SingleCallOutcome::Replied;
 }
 
-bool PrismdAuthorityClient::RegisterWorker(pid_t pid, const launch::AppManifest &manifest,
-                                           launch::SandboxProfile granted_profile)
+bool PrismdAuthorityClient::RegisterWorker(pid_t pid, const std::string &app_id,
+                                           const std::vector<std::string> &granted_capabilities)
 {
     if (pid <= 1) {
         return false;
@@ -192,9 +192,9 @@ bool PrismdAuthorityClient::RegisterWorker(pid_t pid, const launch::AppManifest 
 
     proto::broker::RegisterWorker req;
     req.worker_pid = static_cast<std::uint32_t>(pid);
-    req.app_id = manifest.app_id;
-    req.capabilities = manifest.capabilities;
-    req.privileged = (granted_profile == launch::SandboxProfile::System);
+    req.app_id = app_id;
+    req.capabilities = granted_capabilities;
+    req.privileged = false;
 
     svc::Status status = svc::Status::Unavailable;
     const bool ok =
@@ -202,7 +202,7 @@ bool PrismdAuthorityClient::RegisterWorker(pid_t pid, const launch::AppManifest 
                  proto::EncodeDto(req), kRegisterTimeoutMs, status);
     if (!ok || status != svc::Status::Ok) {
         std::cerr << "launcher authority registration skipped/failed pid=" << pid
-                  << " app=" << manifest.app_id << " status=" << static_cast<std::uint32_t>(status)
+                  << " app=" << app_id << " status=" << static_cast<std::uint32_t>(status)
                   << std::endl;
         return false;
     }

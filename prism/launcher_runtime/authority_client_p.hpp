@@ -32,8 +32,8 @@ public:
     bool HasPendingWrite() const noexcept;
     void Pump();
 
-    bool RegisterWorker(pid_t pid, const launch::AppManifest &manifest,
-                        launch::SandboxProfile granted_profile);
+    bool RegisterWorker(pid_t pid, const std::string &app_id,
+                        const std::vector<std::string> &granted_capabilities);
     void RevokeWorker(pid_t pid);
 
     void HandleCall(const svc::ProviderCallContext &ctx) override;
