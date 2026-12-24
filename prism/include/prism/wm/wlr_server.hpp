@@ -390,6 +390,10 @@ private:
     std::vector<SurfaceEffects::Target> PopupEffectTargets() const;
     bool UpdateSurfaceEffects();
     void ReconcileDialogPresentations();
+    void ReconcilePopupPresentations();
+    void BeginPopupExitPresentation(WlrXdgPopup *);
+    void DropPopupPresentation(WlrXdgPopup *);
+    void ClearPopupPresentations(bool forget = false);
     void CloseDialogPresentation(WlrXdgView *, bool exiting = true);
     bool PrepareDialogPresentations();
     void SubmitDialogPresentations(bool success);
@@ -476,13 +480,21 @@ private:
     std::map<WlrXdgView *, std::unique_ptr<SurfaceProjection>> window_projections_;
     std::map<WlrXdgView *, WlrXdgView *> presented_dialogs_;
     std::set<WlrXdgView *> native_presentation_pending_;
+    std::map<WlrXdgPopup *, std::unique_ptr<SurfaceProjection>> popup_projections_;
+    std::set<WlrXdgPopup *> presented_popups_;
 
     struct DialogExit {
         WlrXdgView *parent{};
         std::unique_ptr<SurfaceProjection> projection;
     };
 
+    struct PopupExit {
+        WlrXdgView *owner{};
+        std::unique_ptr<SurfaceProjection> projection;
+    };
+
     std::vector<DialogExit> dialog_exits_;
+    std::vector<PopupExit> popup_exits_;
     std::uint64_t projection_theme_generation_{};
     std::map<wlr_surface *, std::unique_ptr<WlrSurfaceWatch>> surface_watches_;
     FrameWorkCounters frame_work_;

@@ -66,22 +66,74 @@ SurfaceProjection::SurfaceProjection(wlr_renderer *renderer, wlr_allocator *allo
 
 SurfaceProjection::~SurfaceProjection() = default;
 
+wlr_surface *SurfaceProjection::Impl::TargetSurface() const noexcept
+{
+    if (view && view->toplevel && view->toplevel->base) {
+        return view->toplevel->base->surface;
+    }
+    if (popup && popup->native && popup->native->base) {
+        return popup->native->base->surface;
+    }
+    return nullptr;
+}
+
+wlr_scene_tree *SurfaceProjection::Impl::TargetTree() const noexcept
+{
+    if (view) {
+        return view->scene_tree;
+    }
+    if (popup) {
+        return popup->tree;
+    }
+    return nullptr;
+}
+
+wlr_xdg_surface *SurfaceProjection::Impl::TargetXdgSurface() const noexcept
+{
+    if (view && view->toplevel) {
+        return view->toplevel->base;
+    }
+    if (popup && popup->native) {
+        return popup->native->base;
+    }
+    return nullptr;
+}
+
+contracts::LogicalRect SurfaceProjection::Impl::TargetWindowBounds() const noexcept
+{
+    if (view) {
+        return {double(view->x), double(view->y), double(view->width), double(view->height)};
+    }
+    if (popup && popup->tree && popup->native && popup->native->base &&
+        popup->native->base->surface) {
+        int tx{}, ty{};
+        projection_detail::GlobalPosition(&popup->tree->node, tx, ty);
+        wlr_box geom{};
+        wlr_xdg_surface_get_geometry(popup->native->base, &geom);
+        const int w = geom.width > 0 ? geom.width : popup->native->base->surface->current.width;
+        const int h = geom.height > 0 ? geom.height : popup->native->base->surface->current.height;
+        return {double(tx), double(ty), double(std::max(1, w)), double(std::max(1, h))};
+    }
+    return {};
+}
+
 bool SurfaceProjection::Start(WlrXdgView *view, SurfaceEffects *, SurfaceProjectionPose from,
                               SurfaceProjectionPose target, const contracts::MotionTransition &spec)
 {
     auto &s = *impl_;
-    if (s.view || s.proxy || !view || !view->mapped || !view->visible || !view->scene_tree ||
-        !view->scene_tree->node.parent || !view->toplevel || !view->toplevel->base ||
-        !view->toplevel->base->surface || !view->toplevel->base->surface->buffer ||
-        !ValidSurfaceProjectionPose(from) || !ValidSurfaceProjectionPose(target) ||
-        contracts::IsInstantTransition(spec) || !s.Initialize()) {
+    if (s.view || s.popup || s.proxy || !view || !view->mapped || !view->visible ||
+        !view->scene_tree || !view->scene_tree->node.parent || !view->toplevel ||
+        !view->toplevel->base || !view->toplevel->base->surface ||
+        !view->toplevel->base->surface->buffer || !ValidSurfaceProjectionPose(from) ||
+        !ValidSurfaceProjectionPose(target) || contracts::IsInstantTransition(spec) ||
+        !s.Initialize()) {
         return false;
     }
 
     s.view = view;
     s.from = s.submitted = from;
     s.target = target;
-    s.window_bounds = {double(view->x), double(view->y), double(view->width), double(view->height)};
+    s.window_bounds = s.TargetWindowBounds();
     s.proxy = wlr_scene_buffer_create(view->scene_tree->node.parent, nullptr);
     if (!s.proxy) {
         s.view = nullptr;
@@ -97,6 +149,87 @@ bool SurfaceProjection::Start(WlrXdgView *view, SurfaceEffects *, SurfaceProject
     s.timeline.StartAt(0.0, 1.0, 0.0, animation::ToMotionSpec(spec), s.clock.NowNs());
     s.submitted_state = animation::MotionState::Running;
     s.dirty = true;
+    return true;
+}
+
+bool SurfaceProjection::StartPopup(WlrXdgPopup *popup, SurfaceEffects *, SurfaceProjectionPose from,
+                                   SurfaceProjectionPose target,
+                                   const contracts::MotionTransition &spec)
+{
+    auto &s = *impl_;
+    if (s.view || s.popup || s.proxy || !popup || !popup->tree || !popup->tree->node.parent ||
+        !popup->owner || !popup->owner->scene_tree || !popup->native || !popup->native->base ||
+        !popup->native->base->surface || !popup->native->base->surface->mapped ||
+        !popup->native->base->surface->buffer || !ValidSurfaceProjectionPose(from) ||
+        !ValidSurfaceProjectionPose(target) || contracts::IsInstantTransition(spec) ||
+        !s.Initialize()) {
+        return false;
+    }
+
+    s.popup = popup;
+    s.from = s.submitted = from;
+    s.target = target;
+    s.window_bounds = s.TargetWindowBounds();
+    s.proxy = wlr_scene_buffer_create(popup->owner->scene_tree, nullptr);
+    if (!s.proxy) {
+        s.popup = nullptr;
+        return false;
+    }
+    s.proxy->point_accepts_input = projection_detail::RejectInput;
+    wlr_scene_node_raise_to_top(&s.proxy->node);
+    s.Connect(s.output_enter, &s.proxy->events.output_enter, Impl::Enter);
+    s.Connect(s.output_leave, &s.proxy->events.output_leave, Impl::Leave);
+    s.Connect(s.output_sample, &s.proxy->events.output_sample, Impl::Sample);
+    s.Connect(s.frame_done, &s.proxy->events.frame_done, Impl::Frame);
+    s.Connect(s.proxy_destroy, &s.proxy->node.events.destroy, Impl::ProxyGone);
+    s.timeline.StartAt(0.0, 1.0, 0.0, animation::ToMotionSpec(spec), s.clock.NowNs());
+    s.submitted_state = animation::MotionState::Running;
+    s.dirty = true;
+    return true;
+}
+
+bool SurfaceProjection::StartPopupExit(WlrXdgPopup *popup, SurfaceEffects *effects,
+                                       SurfaceProjectionPose from, SurfaceProjectionPose target,
+                                       const contracts::MotionTransition &spec)
+{
+    auto &s = *impl_;
+    if (s.view || s.popup || s.proxy || !popup || !popup->tree || !popup->tree->node.enabled ||
+        !popup->owner || !popup->owner->scene_tree || !popup->native || !popup->native->base ||
+        !popup->native->base->surface || !popup->native->base->surface->buffer ||
+        !ValidSurfaceProjectionPose(from) || !ValidSurfaceProjectionPose(target) ||
+        contracts::IsInstantTransition(spec) || !s.Initialize()) {
+        return false;
+    }
+
+    s.popup = popup;
+    s.from = s.submitted = from;
+    s.target = target;
+    s.window_bounds = s.TargetWindowBounds();
+    s.proxy = wlr_scene_buffer_create(popup->owner->scene_tree, nullptr);
+    if (!s.proxy) {
+        s.popup = nullptr;
+        return false;
+    }
+    s.proxy->point_accepts_input = projection_detail::RejectInput;
+    wlr_scene_node_raise_to_top(&s.proxy->node);
+    s.Connect(s.output_enter, &s.proxy->events.output_enter, Impl::Enter);
+    s.Connect(s.output_leave, &s.proxy->events.output_leave, Impl::Leave);
+    s.Connect(s.output_sample, &s.proxy->events.output_sample, Impl::Sample);
+    s.Connect(s.frame_done, &s.proxy->events.frame_done, Impl::Frame);
+    s.Connect(s.proxy_destroy, &s.proxy->node.events.destroy, Impl::ProxyGone);
+
+    if (!s.Capture(effects)) {
+        s.Restore();
+        s.Detach();
+        wlr_scene_node_destroy(&s.proxy->node);
+        s.popup = nullptr;
+        return false;
+    }
+
+    s.timeline.StartAt(0.0, 1.0, 0.0, animation::ToMotionSpec(spec), s.clock.NowNs());
+    s.submitted_state = animation::MotionState::Running;
+    s.dirty = true;
+    Freeze();
     return true;
 }
 
@@ -124,6 +257,7 @@ void SurfaceProjection::Freeze()
     s.Restore();
     s.Detach();
     s.view = nullptr;
+    s.popup = nullptr;
     s.frozen = true;
     if (s.proxy && s.proxy->buffer) {
         wlr_scene_node_set_enabled(&s.proxy->node, true);
@@ -132,7 +266,7 @@ void SurfaceProjection::Freeze()
 
 void SurfaceProjection::RestoreNative()
 {
-    if (impl_->view) {
+    if (impl_->view || impl_->popup) {
         impl_->Restore();
     }
 }
@@ -140,17 +274,21 @@ void SurfaceProjection::RestoreNative()
 bool SurfaceProjection::Prepare(SurfaceEffects *effects)
 {
     auto &s = *impl_;
-    if (!s.proxy || (!s.view && !s.frozen)) {
+    if (!s.proxy || (!s.view && !s.popup && !s.frozen)) {
         return false;
     }
     if (s.view && (!s.view->mapped || !s.view->visible)) {
         s.Restore();
         return false;
     }
+    if (s.popup && (!s.popup->tree || !s.popup->native || !s.popup->native->base ||
+                    !s.popup->native->base->surface || !s.popup->native->base->surface->mapped)) {
+        s.Restore();
+        return false;
+    }
 
-    if (s.view) {
-        s.window_bounds = {double(s.view->x), double(s.view->y), double(s.view->width),
-                           double(s.view->height)};
+    if (s.view || s.popup) {
+        s.window_bounds = s.TargetWindowBounds();
         if (!s.Capture(effects)) {
             ++s.counters.failures;
             s.Restore();
@@ -216,6 +354,11 @@ WlrXdgView *SurfaceProjection::View() const noexcept
     return impl_->view;
 }
 
+WlrXdgPopup *SurfaceProjection::Popup() const noexcept
+{
+    return impl_->popup;
+}
+
 SurfaceProjectionPose SurfaceProjection::SubmittedPose() const noexcept
 {
     return impl_->submitted;
@@ -224,7 +367,9 @@ SurfaceProjectionPose SurfaceProjection::SubmittedPose() const noexcept
 bool SurfaceProjection::OwnsNode(const wlr_scene_node *node) const noexcept
 {
     return impl_->proxy &&
-           (node == &impl_->proxy->node || (impl_->view && node == &impl_->view->scene_tree->node));
+           (node == &impl_->proxy->node ||
+            (impl_->view && impl_->view->scene_tree && node == &impl_->view->scene_tree->node) ||
+            (impl_->popup && impl_->popup->tree && node == &impl_->popup->tree->node));
 }
 
 wlr_surface *SurfaceProjection::Hit(double x, double y, double &sx, double &sy) const

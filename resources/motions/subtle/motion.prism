@@ -7,12 +7,28 @@ export document Default {
         D.Timing("highlightFade", durationMs: 90, easing: "cubic-bezier(0.2, 0.0, 0.0, 1.0)")
         D.Timing("taskEnter", durationMs: 120, easing: "cubic-bezier(0.2, 0.0, 0.0, 1.0)")
         D.Timing("taskExit", durationMs: 90, easing: "cubic-bezier(0.4, 0.0, 1.0, 1.0)")
+        D.Timing("popupEnter", durationMs: 105, easing: "cubic-bezier(0.2, 0.0, 0.0, 1.0)")
+        D.Timing("popupExit", durationMs: 75, easing: "cubic-bezier(0.4, 0.0, 1.0, 1.0)")
+        D.Spring("workspaceSwitch", responseMs: 180, dampingRatio: 0.98)
+        D.Timing("digitRoll", durationMs: 120, easing: "cubic-bezier(0.2, 0.0, 0.0, 1.0)")
         D.Choreography("dialog.modal") {
             D.EnterPose(translateX: 0, translateY: 8, scale: 0.99,
                         originX: 0.5, originY: 1, opacity: 0)
             D.BackgroundPose(translateX: 0, translateY: -2, scale: 0.99,
                              originX: 0.5, originY: 0.5, opacity: 0.96)
             D.Projection(rotateX: 8, distance: 1200)
+        }
+        D.Choreography("popup.menu") {
+            D.EnterPose(translateX: 0, translateY: -4, scale: 0.97,
+                        originX: 0, originY: 0, opacity: 0)
+        }
+        D.Choreography("popup.panel") {
+            D.EnterPose(translateX: 0, translateY: 6, scale: 0.98,
+                        originX: 0.5, originY: 1, opacity: 0)
+        }
+        D.Choreography("workspace.slide") {
+            D.EnterPose(translateX: 80, translateY: 0, scale: 0.99,
+                        originX: 0.5, originY: 0.5, opacity: 0)
         }
     }
 }

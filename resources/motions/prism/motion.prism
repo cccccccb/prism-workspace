@@ -7,6 +7,10 @@ export document Default {
         D.Timing("highlightFade", durationMs: 140, easing: "cubic-bezier(0.2, 0.0, 0.0, 1.0)")
         D.Spring("taskEnter", responseMs: 260, dampingRatio: 0.92)
         D.Timing("taskExit", durationMs: 140, easing: "cubic-bezier(0.4, 0.0, 1.0, 1.0)")
+        D.Spring("popupEnter", responseMs: 185, dampingRatio: 0.90)
+        D.Timing("popupExit", durationMs: 110, easing: "cubic-bezier(0.4, 0.0, 1.0, 1.0)")
+        D.Spring("workspaceSwitch", responseMs: 280, dampingRatio: 0.92)
+        D.Spring("digitRoll", responseMs: 220, dampingRatio: 0.88)
         D.Transition("group.geometry", timing: "spatial")
         D.Transition("window.geometry", timing: "spatial")
         D.Transition("panel.visibility", timing: "feedback")
@@ -14,12 +18,28 @@ export document Default {
         D.Transition("highlight.fade", timing: "highlightFade")
         D.Transition("task.open", timing: "taskEnter")
         D.Transition("task.close", timing: "taskExit")
+        D.Transition("popup.open", timing: "popupEnter")
+        D.Transition("popup.close", timing: "popupExit")
+        D.Transition("workspace.switch", timing: "workspaceSwitch")
+        D.Transition("digit.tick", timing: "digitRoll")
         D.Choreography("dialog.modal") {
             D.EnterPose(translateX: 0, translateY: 14, scale: 0.98,
                         originX: 0.5, originY: 1, opacity: 0)
             D.BackgroundPose(translateX: 0, translateY: -4, scale: 0.98,
                              originX: 0.5, originY: 0.5, opacity: 0.92)
             D.Projection(rotateX: 16, distance: 900)
+        }
+        D.Choreography("popup.menu") {
+            D.EnterPose(translateX: 0, translateY: -6, scale: 0.94,
+                        originX: 0, originY: 0, opacity: 0)
+        }
+        D.Choreography("popup.panel") {
+            D.EnterPose(translateX: 0, translateY: 10, scale: 0.95,
+                        originX: 0.5, originY: 1, opacity: 0)
+        }
+        D.Choreography("workspace.slide") {
+            D.EnterPose(translateX: 160, translateY: 0, scale: 0.97,
+                        originX: 0.5, originY: 0.5, opacity: 0)
         }
     }
 }

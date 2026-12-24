@@ -7,5 +7,9 @@ export document Default {
         D.Timing("highlightFade", durationMs: 0, easing: "linear")
         D.Timing("taskEnter", durationMs: 0, easing: "linear")
         D.Timing("taskExit", durationMs: 0, easing: "linear")
+        D.Timing("popupEnter", durationMs: 0, easing: "linear")
+        D.Timing("popupExit", durationMs: 0, easing: "linear")
+        D.Timing("workspaceSwitch", durationMs: 0, easing: "linear")
+        D.Timing("digitRoll", durationMs: 0, easing: "linear")
     }
 }

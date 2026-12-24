@@ -117,16 +117,19 @@ namespace prism::wm {
 
 bool SurfaceProjection::Impl::Capture(SurfaceEffects *effects)
 {
-    if (!view || !view->scene_tree || !view->toplevel->base->surface->buffer) {
+    auto *target_surface = TargetSurface();
+    auto *target_tree = TargetTree();
+    auto *target_xdg = TargetXdgSurface();
+    if (!target_surface || !target_tree || !target_xdg || !target_surface->buffer) {
         return false;
     }
 
     std::vector<std::unique_ptr<Node>> next_hidden;
     std::vector<wlr_scene_node *> roots;
     if (effects) {
-        roots = effects->PresentationNodes(view->toplevel->base->surface);
+        roots = effects->PresentationNodes(target_surface);
     }
-    roots.push_back(&view->scene_tree->node);
+    roots.push_back(&target_tree->node);
     projection_detail::Capture capture;
     capture.renderer = renderer;
     if (!native_restored) {
@@ -151,7 +154,7 @@ bool SurfaceProjection::Impl::Capture(SurfaceEffects *effects)
         if (!capture.Visit(root, x, y, true)) {
             return false;
         }
-        const bool client_tree = root == &view->scene_tree->node;
+        const bool client_tree = root == &target_tree->node;
         auto watched = std::make_unique<Node>(this, root,
                                               client_tree ? Node::Kind::Watch : Node::Kind::Hidden);
         watched->enabled = capture.Enabled(root);
@@ -194,7 +197,7 @@ bool SurfaceProjection::Impl::Capture(SurfaceEffects *effects)
     Observe(capture);
     source_bounds = capture.bounds;
     wlr_box geometry{};
-    wlr_xdg_surface_get_geometry(view->toplevel->base, &geometry);
+    wlr_xdg_surface_get_geometry(target_xdg, &geometry);
     source_geometry = {double(geometry.x), double(geometry.y), double(geometry.width),
                        double(geometry.height)};
     return true;

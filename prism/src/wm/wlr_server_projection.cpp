@@ -3,6 +3,8 @@
 namespace prism::wm {
 namespace {
 constexpr std::string_view kDialogChoreography = "dialog.modal";
+constexpr std::string_view kPopupMenuChoreography = "popup.menu";
+constexpr std::string_view kPopupPanelChoreography = "popup.panel";
 
 contracts::MotionTransition Transition(const contracts::MotionSet &motion, bool opening)
 {
@@ -10,11 +12,95 @@ contracts::MotionTransition Transition(const contracts::MotionSet &motion, bool 
     return value ? *value : contracts::MotionTransition{};
 }
 
+contracts::MotionTransition PopupTransition(const contracts::MotionSet &motion, bool opening)
+{
+    const auto *value = contracts::FindMotion(motion, opening ? "popup.open" : "popup.close");
+    return value ? *value : contracts::MotionTransition{};
+}
+
 SurfaceProjectionPose Hidden(const contracts::MotionChoreography &choreo)
 {
     return {choreo.enter_pose, choreo.projection.value_or(contracts::MotionProjection3D{})};
 }
+
+SurfaceProjectionPose RestingPose(const SurfaceProjectionPose &hidden) noexcept
+{
+    SurfaceProjectionPose pose = hidden;
+    pose.plane.translate_x = 0.0;
+    pose.plane.translate_y = 0.0;
+    pose.plane.scale = 1.0;
+    pose.plane.opacity = 1.0;
+    pose.projection.rotate_x_degrees = 0.0;
+    return pose;
+}
+
+SurfaceProjectionPose ComputePopupHiddenPose(const WlrXdgPopup &popup,
+                                             const contracts::MotionSet &motion)
+{
+    const auto &anchor = popup.native->scheduled.rules.anchor_rect;
+    const auto &geom = popup.native->current.geometry;
+    const bool is_menu = (popup.owner && popup.owner->shell_role ==
+                                             static_cast<int>(contracts::WindowRole::Desktop)) ||
+                         (anchor.width <= 2 && anchor.height <= 2);
+
+    contracts::MotionPose2D pose{};
+    if (const auto *choreo = contracts::FindChoreography(
+            motion, is_menu ? kPopupMenuChoreography : kPopupPanelChoreography)) {
+        pose = choreo->enter_pose;
+    } else if (is_menu) {
+        pose = {0.0, -6.0, 0.94, 0.0, 0.0, 0.0};
+    } else {
+        pose = {0.0, 10.0, 0.95, 0.5, 1.0, 0.0};
+    }
+
+    const double anchor_cx = anchor.x + anchor.width * 0.5;
+    const double anchor_cy = anchor.y + anchor.height * 0.5;
+    const double mag_y = std::max(4.0, std::abs(pose.translate_y));
+
+    if (is_menu) {
+        pose.origin_x = (geom.x + geom.width <= anchor_cx + 4.0) ? 1.0 : 0.0;
+        pose.origin_y = (geom.y + geom.height <= anchor_cy + 4.0) ? 1.0 : 0.0;
+        pose.translate_x = 0.0;
+        pose.translate_y = pose.origin_y > 0.5 ? mag_y : -mag_y;
+    } else if (geom.y + geom.height <= anchor_cy + 4.0) {
+        pose.origin_x = 0.5;
+        pose.origin_y = 1.0;
+        pose.translate_x = 0.0;
+        pose.translate_y = mag_y;
+    } else if (geom.y >= anchor_cy - 4.0) {
+        pose.origin_x = 0.5;
+        pose.origin_y = 0.0;
+        pose.translate_x = 0.0;
+        pose.translate_y = -mag_y;
+    } else if (geom.x >= anchor_cx) {
+        pose.origin_x = 0.0;
+        pose.origin_y = 0.5;
+        pose.translate_x = -6.0;
+        pose.translate_y = 0.0;
+    } else {
+        pose.origin_x = 1.0;
+        pose.origin_y = 0.5;
+        pose.translate_x = 6.0;
+        pose.translate_y = 0.0;
+    }
+
+    return {pose, {}};
+}
 } // namespace
+
+void WlrServer::ClearPopupPresentations(bool forget)
+{
+    popup_exits_.clear();
+    popup_projections_.clear();
+    if (forget) {
+        presented_popups_.clear();
+    }
+    if (scene_) {
+        scene_->direct_scanout = window_projections_.empty() && dialog_exits_.empty() &&
+                                 popup_projections_.empty() && popup_exits_.empty() &&
+                                 config_.scanout == ScanoutPolicy::Auto;
+    }
+}
 
 void WlrServer::ClearDialogPresentations(bool forget)
 {
@@ -25,8 +111,11 @@ void WlrServer::ClearDialogPresentations(bool forget)
         }
     }
     window_projections_.clear();
+    popup_exits_.clear();
+    popup_projections_.clear();
     if (forget) {
         presented_dialogs_.clear();
+        presented_popups_.clear();
         native_presentation_pending_.clear();
     }
     if (scene_) {
@@ -132,7 +221,113 @@ void WlrServer::ReconcileDialogPresentations()
         }
     }
     scene_->direct_scanout = window_projections_.empty() && dialog_exits_.empty() &&
+                             popup_projections_.empty() && popup_exits_.empty() &&
                              config_.scanout == ScanoutPolicy::Auto;
+}
+
+void WlrServer::ReconcilePopupPresentations()
+{
+    if (!theme_snapshot_ || contracts::IsReducedMotion(theme_snapshot_->motion) ||
+        outputs_.size() != 1 || outputs_.front()->wlr_output->scale != 1) {
+        ClearPopupPresentations();
+        for (const auto &item : xdg_popups_) {
+            if (item && item->native && item->native->base && item->native->base->surface &&
+                item->native->base->surface->mapped && !item->dismiss_idle) {
+                presented_popups_.insert(item.get());
+            }
+        }
+        return;
+    }
+
+    const auto &motion = theme_snapshot_->motion;
+    const auto spec = PopupTransition(motion, true);
+    for (const auto &item : xdg_popups_) {
+        auto *popup = item.get();
+        if (!popup || popup->dismiss_idle || !popup->tree || !popup->tree->node.enabled ||
+            !popup->owner || !popup->owner->mapped || !popup->owner->visible || !popup->native ||
+            !popup->native->base || !popup->native->base->surface ||
+            !popup->native->base->surface->mapped || !popup->native->base->surface->buffer ||
+            presented_popups_.contains(popup)) {
+            continue;
+        }
+        presented_popups_.insert(popup);
+        if (contracts::IsInstantTransition(spec) || popup_projections_.size() >= 4) {
+            continue;
+        }
+
+        const auto hidden = ComputePopupHiddenPose(*popup, motion);
+        const auto open = RestingPose(hidden);
+        auto projection = std::make_unique<SurfaceProjection>(
+            renderer_, offscreen_allocator_ ? offscreen_allocator_ : allocator_);
+        if (projection->StartPopup(popup, surface_effects_.get(), hidden, open, spec)) {
+            popup_projections_[popup] = std::move(projection);
+        }
+    }
+    scene_->direct_scanout = window_projections_.empty() && dialog_exits_.empty() &&
+                             popup_projections_.empty() && popup_exits_.empty() &&
+                             config_.scanout == ScanoutPolicy::Auto;
+}
+
+void WlrServer::BeginPopupExitPresentation(WlrXdgPopup *popup)
+{
+    if (!popup || !presented_popups_.erase(popup)) {
+        return;
+    }
+
+    const bool can_animate = theme_snapshot_ &&
+                             !contracts::IsReducedMotion(theme_snapshot_->motion) &&
+                             outputs_.size() == 1 && outputs_.front()->wlr_output->scale == 1;
+    const auto spec = can_animate ? PopupTransition(theme_snapshot_->motion, false)
+                                  : contracts::MotionTransition{};
+
+    if (const auto active = popup_projections_.find(popup); active != popup_projections_.end()) {
+        auto projection = std::move(active->second);
+        popup_projections_.erase(active);
+        if (can_animate && !contracts::IsInstantTransition(spec) && popup->native) {
+            const auto hidden = ComputePopupHiddenPose(*popup, theme_snapshot_->motion);
+            projection->Freeze();
+            if (projection->Retarget(hidden, spec)) {
+                if (popup_exits_.size() >= 4) {
+                    popup_exits_.erase(popup_exits_.begin());
+                }
+                popup_exits_.push_back({popup->owner, std::move(projection)});
+                ScheduleFrames(FrameReason::Layout);
+            }
+        }
+        return;
+    }
+
+    if (!can_animate || contracts::IsInstantTransition(spec) || !popup->owner ||
+        !popup->owner->mapped || !popup->owner->visible || !popup->tree ||
+        !popup->tree->node.enabled || !popup->native) {
+        return;
+    }
+
+    const auto hidden = ComputePopupHiddenPose(*popup, theme_snapshot_->motion);
+    const auto open = RestingPose(hidden);
+    auto projection = std::make_unique<SurfaceProjection>(
+        renderer_, offscreen_allocator_ ? offscreen_allocator_ : allocator_);
+    if (projection->StartPopupExit(popup, surface_effects_.get(), open, hidden, spec)) {
+        if (popup_exits_.size() >= 4) {
+            popup_exits_.erase(popup_exits_.begin());
+        }
+        popup_exits_.push_back({popup->owner, std::move(projection)});
+        ScheduleFrames(FrameReason::Layout);
+    }
+}
+
+void WlrServer::DropPopupPresentation(WlrXdgPopup *popup)
+{
+    if (!popup) {
+        return;
+    }
+    presented_popups_.erase(popup);
+    popup_projections_.erase(popup);
+    if (scene_) {
+        scene_->direct_scanout = window_projections_.empty() && dialog_exits_.empty() &&
+                                 popup_projections_.empty() && popup_exits_.empty() &&
+                                 config_.scanout == ScanoutPolicy::Auto;
+    }
 }
 
 void WlrServer::CloseDialogPresentation(WlrXdgView *view, bool exiting)
@@ -197,6 +392,7 @@ void WlrServer::CloseDialogPresentation(WlrXdgView *view, bool exiting)
         native_presentation_pending_.erase(view);
     }
     std::erase_if(dialog_exits_, [view](const DialogExit &exit) { return exit.parent == view; });
+    std::erase_if(popup_exits_, [view](const PopupExit &exit) { return exit.owner == view; });
     InvalidateEffects();
     ScheduleFrames(FrameReason::Layout);
 }
@@ -216,6 +412,16 @@ bool WlrServer::DialogPresentationsNeedFrame() const noexcept
             return true;
         }
     }
+    for (const auto &[popup, projection] : popup_projections_) {
+        if (projection->NeedsFrame()) {
+            return true;
+        }
+    }
+    for (const auto &exit : popup_exits_) {
+        if (exit.projection->NeedsFrame()) {
+            return true;
+        }
+    }
     return false;
 }
 
@@ -229,6 +435,7 @@ bool WlrServer::DialogPresentationInputAllowed(WlrXdgView *view) const
 bool WlrServer::PrepareDialogPresentations()
 {
     ReconcileDialogPresentations();
+    ReconcilePopupPresentations();
     const bool refresh =
         DialogPresentationsNeedFrame() || (surface_effects_ && surface_effects_->NeedsUpdate());
     if (!refresh) {
@@ -238,6 +445,9 @@ bool WlrServer::PrepareDialogPresentations()
     // changes. Pure animation frames capture saved logical leaves directly.
     if (surface_effects_ && surface_effects_->NeedsUpdate()) {
         for (auto &[view, projection] : window_projections_) {
+            projection->RestoreNative();
+        }
+        for (auto &[popup, projection] : popup_projections_) {
             projection->RestoreNative();
         }
     }
@@ -264,6 +474,20 @@ bool WlrServer::PrepareDialogPresentations()
         if (parent_failed || !exit->projection->Prepare(surface_effects_.get())) {
             ReturnWindowToNative(exit->parent);
             exit = dialog_exits_.erase(exit);
+        } else {
+            ++exit;
+        }
+    }
+    for (auto entry = popup_projections_.begin(); entry != popup_projections_.end();) {
+        if (!entry->second->Prepare(surface_effects_.get())) {
+            entry = popup_projections_.erase(entry);
+        } else {
+            ++entry;
+        }
+    }
+    for (auto exit = popup_exits_.begin(); exit != popup_exits_.end();) {
+        if (!exit->projection->Prepare(surface_effects_.get())) {
+            exit = popup_exits_.erase(exit);
         } else {
             ++exit;
         }
@@ -300,7 +524,18 @@ void WlrServer::SubmitDialogPresentations(bool success)
     }
     std::erase_if(dialog_exits_,
                   [success](DialogExit &exit) { return exit.projection->SubmittedFrame(success); });
+    for (auto entry = popup_projections_.begin(); entry != popup_projections_.end();) {
+        if (entry->second->SubmittedFrame(success)) {
+            entry = popup_projections_.erase(entry);
+            InvalidateEffects();
+        } else {
+            ++entry;
+        }
+    }
+    std::erase_if(popup_exits_,
+                  [success](PopupExit &exit) { return exit.projection->SubmittedFrame(success); });
     scene_->direct_scanout = window_projections_.empty() && dialog_exits_.empty() &&
+                             popup_projections_.empty() && popup_exits_.empty() &&
                              config_.scanout == ScanoutPolicy::Auto;
 }
 } // namespace prism::wm

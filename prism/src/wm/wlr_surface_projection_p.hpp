@@ -3,6 +3,7 @@
 #include "prism/animation/timeline.hpp"
 #include "prism/wm/surface_effects.hpp"
 #include "prism/wm/xdg_view.hpp"
+#include "wlr_server_popup_p.hpp"
 #include "wlr_surface_projection.hpp"
 
 extern "C" {
@@ -164,6 +165,7 @@ struct SurfaceProjection::Impl {
     wlr_allocator *allocator{};
     wlr_scene_buffer *proxy{};
     WlrXdgView *view{};
+    WlrXdgPopup *popup{};
     std::vector<std::unique_ptr<Node>> hidden;
     std::vector<std::unique_ptr<Surface>> surfaces;
     std::vector<wlr_scene_output *> outputs;
@@ -191,6 +193,10 @@ struct SurfaceProjection::Impl {
     Impl(wlr_renderer *, wlr_allocator *);
     ~Impl();
     bool Initialize();
+    wlr_surface *TargetSurface() const noexcept;
+    wlr_scene_tree *TargetTree() const noexcept;
+    wlr_xdg_surface *TargetXdgSurface() const noexcept;
+    contracts::LogicalRect TargetWindowBounds() const noexcept;
     std::unique_ptr<projection_detail::Buffer> Allocate(int width, int height,
                                                         bool project = false);
     bool Capture(SurfaceEffects *);

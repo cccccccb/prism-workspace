@@ -22,8 +22,15 @@ void SurfaceProjection::Impl::Node::Gone(wl_listener *listener, void *)
 {
     auto *entry = reinterpret_cast<Listener *>(listener)->node;
     entry->owner->content_dirty = true;
-    if (entry->owner->view && entry->node == &entry->owner->view->scene_tree->node) {
+    if (entry->owner->view && entry->owner->view->scene_tree &&
+        entry->node == &entry->owner->view->scene_tree->node) {
         entry->owner->view = nullptr;
+        entry->owner->frozen = true;
+        entry->owner->surfaces.clear();
+    }
+    if (entry->owner->popup && entry->owner->popup->tree &&
+        entry->node == &entry->owner->popup->tree->node) {
+        entry->owner->popup = nullptr;
         entry->owner->frozen = true;
         entry->owner->surfaces.clear();
     }

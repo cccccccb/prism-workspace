@@ -12,6 +12,7 @@ struct wlr_surface;
 
 namespace prism::wm {
 class SurfaceEffects;
+struct WlrXdgPopup;
 struct WlrXdgView;
 
 // WM-owned GPU presentation of the latest complete scene content of one window.
@@ -35,6 +36,10 @@ public:
 
     bool Start(WlrXdgView *, SurfaceEffects *, SurfaceProjectionPose from,
                SurfaceProjectionPose target, const contracts::MotionTransition &);
+    bool StartPopup(WlrXdgPopup *, SurfaceEffects *, SurfaceProjectionPose from,
+                    SurfaceProjectionPose target, const contracts::MotionTransition &);
+    bool StartPopupExit(WlrXdgPopup *, SurfaceEffects *, SurfaceProjectionPose from,
+                        SurfaceProjectionPose target, const contracts::MotionTransition &);
     // Retarget from the last successfully submitted pose, including interruptions.
     bool Retarget(SurfaceProjectionPose target, const contracts::MotionTransition &);
     // Call before unmap/destroy. Only the last valid GPU group survives the source.
@@ -47,6 +52,7 @@ public:
     bool NeedsFrame() const noexcept;
     bool Finished() const noexcept;
     WlrXdgView *View() const noexcept;
+    WlrXdgPopup *Popup() const noexcept;
     SurfaceProjectionPose SubmittedPose() const noexcept;
     bool OwnsNode(const wlr_scene_node *) const noexcept;
     wlr_surface *Hit(double x, double y, double &sx, double &sy) const;

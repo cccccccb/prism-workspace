@@ -138,6 +138,7 @@ void WlrServer::DismissXdgPopup(WlrXdgPopup *popup)
     if (!popup || popup->dismiss_idle) {
         return;
     }
+    BeginPopupExitPresentation(popup);
     if (popup->tree) {
         wlr_scene_node_set_enabled(&popup->tree->node, false);
     }
@@ -228,11 +229,13 @@ void WlrXdgPopup::Map(wl_listener *listener, void *)
     wlr_scene_node_raise_to_top(&popup->tree->node);
     popup->server->RestorePopupFocus();
     popup->server->InvalidateEffects();
+    popup->server->ScheduleFrames(WlrServer::FrameReason::Layout);
 }
 
 void WlrXdgPopup::Unmap(wl_listener *listener, void *)
 {
     auto *popup = WlContainerOf<WlrXdgPopup>(listener, offsetof(WlrXdgPopup, unmap));
+    popup->server->BeginPopupExitPresentation(popup);
     if (popup->tree) {
         wlr_scene_node_set_enabled(&popup->tree->node, false);
     }
@@ -267,6 +270,7 @@ void WlrXdgPopup::Destroy(wl_listener *listener, void *)
 
 void WlrServer::RemoveXdgPopup(WlrXdgPopup *popup)
 {
+    DropPopupPresentation(popup);
     auto *surface = popup->native->base->surface;
     if (seat_ && seat_->keyboard_state.focused_surface &&
         wlr_surface_get_root_surface(seat_->keyboard_state.focused_surface) == surface) {

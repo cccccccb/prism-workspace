@@ -88,8 +88,8 @@ void WlrServer::HandleOutputCommit(const void *data)
     }
     if (event->state->committed & (WLR_OUTPUT_STATE_MODE | WLR_OUTPUT_STATE_SCALE |
                                    WLR_OUTPUT_STATE_TRANSFORM | WLR_OUTPUT_STATE_ENABLED)) {
-        ClearDialogPresentations();
         CloseXdgPopups();
+        ClearDialogPresentations();
         group_geometry_.reset();
         ClearSurfaceGeometries();
         overview_exiting_ = false;
@@ -609,7 +609,8 @@ void WlrServer::HandleEffectsIdle(void *data)
     if (server->HasSurfaceGeometries() || server->group_geometry_) {
         server->ScheduleFrames(FrameReason::Layout);
     } else {
-        if (server->window_projections_.empty() && server->dialog_exits_.empty()) {
+        if (server->window_projections_.empty() && server->dialog_exits_.empty() &&
+            server->popup_projections_.empty() && server->popup_exits_.empty()) {
             server->UpdateSurfaceEffects();
         } else {
             // Projection hides native nodes. Resolve materials only inside the
