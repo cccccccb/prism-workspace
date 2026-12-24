@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 
 struct wlr_allocator;
 struct wlr_renderer;
@@ -36,6 +37,9 @@ public:
 
     bool Start(WlrXdgView *, SurfaceEffects *, SurfaceProjectionPose from,
                SurfaceProjectionPose target, const contracts::MotionTransition &);
+    bool StartViewExit(WlrXdgView *, SurfaceEffects *, SurfaceProjectionPose from,
+                       SurfaceProjectionPose target, const contracts::MotionTransition &,
+                       std::optional<contracts::LogicalRect> bounds_override = std::nullopt);
     bool StartPopup(WlrXdgPopup *, SurfaceEffects *, SurfaceProjectionPose from,
                     SurfaceProjectionPose target, const contracts::MotionTransition &);
     bool StartPopupExit(WlrXdgPopup *, SurfaceEffects *, SurfaceProjectionPose from,

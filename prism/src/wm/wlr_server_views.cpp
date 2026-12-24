@@ -189,6 +189,7 @@ void WlrServer::HandleXdgMap(WlrXdgView *view)
 void WlrServer::HandleXdgUnmap(WlrXdgView *view)
 {
     CloseDialogPresentation(view);
+    DropWorkspaceViewTransition(view);
     CloseXdgDialogs(view);
     CloseXdgPopups(view);
     if (group_geometry_ && group_geometry_->ForView(view)) {
@@ -225,6 +226,7 @@ void WlrServer::HandleXdgUnmap(WlrXdgView *view)
 void WlrServer::HandleXdgDestroy(WlrXdgView *view)
 {
     CloseDialogPresentation(view);
+    DropWorkspaceViewTransition(view);
     CloseXdgDialogs(view);
     CloseXdgPopups(view);
     if (group_geometry_ && group_geometry_->ForView(view)) {
@@ -263,6 +265,7 @@ void WlrServer::SetXdgFullscreen(WlrXdgView *view, bool enabled)
         return;
     }
     CloseXdgPopups(view);
+    DropWorkspaceViewTransition(view);
     group_geometry_.reset();
     std::unique_ptr<SurfaceGeometry> motion;
     for (auto it = surface_geometries_.begin(); it != surface_geometries_.end(); ++it) {
@@ -341,6 +344,7 @@ void WlrServer::HandleXdgMaximize(WlrXdgView *view)
 
 void WlrServer::ArrangeXdgViews()
 {
+    const int workspace_slide_dir = CaptureWorkspaceExitTransition();
     if (group_geometry_) {
         group_geometry_->Restore();
     }
@@ -468,7 +472,9 @@ void WlrServer::ArrangeXdgViews()
     std::erase_if(surface_geometries_,
                   [](const auto &motion) { return !motion || !motion->ValidTarget(); });
     if (overview_active_) {
-        RefreshOverviewGeometries(false);
+        RefreshOverviewGeometries(false, workspace_slide_dir);
+    } else if (workspace_slide_dir != 0) {
+        StartWorkspaceEnterTransition(workspace_slide_dir);
     }
     InvalidateLayoutSnapshot();
     UpdateXdgPointerFocus(static_cast<uint32_t>(core::CurrentTimeNs() / 1000000));

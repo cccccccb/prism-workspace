@@ -160,6 +160,53 @@ bool SurfaceProjection::Start(WlrXdgView *view, SurfaceEffects *, SurfaceProject
     return true;
 }
 
+bool SurfaceProjection::StartViewExit(WlrXdgView *view, SurfaceEffects *effects,
+                                      SurfaceProjectionPose from, SurfaceProjectionPose target,
+                                      const contracts::MotionTransition &spec,
+                                      std::optional<contracts::LogicalRect> bounds_override)
+{
+    auto &s = *impl_;
+    if (s.view || s.popup || s.proxy || !view || !view->mapped || !view->visible ||
+        !view->scene_tree || !view->scene_tree->node.parent || !view->toplevel ||
+        !view->toplevel->base || !view->toplevel->base->surface ||
+        !view->toplevel->base->surface->buffer || !ValidSurfaceProjectionPose(from) ||
+        !ValidSurfaceProjectionPose(target) || contracts::IsInstantTransition(spec) ||
+        !s.Initialize()) {
+        return false;
+    }
+
+    s.view = view;
+    s.from = s.submitted = from;
+    s.target = target;
+    s.window_bounds = bounds_override.value_or(s.TargetWindowBounds());
+    s.proxy = wlr_scene_buffer_create(view->scene_tree->node.parent, nullptr);
+    if (!s.proxy) {
+        s.view = nullptr;
+        return false;
+    }
+    s.proxy->point_accepts_input = projection_detail::RejectInput;
+    wlr_scene_node_place_above(&s.proxy->node, &view->scene_tree->node);
+    s.Connect(s.output_enter, &s.proxy->events.output_enter, Impl::Enter);
+    s.Connect(s.output_leave, &s.proxy->events.output_leave, Impl::Leave);
+    s.Connect(s.output_sample, &s.proxy->events.output_sample, Impl::Sample);
+    s.Connect(s.frame_done, &s.proxy->events.frame_done, Impl::Frame);
+    s.Connect(s.proxy_destroy, &s.proxy->node.events.destroy, Impl::ProxyGone);
+
+    if (!s.Capture(effects)) {
+        s.Restore();
+        s.Detach();
+        wlr_scene_node_destroy(&s.proxy->node);
+        s.view = nullptr;
+        return false;
+    }
+
+    s.timeline.StartAt(0.0, 1.0, 0.0, animation::ToMotionSpec(spec), s.clock.NowNs());
+    s.submitted_state = animation::MotionState::Running;
+    s.dirty = true;
+    Freeze();
+    return true;
+}
+
 bool SurfaceProjection::StartPopup(WlrXdgPopup *popup, SurfaceEffects *, SurfaceProjectionPose from,
                                    SurfaceProjectionPose target,
                                    const contracts::MotionTransition &spec)

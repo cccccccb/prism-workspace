@@ -102,6 +102,7 @@ void WlrServer::SetOverview(bool active)
 
     if (active) {
         CloseXdgPopups();
+        ClearWorkspaceTransitions();
         group_geometry_.reset();
         ClearSurfaceGeometries();
         if (const auto ws = compositor_->GetTreeEngine().GetActiveWorkspace()) {
@@ -157,7 +158,7 @@ void WlrServer::ToggleOverview()
     SetOverview(!overview_active_);
 }
 
-void WlrServer::RefreshOverviewGeometries(bool animate_from_native)
+void WlrServer::RefreshOverviewGeometries(bool animate_from_native, int slide_direction)
 {
     if (!overview_active_ || !compositor_) {
         return;
@@ -176,6 +177,15 @@ void WlrServer::RefreshOverviewGeometries(bool animate_from_native)
     const double sx = overview_stage_bounds_.width / usable_w;
     const double sy = overview_stage_bounds_.height / usable_h;
     const auto spec = ResolveOverviewMotion(theme_snapshot_.get(), animate_from_native);
+    const contracts::MotionTransition *slide_spec =
+        (slide_direction != 0 && theme_snapshot_ &&
+         !contracts::IsReducedMotion(theme_snapshot_->motion))
+            ? contracts::FindMotion(theme_snapshot_->motion, "workspace.switch")
+            : nullptr;
+    const contracts::MotionChoreography *slide_choreo =
+        (slide_spec && !contracts::IsInstantTransition(*slide_spec))
+            ? contracts::FindChoreography(theme_snapshot_->motion, "workspace.slide")
+            : nullptr;
 
     std::vector<std::unique_ptr<SurfaceGeometry>> previous = std::move(overview_geometries_);
     overview_geometries_.clear();
@@ -210,6 +220,7 @@ void WlrServer::RefreshOverviewGeometries(bool animate_from_native)
 
         contracts::LogicalRect from_rect = animate_from_native ? native : dst;
         contracts::ThemeDecoration from_style = animate_from_native ? native_style : scaled_style;
+        contracts::MotionTransition active_spec = spec;
         if (geom) {
             const auto current_target = geom->Target();
             const bool same_target = std::abs(current_target.x - dst.x) < 0.5 &&
@@ -224,10 +235,20 @@ void WlrServer::RefreshOverviewGeometries(bool animate_from_native)
             from_style = geom->Decoration();
         } else {
             geom = std::make_unique<SurfaceGeometry>(view.get());
+            if (!animate_from_native && slide_choreo && slide_spec) {
+                const double dx = static_cast<double>(slide_direction) *
+                                  std::abs(slide_choreo->enter_pose.translate_x) * sx;
+                const double sc = std::clamp(slide_choreo->enter_pose.scale, 0.85, 1.0);
+                const double sw = std::max(16.0, dst.width * sc);
+                const double sh = std::max(16.0, dst.height * sc);
+                from_rect = {dst.x + dx + (dst.width - sw) * 0.5, dst.y + (dst.height - sh) * 0.5,
+                             sw, sh};
+                active_spec = *slide_spec;
+            }
         }
 
         geom->SetFreeTarget(true);
-        geom->Start(from_rect, dst, from_style, scaled_style, spec);
+        geom->Start(from_rect, dst, from_style, scaled_style, active_spec);
         overview_geometries_.push_back(std::move(geom));
         changed = true;
     }

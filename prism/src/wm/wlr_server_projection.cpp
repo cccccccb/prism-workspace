@@ -116,11 +116,7 @@ void WlrServer::ClearPopupPresentations(bool forget)
     if (forget) {
         presented_popups_.clear();
     }
-    if (scene_) {
-        scene_->direct_scanout = window_projections_.empty() && dialog_exits_.empty() &&
-                                 popup_projections_.empty() && popup_exits_.empty() &&
-                                 config_.scanout == ScanoutPolicy::Auto;
-    }
+    UpdateDirectScanout();
 }
 
 void WlrServer::ClearDialogPresentations(bool forget)
@@ -139,9 +135,7 @@ void WlrServer::ClearDialogPresentations(bool forget)
         presented_popups_.clear();
         native_presentation_pending_.clear();
     }
-    if (scene_) {
-        scene_->direct_scanout = config_.scanout == ScanoutPolicy::Auto;
-    }
+    UpdateDirectScanout();
 }
 
 void WlrServer::ReturnWindowToNative(WlrXdgView *view)
@@ -241,9 +235,7 @@ void WlrServer::ReconcileDialogPresentations()
             }
         }
     }
-    scene_->direct_scanout = window_projections_.empty() && dialog_exits_.empty() &&
-                             popup_projections_.empty() && popup_exits_.empty() &&
-                             config_.scanout == ScanoutPolicy::Auto;
+    UpdateDirectScanout();
 }
 
 void WlrServer::ReconcilePopupPresentations()
@@ -290,9 +282,7 @@ void WlrServer::ReconcilePopupPresentations()
             popup_projections_[popup] = std::move(projection);
         }
     }
-    scene_->direct_scanout = window_projections_.empty() && dialog_exits_.empty() &&
-                             popup_projections_.empty() && popup_exits_.empty() &&
-                             config_.scanout == ScanoutPolicy::Auto;
+    UpdateDirectScanout();
 }
 
 void WlrServer::BeginPopupExitPresentation(WlrXdgPopup *popup)
@@ -357,11 +347,7 @@ void WlrServer::DropPopupPresentation(WlrXdgPopup *popup)
     }
     presented_popups_.erase(popup);
     popup_projections_.erase(popup);
-    if (scene_) {
-        scene_->direct_scanout = window_projections_.empty() && dialog_exits_.empty() &&
-                                 popup_projections_.empty() && popup_exits_.empty() &&
-                                 config_.scanout == ScanoutPolicy::Auto;
-    }
+    UpdateDirectScanout();
 }
 
 void WlrServer::CloseDialogPresentation(WlrXdgView *view, bool exiting)
@@ -456,7 +442,7 @@ bool WlrServer::DialogPresentationsNeedFrame() const noexcept
             return true;
         }
     }
-    return false;
+    return WorkspaceTransitionsNeedFrame();
 }
 
 bool WlrServer::DialogPresentationInputAllowed(WlrXdgView *view) const
@@ -484,6 +470,7 @@ bool WlrServer::PrepareDialogPresentations()
         for (auto &[popup, projection] : popup_projections_) {
             projection->RestoreNative();
         }
+        RestoreWorkspaceTransitionNatives();
     }
     const bool effects = UpdateSurfaceEffects();
     std::vector<WlrXdgView *> failed;
@@ -526,6 +513,7 @@ bool WlrServer::PrepareDialogPresentations()
             ++exit;
         }
     }
+    PrepareWorkspaceTransitions();
     return effects;
 }
 
@@ -568,8 +556,6 @@ void WlrServer::SubmitDialogPresentations(bool success)
     }
     std::erase_if(popup_exits_,
                   [success](PopupExit &exit) { return exit.projection->SubmittedFrame(success); });
-    scene_->direct_scanout = window_projections_.empty() && dialog_exits_.empty() &&
-                             popup_projections_.empty() && popup_exits_.empty() &&
-                             config_.scanout == ScanoutPolicy::Auto;
+    SubmitWorkspaceTransitions(success);
 }
 } // namespace prism::wm

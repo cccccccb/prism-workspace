@@ -233,10 +233,11 @@ app PrismDesktop {
                     Visual(preset: OverviewStageFrameMotion,
                            width: state.stage_w, height: state.stage_h) {
                         if (state.overview_workspace_empty) {
-                            Card(x: (state.stage_w - 44) / 2, y: (state.stage_h - 44) / 2,
-                                 width: 44, height: 44, cornerRadius: 22,
-                                 background: #DCE6F414, borderWidth: 1, borderColor: #DCE6F42A,
-                                 align: .center, justify: .center) {
+                            Visual(preset: OverviewPillMotion, key: state.overview_workspace_label,
+                                   x: (state.stage_w - 44) / 2, y: (state.stage_h - 44) / 2,
+                                   width: 44, height: 44, cornerRadius: 22,
+                                   background: #DCE6F414, borderWidth: 1, borderColor: #DCE6F42A,
+                                   align: .center, justify: .center) {
                                 Icon("layout-bsp", width: 20, height: 20, foreground: #DCE6F488)
                             }
                         }
@@ -245,7 +246,8 @@ app PrismDesktop {
 
                 // Floating "Workspace N" Pill straddling top edge of the Aurora Stage Frame
                 HStack(x: 0, y: state.stage_pill_y, height: 22, justify: .center, align: .center) {
-                    Visual(preset: OverviewPillMotion, fitWidth: true, height: 22) {
+                    Visual(preset: OverviewPillMotion, key: state.overview_workspace_label,
+                           fitWidth: true, height: 22) {
                         Text(state.overview_workspace_label, font: 11, fontWeight: .semibold,
                              foreground: @text)
                     }

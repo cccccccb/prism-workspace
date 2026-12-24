@@ -493,9 +493,18 @@ private:
         std::unique_ptr<SurfaceProjection> projection;
     };
 
+    struct WorkspaceExit {
+        std::unique_ptr<SurfaceProjection> projection;
+    };
+
     std::vector<DialogExit> dialog_exits_;
     std::vector<PopupExit> popup_exits_;
+    std::map<WlrXdgView *, std::unique_ptr<SurfaceProjection>> workspace_enters_;
+    std::vector<WorkspaceExit> workspace_exits_;
     std::uint64_t projection_theme_generation_{};
+    std::uint64_t workspace_theme_generation_{};
+    std::uint64_t last_active_workspace_id_{};
+    std::size_t last_active_workspace_index_{};
     std::map<wlr_surface *, std::unique_ptr<WlrSurfaceWatch>> surface_watches_;
     FrameWorkCounters frame_work_;
 
@@ -584,7 +593,7 @@ private:
     contracts::LogicalRect ComputeOverviewStageBounds() const;
     void SetOverview(bool active);
     void ToggleOverview();
-    void RefreshOverviewGeometries(bool animate_from_native);
+    void RefreshOverviewGeometries(bool animate_from_native, int slide_direction = 0);
     bool PrepareOverviewGeometries();
     void FinishOverviewGeometries(bool submitted);
     bool OverviewNeedsFrame() const noexcept;
@@ -597,6 +606,16 @@ private:
     SurfaceGeometry *FindOverviewGeometryForNode(const wlr_scene_node *node) const noexcept;
     bool HandleOverviewPointerButton(double lx, double ly, uint32_t button, uint32_t state);
     bool ExecuteWmShortcut(std::uint16_t wm_action, std::int32_t arg, bool &needs_arrange);
+    bool HasActiveProjections() const noexcept;
+    void UpdateDirectScanout() noexcept;
+    int CaptureWorkspaceExitTransition();
+    void StartWorkspaceEnterTransition(int direction);
+    void DropWorkspaceViewTransition(WlrXdgView *view);
+    void ClearWorkspaceTransitions();
+    void RestoreWorkspaceTransitionNatives();
+    void PrepareWorkspaceTransitions();
+    void SubmitWorkspaceTransitions(bool success);
+    bool WorkspaceTransitionsNeedFrame() const noexcept;
 
     std::array<HighlightSlot, 3> highlight_slots_{};
     std::uint64_t highlight_last_tick_ns_{0};
