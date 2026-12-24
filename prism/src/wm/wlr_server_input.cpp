@@ -104,6 +104,7 @@ void WlrServer::HandleKeyboardKey(WlrKeyboardBinding *binding, void *data)
             xkb_state_key_get_layout(binding->keyboard->xkb_state, event->keycode + 8);
         const int count = xkb_keymap_key_get_syms_by_level(binding->keyboard->keymap,
                                                            event->keycode + 8, layout, 0, &symbols);
+        bool needs_arrange = true;
         for (int i = 0; i < count && !handled; ++i) {
             tree::Direction direction{};
             bool directional = true;
@@ -140,11 +141,13 @@ void WlrServer::HandleKeyboardKey(WlrKeyboardBinding *binding, void *data)
                 handled = true;
             } else if (symbols[i] == XKB_KEY_Tab) {
                 ToggleOverview();
+                needs_arrange = false;
                 handled = true;
             } else if (symbols[i] == XKB_KEY_space) {
                 ++ai_lens_toggle_seq_;
                 InvalidateLayoutSnapshot();
                 PublishLayoutSnapshot();
+                needs_arrange = false;
                 handled = true;
             } else if (symbols[i] == XKB_KEY_v) {
                 compositor_->SetTreeLayout(tree::LayoutMode::SplitVertical);
@@ -179,8 +182,14 @@ void WlrServer::HandleKeyboardKey(WlrKeyboardBinding *binding, void *data)
             if (event->keycode < binding->consumed_keys.size()) {
                 binding->consumed_keys[event->keycode] = true;
             }
-            ArrangeXdgViews();
-            SynchronizeXdgFocus();
+            if (needs_arrange) {
+                if (overview_exiting_) {
+                    overview_exiting_ = false;
+                    ClearOverviewGeometries();
+                }
+                ArrangeXdgViews();
+                SynchronizeXdgFocus();
+            }
         }
     }
     if (!handled && overview_active_ && event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {

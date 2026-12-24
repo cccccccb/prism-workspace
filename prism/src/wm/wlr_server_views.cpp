@@ -167,7 +167,8 @@ void WlrServer::HandleXdgMap(WlrXdgView *view)
     if (!view->dialog) {
         NotifyView(view, launch::ControlType::Mapped);
     }
-    if (!view->shell_role && !view->dialog && overview_active_) {
+    if (view->shell_role == static_cast<int>(contracts::WindowRole::Toplevel) && !view->dialog &&
+        (overview_active_ || overview_exiting_)) {
         overview_active_ = false;
         overview_exiting_ = false;
         overview_stage_bounds_ = {};
@@ -473,7 +474,6 @@ void WlrServer::ArrangeXdgViews()
     UpdateXdgPointerFocus(static_cast<uint32_t>(core::CurrentTimeNs() / 1000000));
     InvalidateEffects();
     ScheduleFrames(FrameReason::Layout);
-    InvalidateLayoutSnapshot();
 }
 
 void WlrServer::SynchronizeXdgFocus()
@@ -602,7 +602,7 @@ void WlrServer::FocusXdgView(WlrXdgView *view)
 
 SurfaceGeometry *WlrServer::FindSurfaceGeometry(const WlrXdgView *view) const noexcept
 {
-    if (!view) {
+    if (!view || (surface_geometries_.empty() && overview_geometries_.empty())) {
         return nullptr;
     }
     for (const auto &motion : surface_geometries_) {
@@ -615,14 +615,16 @@ SurfaceGeometry *WlrServer::FindSurfaceGeometry(const WlrXdgView *view) const no
 
 SurfaceGeometry *WlrServer::FindSurfaceGeometryForSurface(wlr_surface *surface) const noexcept
 {
-    if (!surface) {
+    if (!surface || (surface_geometries_.empty() && overview_geometries_.empty())) {
         return nullptr;
     }
-    auto *root = wlr_surface_get_root_surface(surface);
-    for (const auto &motion : surface_geometries_) {
-        if (motion && motion->View() && motion->View()->toplevel &&
-            motion->View()->toplevel->base->surface == root) {
-            return motion.get();
+    if (!surface_geometries_.empty()) {
+        auto *root = wlr_surface_get_root_surface(surface);
+        for (const auto &motion : surface_geometries_) {
+            if (motion && motion->View() && motion->View()->toplevel &&
+                motion->View()->toplevel->base->surface == root) {
+                return motion.get();
+            }
         }
     }
     return FindOverviewGeometryForSurface(surface);
@@ -630,7 +632,7 @@ SurfaceGeometry *WlrServer::FindSurfaceGeometryForSurface(wlr_surface *surface) 
 
 SurfaceGeometry *WlrServer::FindSurfaceGeometryForNode(const wlr_scene_node *node) const noexcept
 {
-    if (!node) {
+    if (!node || (surface_geometries_.empty() && overview_geometries_.empty())) {
         return nullptr;
     }
     for (const auto &motion : surface_geometries_) {

@@ -575,6 +575,7 @@ private:
     void FinishOverviewGeometries(bool submitted);
     bool OverviewNeedsFrame() const noexcept;
     void RestoreOverviewGeometries() noexcept;
+    void RestoreOverviewGeometryForSurface(wlr_surface *surface) noexcept;
     void EraseOverviewGeometry(const WlrXdgView *view) noexcept;
     void ClearOverviewGeometries() noexcept;
     SurfaceGeometry *FindOverviewGeometry(const WlrXdgView *view) const noexcept;

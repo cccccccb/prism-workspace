@@ -92,6 +92,7 @@ void WlrServer::HandleOutputCommit(const void *data)
         CloseXdgPopups();
         group_geometry_.reset();
         ClearSurfaceGeometries();
+        overview_exiting_ = false;
         ClearOverviewGeometries();
         ArrangeXdgViews();
     }
@@ -105,7 +106,7 @@ void WlrServer::HandleNewSurface(wlr_surface *surface)
 void WlrServer::HandleSurfaceCommit(wlr_surface *surface)
 {
     RestoreSurfaceGeometries();
-    RestoreOverviewGeometries();
+    RestoreOverviewGeometryForSurface(surface);
     if (group_geometry_) {
         group_geometry_->Restore();
     }

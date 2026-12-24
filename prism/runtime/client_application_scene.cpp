@@ -1,4 +1,5 @@
 #include "client_application_p.hpp"
+#include "prism/contracts/app_control.h"
 
 #include <cmath>
 #include <cstdlib>
@@ -19,12 +20,15 @@ contracts::ResourceId ClientApplication::Impl::RequestImage(std::set<std::uint64
         return id;
     }
     std::string path(image.uri);
-    constexpr std::string_view kUserWallpaperPrefix = "user-wallpaper:";
+    constexpr std::string_view kUserWallpaperPrefix = PRISM_USER_WALLPAPER_URI_PREFIX;
+    constexpr std::string_view kUserWallpaperSubdir = PRISM_USER_WALLPAPER_SUBDIR;
     if (path.starts_with(kUserWallpaperPrefix)) {
         const std::string_view filename =
             std::string_view(path).substr(kUserWallpaperPrefix.size());
+        const std::filesystem::path rel(filename);
         if (filename.empty() || filename.find('/') != std::string_view::npos ||
-            filename.find('\\') != std::string_view::npos || filename == "." || filename == "..") {
+            filename.find('\\') != std::string_view::npos || rel.is_absolute() ||
+            rel.has_parent_path() || !rel.has_filename()) {
             throw std::invalid_argument("Invalid user wallpaper filename");
         }
         std::filesystem::path data_home;
@@ -33,7 +37,10 @@ contracts::ResourceId ClientApplication::Impl::RequestImage(std::set<std::uint64
         } else if (const char *home = std::getenv("HOME"); home && *home) {
             data_home = std::filesystem::path(home) / ".local/share";
         }
-        const auto root = std::filesystem::canonical(data_home / "prism/wallpapers");
+        if (data_home.empty()) {
+            throw std::invalid_argument("User wallpaper directory unavailable");
+        }
+        const auto root = std::filesystem::canonical(data_home / kUserWallpaperSubdir);
         const auto resolved = std::filesystem::canonical(root / filename);
         auto a = root.begin(), b = resolved.begin();
         for (; a != root.end() && b != resolved.end() && *a == *b; ++a, ++b) {

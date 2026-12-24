@@ -69,9 +69,14 @@ typedef struct PrismLayoutWorkspaceV1 {
     uint32_t preset; /* PrismLayoutPresetV1. */
 } PrismLayoutWorkspaceV1;
 
+enum PrismLayoutNodeKindV1 { PRISM_LAYOUT_NODE_CONTAINER_V1 = 0, PRISM_LAYOUT_NODE_VIEW_V1 = 1 };
+
+#define PRISM_USER_WALLPAPER_URI_PREFIX "user-wallpaper:"
+#define PRISM_USER_WALLPAPER_SUBDIR "prism/wallpapers"
+
 typedef struct PrismLayoutNodeV1 {
     uint64_t id, parent, workspace;
-    uint32_t kind;        /* Container = 0, View = 1. */
+    uint32_t kind;        /* PrismLayoutNodeKindV1. */
     uint32_t arrangement; /* None, Horizontal, Vertical, Tabbed, Stacked. */
     const uint64_t *children;
     size_t children_size;

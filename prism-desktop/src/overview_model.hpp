@@ -15,6 +15,8 @@ struct MiniTileRect {
     double y{0.0};
     double w{0.0};
     double h{0.0};
+
+    bool operator==(const MiniTileRect &) const noexcept = default;
 };
 
 struct OverviewWorkspaceData {
@@ -23,6 +25,8 @@ struct OverviewWorkspaceData {
     bool empty{true};
     bool removable{false};
     std::array<MiniTileRect, 4> tiles{};
+
+    bool operator==(const OverviewWorkspaceData &) const noexcept = default;
 };
 
 struct OverviewPeekData {
@@ -34,6 +38,8 @@ struct OverviewPeekData {
     double h{0.0};
     bool empty{true};
     std::array<MiniTileRect, 4> tiles{};
+
+    bool operator==(const OverviewPeekData &) const noexcept = default;
 };
 
 struct OverviewSnapshotData {
@@ -57,6 +63,8 @@ struct OverviewSnapshotData {
     double right_ghost_h{366.0};
 
     std::vector<OverviewWorkspaceData> workspaces;
+
+    bool operator==(const OverviewSnapshotData &) const noexcept = default;
 };
 
 class OverviewModel {

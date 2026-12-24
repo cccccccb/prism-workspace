@@ -6,6 +6,14 @@ constexpr std::uint32_t EnterKey = 0x28;
 constexpr std::uint32_t EscapeKey = 0x29;
 constexpr std::uint32_t TabKey = 0x2b;
 constexpr std::uint32_t SpaceKey = 0x2c;
+constexpr std::string_view kContextPopupSuffix = ":context";
+constexpr std::string_view kDefaultContextMenuPopup = "context_menu";
+
+bool MatchesContextPopup(std::string_view popup_for, std::string_view action) noexcept
+{
+    return popup_for.size() == action.size() + kContextPopupSuffix.size() &&
+           popup_for.starts_with(action) && popup_for.ends_with(kContextPopupSuffix);
+}
 } // namespace
 
 void Scene::MoveInputPointer(contracts::InputSource source, contracts::LogicalPoint point,
@@ -76,39 +84,47 @@ Scene::HandleInputButton(const contracts::PointerButtonEvent &event,
     }
     if (event.button == contracts::PointerButton::Secondary) {
         if (event.state == contracts::ButtonState::Pressed && root_) {
+            std::string_view default_popup;
+            bool has_visible_popup = false;
+            for (const auto *child : Children(*root_)) {
+                if (!IsPopupKind(child->Content().kind) || !child->Content().style.visible ||
+                    !IsEnabled(*child)) {
+                    continue;
+                }
+                has_visible_popup = true;
+                if (default_popup.empty() &&
+                    child->Content().popup_for == kDefaultContextMenuPopup) {
+                    default_popup = child->Content().popup_for;
+                }
+            }
+            if (!has_visible_popup) {
+                return std::nullopt;
+            }
+
+            std::string_view target_popup;
             current = std::find_if(pointers.begin(), pointers.end(),
                                    [&event](const InputState::Pointer &pointer) {
                                        return pointer.source == event.source;
                                    });
-            std::string target_popup;
             if (current != pointers.end() && current->hovered) {
-                for (const auto *node = Find(current->hovered); node; node = Parent(*node)) {
-                    if (node->Content().action.empty()) {
+                for (const auto *node = Find(current->hovered); node && target_popup.empty();
+                     node = Parent(*node)) {
+                    const std::string_view action = node->Content().action;
+                    if (action.empty()) {
                         continue;
                     }
-                    const std::string candidate = node->Content().action + ":context";
                     for (const auto *child : Children(*root_)) {
-                        if (IsPopupKind(child->Content().kind) &&
-                            child->Content().popup_for == candidate &&
-                            child->Content().style.visible && IsEnabled(*child)) {
-                            target_popup = candidate;
+                        if (IsPopupKind(child->Content().kind) && child->Content().style.visible &&
+                            IsEnabled(*child) &&
+                            MatchesContextPopup(child->Content().popup_for, action)) {
+                            target_popup = child->Content().popup_for;
                             break;
                         }
-                    }
-                    if (!target_popup.empty()) {
-                        break;
                     }
                 }
             }
             if (target_popup.empty()) {
-                for (const auto *child : Children(*root_)) {
-                    if (IsPopupKind(child->Content().kind) &&
-                        child->Content().popup_for == "context_menu" &&
-                        child->Content().style.visible && IsEnabled(*child)) {
-                        target_popup = "context_menu";
-                        break;
-                    }
-                }
+                target_popup = default_popup;
             }
             if (!target_popup.empty()) {
                 OpenPopupAt(target_popup, event.position, event.source.seat);

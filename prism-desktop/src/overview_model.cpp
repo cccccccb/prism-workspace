@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <string_view>
 
 namespace prism::desktop {
 
@@ -39,8 +40,7 @@ std::vector<NormalizedBox> CollectWorkspaceBoxes(const PrismLayoutStateV1 &state
     const double safe_h = std::max(1.0, work_h);
     for (std::size_t i = 0; i < state.nodes_size && out.size() < 4U; ++i) {
         const auto &node = state.nodes[i];
-        // kind == 1 is LayoutNodeKind::View
-        if (node.kind != 1U || node.workspace != ws_id) {
+        if (node.kind != PRISM_LAYOUT_NODE_VIEW_V1 || node.workspace != ws_id) {
             continue;
         }
         const auto &rect = (node.tile_bounds.width > 1.0 && node.tile_bounds.height > 1.0)
@@ -78,7 +78,44 @@ std::array<MiniTileRect, 4> ProjectBoxes(const std::vector<NormalizedBox> &boxes
 
 bool OverviewModel::Update(const PrismLayoutStateV1 &state)
 {
+    const std::size_t overview_min =
+        offsetof(PrismLayoutStateV1, overview_stage_bounds) + sizeof(state.overview_stage_bounds);
+    const bool next_active = (state.struct_size >= overview_min) && (state.overview_active != 0U);
+
+    // Zero-allocation fast-path when Overview is inactive: compare active workspace identity
+    // directly via string_view without constructing OverviewSnapshotData or normalizing BSP tiles.
+    if (!next_active) {
+        std::string_view active_sv;
+        std::string fallback_name;
+        for (std::size_t i = 0; i < state.workspaces_size; ++i) {
+            const auto &ws = state.workspaces[i];
+            if (ws.active != 0U) {
+                if (ws.name && ws.name_size > 0U) {
+                    active_sv = std::string_view(ws.name, ws.name_size);
+                } else {
+                    fallback_name = std::to_string(i + 1U);
+                    active_sv = fallback_name;
+                }
+                break;
+            }
+        }
+        if (active_sv.empty()) {
+            active_sv = data_.active_workspace_name;
+        }
+        if (!data_.active && active_sv == data_.active_workspace_name) {
+            return false;
+        }
+
+        OverviewSnapshotData next{};
+        next.active = false;
+        next.active_workspace_name.assign(active_sv);
+        next.active_workspace_label = "Workspace " + next.active_workspace_name;
+        data_ = std::move(next);
+        return true;
+    }
+
     OverviewSnapshotData next{};
+    next.active = true;
 
     double out_w = 1280.0;
     double out_h = 720.0;
@@ -94,16 +131,11 @@ bool OverviewModel::Update(const PrismLayoutStateV1 &state)
     const double work_w = out_w;
     const double work_h = std::max(120.0, out_h - 44.0 - kDockReserve);
 
-    const std::size_t overview_min =
-        offsetof(PrismLayoutStateV1, overview_stage_bounds) + sizeof(state.overview_stage_bounds);
-    if (state.struct_size >= overview_min) {
-        next.active = (state.overview_active != 0U);
-        if (state.overview_stage_bounds.width > 1.0 && state.overview_stage_bounds.height > 1.0) {
-            next.stage_frame_x = std::round(state.overview_stage_bounds.x - kStageBezel);
-            next.stage_frame_y = std::round(state.overview_stage_bounds.y - kStageBezel);
-            next.stage_frame_w = std::round(state.overview_stage_bounds.width + 2.0 * kStageBezel);
-            next.stage_frame_h = std::round(state.overview_stage_bounds.height + 2.0 * kStageBezel);
-        }
+    if (state.overview_stage_bounds.width > 1.0 && state.overview_stage_bounds.height > 1.0) {
+        next.stage_frame_x = std::round(state.overview_stage_bounds.x - kStageBezel);
+        next.stage_frame_y = std::round(state.overview_stage_bounds.y - kStageBezel);
+        next.stage_frame_w = std::round(state.overview_stage_bounds.width + 2.0 * kStageBezel);
+        next.stage_frame_h = std::round(state.overview_stage_bounds.height + 2.0 * kStageBezel);
     }
 
     next.stage_pill_y = std::max(48.0, next.stage_frame_y - 11.0);
@@ -191,6 +223,9 @@ bool OverviewModel::Update(const PrismLayoutStateV1 &state)
             ProjectBoxes(all_boxes[ri], 12.0, 12.0, kPeekWidth - 24.0, peek_h - 24.0, 6.0);
     }
 
+    if (next == data_) {
+        return false;
+    }
     data_ = std::move(next);
     return true;
 }

@@ -33,8 +33,15 @@ namespace {
 
 constexpr std::string_view kWallpaperKey = "system.desktop.wallpaper";
 constexpr std::string_view kShowClockKey = "system.desktop.show_clock";
+constexpr std::string_view kSettingsWatchPrefix = "system.desktop.";
+constexpr std::string_view kDefaultWallpaperId = "anime_girl";
 constexpr std::string_view kDefaultWallpaperUri = "wallpapers/anime_girl.png";
-constexpr std::string_view kUserWallpaperPrefix = "user-wallpaper:";
+constexpr std::string_view kWallpaperUriPrefix = "wallpapers/";
+constexpr std::string_view kWallpaperThumbPrefix = "wallpapers/thumbs/";
+constexpr std::string_view kUserWallpaperPrefix = PRISM_USER_WALLPAPER_URI_PREFIX;
+constexpr std::string_view kPngExtension = ".png";
+constexpr std::string_view kWallpaperPickerPopup = "wallpaper_picker";
+constexpr std::string_view kSettingsAppId = "demo_settings";
 constexpr std::size_t kMaxWallpaperBytes = 32U * 1024U * 1024U;
 
 std::filesystem::path ResolveAssetsRoot()
@@ -54,12 +61,12 @@ std::filesystem::path ResolveAssetsRoot()
 std::filesystem::path ResolveUserWallpaperDir()
 {
     if (const char *xdg = std::getenv("XDG_DATA_HOME"); xdg && *xdg) {
-        return std::filesystem::path(xdg) / "prism/wallpapers";
+        return std::filesystem::path(xdg) / PRISM_USER_WALLPAPER_SUBDIR;
     }
     if (const char *home = std::getenv("HOME"); home && *home) {
-        return std::filesystem::path(home) / ".local/share/prism/wallpapers";
+        return std::filesystem::path(home) / ".local/share" / PRISM_USER_WALLPAPER_SUBDIR;
     }
-    return "/tmp/prism_wallpapers";
+    return {};
 }
 
 bool HasPngExtension(const std::filesystem::path &path)
@@ -68,7 +75,7 @@ bool HasPngExtension(const std::filesystem::path &path)
     for (char &ch : ext) {
         ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
     }
-    return ext == ".png";
+    return ext == kPngExtension;
 }
 
 bool HasPngSignature(std::string_view bytes) noexcept
@@ -96,22 +103,6 @@ std::uint64_t Fnv1a64(std::string_view data) noexcept
     return hash;
 }
 
-std::string SafeExtension(std::string_view name)
-{
-    const auto dot = name.rfind('.');
-    if (dot == std::string_view::npos) {
-        return ".png";
-    }
-    std::string ext(name.substr(dot));
-    for (char &ch : ext) {
-        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-    }
-    if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".webp") {
-        return ext;
-    }
-    return ".png";
-}
-
 std::string UnwrapJsonString(std::string_view raw)
 {
     const auto parsed = nlohmann::json::parse(raw, nullptr, false);
@@ -126,15 +117,6 @@ bool ParseJsonBool(std::string_view raw, bool fallback)
     const auto parsed = nlohmann::json::parse(raw, nullptr, false);
     if (!parsed.is_discarded() && parsed.is_boolean()) {
         return parsed.get<bool>();
-    }
-    if (!parsed.is_discarded() && parsed.is_string()) {
-        const auto s = parsed.get<std::string>();
-        if (s == "true" || s == "1") {
-            return true;
-        }
-        if (s == "false" || s == "0") {
-            return false;
-        }
     }
     return fallback;
 }
@@ -193,7 +175,7 @@ public:
                 picker_loaded_ = true;
                 PublishWallpaperState();
             }
-            TogglePopup("wallpaper_picker");
+            TogglePopup(kWallpaperPickerPopup);
             break;
 
         case LocalAction::SelectWallpaper: {
@@ -223,7 +205,7 @@ public:
 
         case LocalAction::OpenSettings:
             TogglePopup("");
-            LaunchApp("demo_settings");
+            LaunchApp(kSettingsAppId);
             break;
 
         case LocalAction::ExitOverview:
@@ -273,7 +255,11 @@ public:
 
     void LayoutState(const PrismLayoutStateV1 &state)
     {
-        overview_model_.Update(state);
+        const bool was_overview = overview_active_;
+        if (!overview_model_.Update(state)) {
+            return;
+        }
+
         const auto &ov = overview_model_.Data();
         const bool clock_dirty =
             (ov.active_workspace_name != active_workspace_) || (ov.active != overview_active_);
@@ -282,13 +268,18 @@ public:
         if (clock_dirty) {
             FormatClockStrings();
         }
+
         const auto batch = writer_.Batch();
         if (clock_dirty) {
             writer_.SetShowClock(show_clock_);
             writer_.SetClockTime(clock_time_);
             writer_.SetClockSubtitle(clock_subtitle_);
         }
-        WriteOverviewSlots();
+        if (ov.active) {
+            WriteOverviewSlots();
+        } else if (was_overview) {
+            writer_.SetOverviewActive(false);
+        }
     }
 
 private:
@@ -315,8 +306,11 @@ private:
         void operator()(prism::app::ServiceResult<proto::settings::GetReply> r) const
         {
             if (module && r.Ok() && r.value.found) {
-                module->show_clock_ = ParseJsonBool(r.value.entry.value_json, true);
-                module->PublishClockState();
+                const bool next = ParseJsonBool(r.value.entry.value_json, true);
+                if (next != module->show_clock_) {
+                    module->show_clock_ = next;
+                    module->PublishClockState();
+                }
             }
         }
     };
@@ -332,8 +326,11 @@ private:
             if (ev.key == kWallpaperKey) {
                 module->ApplyWallpaperSelection(UnwrapJsonString(ev.value_json), false);
             } else if (ev.key == kShowClockKey) {
-                module->show_clock_ = ParseJsonBool(ev.value_json, true);
-                module->PublishClockState();
+                const bool next = ParseJsonBool(ev.value_json, true);
+                if (next != module->show_clock_) {
+                    module->show_clock_ = next;
+                    module->PublishClockState();
+                }
             }
         }
     };
@@ -403,22 +400,23 @@ private:
 
                 const std::string name = file.filename().string();
                 const auto thumb_file = wp_dir / "thumbs" / name;
-                const std::string uri = "wallpapers/" + name;
+                const std::string uri = std::string(kWallpaperUriPrefix) + name;
                 const std::string thumb = std::filesystem::is_regular_file(thumb_file, ec)
-                                              ? ("wallpapers/thumbs/" + name)
+                                              ? (std::string(kWallpaperThumbPrefix) + name)
                                               : uri;
                 wallpapers_.push_back({file.stem().string(), uri, thumb});
             }
         }
 
         if (wallpapers_.empty()) {
-            wallpapers_.push_back({"anime_girl", std::string(kDefaultWallpaperUri),
+            wallpapers_.push_back({std::string(kDefaultWallpaperId),
+                                   std::string(kDefaultWallpaperUri),
                                    std::string(kDefaultWallpaperUri)});
         }
 
         active_wallpaper_uri_ = wallpapers_.front().uri;
         for (const auto &wp : wallpapers_) {
-            if (wp.id == "anime_girl") {
+            if (wp.id == kDefaultWallpaperId) {
                 active_wallpaper_uri_ = wp.uri;
                 break;
             }
@@ -432,9 +430,11 @@ private:
         }
         if (id_or_uri.starts_with(kUserWallpaperPrefix)) {
             const std::string_view fname = id_or_uri.substr(kUserWallpaperPrefix.size());
+            const auto dir = ResolveUserWallpaperDir();
             std::error_code ec;
-            if (!fname.empty() && fname.find('/') == std::string_view::npos &&
-                std::filesystem::is_regular_file(ResolveUserWallpaperDir() / fname, ec)) {
+            if (!dir.empty() && !fname.empty() && fname.find('/') == std::string_view::npos &&
+                fname.find('\\') == std::string_view::npos &&
+                std::filesystem::is_regular_file(dir / fname, ec)) {
                 return std::string(id_or_uri);
             }
             return active_wallpaper_uri_;
@@ -450,11 +450,10 @@ private:
     void ApplyWallpaperSelection(const std::string &id_or_uri, bool persist)
     {
         const std::string resolved = ResolveWallpaperUri(id_or_uri);
-        if (resolved.empty()) {
+        if (resolved.empty() || resolved == active_wallpaper_uri_) {
             return;
         }
         active_wallpaper_uri_ = resolved;
-        ++wallpaper_rev_;
         if (persist) {
             PersistWallpaper();
         }
@@ -476,7 +475,7 @@ private:
         clk_get_call_ = bus_.Send(clk_req, GetClockCallback{this});
 
         proto::settings::WatchChanged watch;
-        watch.prefix = "system.desktop.";
+        watch.prefix = std::string(kSettingsWatchPrefix);
         settings_sub_ = bus_.Subscribe(watch, SettingsChangedCallback{this});
     }
 
@@ -528,7 +527,6 @@ private:
         if (item.grant_id.empty()) {
             return;
         }
-        pending_import_ext_ = SafeExtension(item.display_name);
         proto::fs::OpenGrantedFd req;
         req.grant_id = item.grant_id;
         req.writable = false;
@@ -555,6 +553,9 @@ private:
         }
 
         const auto dir = ResolveUserWallpaperDir();
+        if (dir.empty()) {
+            return;
+        }
         std::error_code ec;
         std::filesystem::create_directories(dir, ec);
         if (ec) {
@@ -562,7 +563,7 @@ private:
         }
         char hex[24]{};
         std::snprintf(hex, sizeof(hex), "%016llx", static_cast<unsigned long long>(Fnv1a64(bytes)));
-        const std::string filename = std::string("custom_") + hex + pending_import_ext_;
+        const std::string filename = std::string("custom_") + hex + std::string(kPngExtension);
         const auto tmp_path = dir / (filename + ".tmp");
         const auto dst_path = dir / filename;
         {
@@ -667,7 +668,6 @@ private:
         writer_.SetShowClock(show_clock_);
         writer_.SetClockTime(clock_time_);
         writer_.SetClockSubtitle(clock_subtitle_);
-        writer_.SetOverviewActive(overview_active_);
     }
 
     void PublishAll()
@@ -733,9 +733,8 @@ private:
 
     void WriteWallpaperSlots()
     {
-        active_wp_key_ = std::to_string(wallpaper_rev_) + ":" + active_wallpaper_uri_;
         ActiveWallpaper active_row{};
-        active_row.key = active_wp_key_;
+        active_row.key = active_wallpaper_uri_;
         active_row.uri = active_wallpaper_uri_;
         const std::array<ActiveWallpaper, 1> active_rows{active_row};
         writer_.SetActiveWallpaper(active_rows);
@@ -767,10 +766,7 @@ private:
     std::filesystem::path assets_root_;
     std::vector<WallpaperItem> wallpapers_;
     std::string active_wallpaper_uri_;
-    std::string active_wp_key_;
-    std::string pending_import_ext_{".png"};
     std::vector<WallpaperOption> wp_option_rows_;
-    std::uint64_t wallpaper_rev_{1};
     bool picker_loaded_{false};
     bool show_clock_{true};
     bool overview_active_{false};

@@ -1,10 +1,33 @@
 #include "prism/ipc/wm_messages.hpp"
 #include "wlr_server_internal.hpp"
+#include <array>
+#include <linux/input-event-codes.h>
 #include <nlohmann/json.hpp>
 
 namespace prism::wm {
 
 namespace {
+
+enum class OverviewIpcAction { Query, Enter, Exit, Toggle, Invalid };
+
+OverviewIpcAction ParseOverviewIpcAction(std::string_view arg) noexcept
+{
+    static constexpr std::array<std::pair<std::string_view, OverviewIpcAction>, 7> kActions = {{
+        {"on", OverviewIpcAction::Enter},
+        {"enter", OverviewIpcAction::Enter},
+        {"1", OverviewIpcAction::Enter},
+        {"off", OverviewIpcAction::Exit},
+        {"exit", OverviewIpcAction::Exit},
+        {"0", OverviewIpcAction::Exit},
+        {"toggle", OverviewIpcAction::Toggle},
+    }};
+    for (const auto &[token, action] : kActions) {
+        if (arg == token) {
+            return action;
+        }
+    }
+    return OverviewIpcAction::Invalid;
+}
 
 std::string OverviewErrorReply(std::string_view message)
 {
@@ -156,10 +179,11 @@ void WlrServer::RefreshOverviewGeometries(bool animate_from_native)
 
     std::vector<std::unique_ptr<SurfaceGeometry>> previous = std::move(overview_geometries_);
     overview_geometries_.clear();
+    bool changed = false;
 
     for (auto &view : xdg_views_) {
-        if (!view || view->shell_role != 0 || view->dialog || !view->mapped || !view->visible ||
-            !view->managed) {
+        if (!view || view->shell_role != static_cast<int>(contracts::WindowRole::Toplevel) ||
+            view->dialog || !view->mapped || !view->visible || !view->managed) {
             continue;
         }
 
@@ -205,12 +229,18 @@ void WlrServer::RefreshOverviewGeometries(bool animate_from_native)
         geom->SetFreeTarget(true);
         geom->Start(from_rect, dst, from_style, scaled_style, spec);
         overview_geometries_.push_back(std::move(geom));
+        changed = true;
     }
 
     // Remaining previous geometries (from other workspaces) destruct and restore cleanly.
-    previous.clear();
-    InvalidateEffects();
-    ScheduleFrames(FrameReason::Layout);
+    if (!previous.empty()) {
+        changed = true;
+        previous.clear();
+    }
+    if (changed) {
+        InvalidateEffects();
+        ScheduleFrames(FrameReason::Layout);
+    }
 }
 
 bool WlrServer::PrepareOverviewGeometries()
@@ -286,6 +316,16 @@ void WlrServer::RestoreOverviewGeometries() noexcept
     }
 }
 
+void WlrServer::RestoreOverviewGeometryForSurface(wlr_surface *surface) noexcept
+{
+    if (!surface || overview_geometries_.empty()) {
+        return;
+    }
+    if (auto *geom = FindOverviewGeometryForSurface(surface)) {
+        geom->Restore();
+    }
+}
+
 void WlrServer::EraseOverviewGeometry(const WlrXdgView *view) noexcept
 {
     if (!view || overview_geometries_.empty()) {
@@ -344,7 +384,7 @@ SurfaceGeometry *WlrServer::FindOverviewGeometryForNode(const wlr_scene_node *no
 
 bool WlrServer::HandleOverviewPointerButton(double lx, double ly, uint32_t button, uint32_t state)
 {
-    if (!overview_active_ || state != WLR_BUTTON_PRESSED || (button != 272 && button != 1)) {
+    if (!overview_active_ || state != WLR_BUTTON_PRESSED || (button != BTN_LEFT && button != 1U)) {
         return false;
     }
 
@@ -380,7 +420,6 @@ bool WlrServer::HandleOverviewKey(uint32_t keysym)
     if (keysym == XKB_KEY_Left || keysym == XKB_KEY_h) {
         if (compositor_->SwitchWorkspaceRelative(-1, false)) {
             ArrangeXdgViews();
-            RefreshOverviewGeometries(false);
             SynchronizeXdgFocus();
         }
         return true;
@@ -389,7 +428,6 @@ bool WlrServer::HandleOverviewKey(uint32_t keysym)
     if (keysym == XKB_KEY_Right || keysym == XKB_KEY_l) {
         if (compositor_->SwitchWorkspaceRelative(1, false)) {
             ArrangeXdgViews();
-            RefreshOverviewGeometries(false);
             SynchronizeXdgFocus();
         }
         return true;
@@ -399,7 +437,6 @@ bool WlrServer::HandleOverviewKey(uint32_t keysym)
         keysym == XKB_KEY_equal) {
         if (!compositor_->CreateNewWorkspace().empty()) {
             ArrangeXdgViews();
-            RefreshOverviewGeometries(false);
             SynchronizeXdgFocus();
         }
         return true;
@@ -431,37 +468,41 @@ void WlrServer::HandleWorkspaceCommand(const launch::ControlMessage &message)
         return;
     case contracts::WorkspaceCommandOp::SwitchWorkspace:
         if (compositor_->SwitchWorkspace(cmd.workspace_name)) {
-            ArrangeXdgViews();
-            if (overview_active_) {
-                RefreshOverviewGeometries(false);
+            if (overview_exiting_) {
+                overview_exiting_ = false;
+                ClearOverviewGeometries();
             }
+            ArrangeXdgViews();
             SynchronizeXdgFocus();
         }
         return;
     case contracts::WorkspaceCommandOp::SwitchRelative:
         if (compositor_->SwitchWorkspaceRelative(cmd.delta, false)) {
-            ArrangeXdgViews();
-            if (overview_active_) {
-                RefreshOverviewGeometries(false);
+            if (overview_exiting_) {
+                overview_exiting_ = false;
+                ClearOverviewGeometries();
             }
+            ArrangeXdgViews();
             SynchronizeXdgFocus();
         }
         return;
     case contracts::WorkspaceCommandOp::CreateWorkspace:
         if (!compositor_->CreateNewWorkspace().empty()) {
-            ArrangeXdgViews();
-            if (overview_active_) {
-                RefreshOverviewGeometries(false);
+            if (overview_exiting_) {
+                overview_exiting_ = false;
+                ClearOverviewGeometries();
             }
+            ArrangeXdgViews();
             SynchronizeXdgFocus();
         }
         return;
     case contracts::WorkspaceCommandOp::RemoveWorkspace:
         if (compositor_->RemoveWorkspace(cmd.workspace_name)) {
-            ArrangeXdgViews();
-            if (overview_active_) {
-                RefreshOverviewGeometries(false);
+            if (overview_exiting_) {
+                overview_exiting_ = false;
+                ClearOverviewGeometries();
             }
+            ArrangeXdgViews();
             SynchronizeXdgFocus();
         }
         return;
@@ -527,16 +568,22 @@ std::string WlrServer::IpcOverview(const std::string &, const std::vector<std::s
     if (!compositor_) {
         return OverviewErrorReply("No compositor");
     }
-    if (!args.empty()) {
-        if (args[0] == "on" || args[0] == "enter" || args[0] == "1") {
-            SetOverview(true);
-        } else if (args[0] == "off" || args[0] == "exit" || args[0] == "0") {
-            SetOverview(false);
-        } else if (args[0] == "toggle") {
-            ToggleOverview();
-        } else {
-            return OverviewErrorReply("Usage: overview [on|off|toggle]");
-        }
+    const OverviewIpcAction action =
+        args.empty() ? OverviewIpcAction::Query : ParseOverviewIpcAction(args[0]);
+    switch (action) {
+    case OverviewIpcAction::Query:
+        break;
+    case OverviewIpcAction::Enter:
+        SetOverview(true);
+        break;
+    case OverviewIpcAction::Exit:
+        SetOverview(false);
+        break;
+    case OverviewIpcAction::Toggle:
+        ToggleOverview();
+        break;
+    case OverviewIpcAction::Invalid:
+        return OverviewErrorReply("Usage: overview [on|off|toggle]");
     }
     ipc::CommandReply reply;
     reply.status = "ok";
