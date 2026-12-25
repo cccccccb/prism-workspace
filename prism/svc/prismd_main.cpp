@@ -15,6 +15,7 @@ enum class CliFlag : std::uint8_t {
     DataDir,
     AppsDir,
     TrustDir,
+    HardwareDir,
     AllowUnregisteredDev,
     Help,
 };
@@ -31,11 +32,12 @@ struct CliFlagEntry {
     bool takes_value;
 };
 
-constexpr std::array<CliFlagEntry, 6> kCliFlags = {{
+constexpr std::array<CliFlagEntry, 7> kCliFlags = {{
     {"--socket", CliFlag::Socket, true},
     {"--data-dir", CliFlag::DataDir, true},
     {"--apps-dir", CliFlag::AppsDir, true},
     {"--trust-dir", CliFlag::TrustDir, true},
+    {"--hardware-dir", CliFlag::HardwareDir, true},
     {"--allow-unregistered-dev", CliFlag::AllowUnregisteredDev, false},
     {"--help", CliFlag::Help, false},
 }};
@@ -59,24 +61,25 @@ static const CliFlagEntry *FindFlag(std::string_view arg) noexcept
     return nullptr;
 }
 
-static std::filesystem::path ResolveDefaultTrustDir()
+static std::filesystem::path ResolveDefaultSvcSubdir(std::string_view subdir)
 {
     std::error_code ec;
     const auto self = std::filesystem::canonical("/proc/self/exe", ec);
     if (!ec && self.has_parent_path() && self.parent_path().has_parent_path()) {
         const auto relative =
-            self.parent_path().parent_path() / "share" / "prism" / "svc" / "trust.d";
+            self.parent_path().parent_path() / "share" / "prism" / "svc" / std::string(subdir);
         if (std::filesystem::is_directory(relative, ec) && !ec) {
             return relative;
         }
     }
-    return std::filesystem::path("/usr/share/prism/svc/trust.d");
+    return std::filesystem::path("/usr/share/prism/svc") / std::string(subdir);
 }
 
 static void PrintUsage()
 {
     std::cout << "Usage: prismd [--socket <path>] [--data-dir <dir>] [--apps-dir <dir>]\n"
-              << "              [--trust-dir <dir>] [--allow-unregistered-dev]\n";
+              << "              [--trust-dir <dir>] [--hardware-dir <dir>]\n"
+              << "              [--allow-unregistered-dev]\n";
 }
 
 static void ApplyFlagValue(CliFlag flag, std::string_view value, prism::svc::DaemonConfig &config)
@@ -93,6 +96,9 @@ static void ApplyFlagValue(CliFlag flag, std::string_view value, prism::svc::Dae
         break;
     case CliFlag::TrustDir:
         config.trust_dirs.emplace_back(value);
+        break;
+    case CliFlag::HardwareDir:
+        config.hardware_dirs.emplace_back(value);
         break;
     case CliFlag::AllowUnregisteredDev:
     case CliFlag::Help:
@@ -142,7 +148,10 @@ int main(int argc, char **argv)
         return 2;
     }
     if (config.trust_dirs.empty()) {
-        config.trust_dirs.push_back(ResolveDefaultTrustDir());
+        config.trust_dirs.push_back(ResolveDefaultSvcSubdir("trust.d"));
+    }
+    if (config.hardware_dirs.empty()) {
+        config.hardware_dirs.push_back(ResolveDefaultSvcSubdir("hardware.d"));
     }
 
     prism::svc::PrismDaemon daemon(std::move(config));

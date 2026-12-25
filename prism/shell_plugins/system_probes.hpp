@@ -14,13 +14,6 @@ struct NetworkStatus {
     int link_speed_mbps{0};
 };
 
-struct PowerStatus {
-    bool has_battery{false};
-    bool charging{false};
-    int capacity_pct{100};
-    std::string status_text{"AC Power"};
-};
-
 struct BluetoothStatus {
     bool available{false};
     bool powered{false};
@@ -34,7 +27,6 @@ struct BrightnessStatus {
 };
 
 NetworkStatus ProbeNetwork();
-PowerStatus ProbePower();
 BluetoothStatus ProbeBluetooth();
 BrightnessStatus ProbeBrightness();
 bool SetBrightnessPct(int percent);

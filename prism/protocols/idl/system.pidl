@@ -1,11 +1,19 @@
-/// System hardware info, clock, and Raspberry Pi thermal/power telemetry.
+/// Cross-platform host hardware info, clock, and thermal/power telemetry.
 service prism.system {
     domain system;
+
+    enum HealthSeverity : u8 {
+        Unknown = 0,
+        Nominal = 1,
+        Warning = 2,
+        Critical = 3,
+    }
 
     struct InfoReply {
         hostname: string;
         kernel_release: string;
         architecture: string;
+        board_model: string;
         cpu_cores: u32 = 0;
         memory_total_kb: u64 = 0;
         memory_available_kb: u64 = 0;
@@ -15,9 +23,21 @@ service prism.system {
     struct TelemetryReply {
         cpu_temp_c: f64 = 0.0;
         temp_available: bool = false;
-        throttled_flags: u32 = 0;
+        temp_warn_c: f64 = 0.0;
+        temp_crit_c: f64 = 0.0;
+        temp_source: string;
+        health_flags: u32 = 0;
+        power_health: HealthSeverity = HealthSeverity.Unknown;
+        thermal_health: HealthSeverity = HealthSeverity.Unknown;
         under_voltage_now: bool = false;
         under_voltage_occurred: bool = false;
+        thermal_throttled_now: bool = false;
+        thermal_throttled_occurred: bool = false;
+        battery_present: bool = false;
+        battery_charging: bool = false;
+        battery_percent: u32 = 0;
+        battery_status: string;
+        telemetry_backend: string;
         load_avg_1m: f64 = 0.0;
         load_avg_5m: f64 = 0.0;
     }
@@ -27,14 +47,14 @@ service prism.system {
         monotonic_ms: u64 = 0;
     }
 
-    /// Query host hardware, kernel, memory, and uptime info.
+    /// Query host hardware, kernel, board model, memory, and uptime info.
     method GetInfo(1) () -> InfoReply {
         wire: "system.get_info";
         cap: "system.info";
         risk: low;
     }
 
-    /// Query CPU temperature, Raspberry Pi power/throttle flags, and load average.
+    /// Query cross-platform CPU temperature, power/thermal health, and load average.
     method GetTelemetry(2) () -> TelemetryReply {
         wire: "system.get_telemetry";
         cap: "system.info";

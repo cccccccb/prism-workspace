@@ -1,11 +1,15 @@
 add_executable(prism-shell-plugins
     wm_status_client.cpp
     system_probes.cpp
+    plugins/clock_plugin.cpp
+    plugins/ai_presence_plugin.cpp
+    plugins/system_health_plugin.cpp
     plugins/volume_plugin.cpp
     plugins/network_plugin.cpp
     plugins/input_dnd_plugin.cpp
     plugins/power_plugin.cpp
     plugins/control_center_plugin.cpp
+    builtin_plugins.cpp
     plugin_daemon.cpp
     main.cpp
 )

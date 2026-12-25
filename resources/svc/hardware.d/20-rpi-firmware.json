@@ -1,0 +1,35 @@
+{
+  "profile_id": "raspberrypi-vc-firmware",
+  "match": {
+    "dt_compatible_prefixes": [
+      "raspberrypi,",
+      "brcm,bcm27",
+      "brcm,bcm28"
+    ]
+  },
+  "bitmask_sources": [
+    {
+      "name": "rpi-firmware",
+      "paths": [
+        "/sys/devices/platform/soc/soc:firmware/get_throttled",
+        "/sys/devices/platform/axi/axi:firmware/get_throttled"
+      ],
+      "search_roots": [
+        "/sys/devices/platform"
+      ],
+      "filename": "get_throttled",
+      "max_depth": 3,
+      "radix": 16,
+      "bits": {
+        "under_voltage_now": 0,
+        "freq_capped_now": 1,
+        "thermal_throttled_now": 2,
+        "under_voltage_occurred": 16,
+        "freq_capped_occurred": 17,
+        "thermal_throttled_occurred": 18
+      }
+    }
+  ],
+  "fallback_temp_warn_c": 75.0,
+  "fallback_temp_crit_c": 82.0
+}

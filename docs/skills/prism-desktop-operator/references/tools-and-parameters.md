@@ -63,8 +63,8 @@
 ### 2.5 `prism_system_info`
 - **入参**：`{}`
 - **返回 `result`**：
-  - `info`：`hostname`、`kernel_release`、`architecture`、`cpu_cores`、`memory_total_kb`、`memory_available_kb`、`uptime_sec`
-  - `telemetry`：`cpu_temp_c`、`temp_available`、`throttled_flags`、`under_voltage_now`、`under_voltage_occurred`、`load_avg_1m`、`load_avg_5m`
+  - `info`：`hostname`、`kernel_release`、`architecture`、`board_model`、`cpu_cores`、`memory_total_kb`、`memory_available_kb`、`uptime_sec`
+  - `telemetry`：`cpu_temp_c`、`temp_available`、`temp_warn_c`、`temp_crit_c`、`temp_source`、`health_flags`、`power_health`、`thermal_health`、`under_voltage_now`、`under_voltage_occurred`、`thermal_throttled_now`、`thermal_throttled_occurred`、`battery_present`、`battery_charging`、`battery_percent`、`battery_status`、`telemetry_backend`、`load_avg_1m`、`load_avg_5m`
 
 ### 2.6 `prism_inspect_app_ui`（应用内实时语义树、状态槽位与可调动作自省）
 - **入参**（均可选，用于定位目标运行中应用实例）：

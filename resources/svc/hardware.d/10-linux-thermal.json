@@ -1,0 +1,60 @@
+{
+  "profile_id": "linux-generic-thermal",
+  "hwmon_cpu_sensors": [
+    {
+      "driver": "coretemp",
+      "preferred_labels": ["Package id 0", "Core 0"]
+    },
+    {
+      "driver": "k10temp",
+      "preferred_labels": ["Tdie", "Tctl"]
+    },
+    {
+      "driver": "zenpower",
+      "preferred_labels": ["Tdie", "Tctl"]
+    },
+    {
+      "driver": "fam15h_power",
+      "preferred_labels": []
+    },
+    {
+      "driver": "cpu_thermal",
+      "preferred_labels": []
+    },
+    {
+      "driver": "soc_thermal",
+      "preferred_labels": []
+    },
+    {
+      "driver": "scpi_sensors",
+      "preferred_labels": []
+    },
+    {
+      "driver": "arm_scmi",
+      "preferred_labels": []
+    }
+  ],
+  "thermal_zone_types": [
+    "x86_pkg_temp",
+    "cpu-thermal",
+    "soc-thermal",
+    "CPU-therm",
+    "TCPU",
+    "bigcore0-thermal",
+    "cpu_thermal",
+    "tsens_tz_sensor0",
+    "acpitz"
+  ],
+  "excluded_sensor_prefixes": [
+    "iwlwifi",
+    "r8169",
+    "nvme",
+    "bat",
+    "pch_"
+  ],
+  "hwmon_voltage_alarm_drivers": [
+    "rpi_volt"
+  ],
+  "fallback_temp_warn_c": 80.0,
+  "fallback_temp_crit_c": 90.0
+}

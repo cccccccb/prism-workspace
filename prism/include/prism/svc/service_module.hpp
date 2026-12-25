@@ -114,7 +114,8 @@ std::unique_ptr<IServiceModule> CreateSettingsService(const std::filesystem::pat
 std::unique_ptr<IServiceModule>
 CreateFsService(const std::filesystem::path &sandbox_root,
                 std::shared_ptr<SessionGrantStore> grants = nullptr);
-std::unique_ptr<IServiceModule> CreateSystemService();
+std::unique_ptr<IServiceModule>
+CreateSystemService(std::vector<std::filesystem::path> hardware_dirs = {});
 std::unique_ptr<IServiceModule> CreateFontsService();
 std::unique_ptr<IServiceModule> CreateShellService();
 std::unique_ptr<IServiceModule> CreateShortcutsService(const std::filesystem::path &db_path);

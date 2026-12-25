@@ -1,3 +1,4 @@
+#include "builtin_plugins.hpp"
 #include "plugin_daemon.hpp"
 
 #include "prism/session/readiness.hpp"
@@ -42,7 +43,8 @@ int main(int argc, char **argv)
         return 2;
     }
 
-    prism::shell_plugins::PluginDaemon daemon(std::move(config));
+    prism::shell_plugins::PluginDaemon daemon(std::move(config),
+                                              prism::shell_plugins::CreateBuiltinPlugins());
     g_daemon = &daemon;
     std::signal(SIGINT, OnShutdownSignal);
     std::signal(SIGTERM, OnShutdownSignal);

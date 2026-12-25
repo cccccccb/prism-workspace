@@ -138,7 +138,7 @@ void PrismDaemon::RegisterCoreModules()
 {
     RegisterModule(CreateSettingsService(config_.data_dir / "settings.db"));
     RegisterModule(CreateFsService(config_.data_dir / "sandbox", session_grants_));
-    RegisterModule(CreateSystemService());
+    RegisterModule(CreateSystemService(config_.hardware_dirs));
     RegisterModule(CreateAppsService(config_.app_roots, DynamicForwardAdapter{this}));
     RegisterModule(CreateFontsService());
     RegisterModule(CreateShellService());

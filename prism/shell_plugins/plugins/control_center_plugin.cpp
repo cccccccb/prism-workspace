@@ -82,6 +82,13 @@ void ControlCenterPlugin::OnSettingChanged(IPluginHost &host, std::string_view k
     }
 }
 
+void ControlCenterPlugin::OnSignal(IPluginHost &host, PluginSignal signal)
+{
+    if (signal == PluginSignal::ControlSurfaceChanged) {
+        PublishPanel(host);
+    }
+}
+
 bool ControlCenterPlugin::OnAction(IPluginHost &host, const proto::shell::ActionEvent &ev)
 {
     if (ev.item_id != kControlItemId) {

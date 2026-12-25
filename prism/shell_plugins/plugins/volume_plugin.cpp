@@ -77,18 +77,25 @@ bool VolumePlugin::OnShortcut(IPluginHost &host, const proto::shortcuts::Trigger
 
 bool VolumePlugin::OnServiceReply(IPluginHost &host, const svc::Frame &frame)
 {
-    if (audio_get_req_id_ == 0U || frame.header.req_id != audio_get_req_id_) {
-        return false;
+    if (audio_get_req_id_ != 0U && frame.header.req_id == audio_get_req_id_) {
+        audio_get_req_id_ = 0U;
+        if (frame.header.status_code != static_cast<std::uint32_t>(svc::Status::Ok)) {
+            return true;
+        }
+        proto::audio::State state;
+        if (proto::DecodeDto(frame.payload, state)) {
+            volume_pct_ = std::clamp(state.volume * 100.0, 0.0, 100.0);
+            muted_ = state.muted;
+            PublishItem(host, false);
+            host.EmitSignal(PluginSignal::ControlSurfaceChanged);
+        }
+        return true;
     }
-    audio_get_req_id_ = 0U;
-    proto::audio::State state;
-    if (proto::DecodeDto(frame.payload, state)) {
-        volume_pct_ = std::clamp(state.volume * 100.0, 0.0, 100.0);
-        muted_ = state.muted;
-        PublishItem(host, false);
-        host.NotifyControlCenterChanged();
+    if (frame.header.service_id == static_cast<std::uint32_t>(proto::audio::kServiceId) &&
+        frame.header.status_code == static_cast<std::uint32_t>(svc::Status::NotFound)) {
+        return true;
     }
-    return true;
+    return false;
 }
 
 bool VolumePlugin::OnAction(IPluginHost &host, const proto::shell::ActionEvent &ev)
@@ -118,7 +125,7 @@ void VolumePlugin::SetVolume(IPluginHost &host, double percent, bool muted)
                            proto::EncodeDto(req));
 
     PublishItem(host, false);
-    host.NotifyControlCenterChanged();
+    host.EmitSignal(PluginSignal::ControlSurfaceChanged);
 }
 
 void VolumePlugin::PublishItem(IPluginHost &host, bool register_item) const

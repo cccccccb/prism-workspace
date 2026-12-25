@@ -180,8 +180,8 @@ void MyApp::OnChooserReply(prism::app::ServiceResult<prism::proto::file_chooser:
 
 | 请求结构体（均无入参字段） | 回执类型及精确字段 |
 | :--- | :--- |
-| `GetInfo{}` | `InfoReply`：`hostname`、`kernel_release`、`architecture`、`cpu_cores`、`memory_total_kb`、`memory_available_kb`、`uptime_sec` |
-| `GetTelemetry{}` | `TelemetryReply`：`cpu_temp_c`、`temp_available`、`throttled_flags`、`under_voltage_now`、`under_voltage_occurred`、`load_avg_1m`、`load_avg_5m` |
+| `GetInfo{}` | `InfoReply`：`hostname`、`kernel_release`、`architecture`、`board_model`、`cpu_cores`、`memory_total_kb`、`memory_available_kb`、`uptime_sec` |
+| `GetTelemetry{}` | `TelemetryReply`：`cpu_temp_c`、`temp_available`、`temp_warn_c`、`temp_crit_c`、`temp_source`、`health_flags`、`power_health`、`thermal_health`、`under_voltage_now`、`under_voltage_occurred`、`thermal_throttled_now`、`thermal_throttled_occurred`、`battery_present`、`battery_charging`、`battery_percent`、`battery_status`、`telemetry_backend`、`load_avg_1m`、`load_avg_5m` |
 | `GetClock{}` | `ClockReply`：`wall_epoch_ms`、`monotonic_ms` |
 
 ### 2.5 `prism.apps`（`#include "prism/protocols/apps.hpp"`，需权限 `apps.read` / `apps.launch`）

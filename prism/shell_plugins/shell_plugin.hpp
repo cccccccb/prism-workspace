@@ -7,10 +7,16 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace prism::shell_plugins {
 
-/// Host capabilities exposed to every independent built-in shell plugin.
+/// Generic inter-plugin notification signal (host never knows concrete plugin types).
+enum class PluginSignal : std::uint8_t {
+    ControlSurfaceChanged = 0,
+};
+
+/// Host capabilities exposed to every independent shell plugin.
 class IPluginHost {
 public:
     virtual ~IPluginHost() = default;
@@ -24,11 +30,11 @@ public:
                                       const std::vector<std::uint8_t> &payload) = 0;
     virtual void WriteSystemSetting(std::string_view key, std::string_view value_json) = 0;
     virtual void LaunchInstalledApp(std::string_view app_id) = 0;
-    virtual void NotifyControlCenterChanged() = 0;
+    virtual void EmitSignal(PluginSignal signal) = 0;
 };
 
 /// Modular shell plugin contract: each system capability owns its own state,
-/// probes, Dock/Topbar shell items, and panel interactions.
+/// schedule, service calls, Dock/Topbar shell items, and panel interactions.
 class IShellPlugin {
 public:
     virtual ~IShellPlugin() = default;
@@ -36,6 +42,10 @@ public:
     virtual std::string_view Name() const noexcept = 0;
     virtual void OnConnect(IPluginHost &host) = 0;
     virtual bool OnAction(IPluginHost &host, const proto::shell::ActionEvent &ev) = 0;
+
+    virtual void OnTick(IPluginHost &, std::uint64_t)
+    {
+    }
 
     virtual bool OnServiceReply(IPluginHost &, const svc::Frame &)
     {
@@ -49,6 +59,10 @@ public:
     virtual bool OnShortcut(IPluginHost &, const proto::shortcuts::TriggeredEvent &)
     {
         return false;
+    }
+
+    virtual void OnSignal(IPluginHost &, PluginSignal)
+    {
     }
 };
 

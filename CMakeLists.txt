@@ -146,6 +146,9 @@ install(DIRECTORY resources/sessions/autostart.d/
 install(DIRECTORY resources/svc/trust.d/
     DESTINATION ${CMAKE_INSTALL_DATADIR}/prism/svc/trust.d
 )
+install(DIRECTORY resources/svc/hardware.d/
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/prism/svc/hardware.d
+)
 install(DIRECTORY prism/src/wm/shaders/
     DESTINATION ${CMAKE_INSTALL_DATADIR}/prism/shaders
 )

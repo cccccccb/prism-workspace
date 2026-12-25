@@ -26,6 +26,7 @@ public:
     bool OnAction(IPluginHost &host, const proto::shell::ActionEvent &ev) override;
     void OnSettingChanged(IPluginHost &host, std::string_view key,
                           std::string_view value_json) override;
+    void OnSignal(IPluginHost &host, PluginSignal signal) override;
 
     void PublishPanel(IPluginHost &host) const;
 

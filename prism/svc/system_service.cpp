@@ -1,3 +1,5 @@
+#include "hardware_telemetry.hpp"
+
 #include "prism/protocols/system_descriptor.hpp"
 #include "prism/svc/service_module.hpp"
 
@@ -6,6 +8,7 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <sys/utsname.h>
 #include <thread>
 #include <unistd.h>
@@ -15,83 +18,52 @@ namespace prism::svc {
 
 namespace {
 
-#define PRISM_SYS_THERMAL_ZONE0 "/sys/class/thermal/thermal_zone0/temp"
-#define PRISM_SYS_RPI_THROTTLED "/sys/devices/platform/soc/soc:firmware/get_throttled"
-#define PRISM_PROC_MEMINFO "/proc/meminfo"
-#define PRISM_PROC_UPTIME "/proc/uptime"
-#define PRISM_PROC_LOADAVG "/proc/loadavg"
+constexpr const char *kProcMemInfoPath = "/proc/meminfo";
+constexpr const char *kProcUptimePath = "/proc/uptime";
 
-static std::uint64_t ParseProcMemKb(std::string_view line)
+std::uint64_t ParseProcMemKb(std::string_view line)
 {
     const auto colon = line.find(':');
     if (colon == std::string_view::npos) {
-        return 0;
+        return 0ULL;
     }
 
-    std::istringstream iss(std::string(line.substr(colon + 1)));
-    std::uint64_t kb = 0;
+    std::istringstream iss(std::string(line.substr(colon + 1U)));
+    std::uint64_t kb = 0ULL;
     iss >> kb;
     return kb;
 }
 
-static void ReadMemoryInfo(std::uint64_t &total_kb, std::uint64_t &avail_kb)
+void ReadMemoryInfo(std::uint64_t &total_kb, std::uint64_t &avail_kb)
 {
-    std::ifstream in(PRISM_PROC_MEMINFO);
+    std::ifstream in(kProcMemInfoPath);
     std::string line;
     while (std::getline(in, line)) {
         if (line.starts_with("MemTotal:")) {
             total_kb = ParseProcMemKb(line);
             continue;
         }
-
         if (line.starts_with("MemAvailable:")) {
             avail_kb = ParseProcMemKb(line);
         }
     }
 }
 
-static std::uint64_t ReadUptimeSeconds()
+std::uint64_t ReadUptimeSeconds()
 {
-    std::ifstream in(PRISM_PROC_UPTIME);
+    std::ifstream in(kProcUptimePath);
     double seconds = 0.0;
     in >> seconds;
     return seconds > 0.0 ? static_cast<std::uint64_t>(seconds) : 0ULL;
 }
 
-static void ReadLoadAvg(double &load_1m, double &load_5m)
-{
-    std::ifstream in(PRISM_PROC_LOADAVG);
-    in >> load_1m >> load_5m;
-}
-
-static bool ReadCpuTempCelsius(double &out_c)
-{
-    std::ifstream in(PRISM_SYS_THERMAL_ZONE0);
-    long millideg = 0;
-    if (!(in >> millideg)) {
-        return false;
-    }
-    out_c = static_cast<double>(millideg) / 1000.0;
-    return true;
-}
-
-static std::uint32_t ReadRpiThrottledFlags()
-{
-    std::ifstream in(PRISM_SYS_RPI_THROTTLED);
-    std::string token;
-    if (!(in >> token)) {
-        return 0;
-    }
-
-    try {
-        return static_cast<std::uint32_t>(std::stoul(token, nullptr, 16));
-    } catch (...) {
-        return 0;
-    }
-}
-
 class SystemService final : public IServiceModule {
 public:
+    explicit SystemService(std::vector<std::filesystem::path> hardware_dirs)
+        : telemetry_(std::move(hardware_dirs))
+    {
+    }
+
     ServiceDescriptor Descriptor() const noexcept override
     {
         return proto::system::kServiceDescriptor;
@@ -124,7 +96,7 @@ private:
     {
         proto::system::InfoReply reply;
         std::array<char, 256> host_buf{};
-        if (::gethostname(host_buf.data(), host_buf.size() - 1) == 0) {
+        if (::gethostname(host_buf.data(), host_buf.size() - 1U) == 0) {
             reply.hostname = host_buf.data();
         }
 
@@ -134,6 +106,7 @@ private:
             reply.architecture = uts.machine;
         }
 
+        reply.board_model = telemetry_.BoardModel();
         reply.cpu_cores = std::thread::hardware_concurrency();
         ReadMemoryInfo(reply.memory_total_kb, reply.memory_available_kb);
         reply.uptime_sec = ReadUptimeSeconds();
@@ -142,13 +115,7 @@ private:
 
     void HandleGetTelemetry(const ServiceCallContext &ctx)
     {
-        proto::system::TelemetryReply reply;
-        reply.temp_available = ReadCpuTempCelsius(reply.cpu_temp_c);
-        reply.throttled_flags = ReadRpiThrottledFlags();
-        reply.under_voltage_now = (reply.throttled_flags & 0x1u) != 0u;
-        reply.under_voltage_occurred = (reply.throttled_flags & 0x10000u) != 0u;
-        ReadLoadAvg(reply.load_avg_1m, reply.load_avg_5m);
-        ctx.ReplyDto(reply);
+        ctx.ReplyDto(telemetry_.Sample());
     }
 
     void HandleGetClock(const ServiceCallContext &ctx)
@@ -163,13 +130,16 @@ private:
             std::chrono::duration_cast<std::chrono::milliseconds>(mono).count());
         ctx.ReplyDto(reply);
     }
+
+    HardwareTelemetryAggregator telemetry_;
 };
 
 } // namespace
 
-std::unique_ptr<IServiceModule> CreateSystemService()
+std::unique_ptr<IServiceModule>
+CreateSystemService(std::vector<std::filesystem::path> hardware_dirs)
 {
-    return std::make_unique<SystemService>();
+    return std::make_unique<SystemService>(std::move(hardware_dirs));
 }
 
 } // namespace prism::svc

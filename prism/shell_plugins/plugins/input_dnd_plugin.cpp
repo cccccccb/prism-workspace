@@ -99,7 +99,7 @@ void InputDndPlugin::OnSettingChanged(IPluginHost &host, std::string_view key,
 
     if (changed) {
         PublishItems(host, false);
-        host.NotifyControlCenterChanged();
+        host.EmitSignal(PluginSignal::ControlSurfaceChanged);
     }
 }
 
@@ -130,7 +130,7 @@ void InputDndPlugin::ToggleInputLayout(IPluginHost &host)
     input_layout_ = (input_layout_ == "EN") ? "ZH" : "EN";
     host.WriteSystemSetting(kInputSettingKey, nlohmann::json(input_layout_).dump());
     PublishItems(host, false);
-    host.NotifyControlCenterChanged();
+    host.EmitSignal(PluginSignal::ControlSurfaceChanged);
 }
 
 void InputDndPlugin::ToggleDnd(IPluginHost &host)
@@ -138,7 +138,7 @@ void InputDndPlugin::ToggleDnd(IPluginHost &host)
     dnd_enabled_ = !dnd_enabled_;
     host.WriteSystemSetting(kDndSettingKey, dnd_enabled_ ? "true" : "false");
     PublishItems(host, false);
-    host.NotifyControlCenterChanged();
+    host.EmitSignal(PluginSignal::ControlSurfaceChanged);
 }
 
 void InputDndPlugin::PublishItems(IPluginHost &host, bool register_items) const

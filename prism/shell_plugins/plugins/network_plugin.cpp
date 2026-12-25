@@ -21,7 +21,7 @@ bool NetworkPlugin::OnAction(IPluginHost &host, const proto::shell::ActionEvent 
     }
     bt_ = ProbeBluetooth();
     PublishBluetoothItem(host, false);
-    host.NotifyControlCenterChanged();
+    host.EmitSignal(PluginSignal::ControlSurfaceChanged);
     return true;
 }
 

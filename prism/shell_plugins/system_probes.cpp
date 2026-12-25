@@ -18,7 +18,6 @@ namespace prism::shell_plugins {
 namespace {
 
 constexpr const char *kSysNetDir = "/sys/class/net";
-constexpr const char *kSysPowerDir = "/sys/class/power_supply";
 constexpr const char *kSysBluetoothDir = "/sys/class/bluetooth";
 constexpr const char *kSysRfkillDir = "/sys/class/rfkill";
 constexpr const char *kSysBacklightDir = "/sys/class/backlight";
@@ -97,33 +96,6 @@ NetworkStatus ProbeNetwork()
         if (!is_wifi) {
             break;
         }
-    }
-    return out;
-}
-
-PowerStatus ProbePower()
-{
-    PowerStatus out;
-    std::error_code ec;
-    for (const auto &entry : std::filesystem::directory_iterator(kSysPowerDir, ec)) {
-        const std::string type = ReadTrimmedLine(entry.path() / "type");
-        if (type != "Battery") {
-            continue;
-        }
-
-        out.has_battery = true;
-        const std::string cap_str = ReadTrimmedLine(entry.path() / "capacity");
-        const std::string status = ReadTrimmedLine(entry.path() / "status");
-        if (!cap_str.empty()) {
-            try {
-                out.capacity_pct = std::clamp(std::stoi(cap_str), 0, 100);
-            } catch (...) {
-                out.capacity_pct = 100;
-            }
-        }
-        out.charging = (status == "Charging" || status == "Full");
-        out.status_text = status.empty() ? "Battery" : status;
-        break;
     }
     return out;
 }
