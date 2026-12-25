@@ -72,22 +72,6 @@ bool CrossesLayoutSentinel(DslProperty property, const PropertyValue &from,
     }
     return false;
 }
-
-animation::MotionSpec ResolveMotion(const TransitionSpec &spec,
-                                    const std::optional<contracts::ThemeSnapshot> &theme)
-{
-    if (theme && contracts::IsReducedMotion(theme->motion)) {
-        return animation::MotionSpec{};
-    }
-    if (!spec.motion.empty() && theme) {
-        const auto *entry = contracts::FindMotion(theme->motion, spec.motion);
-        if (entry) {
-            return animation::ToMotionSpec(*entry);
-        }
-    }
-    return animation::MotionSpec::FromDuration(
-        {static_cast<std::uint64_t>(spec.duration_ms) * 1'000'000, 0, spec.easing, {}});
-}
 } // namespace
 
 PropertyValue Scene::AnimationState::Track::Evaluate(const animation::MotionSample &sample) const
@@ -175,7 +159,7 @@ bool Scene::RetargetPresentation(Node &node, DslProperty property, const Propert
         }
         return false;
     }
-    const auto motion = ResolveMotion(*spec, theme_);
+    const auto motion = scene_detail::ResolveTransitionMotion(theme_, *spec);
     if (motion.IsInstant()) {
         if (found != animation_state_->tracks.end()) {
             animation_state_->tracks.erase(found);
@@ -400,7 +384,7 @@ bool Scene::HasPresentationTransition(const Node &node, DslProperty property) co
     }
     const auto *spec =
         scene_detail::FindTransitionSpec(node.Content().descriptor->transitions, property);
-    return spec && !ResolveMotion(*spec, theme_).IsInstant();
+    return spec && !scene_detail::ResolveTransitionMotion(theme_, *spec).IsInstant();
 }
 
 void Scene::ApplyPresentation(const Node &node, SnapshotNode &snapshot) const

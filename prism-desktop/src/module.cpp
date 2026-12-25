@@ -196,7 +196,7 @@ public:
         if (workspace_changed) {
             writer_.SetClockSubtitle(clock_subtitle_);
             if (clock_time_ != prev_time) {
-                WriteClockDigits();
+                writer_.SetClockTime(clock_time_);
             }
         }
         if (ov.active) {
@@ -654,22 +654,12 @@ private:
         WriteWallpaperSlots();
     }
 
-    void WriteClockDigits()
-    {
-        const std::string_view t =
-            clock_time_.size() >= 5 ? std::string_view(clock_time_) : std::string_view("00:00");
-        writer_.SetClockH0(t.substr(0, 1));
-        writer_.SetClockH1(t.substr(1, 1));
-        writer_.SetClockM0(t.substr(3, 1));
-        writer_.SetClockM1(t.substr(4, 1));
-    }
-
     void PublishClockState()
     {
         const auto batch = writer_.Batch();
         writer_.SetShowClock(show_clock_);
         writer_.SetClockSubtitle(clock_subtitle_);
-        WriteClockDigits();
+        writer_.SetClockTime(clock_time_);
     }
 
     void PublishAll()
@@ -678,7 +668,7 @@ private:
         WriteWallpaperSlots();
         writer_.SetShowClock(show_clock_);
         writer_.SetClockSubtitle(clock_subtitle_);
-        WriteClockDigits();
+        writer_.SetClockTime(clock_time_);
         WriteOverviewSlots();
     }
 

@@ -7,19 +7,11 @@ use ./presets {
     DesktopStripCloseBtnSurface,
     DesktopPeekCardSurface,
     AmbientClockSurface,
-    ClockDigitRoll,
+    AmbientClockTimeText,
     OverviewScrimMotion,
     OverviewStageFrameMotion,
     OverviewPillMotion,
     OverviewStripMotion
-}
-
-component ClockDigitSlot(glyph: string) {
-    Card(width: 28, height: 54, clip: true) {
-        Visual(preset: ClockDigitRoll, key: glyph) {
-            Text(glyph, font: 48, fontWeight: .light, foreground: #F5F9FFF5)
-        }
-    }
 }
 
 pub struct ActiveWallpaper {
@@ -95,10 +87,7 @@ app PrismDesktop {
         wallpapers: list<WallpaperOption> = []
         show_clock: bool = true
         clock_subtitle: string = ""
-        clock_h0: string = "0"
-        clock_h1: string = "0"
-        clock_m0: string = "0"
-        clock_m1: string = "0"
+        clock_time: string = "00:00"
 
         // Workspaces Zoom Overview state (live from prism-wm LayoutSnapshot)
         overview_active: bool = false
@@ -139,19 +128,13 @@ app PrismDesktop {
                 Image(wp.uri, fit: .cover)
             }
 
-            // 2. Minimal Optical Glass Ambient Clock (upper-left safe zone, rolling digits)
+            // 2. Minimal Optical Glass Ambient Clock (upper-left safe zone, native numericRoll)
             if (state.show_clock && !state.overview_active) {
                 Visual(preset: AmbientClockSurface, x: 36, y: 68, fitWidth: true, fitHeight: true) {
                     VStack(fitWidth: true, fitHeight: true, spacing: 3) {
-                        HStack(fitWidth: true, height: 54, align: .center, spacing: 0) {
-                            ClockDigitSlot(glyph: state.clock_h0)
-                            ClockDigitSlot(glyph: state.clock_h1)
-                            Card(width: 14, height: 54, align: .center, justify: .center) {
-                                Text(":", font: 44, fontWeight: .light, foreground: #F5F9FFCC)
-                            }
-                            ClockDigitSlot(glyph: state.clock_m0)
-                            ClockDigitSlot(glyph: state.clock_m1)
-                        }
+                        Text(state.clock_time, preset: AmbientClockTimeText,
+                             font: 48, fontWeight: .light, foreground: #F5F9FFF5,
+                             maxLines: 1)
                         Text(state.clock_subtitle, font: 13, fontWeight: .medium,
                              foreground: #DCE6F4D8)
                     }

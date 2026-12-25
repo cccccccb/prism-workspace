@@ -17,6 +17,31 @@ static bool IsPresentationProp(ir::PropId prop) noexcept
            prop == ir::PropId::TranslateY;
 }
 
+static bool HasTransitionProp(const std::vector<ir::TransitionDesc> &transitions,
+                              ir::IndexRange range, ir::PropId prop) noexcept
+{
+    for (std::uint32_t i = 0; i < range.count; ++i) {
+        if (transitions[range.offset + i].prop == prop) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static std::optional<std::uint32_t> FindStaticEnumProp(const std::vector<ir::PropAssign> &pool,
+                                                       ir::IndexRange range,
+                                                       ir::PropId prop) noexcept
+{
+    std::optional<std::uint32_t> found;
+    for (std::uint32_t i = 0; i < range.count; ++i) {
+        const auto &assign = pool[range.offset + i];
+        if (assign.prop == prop && assign.value.kind == ir::ValueKind::Enum) {
+            found = assign.value.u32_a;
+        }
+    }
+    return found;
+}
+
 static bool HasNonTextTransition(const std::vector<ir::TransitionDesc> &transitions,
                                  ir::IndexRange range) noexcept
 {
@@ -305,11 +330,22 @@ std::uint32_t IrLowerer::LowerElement(const ElementNode &elem, compiler::SourceS
     if (!elem.motions.empty()) {
         const std::uint32_t tstart = static_cast<std::uint32_t>(ir_.transitions.size());
         for (const auto &motion : elem.motions) {
+            if (motion.motion_name.empty()) {
+                Error(scope.module_id, motion.span,
+                      "motion transition requires a non-empty motion name");
+            }
             const auto motion_slice = InternString(motion.motion_name);
             for (const auto &pname : motion.properties) {
                 std::vector<ir::PropId> pids;
                 ExpandPropShorthand(pname, pids);
+                if (pids.empty()) {
+                    Error(scope.module_id, motion.span, "Unknown motion property '" + pname + "'");
+                }
                 for (const ir::PropId pid : pids) {
+                    if (pid == ir::PropId::Text && ctrl->kind != ir::ControlKind::Text) {
+                        Error(scope.module_id, motion.span,
+                              "motion (text) is only supported on Text controls");
+                    }
                     ir_.transitions.push_back({pid, motion_slice});
                 }
             }
@@ -318,6 +354,49 @@ std::uint32_t IrLowerer::LowerElement(const ElementNode &elem, compiler::SourceS
             tstart, static_cast<std::uint32_t>(ir_.transitions.size()) - tstart};
         if (HasNonTextTransition(ir_.transitions, ir_.nodes[node_id].transitions)) {
             ir_.nodes[node_id].needs_presentation_scope = true;
+        }
+    }
+
+    if (ctrl->kind == ir::ControlKind::Text) {
+        const auto &node_ir = ir_.nodes[node_id];
+        bool has_text_transition =
+            HasTransitionProp(ir_.transitions, node_ir.transitions, ir::PropId::Text);
+        std::optional<std::uint32_t> text_motion_enum;
+        if (node_ir.preset_id < ir_.presets.size()) {
+            const auto &preset = ir_.presets[node_ir.preset_id];
+            has_text_transition =
+                has_text_transition ||
+                HasTransitionProp(ir_.transitions, preset.transitions, ir::PropId::Text);
+            text_motion_enum =
+                FindStaticEnumProp(ir_.preset_props, preset.base_props, ir::PropId::TextMotion);
+        }
+        if (const auto node_tm = FindStaticEnumProp(ir_.static_props, node_ir.static_props,
+                                                    ir::PropId::TextMotion)) {
+            text_motion_enum = node_tm;
+        }
+        bool has_dynamic_text_motion = false;
+        for (std::uint32_t i = 0; i < node_ir.dynamic_bindings.count; ++i) {
+            if (ir_.dyn_bindings[node_ir.dynamic_bindings.offset + i].prop ==
+                ir::PropId::TextMotion) {
+                has_dynamic_text_motion = true;
+                break;
+            }
+        }
+        const bool has_text_motion =
+            has_dynamic_text_motion || (text_motion_enum && *text_motion_enum != 0U);
+        if (has_text_transition && !has_text_motion) {
+            Error(scope.module_id, span,
+                  "motion (text) requires a non-none 'textMotion' mode (.numericRoll or "
+                  ".crossSlide)");
+        }
+        if (has_text_motion && !has_text_transition) {
+            Error(scope.module_id, span,
+                  "'textMotion' requires a paired 'motion (text): \"...\"' transition");
+        }
+    } else if (ir_.nodes[node_id].preset_id < ir_.presets.size()) {
+        const auto &preset = ir_.presets[ir_.nodes[node_id].preset_id];
+        if (HasTransitionProp(ir_.transitions, preset.transitions, ir::PropId::Text)) {
+            Error(scope.module_id, span, "motion (text) is only supported on Text controls");
         }
     }
 

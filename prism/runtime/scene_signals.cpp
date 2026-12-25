@@ -32,14 +32,7 @@ struct AxisChildRest {
 animation::MotionSpec ResolveChannelMotion(const ReactiveChannelSpec &ch,
                                            const std::optional<contracts::ThemeSnapshot> &theme)
 {
-    if (!theme || contracts::IsReducedMotion(theme->motion) || ch.motion.empty()) {
-        return animation::MotionSpec{};
-    }
-    const auto *entry = contracts::FindMotion(theme->motion, ch.motion);
-    if (!entry) {
-        return animation::MotionSpec{};
-    }
-    const auto base = animation::ToMotionSpec(*entry);
+    const auto base = scene_detail::ResolveThemeMotion(theme, ch.motion);
     if (base.IsInstant() || ch.follow_ratio <= 0.0) {
         return base;
     }

@@ -304,6 +304,11 @@ ir::LifecyclePoseDesc IrLowerer::CompileLifecyclePose(std::uint32_t module_id,
         }
     }
 
+    if (!merged.empty() && out.motion_name.length == 0U) {
+        Error(module_id, pose.span,
+              "Lifecycle enter/exit pose requires an explicit 'motion' transition name");
+    }
+
     const std::uint32_t start = static_cast<std::uint32_t>(prop_pool.size());
     prop_pool.insert(prop_pool.end(), merged.begin(), merged.end());
     out.props = {start, static_cast<std::uint32_t>(merged.size())};
@@ -377,6 +382,9 @@ void IrLowerer::RegisterPreset(std::uint32_t module_id, const PresetDecl &decl)
 
     const std::uint32_t trans_start = static_cast<std::uint32_t>(ir_.transitions.size());
     for (const auto &motion : decl.motions) {
+        if (motion.motion_name.empty()) {
+            Error(module_id, motion.span, "motion transition requires a non-empty motion name");
+        }
         const auto motion_slice = InternString(motion.motion_name);
         for (const auto &prop_name : motion.properties) {
             std::vector<ir::PropId> targets;
@@ -411,6 +419,11 @@ void IrLowerer::RegisterPreset(std::uint32_t module_id, const PresetDecl &decl)
                 focus_ring.border_color_token = {v.static_value.u32_a, v.static_value.u32_b};
             } else if (*kind == FocusRingProp::Motion) {
                 const BoundExpr v = CompileExpr(*prop.value, scope, ir::ValueType::String);
+                if (!v.is_static || v.static_value.kind != ir::ValueKind::String ||
+                    v.static_value.u32_b == 0U) {
+                    Error(module_id, prop.span,
+                          "focusRing 'motion' must be a non-empty string literal");
+                }
                 focus_ring.motion_name = {v.static_value.u32_a, v.static_value.u32_b};
             }
         }

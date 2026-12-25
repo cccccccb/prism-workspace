@@ -49,10 +49,7 @@ contracts::MotionTransition ResolveOverviewMotion(const contracts::ThemeSnapshot
     if (const auto *spec = contracts::FindMotion(theme->motion, "group.geometry")) {
         return *spec;
     }
-    contracts::MotionTransition fallback{};
-    fallback.name = "overview.zoom";
-    fallback.duration_ms = 240.0;
-    return fallback;
+    return instant;
 }
 
 contracts::ThemeDecoration ScaleDecoration(contracts::ThemeDecoration style, double scale)

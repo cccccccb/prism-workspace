@@ -17,40 +17,16 @@ constexpr std::size_t kMaxExitGhosts = 24;
 constexpr std::size_t kMaxTextTransitions = 32;
 constexpr std::size_t kMaxTextTransitionBytes = 32;
 
-animation::MotionSpec
-ResolveTransitionSpecMotion(const TransitionSpec &spec,
-                            const std::optional<contracts::ThemeSnapshot> &theme)
-{
-    if (theme && contracts::IsReducedMotion(theme->motion)) {
-        return animation::MotionSpec{};
-    }
-    if (!spec.motion.empty() && theme) {
-        if (const auto *entry = contracts::FindMotion(theme->motion, spec.motion)) {
-            return animation::ToMotionSpec(*entry);
-        }
-    }
-    if (spec.duration_ms > 0) {
-        return animation::MotionSpec::FromDuration(
-            {static_cast<std::uint64_t>(spec.duration_ms) * 1'000'000ULL, 0, spec.easing, {}});
-    }
-    return animation::MotionSpec{};
-}
-
 animation::MotionSpec ResolvePoseMotion(const LifecyclePose &pose,
                                         const std::vector<TransitionSpec> &transitions,
                                         DslProperty property,
                                         const std::optional<contracts::ThemeSnapshot> &theme)
 {
-    if (theme && contracts::IsReducedMotion(theme->motion)) {
-        return animation::MotionSpec{};
-    }
-    if (!pose.motion.empty() && theme) {
-        if (const auto *entry = contracts::FindMotion(theme->motion, pose.motion)) {
-            return animation::ToMotionSpec(*entry);
-        }
+    if (!pose.motion.empty()) {
+        return scene_detail::ResolveThemeMotion(theme, pose.motion);
     }
     if (const auto *spec = scene_detail::FindTransitionSpec(transitions, property)) {
-        return ResolveTransitionSpecMotion(*spec, theme);
+        return scene_detail::ResolveTransitionMotion(theme, *spec);
     }
     return animation::MotionSpec{};
 }
@@ -397,7 +373,7 @@ bool Scene::AnimationState::StartTextTransition(
         }
         return false;
     }
-    const auto motion = ResolveTransitionSpecMotion(*spec, theme);
+    const auto motion = scene_detail::ResolveTransitionMotion(theme, *spec);
     if (motion.IsInstant()) {
         if (existing != text_transitions.end()) {
             text_transitions.erase(existing);

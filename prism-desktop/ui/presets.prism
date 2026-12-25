@@ -25,7 +25,7 @@ pub preset DesktopActionBtnSurface {
     on hovered { background: @accentSoft borderColor: @infoBorder }
     on pressed { background: @accentSoft scale: 0.96 }
 
-    motion (background, borderColor, scaleX, scaleY): "control.feedback"
+    motion (background, borderColor, scale): "control.feedback"
 }
 
 pub preset DesktopWallpaperCardSurface {
@@ -40,7 +40,7 @@ pub preset DesktopWallpaperCardSurface {
     on hovered { borderColor: @accent scale: 1.03 }
     on pressed { scale: 0.97 }
 
-    motion (borderColor, scaleX, scaleY): "control.feedback"
+    motion (borderColor, scale): "control.feedback"
 }
 
 pub preset DesktopStripCardSurface {
@@ -58,7 +58,7 @@ pub preset DesktopStripCardSurface {
     enter { opacity: 0, scale: 0.88, motion: "popup.open" }
     exit  { opacity: 0, scale: 0.88, motion: "popup.close" }
 
-    motion (background, borderColor, scaleX, scaleY): "control.feedback"
+    motion (background, borderColor, scale): "control.feedback"
 }
 
 pub preset DesktopStripAddBtnSurface {
@@ -77,7 +77,7 @@ pub preset DesktopStripAddBtnSurface {
     enter { opacity: 0, scale: 0.88, motion: "popup.open" }
     exit  { opacity: 0, scale: 0.88, motion: "popup.close" }
 
-    motion (background, borderColor, scaleX, scaleY): "control.feedback"
+    motion (background, borderColor, scale): "control.feedback"
 }
 
 pub preset DesktopStripCloseBtnSurface {
@@ -93,7 +93,7 @@ pub preset DesktopStripCloseBtnSurface {
     on hovered { background: @dangerSurface borderColor: @feedbackError scale: 1.1 }
     on pressed { scale: 0.9 }
 
-    motion (background, scaleX, scaleY): "control.feedback"
+    motion (background, borderColor, scale): "control.feedback"
 }
 
 pub preset DesktopPeekCardSurface {
@@ -124,14 +124,9 @@ pub preset AmbientClockSurface {
     exit  { opacity: 0, translateY: -8, scale: 0.96, motion: "panel.visibility" }
 }
 
-pub preset ClockDigitRoll {
-    width: 28
-    height: 54
-    align: .center
-    justify: .center
-
-    enter { opacity: 0, translateY: 16, motion: "digit.tick" }
-    exit  { opacity: 0, translateY: -16, motion: "digit.tick" }
+pub preset AmbientClockTimeText {
+    textMotion: .numericRoll
+    motion (text): "digit.tick"
 }
 
 pub preset OverviewScrimMotion {

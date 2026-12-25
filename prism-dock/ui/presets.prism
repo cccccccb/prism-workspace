@@ -9,7 +9,7 @@ pub preset DockNavBtnSurface {
     on hovered { background: @hover scale: 1.06 }
     on pressed { scale: 0.93 }
 
-    motion (background, scaleX, scaleY): "control.feedback"
+    motion (background, scale): "control.feedback"
 }
 
 pub preset DockAiPillSurface {
@@ -25,7 +25,7 @@ pub preset DockAiPillSurface {
     on hovered { scale: 1.05 shadowBlur: 10 shadowColor: @auroraBlue }
     on pressed { scale: 0.95 }
 
-    motion (scaleX, scaleY, shadowBlur, borderColor): "control.feedback"
+    motion (scale, shadowBlur, shadowColor, borderColor): "control.feedback"
 }
 
 pub preset DockAppSquircle {
@@ -39,7 +39,7 @@ pub preset DockAppSquircle {
 
     on pressed { scale: 0.92 translateY: 1.5 }
 
-    motion (scaleX, scaleY, translateY): "control.feedback"
+    motion (scale, translateY): "control.feedback"
 }
 
 pub preset DockRunningBar {
@@ -64,7 +64,7 @@ pub preset DockMatrixCellSurface {
     on hovered { scale: 1.08 }
     on pressed { scale: 0.92 }
 
-    motion (background, borderColor, scaleX, scaleY): "control.feedback"
+    motion (background, borderColor, scale): "control.feedback"
 }
 
 pub preset DockPagerBtnSurface {
@@ -80,7 +80,7 @@ pub preset DockPagerBtnSurface {
     on hovered { background: @hover scale: 1.06 }
     on pressed { scale: 0.92 }
 
-    motion (background, scaleX, scaleY): "control.feedback"
+    motion (background, scale): "control.feedback"
 }
 
 pub preset DockFooterIconBtnSurface {
@@ -96,7 +96,7 @@ pub preset DockFooterIconBtnSurface {
     on hovered { background: @hover scale: 1.05 }
     on pressed { scale: 0.94 }
 
-    motion (background, scaleX, scaleY): "control.feedback"
+    motion (background, scale): "control.feedback"
 }
 
 pub preset DockPanelPageBtnSurface {
@@ -106,7 +106,7 @@ pub preset DockPanelPageBtnSurface {
     on hovered { scaleX: 1.15 scaleY: 1.25 }
     on pressed { scale: 0.90 }
 
-    motion (width, background, scaleX, scaleY): "control.feedback"
+    motion (width, background, scale): "control.feedback"
 }
 
 pub preset DockSliderIconBtnSurface {
@@ -120,7 +120,7 @@ pub preset DockSliderIconBtnSurface {
     on hovered { background: @hover scale: 1.06 }
     on pressed { scale: 0.92 }
 
-    motion (background, scaleX, scaleY): "control.feedback"
+    motion (background, scale): "control.feedback"
 }
 
 pub preset DockIconTileSurface {
@@ -132,7 +132,7 @@ pub preset DockIconTileSurface {
     on hovered { scale: 1.03 }
     on pressed { scale: 0.95 }
 
-    motion (background, borderColor, scaleX, scaleY): "control.feedback"
+    motion (background, borderColor, scale): "control.feedback"
 }
 
 pub preset DockPanelBtnSurface {
@@ -148,7 +148,7 @@ pub preset DockPanelBtnSurface {
     on hovered { background: @surfaceItemHover }
     on pressed { scale: 0.96 }
 
-    motion (background, scaleX, scaleY): "control.feedback"
+    motion (background, scale): "control.feedback"
 }
 
 pub preset DockControlCardSurface {
@@ -158,7 +158,7 @@ pub preset DockControlCardSurface {
     on hovered { scale: 1.015 }
     on pressed { scale: 0.97 }
 
-    motion (background, borderColor, scaleX, scaleY): "control.feedback"
+    motion (background, borderColor, scale): "control.feedback"
 }
 
 pub preset DockActionRowSurface {
@@ -170,7 +170,7 @@ pub preset DockActionRowSurface {
     on hovered { background: @hover }
     on pressed { scale: 0.98 }
 
-    motion (background, scaleX, scaleY): "control.feedback"
+    motion (background, scale): "control.feedback"
 }
 
 pub preset DockOptPrimarySurface {
@@ -184,7 +184,7 @@ pub preset DockOptPrimarySurface {
     on hovered { background: @controlDangerHover }
     on pressed { scale: 0.96 }
 
-    motion (background, scaleX, scaleY): "control.feedback"
+    motion (background, scale): "control.feedback"
 }
 
 pub preset DockOptSecondarySurface {
@@ -200,7 +200,7 @@ pub preset DockOptSecondarySurface {
     on hovered { background: @hover }
     on pressed { scale: 0.96 }
 
-    motion (background, scaleX, scaleY): "control.feedback"
+    motion (background, scale): "control.feedback"
 }
 
 pub preset DockAppGridTile {
@@ -212,5 +212,5 @@ pub preset DockAppGridTile {
     on hovered { background: @hoverSubtle scale: 1.03 }
     on pressed { scale: 0.96 }
 
-    motion (background, scaleX, scaleY): "control.feedback"
+    motion (background, scale): "control.feedback"
 }

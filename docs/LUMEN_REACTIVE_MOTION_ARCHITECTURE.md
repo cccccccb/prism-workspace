@@ -145,12 +145,12 @@ pub behavior ScrollParallax(depth: number = 0.18) on Card {
     self.opacity    = smoothstep(1.0, 0.2, abs(p))
 }
 
-// C. 列表重排 & 共享元素帧间位形过渡（FLIP Transition）
+// C. 列表重排 & 共享元素帧间位形过渡（FLIP Transition，统一复用 motion 关键字）
 for entry in state.pinned_apps index i count n key entry.app_id {
     InteractionTarget(...) {
-        transition layout: "group.geometry"   // 帧间 bounds 变化自动 FLIP 插值！
-        transition enter { opacity: 0 scale: 0.75 translateY: 12 motion: "task.open" }
-        transition exit  { opacity: 0 scale: 0.75 translateY: 12 motion: "task.close" }
+        motion (layout): "group.geometry"   // 帧间 bounds 变化自动 FLIP 插值！
+        enter { opacity: 0 scale: 0.75 translateY: 12 motion: "task.open" }
+        exit  { opacity: 0 scale: 0.75 translateY: 12 motion: "task.close" }
     }
 }
 ```
@@ -208,7 +208,7 @@ flowchart TD
 
 除了属性级 `motion (prop): "..."` 之外，在引擎核心引入 **帧间几何过渡（FLIP Engine）**：
 
-1. **First（记录旧帧几何）**：在每次 `LayoutWork` 之前，对所有声明了 `transition layout: "..."` 或带有 `sharedKey` 的节点，记录其上一帧视觉矩形 `prev_rect`（含尚未完成的残余 FLIP 偏移，确保连续打断时**位置与速度 $C^1$ 连续**！）。
+1. **First（记录旧帧几何）**：在每次 `LayoutWork` 之前，对所有声明了 `motion (layout): "..."` 或带有 `sharedKey` 的节点，记录其上一帧视觉矩形 `prev_rect`（含尚未完成的残余 FLIP 偏移，确保连续打断时**位置与速度 $C^1$ 连续**！）。
 2. **Last（执行新帧布局）**：正常跑完 `LayoutWork`，得到目标矩形 `next_rect`。
 3. **Invert & Play（纯渲染层反向补偿并按弹簧归零）**：
    - 若 `prev_rect != next_rect`：不反复触发布局重排，直接启动 4 条轻量通道 `(dx, dy, sx, sy)` 从 `(prev.x - next.x, prev.y - next.y, prev.w / next.w, prev.h / next.h)` 按注册的弹簧曲线归零到 `(0, 0, 1, 1)`，叠加到 `RenderNode::presentation`！
@@ -257,7 +257,7 @@ Project Prism 是面向 AI 时代设计的操作系统。这套纯数学、强�
 | **Stage 1：数学原语 + 标量响应式 VM 底座** | ① 扩展 `BuiltinFn` 数学函数（`cos/sin/pow/exp/sqrt/lerp/smoothstep/remap`）与 `PI/TAU`；<br/>② 在 `prism/runtime/` 实现零分配 `ReactiveScalarVm` 与 `SignalTable`（支持 `Rest` 域与 `Live` 域隔离）；<br/>③ `Scene` 统一发布指针、静止几何、滚动、列表索引只读信号 | 双架构零警告编译；单节点求值零堆分配；编译期 `Live -> Layout` 循环拦截验证通过 |
 | **Stage 2：Lumen `behavior` + `channel` + `watch` 语法与编译链** | ① Lexer/Parser/AST/Lowerer/PIR 支持 `behavior`、`channel ... using ...`、`attach`、`for ... index i count n`、`watch` 边缘回调；<br/>② 扩展 `prism_lumen_validate` 输出 `ReactiveGraphDto` 给 AI/MCP | `prismc` 编译零错；静态无环校验与步数上限校验生效；MCP 正确输出图谱 JSON |
 | **Stage 3：用 `AxisWave` 行为彻底替换并删除 `scene_magnify.cpp`** | ① 编写标准库 `AxisWave` 行为（纯 Lumen 声明）；<br/>② 迁移 `prism-dock` 到 `attach AxisWave(...)`；<br/>③ **彻底删除** `magnify_spec.hpp`、`scene_magnify.cpp`、`Keyword::Magnify` 与 `MagnifyDesc` | 实机 Dock 效果与 60fps 性能完全持平甚至更顺滑；C++ 运行时零特化波浪代码 |
-| **Stage 4：统一 `Transition` 与布局 FLIP 引擎** | ① 合并 `tracks` / `state_values` / `exit_ghosts` 到统一 `MotionEngine`；<br/>② 实现 `transition layout` 与 `sharedKey` FLIP 帧间位形插值（用于列表增删排序、Dock 动态增减运行应用图标平滑让位）；<br/>③ 为后续窗口最小化/展开特效预留跨层 `sharedKey` 锚点协议 | Dock 新增/关闭运行中应用时，其余图标与毛玻璃胶囊丝滑 FLIP 滑动，无跳变 |
+| **Stage 4：统一 `Transition` 与布局 FLIP 引擎** | ① 合并 `tracks` / `state_values` / `exit_ghosts` 到统一 `MotionEngine`；<br/>② 实现 `motion (layout): "..."` 与 `sharedKey` FLIP 帧间位形插值（用于列表增删排序、Dock 动态增减运行应用图标平滑让位）；<br/>③ 为后续窗口最小化/展开特效预留跨层 `sharedKey` 锚点协议 | Dock 新增/关闭运行中应用时，其余图标与毛玻璃胶囊丝滑 FLIP 滑动，无跳变 |
 
 ---
 

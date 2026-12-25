@@ -8,9 +8,31 @@ use ./presets {
     PanelCloseBtnSurface,
     PanelOptSecondarySurface,
     PanelOptPrimarySurface,
-    TopbarSlotText,
-    TopbarAiLabelText,
-    TopbarNumericBadgeText
+    TopbarNumericText,
+    TopbarSlideText
+}
+
+component TopbarMotionText(
+    label: string,
+    motion_kind: number,
+    font_size: number,
+    bold: bool = false,
+    medium: bool = false,
+    color: color,
+) {
+    if (motion_kind == 1) {
+        Text(label, preset: TopbarNumericText, font: font_size,
+             fontWeight: bold ? .semibold : (medium ? .medium : .regular),
+             foreground: color, maxLines: 1, overflow: .clip)
+    } else if (motion_kind == 2) {
+        Text(label, preset: TopbarSlideText, font: font_size,
+             fontWeight: bold ? .semibold : (medium ? .medium : .regular),
+             foreground: color, maxLines: 1, overflow: .clip)
+    } else {
+        Text(label, font: font_size,
+             fontWeight: bold ? .semibold : (medium ? .medium : .regular),
+             foreground: color, maxLines: 1, overflow: .clip)
+    }
 }
 
 pub struct ShellSlotItem {
@@ -146,11 +168,10 @@ app PrismTopBar {
                                         if (state.ai_active) {
                                             Image(asset("prism_logo_aurora.png"), width: 15, height: 15, fit: .contain)
                                             if (state.has_ai_label) {
-                                                Text(state.ai_label, preset: TopbarAiLabelText,
-                                                     textMotion: state.ai_label_motion == 1 ? .numericRoll : (state.ai_label_motion == 2 ? .crossSlide : .none),
-                                                     font: 12, fontWeight: .medium,
-                                                     foreground: @text, maxLines: 1,
-                                                     overflow: .clip)
+                                                TopbarMotionText(label: state.ai_label,
+                                                                 motion_kind: state.ai_label_motion,
+                                                                 font_size: 12, medium: true,
+                                                                 color: @text)
                                             }
                                         }
                                     }
@@ -172,11 +193,10 @@ app PrismTopBar {
                                                      foreground: item.tone == 5 ? @auroraCyan : (item.tone == 4 ? @feedbackError : (item.tone == 3 ? @feedbackWarning : (item.tone == 2 ? @feedbackSuccess : (item.tone == 1 ? @accent : @text)))))
                                             }
                                             if (item.has_label) {
-                                                Text(item.label, preset: TopbarSlotText,
-                                                     textMotion: item.label_motion == 1 ? .numericRoll : (item.label_motion == 2 ? .crossSlide : .none),
-                                                     font: 12,
-                                                     foreground: item.tone == 4 ? @feedbackError : (item.tone == 3 ? @feedbackWarning : @text),
-                                                     maxLines: 1, overflow: .clip)
+                                                TopbarMotionText(label: item.label,
+                                                                 motion_kind: item.label_motion,
+                                                                 font_size: 12,
+                                                                 color: item.tone == 4 ? @feedbackError : (item.tone == 3 ? @feedbackWarning : @text))
                                             }
                                         }
                                     }
@@ -203,10 +223,10 @@ app PrismTopBar {
                                                      maxLines: 1)
                                             }
                                             if (item.has_label) {
-                                                Text(item.label, preset: TopbarSlotText,
-                                                     textMotion: item.label_motion == 1 ? .numericRoll : (item.label_motion == 2 ? .crossSlide : .none),
-                                                     font: 12.5, fontWeight: .semibold,
-                                                     foreground: @text, maxLines: 1)
+                                                TopbarMotionText(label: item.label,
+                                                                 motion_kind: item.label_motion,
+                                                                 font_size: 12.5, bold: true,
+                                                                 color: @text)
                                             }
                                         }
                                     }
@@ -242,11 +262,10 @@ app PrismTopBar {
                                                          background: item.tone == 4 ? @feedbackError : (item.tone == 3 ? @feedbackWarning : @feedbackSuccess)) {}
                                                 }
                                                 if (item.has_label) {
-                                                    Text(item.label, preset: TopbarSlotText,
-                                                         textMotion: item.label_motion == 1 ? .numericRoll : (item.label_motion == 2 ? .crossSlide : .none),
-                                                         font: 11.5, fontWeight: .medium,
-                                                         foreground: item.tone == 4 ? @feedbackError : (item.tone == 3 ? @feedbackWarning : @text),
-                                                         maxLines: 1)
+                                                    TopbarMotionText(label: item.label,
+                                                                     motion_kind: item.label_motion,
+                                                                     font_size: 11.5, medium: true,
+                                                                     color: item.tone == 4 ? @feedbackError : (item.tone == 3 ? @feedbackWarning : @text))
                                                 }
                                                 if (item.has_badge) {
                                                     Card(fitWidth: true, minWidth: 16, height: 16,
@@ -254,7 +273,7 @@ app PrismTopBar {
                                                          background: @accent,
                                                          align: .center, justify: .center) {
                                                         Text(item.badge_text,
-                                                             preset: TopbarNumericBadgeText,
+                                                             preset: TopbarNumericText,
                                                              font: 10, fontWeight: .semibold,
                                                              foreground: @controlPrimaryText)
                                                     }

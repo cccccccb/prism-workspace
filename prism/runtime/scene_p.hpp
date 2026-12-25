@@ -1,4 +1,5 @@
 #pragma once
+#include "prism/animation/motion_adapter.hpp"
 #include "prism/animation/timeline.hpp"
 #include "prism/contracts/panel_contour.hpp"
 #include "prism/runtime/dsl_schema.hpp"
@@ -624,6 +625,36 @@ inline const TransitionSpec *FindTransitionSpec(const std::vector<TransitionSpec
         transitions.begin(), transitions.end(),
         [property](const TransitionSpec &transition) { return transition.property == property; });
     return found == transitions.end() ? nullptr : &*found;
+}
+
+inline animation::MotionSpec
+ResolveThemeMotion(const std::optional<contracts::ThemeSnapshot> &theme,
+                   std::string_view motion_name) noexcept
+{
+    if (!theme || contracts::IsReducedMotion(theme->motion) || motion_name.empty()) {
+        return animation::MotionSpec{};
+    }
+    if (const auto *entry = contracts::FindMotion(theme->motion, motion_name)) {
+        return animation::ToMotionSpec(*entry);
+    }
+    return animation::MotionSpec{};
+}
+
+inline animation::MotionSpec
+ResolveTransitionMotion(const std::optional<contracts::ThemeSnapshot> &theme,
+                        const TransitionSpec &spec) noexcept
+{
+    if (theme && contracts::IsReducedMotion(theme->motion)) {
+        return animation::MotionSpec{};
+    }
+    if (!spec.motion.empty()) {
+        return ResolveThemeMotion(theme, spec.motion);
+    }
+    if (spec.duration_ms > 0) {
+        return animation::MotionSpec::FromDuration(
+            {static_cast<std::uint64_t>(spec.duration_ms) * 1'000'000ULL, 0, spec.easing, {}});
+    }
+    return animation::MotionSpec{};
 }
 
 inline bool Inside(contracts::LogicalRect r, contracts::LogicalPoint p)

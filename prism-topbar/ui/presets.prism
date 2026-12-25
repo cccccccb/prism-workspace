@@ -42,7 +42,7 @@ pub preset TopbarPrismSurface {
     on hovered { background: @hover }
     on pressed { scale: 0.96 }
 
-    motion (scaleX, scaleY): "control.feedback"
+    motion (scale): "control.feedback"
     motion (background, borderColor, shadowBlur, shadowSpread): "highlight.fade"
 }
 
@@ -59,7 +59,7 @@ pub preset TopbarSlotItemSurface {
     on hovered { background: @hover }
     on pressed { scale: 0.96 }
 
-    motion (background, borderColor, shadowBlur, scaleX, scaleY): "control.feedback"
+    motion (background, borderColor, shadowBlur, scale): "control.feedback"
 }
 
 pub preset PanelHeaderActionSurface {
@@ -75,7 +75,7 @@ pub preset PanelHeaderActionSurface {
     on hovered { background: @surfaceItemHover }
     on pressed { scale: 0.96 }
 
-    motion (background, scaleX, scaleY): "control.feedback"
+    motion (background, scale): "control.feedback"
 }
 
 pub preset PanelActionRowSurface {
@@ -87,7 +87,7 @@ pub preset PanelActionRowSurface {
     on hovered { background: @surfaceItemHover }
     on pressed { scale: 0.98 }
 
-    motion (background, scaleX, scaleY): "control.feedback"
+    motion (background, scale): "control.feedback"
 }
 
 pub preset PanelCloseBtnSurface {
@@ -101,7 +101,7 @@ pub preset PanelCloseBtnSurface {
     on hovered { background: @hover }
     on pressed { scale: 0.92 }
 
-    motion (background, scaleX, scaleY): "control.feedback"
+    motion (background, scale): "control.feedback"
 }
 
 pub preset PanelOptSecondarySurface {
@@ -117,7 +117,7 @@ pub preset PanelOptSecondarySurface {
     on hovered { background: @hover }
     on pressed { scale: 0.97 }
 
-    motion (background, scaleX, scaleY): "control.feedback"
+    motion (background, scale): "control.feedback"
 }
 
 pub preset PanelOptPrimarySurface {
@@ -131,18 +131,15 @@ pub preset PanelOptPrimarySurface {
     on hovered { background: @controlPrimaryHover }
     on pressed { background: @controlPrimaryPressed scale: 0.97 }
 
-    motion (background, scaleX, scaleY): "control.feedback"
+    motion (background, scale): "control.feedback"
 }
 
-pub preset TopbarSlotText {
-    motion (text): "digit.tick"
-}
-
-pub preset TopbarAiLabelText {
-    motion (text): "panel.visibility"
-}
-
-pub preset TopbarNumericBadgeText {
+pub preset TopbarNumericText {
     textMotion: .numericRoll
     motion (text): "digit.tick"
+}
+
+pub preset TopbarSlideText {
+    textMotion: .crossSlide
+    motion (text): "panel.visibility"
 }

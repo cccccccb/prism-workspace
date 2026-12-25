@@ -54,7 +54,11 @@ Lumen **不是** CSS、不是 SwiftUI、不是 Flutter、不是 QML、也不是 
 3. **写交互与样式**：
    - 把可复用按钮样式放到 `ui/presets.prism`（`pub preset` + `pub component`），主文件用 `use ./ui/presets { ... }` 引入。
    - 点击区域放 `InteractionTarget(action: actions.xxx(), a11y.label: "...")`，缩放/变色动画放里面的 `Visual(preset: ...)`（避免按下缩放导致点击区抖动）。
-   - 需要挂载/卸载进出场动效时，在 `preset` 或 `Visual` 内声明 `enter { ... }` / `exit { ... }`（可写 `opacity`、`scale`/`scaleX`/`scaleY`、`translateX`/`translateY` 及可选 `motion: "<token>"`）；单槽位内容切换（如数字滚动）直接在 `Visual(preset: ..., key: expr)` 上声明 `key:` 触发重挂动画。注意：`Visual` 严禁包裹 `InteractionTarget` 等交互控件。
+   - 动画必须严格遵守 **4 类正交唯一写法**（严禁混写或自创变体）：
+     1. **离散交互态**：在 `preset` 内写 `on hovered / pressed / focused { ... }` + `motion (...): "control.feedback"`；双轴等比缩放统一写 `scale`（不要写 `scaleX, scaleY`），仅单轴拉伸才写 `scaleX`/`scaleY`。
+     2. **连续数学/空间/跨节点联动**（波浪、磁吸、滚动视差、兄弟 `ref`、边缘回调）：使用标准库或自定义 `behavior` + `attach` + `watch`（例如 `use prism::motion::axis_wave { AxisWave }`）。
+     3. **文本/数字滚动**：使用原生 `Text(..., textMotion: .numericRoll | .crossSlide)` 并配对 `motion (text): "digit.tick" | "panel.visibility"`（编译期强制双向配对；**禁止**拆分单个字符用 `Visual(key: glyph)` 拼假滚轮）。
+     4. **挂载进出场与布局重排**：在 `preset` 或 `Visual` 内声明带显式 `motion:` 的 `enter { ... }` / `exit { ... }`（`Visual` 严禁包裹 `InteractionTarget` 等交互控件）；布局几何 FLIP 统一复用 `motion (layout): "group.geometry"`。
 4. **做 BSP 流式自适应与内容贴合**：客户端**不能**读取窗口尺寸（无 `@viewport.*`），全部窗口尺寸由 Wayland 合成器 BSP 平铺计算。单行标题用 `flex: 1` + `maxLines: 1` + `ellipsis: true`（或 `overflow: .clip`），多行长文本用 `wrap: .word`；需要按内容包紧的卡片或按钮直接写 `fitHeight: true` / `fitWidth: true` 并配合 `minWidth`/`maxWidth`/`minHeight`/`maxHeight`（例如 `InteractionTarget(fitWidth: true, minWidth: 72, maxWidth: 148, height: 30)`），**不要在 C++ 里按字符数手算宽高**；固定顶栏/底栏放在 `ScrollView(flex: 1)` 外面，操作按钮保持紧凑尺寸（如 `32×32` 图标按钮），必要时用 `local` 布尔开关切换精简显示。
 5. **跑校验闭环**：
    - 终端校验：`prismc compile <entry.prism> -o /tmp/check.pir`
