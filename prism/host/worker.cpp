@@ -249,6 +249,11 @@ int RunWorker(int fd, const std::filesystem::path &apps, const std::string &sock
         exit_code = 1;
     }
 
+    if (bound && request.value && instance.value && !channel.Closed()) {
+        channel.Queue(launch::EncodeWorker(launch::WorkerStopping{request, instance}));
+        channel.Flush();
+    }
+
     host.Close();
 
     const auto deadline = sdk::MonotonicNs() + 1000000000ULL;

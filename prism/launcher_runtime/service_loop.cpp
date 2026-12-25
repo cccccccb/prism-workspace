@@ -210,29 +210,33 @@ void Service::Impl::Maintain()
     }
 
     for (auto &[id, job] : jobs) {
-        if (job->alias && !job->state.Terminal() && !job->state.Activated()) {
-            auto target = jobs.find(job->alias);
-            if (target == jobs.end() || target->second->state.Terminal()) {
-                Fail(*job, LaunchError::RuntimeFailed, "Activation target ended");
-                continue;
-            }
-            auto &original = *target->second;
-            if (!job->state.Pid() && original.state.Pid()) {
-                LaunchEvent assigned{job->request.request,
-                                     job->instance,
-                                     original.state.Pid(),
-                                     LaunchMilestone::WorkerAssigned,
-                                     LaunchError::None,
-                                     0,
-                                     {}};
-                Require(job->state.Apply(assigned), "Activation assignment error");
-                job->history.push_back(assigned);
-                Deliver(job->owner, assigned);
-            }
-            if (original.mapped && !job->activation_sent) {
-                job->activation_sent = true;
-                SendControl(launch::ControlType::Activate, *job);
-            }
+        if (!job->alias || job->state.Terminal() || job->state.Activated()) {
+            continue;
+        }
+        auto target = jobs.find(job->alias);
+        if (target == jobs.end() || target->second->state.Terminal() ||
+            target->second->phase == detail::InstancePhase::Retiring ||
+            target->second->phase == detail::InstancePhase::Exited) {
+            const bool startup_failed = target != jobs.end() &&
+                                        !target->second->state.FirstPresented() &&
+                                        target->second->state.Error() != LaunchError::None &&
+                                        target->second->state.Error() != LaunchError::Cancelled &&
+                                        target->second->state.Error() != LaunchError::SessionEnded;
+            const LaunchError err =
+                startup_failed ? target->second->state.Error() : LaunchError::RuntimeFailed;
+            ResolveLostActivationTarget(*job, startup_failed, err, "Activation target ended");
+            continue;
+        }
+        auto &original = *target->second;
+        if (original.phase == detail::InstancePhase::Active && original.mapped &&
+            original.state.Pid() && !job->pending_activation_tx) {
+            const auto tx = next_activation_tx++;
+            Require(tx != 0U, "Activation transaction ID space exhausted");
+            pending_activations.emplace(tx, detail::PendingActivation{id, original.instance,
+                                                                      original.state.Pid(),
+                                                                      original.wm_capabilities});
+            job->pending_activation_tx = tx;
+            SendControl(launch::ControlType::Activate, original, tx);
         }
     }
 
@@ -306,13 +310,15 @@ void Service::Impl::Maintain()
     }
     for (auto it = jobs.begin(); it != jobs.end();) {
         // Keep session autostart identities until session shutdown, and retain
-        // WM-granted / activation jobs until WM acknowledges Revoked / Activated
-        // on the FIFO control stream so late WM events always validate cleanly.
+        // WM-granted jobs until WM acknowledges Revoked on the FIFO control stream
+        // so late WM events always validate cleanly.
         const auto &job = *it->second;
-        const bool wm_settled = !control || ((!job.grant_sent || job.wm_revoked) &&
-                                             (!job.activation_sent || job.activation_acked));
-        if (!job.autostart_session && wm_settled && job.state.Terminal() &&
-            (!job.state.Pid() || job.state.ExitCode()) && !Find(job.owner)) {
+        const bool wm_settled = !control || (!job.grant_sent || job.wm_revoked);
+        const bool retired_alias = job.alias && job.state.Activated() && !Find(job.owner);
+        const bool retired_terminal =
+            !job.autostart_session && wm_settled && job.state.Terminal() &&
+            (!job.state.Pid() || job.state.ExitCode()) && !Find(job.owner);
+        if (retired_alias || retired_terminal) {
             it = jobs.erase(it);
         } else {
             ++it;

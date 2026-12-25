@@ -164,6 +164,11 @@ void Service::Impl::AutostartUnavailable(Job &job)
 
 void Service::Impl::StopWorker(Worker &worker)
 {
+    if (worker.job) {
+        if (const auto found = jobs.find(worker.job); found != jobs.end()) {
+            RetireJob(*found->second);
+        }
+    }
     if (worker.phase != Worker::Phase::Stopping) {
         RevokeWorkerLayout(worker);
         worker.phase = Worker::Phase::Stopping;
@@ -178,6 +183,11 @@ void Service::Impl::FinishWorker(Worker &worker)
     // A validated terminal report means the host is already exiting. Give
     // normal cleanup/exit a bounded turn before sending enforcement signals.
     // Cancellation, watchdog and session shutdown still call StopWorker.
+    if (worker.job) {
+        if (const auto found = jobs.find(worker.job); found != jobs.end()) {
+            RetireJob(*found->second);
+        }
+    }
     if (worker.phase != Worker::Phase::Stopping && worker.phase != Worker::Phase::Finishing) {
         RevokeWorkerLayout(worker);
         worker.phase = Worker::Phase::Finishing;
@@ -250,6 +260,14 @@ void Service::Impl::ReadWorker(Worker &worker)
             } else if (const auto *cancel = std::get_if<LaunchCancel>(&message)) {
                 Require(worker.phase == Worker::Phase::Assigned, "Cancel from idle worker");
                 Cancel({true, static_cast<unsigned>(worker.pid), 0}, *cancel);
+            } else if (const auto *stopping = std::get_if<launch::WorkerStopping>(&message)) {
+                Require(worker.job != 0, "Stopping notice from idle worker");
+                auto &job = *jobs.at(worker.job);
+                Require(stopping->request == job.request.request &&
+                            stopping->instance == job.instance,
+                        "Worker stopping identity mismatch");
+                RetireJob(job);
+                FinishWorker(worker);
             } else {
                 throw std::runtime_error("Unexpected worker message");
             }
@@ -264,6 +282,11 @@ void Service::Impl::ReadWorker(Worker &worker)
     }
 
     if (worker.stream->Closed() && !worker.closed_at) {
+        if (worker.job) {
+            if (const auto found = jobs.find(worker.job); found != jobs.end()) {
+                RetireJob(*found->second);
+            }
+        }
         RevokeWorkerLayout(worker);
         worker.closed_at = Now();
     }
@@ -341,11 +364,10 @@ void Service::Impl::Reap()
 
         load_budget->DropProcess(worker.pid);
         authority.RevokeWorker(worker.pid);
-        RevokeWorkerLayout(worker);
 
         if (worker.job) {
             auto &job = *jobs.at(worker.job);
-            RevokeWm(job);
+            const bool was_starting = job.phase == detail::InstancePhase::Starting;
             const int exit_code = WIFSIGNALED(status) ? -WTERMSIG(status) : WEXITSTATUS(status);
             if (!job.state.Terminal() &&
                 (exit_code != 0 || !job.state.FirstPresented() || !job.state.BackendReady())) {
@@ -354,23 +376,30 @@ void Service::Impl::Reap()
             }
             WindowChanged(job, false);
             Event(job, LaunchMilestone::Exited, LaunchError::None, {}, exit_code);
+            const bool startup_failed = was_starting && job.state.Error() != LaunchError::None &&
+                                        job.state.Error() != LaunchError::Cancelled &&
+                                        job.state.Error() != LaunchError::SessionEnded;
             for (auto &[id, alias] : jobs) {
+                (void)id;
                 if (alias->alias == worker.job) {
-                    if (!alias->state.Pid()) {
-                        Event(*alias, LaunchMilestone::Failed, LaunchError::RuntimeFailed,
-                              "Activation target exited before assignment");
-                    } else {
-                        if (!alias->state.Terminal() && !alias->state.Activated()) {
-                            Event(*alias, LaunchMilestone::Failed, LaunchError::RuntimeFailed,
-                                  "Activation target exited");
-                        }
+                    if (alias->state.Activated()) {
                         Event(*alias, LaunchMilestone::Exited, LaunchError::None, {}, exit_code);
+                    } else if (!alias->state.Terminal()) {
+                        ResolveLostActivationTarget(*alias, startup_failed,
+                                                    startup_failed ? job.state.Error()
+                                                                   : LaunchError::RuntimeFailed,
+                                                    "Activation target exited");
                     }
                 }
             }
+            RevokeWorkerLayout(worker);
+            RevokeWm(job);
             AutostartUnavailable(job);
-        } else if (worker.phase == Worker::Phase::Preparing) {
-            retry_at = Now() + 1000000000ULL;
+        } else {
+            RevokeWorkerLayout(worker);
+            if (worker.phase == Worker::Phase::Preparing) {
+                retry_at = Now() + 1000000000ULL;
+            }
         }
 
         std::cout << "worker reaped pid=" << worker.pid << std::endl;

@@ -30,7 +30,11 @@ void Service::Impl::SendControl(launch::ControlType type, const Job &job, std::u
 
 void Service::Impl::RevokeWm(Job &job)
 {
-    if (job.alias || !job.grant_sent || job.revoke_sent || !job.state.Pid()) {
+    if (job.alias) {
+        return;
+    }
+    RetireJob(job);
+    if (!job.grant_sent || job.revoke_sent || !job.state.Pid()) {
         return;
     }
     job.revoke_sent = true;
@@ -96,33 +100,59 @@ void Service::Impl::ReadControl()
                 }
                 continue;
             }
-            if (m.type == launch::ControlType::Registered ||
-                m.type == launch::ControlType::Activated) {
+            if (m.type == launch::ControlType::Registered) {
                 auto it = jobs.find(p.request.value);
                 Require(it != jobs.end(), "Unknown WM transaction");
                 auto &job = *it->second;
                 Require(p.instance == job.instance && p.pid == job.state.Pid() &&
                             p.wm_capabilities == job.wm_capabilities,
                         "WM identity mismatch");
-                if (m.type == launch::ControlType::Activated) {
-                    Require(job.alias && job.activation_sent && !job.activation_acked,
-                            "Unexpected activation ACK");
-                    job.activation_acked = true;
-                }
                 if (job.state.Terminal()) {
                     continue;
                 }
                 if (!m.success) {
-                    Fail(job, LaunchError::RuntimeFailed, "WM rejected registration or activation");
+                    Fail(job, LaunchError::RuntimeFailed, "WM rejected registration");
                     continue;
                 }
-                if (m.type == launch::ControlType::Registered) {
-                    Require(!job.alias && !job.registered, "Duplicate registration ACK");
-                    job.registered = true;
-                    // Binding is gated in Maintain by the current acknowledged theme.
-                } else {
-                    Event(job, LaunchMilestone::Activated);
+                Require(!job.alias && !job.registered, "Duplicate registration ACK");
+                job.registered = true;
+                // Binding is gated in Maintain by the current acknowledged theme.
+            } else if (m.type == launch::ControlType::Activated) {
+                auto act_it = pending_activations.find(p.request.value);
+                Require(act_it != pending_activations.end(), "Unknown WM activation transaction");
+                const auto pending = act_it->second;
+                pending_activations.erase(act_it);
+                Require(p.instance == pending.target_instance && p.pid == pending.target_pid &&
+                            p.wm_capabilities == pending.target_wm_capabilities,
+                        "WM identity mismatch");
+                auto job_it = jobs.find(pending.job_id);
+                if (job_it == jobs.end()) {
+                    continue;
                 }
+                auto &job = *job_it->second;
+                if (job.state.Terminal() || !job.alias ||
+                    job.pending_activation_tx != p.request.value) {
+                    continue;
+                }
+                job.pending_activation_tx = 0U;
+                if (!m.success) {
+                    ResolveLostActivationTarget(job, false, LaunchError::RuntimeFailed,
+                                                "WM rejected activation");
+                    continue;
+                }
+                job.instance = pending.target_instance;
+                LaunchEvent assigned{job.request.request,
+                                     pending.target_instance,
+                                     pending.target_pid,
+                                     LaunchMilestone::WorkerAssigned,
+                                     LaunchError::None,
+                                     0,
+                                     {}};
+                Require(job.state.Apply(assigned), "Activation assignment error");
+                job.history.push_back(assigned);
+                Deliver(job.owner, assigned);
+                Event(job, LaunchMilestone::Activated);
+                job.phase = detail::InstancePhase::Active;
             } else if (m.type == launch::ControlType::Revoked) {
                 Job *found = FindWmJob(p.instance, p.pid);
                 Require(found && found->wm_capabilities == p.wm_capabilities &&

@@ -76,8 +76,15 @@ std::vector<std::uint8_t> EncodeWorker(const WorkerMessage &message)
         body = contracts::EncodeLayoutControl(*request);
     } else if (const auto *result = std::get_if<contracts::LayoutControlResult>(&message)) {
         body = contracts::EncodeLayoutControlResult(*result);
+    } else if (const auto *command = std::get_if<contracts::WorkspaceCommand>(&message)) {
+        body = contracts::EncodeWorkspaceCommand(*command);
     } else {
-        body = contracts::EncodeWorkspaceCommand(std::get<contracts::WorkspaceCommand>(message));
+        const auto &stopping = std::get<WorkerStopping>(message);
+        if (!stopping.request.value || !stopping.instance.value) {
+            throw std::invalid_argument("Zero worker stopping identity");
+        }
+        Put(body, stopping.request.value, 8);
+        Put(body, stopping.instance.value, 8);
     }
     std::vector<std::uint8_t> out;
     Put(out, 0x50525731, 4);
@@ -94,14 +101,15 @@ std::size_t WorkerFrameSize(std::span<const std::uint8_t> bytes)
         return 0;
     }
     const auto type = Get(bytes, 6, 2), length = Get(bytes, 8, 4);
-    if (Get(bytes, 0, 4) != 0x50525731 || Get(bytes, 4, 2) != 1 || type < 1 || type > 17 ||
+    if (Get(bytes, 0, 4) != 0x50525731 || Get(bytes, 4, 2) != 1 || type < 1 || type > 18 ||
         length > (type == 14 ? contracts::kMaxLayoutStatePayload : contracts::kMaxThemePayload)) {
         throw std::invalid_argument("Invalid worker header");
     }
     if ((type == 13 && length != 11) || (type == 14 && length < 11) ||
         (type == 15 && length != contracts::kLayoutControlPayload) ||
         (type == 16 && length != contracts::kLayoutControlResultPayload) ||
-        (type == 17 && (length < 17 || length > contracts::kMaxWorkspaceCommandPayload))) {
+        (type == 17 && (length < 17 || length > contracts::kMaxWorkspaceCommandPayload)) ||
+        (type == 18 && length != 16)) {
         throw std::invalid_argument("Invalid layout worker payload length");
     }
     return 12 + length;
@@ -167,6 +175,14 @@ WorkerMessage DecodeWorker(std::span<const std::uint8_t> bytes)
     }
     if (type == 17) {
         return contracts::DecodeWorkspaceCommand(body);
+    }
+    if (type == 18) {
+        const contracts::RequestId request{Get(body, 0, 8)};
+        const contracts::InstanceId instance{Get(body, 8, 8)};
+        if (!request.value || !instance.value) {
+            throw std::invalid_argument("Zero worker stopping identity");
+        }
+        return WorkerStopping{request, instance};
     }
     auto decoded = DecodeMessage(body);
     if (type == 3) {

@@ -7,8 +7,13 @@ namespace prism::launch {
 // Invalid/duplicate/late events leave the previous state unchanged.
 class InstanceState {
 public:
-    InstanceState(contracts::RequestId request, contracts::InstanceId instance);
+    InstanceState(contracts::RequestId request, contracts::InstanceId instance = {});
     bool Apply(const contracts::LaunchEvent &event);
+
+    contracts::InstanceId Instance() const
+    {
+        return instance_;
+    }
 
     bool Accepted() const
     {

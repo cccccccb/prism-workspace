@@ -43,17 +43,27 @@ struct Endpoint {
     std::map<std::uint64_t, ThemeRequestKey> theme_ids;
 };
 
+enum class InstancePhase : std::uint8_t { Starting, Active, Retiring, Exited };
+
+struct PendingActivation {
+    std::uint64_t job_id{};
+    InstanceId target_instance{};
+    std::uint32_t target_pid{};
+    std::uint32_t target_wm_capabilities{};
+};
+
 struct Job {
-    Job(std::uint64_t id, LaunchRequest source, Owner endpoint)
-        : request(std::move(source)), owner(endpoint), state(request.request, {id}), instance{id},
-          created(Now())
+    Job(InstanceId instance_id, LaunchRequest source, Owner endpoint)
+        : request(std::move(source)), owner(endpoint), state(request.request, instance_id),
+          instance(instance_id), created(Now())
     {
     }
 
-    std::uint64_t alias{};
+    std::uint64_t alias{}, pending_activation_tx{};
     std::uint32_t wm_capabilities{};
+    InstancePhase phase{InstancePhase::Starting};
     bool hidden{}, autostart_session{}, mapped{}, registered{}, grant_sent{}, revoke_sent{},
-        wm_revoked{}, activation_sent{}, activation_acked{}, bound_sent{}, autostart_unavailable{};
+        wm_revoked{}, bound_sent{}, autostart_unavailable{}, fallback_used{};
 
     constexpr bool HasWmCapability(contracts::WmCapabilityFlags flag) const noexcept
     {
@@ -97,8 +107,9 @@ struct Service::Impl {
     std::map<std::uint64_t, Endpoint> clients;
     std::map<pid_t, Worker> workers;
     std::map<std::uint64_t, std::unique_ptr<Job>> jobs;
+    std::map<std::uint64_t, detail::PendingActivation> pending_activations;
     std::set<std::string> private_apps;
-    std::uint64_t next_endpoint{1}, next_job{1}, retry_at{};
+    std::uint64_t next_endpoint{1}, next_job{1}, next_activation_tx{1}, retry_at{};
     bool shutting_down{}, control_failed{};
     int signal_fd{-1};
     std::unique_ptr<launch::Stream> control;
@@ -150,6 +161,16 @@ struct Service::Impl {
     void SendControl(launch::ControlType type, const Job &job, std::uint64_t transaction = 0);
     void RevokeWm(Job &job);
     Job *FindWmJob(InstanceId instance, std::uint32_t pid) const noexcept;
+    std::uint64_t FindActivatableJob(std::string_view app_id,
+                                     std::uint64_t exclude_job = 0) const noexcept;
+    void RetireJob(Job &job);
+    void ResolveLostActivationTarget(Job &job, bool target_startup_failed, LaunchError error,
+                                     std::string detail);
+    void NotifyAliasesTargetLost(std::uint64_t target_job_id, bool target_startup_failed,
+                                 LaunchError error, const std::string &detail);
+    std::uint64_t EnqueueLaunchJob(LaunchRequest source, Owner owner,
+                                   std::uint64_t activation_target, std::uint32_t wm_capabilities,
+                                   bool hidden);
     void Fail(Job &job, LaunchError error, std::string detail);
     void BootstrapAutostart();
     void ReadControl();

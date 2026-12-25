@@ -87,6 +87,9 @@ bool Service::Impl::Event(Job &job, LaunchMilestone milestone, LaunchError error
         return false;
     }
 
+    if (job.state.Terminal()) {
+        job.phase = detail::InstancePhase::Exited;
+    }
     job.history.push_back(event);
     Deliver(job.owner, event);
     return true;
@@ -119,7 +122,8 @@ void Service::Impl::Subscribe(Owner owner, InstanceSubscribe request)
     endpoint->subscription = request.request.value;
     DeliverUpdate(owner, {{}, {}, 0, InstanceChange::Reset, {}});
     for (const auto &[id, job] : jobs) {
-        if (!job->alias && !job->hidden && job->mapped && !job->state.Terminal()) {
+        if (!job->alias && !job->hidden && job->mapped &&
+            job->phase == detail::InstancePhase::Active && !job->state.Terminal()) {
             DeliverUpdate(owner, {{},
                                   job->instance,
                                   job->state.Pid(),
@@ -130,41 +134,147 @@ void Service::Impl::Subscribe(Owner owner, InstanceSubscribe request)
     DeliverUpdate(owner, {{}, {}, 0, InstanceChange::SnapshotDone, {}});
 }
 
+std::uint64_t Service::Impl::FindActivatableJob(std::string_view app_id,
+                                                std::uint64_t exclude_job) const noexcept
+{
+    std::uint64_t starting_candidate = 0U;
+    for (const auto &[id, job] : jobs) {
+        if (id == exclude_job || job->alias || job->hidden || job->request.app_id != app_id ||
+            job->state.Terminal()) {
+            continue;
+        }
+        if (job->phase == detail::InstancePhase::Active) {
+            return id;
+        }
+        if (job->phase == detail::InstancePhase::Starting && starting_candidate == 0U) {
+            starting_candidate = id;
+        }
+    }
+    return starting_candidate;
+}
+
+void Service::Impl::ResolveLostActivationTarget(Job &job, bool target_startup_failed,
+                                                LaunchError error, std::string detail)
+{
+    if (!job.alias || job.state.Terminal() || job.state.Activated()) {
+        return;
+    }
+    job.alias = 0U;
+    job.pending_activation_tx = 0U;
+    if (target_startup_failed) {
+        Fail(job, error, std::move(detail));
+        return;
+    }
+    if (!shutting_down && job.request.mode == LaunchMode::ActivateOrCreate && !job.fallback_used) {
+        job.fallback_used = true;
+        if (control) {
+            if (const auto other =
+                    FindActivatableJob(job.request.app_id, job.request.request.value);
+                other != 0U) {
+                job.alias = other;
+                return;
+            }
+        }
+        job.instance = {job.request.request.value};
+        job.phase = detail::InstancePhase::Starting;
+        return;
+    }
+    Fail(job, LaunchError::RuntimeFailed,
+         detail.empty() ? "Activation target ended" : std::move(detail));
+}
+
+void Service::Impl::NotifyAliasesTargetLost(std::uint64_t target_job_id, bool target_startup_failed,
+                                            LaunchError error, const std::string &detail)
+{
+    for (auto &[id, alias] : jobs) {
+        (void)id;
+        if (alias->alias == target_job_id && !alias->state.Terminal() &&
+            !alias->state.Activated()) {
+            ResolveLostActivationTarget(*alias, target_startup_failed, error, detail);
+        }
+    }
+}
+
+void Service::Impl::RetireJob(Job &job)
+{
+    if (job.alias || job.phase == detail::InstancePhase::Retiring ||
+        job.phase == detail::InstancePhase::Exited) {
+        return;
+    }
+    job.phase = detail::InstancePhase::Retiring;
+    WindowChanged(job, false);
+    NotifyAliasesTargetLost(job.request.request.value, false, LaunchError::RuntimeFailed,
+                            "Activation target retiring");
+}
+
+std::uint64_t Service::Impl::EnqueueLaunchJob(LaunchRequest source, Owner owner,
+                                              std::uint64_t activation_target,
+                                              std::uint32_t wm_capabilities, bool hidden)
+{
+    const auto id = next_job++;
+    Require(id != 0U, "Instance ID space exhausted");
+    source.request = {id};
+    const InstanceId initial_instance = activation_target ? InstanceId{} : InstanceId{id};
+    auto job = std::make_unique<Job>(initial_instance, std::move(source), owner);
+    job->alias = activation_target;
+    job->wm_capabilities = wm_capabilities;
+    job->hidden = hidden;
+    Event(*job, LaunchMilestone::Accepted);
+    jobs.emplace(id, std::move(job));
+    return id;
+}
+
 void Service::Impl::WindowChanged(Job &job, bool mapped)
 {
+    if (mapped && (job.phase == detail::InstancePhase::Retiring ||
+                   job.phase == detail::InstancePhase::Exited || job.state.Terminal())) {
+        return;
+    }
     if (job.mapped == mapped) {
         return;
     }
     job.mapped = mapped;
-    if (job.alias || job.hidden) {
-        return;
-    }
-
-    InstanceUpdate update{{},
-                          job.instance,
-                          job.state.Pid(),
-                          mapped ? InstanceChange::Running : InstanceChange::Stopped,
-                          job.request.app_id};
-    for (const auto &[id, endpoint] : clients) {
-        if (endpoint.subscription) {
-            DeliverUpdate({false, id, 0}, update);
+    if (!job.alias) {
+        if (mapped && job.phase == detail::InstancePhase::Starting) {
+            job.phase = detail::InstancePhase::Active;
         }
     }
-    for (const auto &[pid, worker] : workers) {
-        if (worker.subscription) {
-            DeliverUpdate({true, static_cast<unsigned>(pid), 0}, update);
+    if (!job.alias && !job.hidden) {
+        InstanceUpdate update{{},
+                              job.instance,
+                              job.state.Pid(),
+                              mapped ? InstanceChange::Running : InstanceChange::Stopped,
+                              job.request.app_id};
+        for (const auto &[id, endpoint] : clients) {
+            if (endpoint.subscription) {
+                DeliverUpdate({false, id, 0}, update);
+            }
         }
+        for (const auto &[pid, worker] : workers) {
+            if (worker.subscription) {
+                DeliverUpdate({true, static_cast<unsigned>(pid), 0}, update);
+            }
+        }
+    }
+    if (!mapped && !job.alias && !job.hidden && job.phase == detail::InstancePhase::Active) {
+        RetireJob(job);
     }
 }
 
 void Service::Impl::Fail(Job &job, LaunchError error, std::string detail)
 {
+    const bool was_starting = !job.alias && job.phase == detail::InstancePhase::Starting;
+    job.pending_activation_tx = 0U;
     if (!job.state.Terminal()) {
-        Event(job, LaunchMilestone::Failed, error, std::move(detail));
+        Event(job, LaunchMilestone::Failed, error, detail);
     }
+    job.phase = detail::InstancePhase::Exited;
     if (job.alias) {
         return; // An activation request never owns the existing worker.
     }
+    const bool startup_failed =
+        was_starting && error != LaunchError::Cancelled && error != LaunchError::SessionEnded;
+    NotifyAliasesTargetLost(job.request.request.value, startup_failed, error, detail);
     if (job.state.Pid()) {
         RevokeWm(job);
     }
@@ -221,7 +331,8 @@ void Service::Impl::BootstrapAutostart()
 
             const auto id = next_job++;
             auto job = std::make_unique<Job>(
-                id, LaunchRequest{{id}, entry.app_id, LaunchMode::NewInstance}, Owner{});
+                InstanceId{id}, LaunchRequest{{id}, entry.app_id, LaunchMode::NewInstance},
+                Owner{});
             job->wm_capabilities = ResolveWmCapabilities(granted_caps);
             job->hidden = package.manifest.hidden;
             job->autostart_session = true;
@@ -306,17 +417,13 @@ void Service::Impl::Request(Owner owner, LaunchRequest source)
         wm_capabilities = ResolveWmCapabilities(FilterCapabilitiesForPackage(package));
         hidden = package.manifest.hidden;
         if (source.mode == LaunchMode::ActivateOrCreate) {
-            for (const auto &[id, job] : jobs) {
-                if (!job->alias && !job->hidden && job->request.app_id == source.app_id &&
-                    !job->state.Terminal()) {
-                    if (!control) {
-                        throw launch::LaunchFailure(LaunchError::InvalidRequest,
-                                                    "Existing instance activation requires a "
-                                                    "trusted WM control channel; use NewInstance");
-                    }
-                    activation_target = id;
-                    break;
+            if (const auto target = FindActivatableJob(source.app_id); target != 0U) {
+                if (!control) {
+                    throw launch::LaunchFailure(LaunchError::InvalidRequest,
+                                                "Existing instance activation requires a "
+                                                "trusted WM control channel; use NewInstance");
                 }
+                activation_target = target;
             }
         }
     } catch (const launch::LaunchFailure &error) {
@@ -334,18 +441,9 @@ void Service::Impl::Request(Owner owner, LaunchRequest source)
         return;
     }
 
-    auto id = next_job++;
-    Require(id != 0, "Instance ID space exhausted");
-    source.request = {id};
-    auto job =
-        std::make_unique<Job>(activation_target ? jobs.at(activation_target)->instance.value : id,
-                              std::move(source), owner);
-    job->alias = activation_target;
-    job->wm_capabilities = wm_capabilities;
-    job->hidden = hidden;
+    const auto id =
+        EnqueueLaunchJob(std::move(source), owner, activation_target, wm_capabilities, hidden);
     endpoint->requests[owner.request] = id;
-    Event(*job, LaunchMilestone::Accepted);
-    jobs.emplace(id, std::move(job));
 }
 
 bool Service::Impl::QueueBusLaunch(std::string_view app_id, std::uint64_t &out_job_id,
@@ -394,13 +492,7 @@ bool Service::Impl::QueueBusLaunch(std::string_view app_id, std::uint64_t &out_j
         wm_capabilities = ResolveWmCapabilities(FilterCapabilitiesForPackage(package));
         hidden = package.manifest.hidden;
         if (control) {
-            for (const auto &[id, job] : jobs) {
-                if (!job->alias && !job->hidden && job->request.app_id == app_id &&
-                    !job->state.Terminal()) {
-                    activation_target = id;
-                    break;
-                }
-            }
+            activation_target = FindActivatableJob(app_id);
         }
     } catch (const launch::LaunchFailure &error) {
         out_status = svc::Status::NotFound;
@@ -412,22 +504,13 @@ bool Service::Impl::QueueBusLaunch(std::string_view app_id, std::uint64_t &out_j
         return false;
     }
 
-    const auto id = next_job++;
-    Require(id != 0U, "Instance ID space exhausted");
     LaunchRequest source{
-        {id},
+        {},
         std::string(app_id),
         control ? LaunchMode::ActivateOrCreate : LaunchMode::NewInstance,
     };
-    auto job =
-        std::make_unique<Job>(activation_target ? jobs.at(activation_target)->instance.value : id,
-                              std::move(source), Owner{});
-    job->alias = activation_target;
-    job->wm_capabilities = wm_capabilities;
-    job->hidden = hidden;
-    Event(*job, LaunchMilestone::Accepted);
-    jobs.emplace(id, std::move(job));
-    out_job_id = id;
+    out_job_id =
+        EnqueueLaunchJob(std::move(source), Owner{}, activation_target, wm_capabilities, hidden);
     out_status = svc::Status::Ok;
     return true;
 }

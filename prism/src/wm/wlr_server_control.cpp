@@ -136,12 +136,22 @@ void WlrServer::PumpControl()
             } else if (m.type == launch::ControlType::Activate) {
                 m.type = launch::ControlType::Activated;
                 m.success = false;
-                for (const auto &view : xdg_views_) {
-                    if (view->instance == p.instance.value &&
-                        view->pid == static_cast<pid_t>(p.pid) && view->mapped && !view->dialog) {
-                        FocusXdgView(view.get());
-                        m.success = true;
-                        break;
+                bool target_alive = false;
+                if (const auto reg = registrations_.find(static_cast<pid_t>(p.pid));
+                    reg != registrations_.end() && reg->second->permit.instance == p.instance &&
+                    reg->second->pidfd >= 0) {
+                    pollfd dead{reg->second->pidfd, POLLIN, 0};
+                    target_alive = (poll(&dead, 1, 0) == 0);
+                }
+                if (target_alive) {
+                    for (const auto &view : xdg_views_) {
+                        if (view->instance == p.instance.value &&
+                            view->pid == static_cast<pid_t>(p.pid) && view->mapped &&
+                            !view->dialog) {
+                            FocusXdgView(view.get());
+                            m.success = true;
+                            break;
+                        }
                     }
                 }
                 control_->Queue(launch::EncodeControl(m));

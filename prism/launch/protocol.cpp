@@ -126,7 +126,8 @@ void Check(const LaunchEvent &event)
             "Unknown launch error");
     Require((event.milestone == LaunchMilestone::Failed) == (event.error != LaunchError::None),
             "Inconsistent launch result");
-    Require(event.instance.value != 0 || (event.milestone == LaunchMilestone::Failed && !event.pid),
+    Require(event.instance.value != 0 || event.milestone == LaunchMilestone::Accepted ||
+                (event.milestone == LaunchMilestone::Failed && !event.pid),
             "Event needs an instance ID");
     if (event.milestone == LaunchMilestone::Accepted) {
         Require(event.pid == 0, "Accepted event cannot assign a worker");
