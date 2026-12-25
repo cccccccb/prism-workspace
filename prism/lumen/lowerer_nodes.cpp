@@ -52,6 +52,28 @@ const ComponentDecl *IrLowerer::ResolveComponent(std::uint32_t module_id, std::s
     return nullptr;
 }
 
+const BehaviorDecl *IrLowerer::ResolveBehavior(std::uint32_t module_id, std::string_view name,
+                                               std::uint32_t &out_owner_module) const
+{
+    const auto &syms = module_symbols_[module_id];
+    const std::string key(name);
+
+    if (const auto it = syms.behaviors.find(key); it != syms.behaviors.end()) {
+        out_owner_module = module_id;
+        return it->second;
+    }
+    if (const auto imp = syms.imported_symbol_module.find(key);
+        imp != syms.imported_symbol_module.end()) {
+        const auto &dep_syms = module_symbols_[imp->second];
+        if (const auto it = dep_syms.behaviors.find(key);
+            it != dep_syms.behaviors.end() && it->second->is_public) {
+            out_owner_module = imp->second;
+            return it->second;
+        }
+    }
+    return nullptr;
+}
+
 std::optional<std::uint32_t> IrLowerer::ResolvePresetId(std::uint32_t module_id,
                                                         std::string_view name) const
 {
@@ -194,6 +216,27 @@ std::uint32_t IrLowerer::LowerElement(const ElementNode &elem, compiler::SourceS
             continue;
         }
 
+        if (arg.special == SpecialArgKind::Ref) {
+            if (!scope.loop_var.empty()) {
+                Error(scope.module_id, arg.span,
+                      "'ref' cannot be declared inside a keyed 'for' loop");
+            }
+            const BoundExpr bound = CompileExpr(*arg.value, scope, ir::ValueType::String);
+            if (!bound.is_static || bound.static_value.kind != ir::ValueKind::String) {
+                Error(scope.module_id, arg.span, "'ref' must be a compile-time string literal");
+            }
+            const std::string ref_name(
+                ir_.String({bound.static_value.u32_a, bound.static_value.u32_b}));
+            if (ref_name.empty()) {
+                Error(scope.module_id, arg.span, "'ref' name cannot be empty");
+            }
+            if (!view_refs_.emplace(ref_name, node_id).second) {
+                Error(scope.module_id, arg.span, "Duplicate ref '" + ref_name + "' in view");
+            }
+            ir_.nodes[node_id].ref_name = {bound.static_value.u32_a, bound.static_value.u32_b};
+            continue;
+        }
+
         if (ctrl->kind == ir::ControlKind::Slot && arg.name.empty()) {
             const auto *ident = std::get_if<IdentExpr>(&arg.value->data);
             if (!ident || !region_ids_.contains(ident->name)) {
@@ -300,6 +343,10 @@ std::uint32_t IrLowerer::LowerElement(const ElementNode &elem, compiler::SourceS
                   "magnify is only supported on HStack and VStack containers");
         }
         ir_.nodes[node_id].magnify = CompileMagnify(scope.module_id, *elem.magnify, scope);
+    }
+
+    if (!elem.attaches.empty() || !elem.watches.empty()) {
+        LowerAttachedBehaviors(node_id, elem, *ctrl, scope);
     }
 
     ir_.nodes[node_id].fixed_size = has_fixed_width && has_fixed_height;
@@ -449,8 +496,16 @@ std::uint32_t IrLowerer::LowerForLoop(const ForLoopNode &loop, compiler::SourceS
                                ir::kInvalidIndex, ir::kInvalidIndex, 1024U});
     ir_.nodes[node_id].control_flow_index = list_idx;
 
+    if ((!loop.index_name.empty() && loop.index_name == loop.item_name) ||
+        (!loop.count_name.empty() &&
+         (loop.count_name == loop.item_name || loop.count_name == loop.index_name))) {
+        Error(scope.module_id, span, "Duplicate loop variable name in 'for' header");
+    }
+
     EvalScope body_scope = scope;
     body_scope.loop_var = loop.item_name;
+    body_scope.loop_index_var = loop.index_name;
+    body_scope.loop_count_var = loop.count_name;
     body_scope.loop_struct_layout = slot_desc.struct_layout;
     body_scope.loop_source_slot = source_slot;
 

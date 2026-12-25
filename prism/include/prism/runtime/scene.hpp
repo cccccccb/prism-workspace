@@ -215,6 +215,7 @@ struct InteractionResult {
     std::optional<Activation> activation;
     std::optional<EventBinding> hover_enter;
     std::optional<EventBinding> hover_leave;
+    std::vector<EventBinding> watch_events;
 };
 
 class SceneConstruction;
@@ -245,6 +246,7 @@ public:
     std::uint64_t AnimationNowNs() const noexcept;
     const animation::AnimationClock &AnimationClockSource() const noexcept;
     bool AdvanceAnimations(std::uint64_t now);
+    std::vector<EventBinding> TakeWatchEvents();
     // Resolves local input state without changing authored bindings or theme references.
     void ResolveInteractionStyles();
     std::optional<std::uint64_t> NextAnimationDeadlineNs(std::uint64_t now) const noexcept;

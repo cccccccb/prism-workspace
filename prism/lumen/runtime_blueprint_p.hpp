@@ -3,6 +3,7 @@
 #include "prism/contracts/gradient.hpp"
 #include "prism/ir/compiled_package_ir.hpp"
 #include "prism/lumen/runtime.hpp"
+#include "prism/runtime/blueprint.hpp"
 #include "prism/runtime/property.hpp"
 
 #include <cstdint>
@@ -21,6 +22,11 @@ std::uint64_t MakeNodeSourceKey(std::uint32_t template_node, bool has_row, std::
 std::uint64_t HashKeyValue(const RuntimeValue &value) noexcept;
 std::int64_t EvaluateRowKey(const ir::CompiledPackageIR &ir, const StateStore &state,
                             const ir::KeyedListDesc &list_desc, const StructRow &row,
-                            std::size_t fallback_index) noexcept;
+                            std::size_t fallback_index, std::size_t row_index = 0,
+                            std::size_t row_count = 0) noexcept;
+void MaterializeNodeBehaviors(const ir::CompiledPackageIR &ir, const ir::TemplateNode &node,
+                              runtime::Blueprint &bp, bool has_item_context,
+                              std::uint32_t item_list_index, std::uint32_t item_list_slot,
+                              std::int64_t item_row_key);
 
 } // namespace prism::lumen::detail

@@ -110,6 +110,8 @@ ModuleAst LumenParser::ParseModule()
             module.declarations.emplace_back(ParseComponent(is_public, start));
         } else if (MatchKeyword(Keyword::View)) {
             module.declarations.emplace_back(ParseView(is_public, start));
+        } else if (MatchKeyword(Keyword::Behavior)) {
+            module.declarations.emplace_back(ParseBehavior(is_public, start));
         } else if (MatchKeyword(Keyword::App)) {
             if (is_public) {
                 ErrorAt(Peek(), "'app' declaration does not take 'pub'");
@@ -166,8 +168,8 @@ std::string LumenParser::ParseUsePath()
            !Check(TokenKind::OpenBrace) && !Check(TokenKind::Semicolon)) {
         const Token &tok = Peek();
         if (tok.kind == TokenKind::Dot || tok.kind == TokenKind::Slash ||
-            tok.kind == TokenKind::Minus || tok.kind == TokenKind::Identifier ||
-            tok.kind == TokenKind::Keyword) {
+            tok.kind == TokenKind::Minus || tok.kind == TokenKind::ColonColon ||
+            tok.kind == TokenKind::Identifier || tok.kind == TokenKind::Keyword) {
             path += Advance().text;
         } else if (tok.kind == TokenKind::EnumLiteral) {
             path.push_back('.');
@@ -532,6 +534,8 @@ std::vector<PropArg> LumenParser::ParsePropArgs(TokenKind closing_token)
                 arg.special = SpecialArgKind::Preset;
             } else if (named_simple && CheckKeyword(Keyword::Key)) {
                 arg.special = SpecialArgKind::Key;
+            } else if (named_simple && CheckKeyword(Keyword::Ref)) {
+                arg.special = SpecialArgKind::Ref;
             }
             arg.name = ParsePropKeyName();
             Expect(TokenKind::Colon, "Expected ':'");
@@ -599,6 +603,10 @@ UiNodePtr LumenParser::ParseElementNode()
                 element.exit_pose = ParseLifecyclePose(Keyword::Exit);
             } else if (CheckKeyword(Keyword::Magnify)) {
                 element.magnify = ParseMagnify();
+            } else if (CheckKeyword(Keyword::Attach)) {
+                element.attaches.push_back(ParseAttach());
+            } else if (CheckKeyword(Keyword::Watch)) {
+                element.watches.push_back(ParseWatch());
             } else {
                 element.children.push_back(ParseUiNode());
             }
@@ -647,6 +655,12 @@ UiNodePtr LumenParser::ParseForLoopNode()
     ExpectKeyword(Keyword::In, "Expected 'in' after loop variable");
     loop.list_expr = ParseExpr();
 
+    if (MatchKeyword(Keyword::Index)) {
+        loop.index_name = Expect(TokenKind::Identifier, "Expected loop index variable name").text;
+    }
+    if (MatchKeyword(Keyword::Count)) {
+        loop.count_name = Expect(TokenKind::Identifier, "Expected loop count variable name").text;
+    }
     if (MatchKeyword(Keyword::Where)) {
         loop.filter_expr = ParseExpr();
     }

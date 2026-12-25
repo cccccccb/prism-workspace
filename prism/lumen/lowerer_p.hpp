@@ -31,6 +31,8 @@ struct EvalScope {
     std::uint32_t module_id{0};
     bool allow_global_state{true};
     std::string loop_var;
+    std::string loop_index_var;
+    std::string loop_count_var;
     std::uint32_t loop_struct_layout{ir::kInvalidIndex};
     std::uint32_t loop_source_slot{ir::kInvalidIndex};
     std::unordered_map<std::string, BoundExpr> params;
@@ -90,6 +92,11 @@ public:
         return ir_;
     }
 
+    const ir::CompiledPackageIR &Ir() const noexcept
+    {
+        return ir_;
+    }
+
     const CompileOptions &Options() const noexcept
     {
         return options_;
@@ -100,6 +107,8 @@ public:
                                      compiler::SourceSpan span);
     std::uint32_t RegisterLocalMutation(const LocalMutationExpr &mutation, const EvalScope &scope,
                                         compiler::SourceSpan span);
+    void RegisterRefSlot(std::uint32_t ref_key_slot, std::uint32_t module_id, std::string ref_name,
+                         compiler::SourceSpan span);
 
 private:
     struct PendingDep {
@@ -108,6 +117,16 @@ private:
         std::uint32_t binding_index{ir::kInvalidIndex};
         ir::ImpactFlags impact{ir::ImpactFlags::FullLayout};
     };
+
+    struct PendingRefResolution {
+        std::uint32_t ref_key_slot{0};
+        std::uint32_t module_id{0};
+        std::string ref_name;
+        compiler::SourceSpan span{};
+    };
+
+    void BeginViewRefScope();
+    void FinalizeViewRefScope();
 
     void IndexModuleDeclarations();
     void RegisterStruct(std::uint32_t module_id, const StructDecl &decl);
@@ -127,6 +146,10 @@ private:
                                  std::uint32_t &out_struct_layout) const;
     const ComponentDecl *ResolveComponent(std::uint32_t module_id, std::string_view name,
                                           std::uint32_t &out_owner_module) const;
+    const BehaviorDecl *ResolveBehavior(std::uint32_t module_id, std::string_view name,
+                                        std::uint32_t &out_owner_module) const;
+    void LowerAttachedBehaviors(std::uint32_t node_id, const ElementNode &elem,
+                                const ControlDescriptor &ctrl, const EvalScope &scope);
     std::optional<std::uint32_t> ResolvePresetId(std::uint32_t module_id,
                                                  std::string_view name) const;
     const ViewDecl *ResolveRegionView(std::uint32_t app_module_id, const RegionDeclAst &region,
@@ -170,6 +193,7 @@ private:
 
     struct ModuleSymbols {
         std::unordered_map<std::string, const ComponentDecl *> components;
+        std::unordered_map<std::string, const BehaviorDecl *> behaviors;
         std::unordered_map<std::string, const ViewDecl *> views;
         std::unordered_map<std::string, std::uint32_t> presets;
         std::unordered_map<std::string, std::uint32_t> aliases;
@@ -179,6 +203,8 @@ private:
     std::vector<ModuleSymbols> module_symbols_;
     std::vector<bool> node_uses_theme_;
     std::vector<PendingDep> pending_deps_;
+    std::unordered_map<std::string, std::uint32_t> view_refs_;
+    std::vector<PendingRefResolution> pending_refs_;
 };
 
 } // namespace prism::lumen

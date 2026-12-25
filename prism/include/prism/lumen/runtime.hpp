@@ -184,6 +184,8 @@ struct ExprEvalContext {
     const ir::CompiledPackageIR &ir;
     const StateStore &state;
     const StructRow *item_row{nullptr};
+    std::size_t row_index{0};
+    std::size_t row_count{0};
 };
 
 RuntimeValue EvaluateExpr(const ExprEvalContext &ctx, std::uint32_t expr_index);

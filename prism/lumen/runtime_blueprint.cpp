@@ -125,11 +125,12 @@ std::uint64_t HashKeyValue(const RuntimeValue &value) noexcept
 
 std::int64_t EvaluateRowKey(const ir::CompiledPackageIR &ir, const StateStore &state,
                             const ir::KeyedListDesc &list_desc, const StructRow &row,
-                            std::size_t fallback_index) noexcept
+                            std::size_t fallback_index, std::size_t row_index,
+                            std::size_t row_count) noexcept
 {
     if (list_desc.key_expr != ir::kInvalidIndex && list_desc.key_expr < ir.exprs.size()) {
         try {
-            const ExprEvalContext ctx{ir, state, &row};
+            const ExprEvalContext ctx{ir, state, &row, row_index, row_count};
             const RuntimeValue evaluated = EvaluateExpr(ctx, list_desc.key_expr);
             if (const auto *num = std::get_if<double>(&evaluated)) {
                 return static_cast<std::int64_t>(std::llround(*num));
@@ -370,7 +371,7 @@ public:
             ApplyStaticProp(bp, ir_.static_props[node.static_props.offset + i]);
         }
 
-        const ExprEvalContext ctx{ir_, state_, item_row};
+        const ExprEvalContext ctx{ir_, state_, item_row, item_row_index_, item_row_count_};
         if (node.key_expr != ir::kInvalidIndex) {
             bp.remount_key = detail::HashKeyValue(EvaluateExpr(ctx, node.key_expr));
         }
@@ -411,6 +412,11 @@ public:
             if (node.magnify.motion_name.length > 0U) {
                 bp.magnify.motion = std::string(ir_.String(node.magnify.motion_name));
             }
+        }
+
+        if (node.behaviors.count > 0U) {
+            detail::MaterializeNodeBehaviors(ir_, node, bp, has_item_context_, item_list_index_,
+                                             item_list_slot_, item_row_key_);
         }
 
         if (ui::IsPopupKind(node.kind) && HasArrowNotch(bp)) {
@@ -635,7 +641,7 @@ private:
         if (child.kind == ir::ControlKind::Conditional &&
             child.control_flow_index < ir_.conditionals.size()) {
             const auto &cond = ir_.conditionals[child.control_flow_index];
-            const ExprEvalContext ctx{ir_, state_, item_row};
+            const ExprEvalContext ctx{ir_, state_, item_row, item_row_index_, item_row_count_};
             const bool taken = EvaluateBoolExpr(ctx, cond.condition_expr);
             const auto range = taken ? cond.then_children : cond.else_children;
             for (std::uint32_t n = range.offset; n < range.offset + range.count; ++n) {
@@ -651,29 +657,44 @@ private:
             const auto &list_desc = ir_.keyed_lists[child.control_flow_index];
             const auto &rows = state_.List(list_desc.source_slot).rows;
             const std::size_t limit = std::min<std::size_t>(rows.size(), list_desc.max_items);
+            std::vector<std::size_t> visible_indices;
+            visible_indices.reserve(limit);
             for (std::size_t i = 0; i < limit; ++i) {
                 const StructRow &row = rows[i];
                 if (list_desc.filter_expr != ir::kInvalidIndex) {
-                    const ExprEvalContext ctx{ir_, state_, &row};
+                    const ExprEvalContext ctx{ir_, state_, &row, i, limit};
                     if (!EvaluateBoolExpr(ctx, list_desc.filter_expr)) {
                         continue;
                     }
                 }
+                visible_indices.push_back(i);
+            }
 
+            const std::size_t vis_count = visible_indices.size();
+            for (std::size_t vi = 0; vi < vis_count; ++vi) {
+                const std::size_t raw_idx = visible_indices[vi];
+                const StructRow &row = rows[raw_idx];
                 if (list_desc.template_root != ir::kInvalidIndex) {
                     const bool prev_has = has_item_context_;
                     const std::uint32_t prev_list_idx = item_list_index_;
                     const std::uint32_t prev_slot = item_list_slot_;
                     const std::int64_t prev_key = item_row_key_;
+                    const std::size_t prev_row_idx = item_row_index_;
+                    const std::size_t prev_row_cnt = item_row_count_;
                     has_item_context_ = true;
                     item_list_index_ = child.control_flow_index;
                     item_list_slot_ = list_desc.source_slot;
-                    item_row_key_ = detail::EvaluateRowKey(ir_, state_, list_desc, row, i);
+                    item_row_index_ = vi;
+                    item_row_count_ = vis_count;
+                    item_row_key_ =
+                        detail::EvaluateRowKey(ir_, state_, list_desc, row, raw_idx, vi, vis_count);
                     parent_bp.children.push_back(Materialize(list_desc.template_root, &row));
                     has_item_context_ = prev_has;
                     item_list_index_ = prev_list_idx;
                     item_list_slot_ = prev_slot;
                     item_row_key_ = prev_key;
+                    item_row_index_ = prev_row_idx;
+                    item_row_count_ = prev_row_cnt;
                 }
             }
             return;
@@ -688,6 +709,8 @@ private:
     std::uint32_t item_list_index_{0};
     std::uint32_t item_list_slot_{0};
     std::int64_t item_row_key_{0};
+    std::size_t item_row_index_{0};
+    std::size_t item_row_count_{0};
 };
 
 } // namespace

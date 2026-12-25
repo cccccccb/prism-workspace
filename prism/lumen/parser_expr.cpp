@@ -386,12 +386,23 @@ ExprPtr LumenParser::ParsePrimary()
         {TokenKind::Identifier, &LumenParser::ParseIdentPrimary},
     }};
 
-    static constexpr std::array<std::pair<Keyword, PrimaryHandler>, 5> kKeywordHandlers = {{
+    static constexpr std::array<std::pair<Keyword, PrimaryHandler>, 16> kKeywordHandlers = {{
         {Keyword::True, &LumenParser::ParseBoolPrimary},
         {Keyword::False, &LumenParser::ParseBoolPrimary},
         {Keyword::Asset, &LumenParser::ParseAssetPrimary},
         {Keyword::State, &LumenParser::ParseBuiltinRootPrimary},
         {Keyword::Actions, &LumenParser::ParseBuiltinRootPrimary},
+        {Keyword::Self, &LumenParser::ParseIdentPrimary},
+        {Keyword::Parent, &LumenParser::ParseIdentPrimary},
+        {Keyword::Child, &LumenParser::ParseIdentPrimary},
+        {Keyword::Ref, &LumenParser::ParseIdentPrimary},
+        {Keyword::Motion, &LumenParser::ParseIdentPrimary},
+        {Keyword::Index, &LumenParser::ParseIdentPrimary},
+        {Keyword::Count, &LumenParser::ParseIdentPrimary},
+        {Keyword::Key, &LumenParser::ParseIdentPrimary},
+        {Keyword::Theme, &LumenParser::ParseIdentPrimary},
+        {Keyword::Enter, &LumenParser::ParseIdentPrimary},
+        {Keyword::Exit, &LumenParser::ParseIdentPrimary},
     }};
 
     const Token &tok = Peek();

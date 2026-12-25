@@ -243,6 +243,12 @@ void ClientApplication::Impl::CompleteInteractionResult(const runtime::Interacti
         if (result.hover_enter && input_ui == installed_ui && !closed && !failed) {
             on_hover(*result.hover_enter);
         }
+        for (const auto &watch_ev : result.watch_events) {
+            if (input_ui != installed_ui || closed || failed) {
+                break;
+            }
+            on_hover(watch_ev);
+        }
     }
     if (result.text_edit && on_text_edit && input_ui == installed_ui && !closed && !failed) {
         on_text_edit(*result.text_edit);

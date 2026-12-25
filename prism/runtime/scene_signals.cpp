@@ -507,6 +507,26 @@ bool Scene::AnimationState::EvaluateReactiveBehaviorInstance(Scene &scene, const
         channel_values[i] = ch_rt.presented;
     }
 
+    if (!spec.watches.empty()) {
+        if (rt.prev_watch_states.size() != spec.watches.size()) {
+            rt.prev_watch_states.assign(spec.watches.size(), false);
+        }
+        const ReactiveEvalContext watch_ctx{&self_frame,
+                                            parent_ptr,
+                                            nullptr,
+                                            {ref_frames.data(), ref_count},
+                                            {channel_values.data(), ch_count},
+                                            spec.params};
+        for (std::size_t wi = 0; wi < spec.watches.size(); ++wi) {
+            const bool high =
+                EvaluateReactiveExpr(spec.watches[wi].condition_expr, watch_ctx) != 0.0;
+            if (high && !rt.prev_watch_states[wi] && !spec.watches[wi].action.Empty()) {
+                pending_watch_events.push_back(spec.watches[wi].action);
+            }
+            rt.prev_watch_states[wi] = high;
+        }
+    }
+
     std::unordered_map<std::uint32_t, ReactiveNodeOverride> next_overrides;
     for (const auto &binding : spec.bindings) {
         if (binding.target_kind == ReactiveTargetKind::Self) {
@@ -673,6 +693,7 @@ bool Scene::AnimationState::AdvanceReactiveBehaviors(Scene &scene, std::uint64_t
 
 bool Scene::AnimationState::ClearReactiveBehaviors(Scene &scene) noexcept
 {
+    pending_watch_events.clear();
     if (reactive_behaviors.empty() && reactive_overrides.empty()) {
         return false;
     }
@@ -680,6 +701,70 @@ bool Scene::AnimationState::ClearReactiveBehaviors(Scene &scene) noexcept
     reactive_behaviors.clear();
     reactive_overrides.clear();
     return true;
+}
+
+bool Scene::AnimationState::AdoptReactiveBehaviorsFrom(Scene &scene, const Node &next_node,
+                                                       const Node &prev_node,
+                                                       AnimationState &prev_anim, std::uint64_t now,
+                                                       bool &out_layout_changed)
+{
+    const auto &next_behaviors = next_node.Content().descriptor->behaviors;
+    const auto &prev_behaviors = prev_node.Content().descriptor->behaviors;
+    if (next_behaviors.empty() || prev_behaviors.empty()) {
+        return false;
+    }
+
+    bool adopted = false;
+    for (std::size_t bi = 0; bi < next_behaviors.size() && bi < prev_behaviors.size(); ++bi) {
+        if (next_behaviors[bi].name != prev_behaviors[bi].name ||
+            next_behaviors[bi].channels.size() != prev_behaviors[bi].channels.size()) {
+            continue;
+        }
+        const ReactiveKey prev_key{prev_node.id.index, static_cast<std::uint32_t>(bi)};
+        const auto pit = prev_anim.reactive_behaviors.find(prev_key);
+        if (pit == prev_anim.reactive_behaviors.end() || pit->second->owner != prev_node.id) {
+            continue;
+        }
+
+        auto rt = std::move(pit->second);
+        prev_anim.reactive_behaviors.erase(pit);
+        rt->owner = next_node.id;
+        rt->behavior_index = bi;
+        rt->node_overrides.clear();
+        if (rt->prev_watch_states.size() != next_behaviors[bi].watches.size()) {
+            rt->prev_watch_states.resize(next_behaviors[bi].watches.size(), false);
+        }
+
+        const ReactiveKey next_key{next_node.id.index, static_cast<std::uint32_t>(bi)};
+        auto [it, _] = reactive_behaviors.insert_or_assign(next_key, std::move(rt));
+        (void)EvaluateReactiveBehaviorInstance(scene, next_node, next_behaviors[bi], *it->second,
+                                               now, false, out_layout_changed);
+        adopted = true;
+    }
+    return adopted;
+}
+
+void Scene::AnimationState::DrainWatchEvents(std::vector<EventBinding> &out) noexcept
+{
+    if (pending_watch_events.empty()) {
+        return;
+    }
+    if (out.empty()) {
+        out = std::move(pending_watch_events);
+    } else {
+        out.insert(out.end(), std::make_move_iterator(pending_watch_events.begin()),
+                   std::make_move_iterator(pending_watch_events.end()));
+    }
+    pending_watch_events.clear();
+}
+
+std::vector<EventBinding> Scene::TakeWatchEvents()
+{
+    std::vector<EventBinding> out;
+    if (animation_state_) {
+        animation_state_->DrainWatchEvents(out);
+    }
+    return out;
 }
 
 bool Scene::AnimationState::DropReactiveNodes(Scene &scene,

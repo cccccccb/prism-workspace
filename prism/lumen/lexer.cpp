@@ -10,7 +10,7 @@ namespace prism::lumen {
 
 namespace {
 
-constexpr std::array<std::pair<std::string_view, Keyword>, 34> kKeywords = {{
+constexpr std::array<std::pair<std::string_view, Keyword>, 49> kKeywords = {{
     {"use", Keyword::Use},
     {"as", Keyword::As},
     {"pub", Keyword::Pub},
@@ -33,6 +33,21 @@ constexpr std::array<std::pair<std::string_view, Keyword>, 34> kKeywords = {{
     {"enter", Keyword::Enter},
     {"exit", Keyword::Exit},
     {"magnify", Keyword::Magnify},
+    {"behavior", Keyword::Behavior},
+    {"channel", Keyword::Channel},
+    {"using", Keyword::Using},
+    {"attach", Keyword::Attach},
+    {"watch", Keyword::Watch},
+    {"let", Keyword::Let},
+    {"index", Keyword::Index},
+    {"count", Keyword::Count},
+    {"self", Keyword::Self},
+    {"parent", Keyword::Parent},
+    {"child", Keyword::Child},
+    {"ref", Keyword::Ref},
+    {"follow", Keyword::Follow},
+    {"hysteresis", Keyword::Hysteresis},
+    {"snapOnEnter", Keyword::SnapOnEnter},
     {"if", Keyword::If},
     {"else", Keyword::Else},
     {"for", Keyword::For},
@@ -373,26 +388,23 @@ Token LumenLexer::ScanOperatorOrPunctuation()
         Advance();
         return MakeToken(TokenKind::OrOr, start, "||");
     }
+    if (ch == '-' && next == '>') {
+        Advance();
+        return MakeToken(TokenKind::Arrow, start, "->");
+    }
+    if (ch == ':' && next == ':') {
+        Advance();
+        return MakeToken(TokenKind::ColonColon, start, "::");
+    }
 
-    constexpr std::array<std::pair<char, TokenKind>, 18> kSingleChar = {{
-        {'{', TokenKind::OpenBrace},
-        {'}', TokenKind::CloseBrace},
-        {'(', TokenKind::OpenParen},
-        {')', TokenKind::CloseParen},
-        {'[', TokenKind::OpenBracket},
-        {']', TokenKind::CloseBracket},
-        {'<', TokenKind::Less},
-        {'>', TokenKind::Greater},
-        {'=', TokenKind::Equal},
-        {'!', TokenKind::Bang},
-        {'+', TokenKind::Plus},
-        {'-', TokenKind::Minus},
-        {'*', TokenKind::Star},
-        {'/', TokenKind::Slash},
-        {'%', TokenKind::Percent},
-        {'?', TokenKind::Question},
-        {':', TokenKind::Colon},
-        {',', TokenKind::Comma},
+    constexpr std::array<std::pair<char, TokenKind>, 19> kSingleChar = {{
+        {'{', TokenKind::OpenBrace},  {'}', TokenKind::CloseBrace},  {'(', TokenKind::OpenParen},
+        {')', TokenKind::CloseParen}, {'[', TokenKind::OpenBracket}, {']', TokenKind::CloseBracket},
+        {'<', TokenKind::Less},       {'>', TokenKind::Greater},     {'=', TokenKind::Equal},
+        {'!', TokenKind::Bang},       {'+', TokenKind::Plus},        {'-', TokenKind::Minus},
+        {'*', TokenKind::Star},       {'/', TokenKind::Slash},       {'%', TokenKind::Percent},
+        {'?', TokenKind::Question},   {':', TokenKind::Colon},       {',', TokenKind::Comma},
+        {'|', TokenKind::Pipe},
     }};
 
     for (const auto &[symbol, kind] : kSingleChar) {

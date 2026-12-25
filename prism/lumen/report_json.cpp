@@ -2,6 +2,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <array>
 #include <string>
 #include <utility>
@@ -42,6 +43,15 @@ constexpr std::array<std::pair<ir::A11yRole, std::string_view>, 15> kRoleLabels 
     {ir::A11yRole::Heading, "heading"},
 }};
 
+constexpr std::array<std::pair<ui::SignalDomain, std::string_view>, 6> kDomainLabels = {{
+    {ui::SignalDomain::Rest, "rest"},
+    {ui::SignalDomain::Live, "live"},
+    {ui::SignalDomain::Input, "input"},
+    {ui::SignalDomain::Scroll, "scroll"},
+    {ui::SignalDomain::Channel, "channel"},
+    {ui::SignalDomain::Param, "param"},
+}};
+
 template <typename EnumT, std::size_t N>
 static std::string_view LookupEnumLabel(const std::array<std::pair<EnumT, std::string_view>, N> &t,
                                         EnumT value, std::string_view fallback) noexcept
@@ -72,6 +82,19 @@ struct SemanticReportDto {
     bool has_action{false};
 };
 
+struct ReactiveBehaviorReportDto {
+    std::uint32_t node{0};
+    std::string name;
+    std::size_t channel_count{0};
+    std::size_t binding_count{0};
+    std::size_t watch_count{0};
+    std::size_t ref_count{0};
+    std::size_t total_ops{0};
+    bool affects_layout{false};
+    std::vector<std::string> domains;
+    std::vector<std::string> motions;
+};
+
 struct IRReportDto {
     std::string app_name;
     std::string kind;
@@ -91,8 +114,10 @@ struct IRReportDto {
     std::size_t cache_boundary_count{0};
     std::size_t semantic_node_count{0};
     std::size_t asset_count{0};
+    std::size_t reactive_behavior_count{0};
     std::vector<ChunkReportDto> chunks;
     std::vector<SemanticReportDto> semantics;
+    std::vector<ReactiveBehaviorReportDto> reactive_behaviors;
 };
 
 static std::string_view PurityLabel(ir::Purity p) noexcept
@@ -134,6 +159,22 @@ static void to_json(nlohmann::json &j, const SemanticReportDto &s)
     };
 }
 
+static void to_json(nlohmann::json &j, const ReactiveBehaviorReportDto &b)
+{
+    j = nlohmann::json{
+        {"node", b.node},
+        {"name", b.name},
+        {"channel_count", b.channel_count},
+        {"binding_count", b.binding_count},
+        {"watch_count", b.watch_count},
+        {"ref_count", b.ref_count},
+        {"total_ops", b.total_ops},
+        {"affects_layout", b.affects_layout},
+        {"domains", b.domains},
+        {"motions", b.motions},
+    };
+}
+
 static void to_json(nlohmann::json &j, const IRReportDto &r)
 {
     j = nlohmann::json{
@@ -155,9 +196,63 @@ static void to_json(nlohmann::json &j, const IRReportDto &r)
         {"cache_boundary_count", r.cache_boundary_count},
         {"semantic_node_count", r.semantic_node_count},
         {"asset_count", r.asset_count},
+        {"reactive_behavior_count", r.reactive_behavior_count},
         {"chunks", r.chunks},
         {"semantics", r.semantics},
+        {"reactive_behaviors", r.reactive_behaviors},
     };
+}
+
+static ReactiveBehaviorReportDto BuildReactiveReport(const ir::CompiledPackageIR &ir,
+                                                     std::uint32_t node_id,
+                                                     const ir::ReactiveBehaviorDesc &beh)
+{
+    ReactiveBehaviorReportDto out;
+    out.node = node_id;
+    out.name = std::string(ir.String(beh.name));
+    out.channel_count = beh.channels.count;
+    out.binding_count = beh.bindings.count;
+    out.watch_count = beh.watches.count;
+    out.ref_count = beh.ref_keys.count;
+
+    ui::SignalDomainMask mask = 0U;
+    for (std::uint32_t ci = 0; ci < beh.channels.count; ++ci) {
+        const auto &ch = ir.reactive_channels[beh.channels.offset + ci];
+        out.total_ops += ch.target_expr.ops.count;
+        mask |= ch.target_expr.domains;
+        if (ch.has_snap) {
+            out.total_ops += ch.snap_expr.ops.count;
+            mask |= ch.snap_expr.domains;
+        }
+        const std::string motion(ir.String(ch.motion_name));
+        if (!motion.empty() &&
+            std::find(out.motions.begin(), out.motions.end(), motion) == out.motions.end()) {
+            out.motions.push_back(motion);
+        }
+    }
+    for (std::uint32_t bi = 0; bi < beh.bindings.count; ++bi) {
+        const auto &b = ir.reactive_bindings[beh.bindings.offset + bi];
+        out.total_ops += b.value_expr.ops.count;
+        mask |= b.value_expr.domains;
+        if (b.has_where) {
+            out.total_ops += b.where_expr.ops.count;
+            mask |= b.where_expr.domains;
+        }
+        if (ui::ReactivePropAffectsLayout(b.prop_kind, b.prop)) {
+            out.affects_layout = true;
+        }
+    }
+    for (std::uint32_t wi = 0; wi < beh.watches.count; ++wi) {
+        const auto &w = ir.reactive_watches[beh.watches.offset + wi];
+        out.total_ops += w.condition_expr.ops.count;
+        mask |= w.condition_expr.domains;
+    }
+    for (const auto &[dom, label] : kDomainLabels) {
+        if (ui::HasSignalDomain(mask, dom)) {
+            out.domains.emplace_back(label);
+        }
+    }
+    return out;
 }
 
 } // namespace
@@ -183,6 +278,7 @@ std::string FormatIRReportJson(const ir::CompiledPackageIR &ir, const ir::IRSumm
     dto.cache_boundary_count = summary.cache_boundary_count;
     dto.semantic_node_count = summary.semantic_node_count;
     dto.asset_count = summary.asset_count;
+    dto.reactive_behavior_count = summary.reactive_behavior_count;
 
     dto.chunks.reserve(ir.chunks.size());
     for (std::uint32_t i = 0; i < ir.chunks.size(); ++i) {
@@ -198,6 +294,18 @@ std::string FormatIRReportJson(const ir::CompiledPackageIR &ir, const ir::IRSumm
                                  std::string(ir.String(s.static_label)),
                                  s.dynamic_label_expr != ir::kInvalidIndex,
                                  s.action_call_index != ir::kInvalidIndex});
+    }
+
+    dto.reactive_behaviors.reserve(ir.reactive_behaviors.size());
+    for (std::uint32_t node_id = 0; node_id < ir.nodes.size(); ++node_id) {
+        const auto &range = ir.nodes[node_id].behaviors;
+        for (std::uint32_t bi = 0; bi < range.count; ++bi) {
+            const std::uint32_t idx = range.offset + bi;
+            if (idx < ir.reactive_behaviors.size()) {
+                dto.reactive_behaviors.push_back(
+                    BuildReactiveReport(ir, node_id, ir.reactive_behaviors[idx]));
+            }
+        }
     }
 
     return nlohmann::json(dto).dump(2);

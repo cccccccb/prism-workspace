@@ -1,5 +1,6 @@
 #pragma once
 
+#include "prism/ui/reactive_schema.hpp"
 #include "prism/ui/ui_enums.hpp"
 
 #include <array>
@@ -127,6 +128,8 @@ enum class ExprOpCode : std::uint8_t {
     PushGradient,
     LoadSlot,
     LoadItemField,
+    LoadLoopIndex,
+    LoadLoopCount,
     Not,
     Neg,
     And,
@@ -201,6 +204,57 @@ struct MagnifyDesc {
     double lift{0.0};
     double radius{120.0};
     StringSlice motion_name{};
+};
+
+struct ReactiveOpDesc {
+    ui::ReactiveOpCode opcode{ui::ReactiveOpCode::PushConst};
+    std::uint16_t arg_a{0};
+    std::uint16_t arg_b{0};
+    double imm{0.0};
+};
+
+struct ReactiveExprDesc {
+    IndexRange ops{};
+    std::uint16_t max_stack{0};
+    std::uint8_t local_count{0};
+    ui::SignalDomainMask domains{0};
+};
+
+struct ReactiveChannelDesc {
+    StringSlice name{};
+    ReactiveExprDesc target_expr{};
+    StringSlice motion_name{};
+    double follow_ratio{0.0};
+    double follow_damping{0.96};
+    bool has_snap{false};
+    ReactiveExprDesc snap_expr{};
+};
+
+struct ReactiveBindingDesc {
+    ui::ReactiveTargetKind target_kind{ui::ReactiveTargetKind::Self};
+    ui::ReactivePropKind prop_kind{ui::ReactivePropKind::DslProperty};
+    PropId prop{PropId::Opacity};
+    ReactiveExprDesc value_expr{};
+    bool has_where{false};
+    ReactiveExprDesc where_expr{};
+};
+
+struct ReactiveWatchDesc {
+    ReactiveExprDesc condition_expr{};
+    ui::ReactiveWatchEventKind event_kind{ui::ReactiveWatchEventKind::None};
+    std::uint32_t event_target_id{kInvalidIndex};
+};
+
+struct ReactiveBehaviorDesc {
+    StringSlice name{};
+    IndexRange params{};
+    IndexRange ref_keys{};
+    IndexRange channels{};
+    IndexRange bindings{};
+    IndexRange watches{};
+    double pad_cross_neg{0.0};
+    double pad_cross_pos{0.0};
+    double pad_main{0.0};
 };
 
 struct PresetDesc {
@@ -326,6 +380,8 @@ struct TemplateNode {
     LifecyclePoseDesc enter_pose{};
     LifecyclePoseDesc exit_pose{};
     MagnifyDesc magnify{};
+    IndexRange behaviors{};
+    StringSlice ref_name{};
     Purity purity{Purity::PureStatic};
     bool fixed_size{false};
     bool has_backdrop{false};
@@ -400,6 +456,14 @@ struct CompiledPackageIR {
     std::vector<ChunkDesc> chunks;
     std::vector<SemanticNodeDesc> semantic_nodes;
 
+    std::vector<ReactiveOpDesc> reactive_ops;
+    std::vector<double> reactive_params;
+    std::vector<std::uint64_t> reactive_ref_keys;
+    std::vector<ReactiveChannelDesc> reactive_channels;
+    std::vector<ReactiveBindingDesc> reactive_bindings;
+    std::vector<ReactiveWatchDesc> reactive_watches;
+    std::vector<ReactiveBehaviorDesc> reactive_behaviors;
+
     std::string_view String(StringSlice slice) const noexcept;
 };
 
@@ -419,6 +483,7 @@ struct IRSummary {
     std::size_t cache_boundary_count{0};
     std::size_t semantic_node_count{0};
     std::size_t asset_count{0};
+    std::size_t reactive_behavior_count{0};
 };
 
 std::vector<std::uint8_t> EncodePackageIR(const CompiledPackageIR &ir);

@@ -13,13 +13,17 @@ add_library(prism_lumen STATIC
     catalog.cpp
     lexer.cpp
     parser.cpp
+    parser_behavior.cpp
     parser_expr.cpp
     module_loader.cpp
     expr_compiler.cpp
+    reactive_expr_compiler.cpp
     lowerer_decls.cpp
+    lowerer_behavior.cpp
     lowerer_nodes.cpp
     lowerer_chunks.cpp
     pir_codec.cpp
+    pir_codec_reactive.cpp
     cpp_emitter.cpp
     report_json.cpp
     compiler.cpp
@@ -41,6 +45,7 @@ add_library(prism_lumen_runtime STATIC
     runtime_state_binder.cpp
     runtime_session.cpp
     runtime_blueprint.cpp
+    runtime_blueprint_reactive.cpp
     runtime_scene_patch.cpp
     host_inspect.cpp
 )

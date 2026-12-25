@@ -663,7 +663,11 @@ struct Scene::AnimationState {
     void ApplyReactiveOverrides(const Node &node, SnapshotNode &snapshot) const noexcept;
     bool ClearReactiveBehaviors(Scene &scene) noexcept;
     bool DropReactiveNodes(Scene &scene, const std::vector<const Node *> &nodes) noexcept;
+    bool AdoptReactiveBehaviorsFrom(Scene &scene, const Node &next_node, const Node &prev_node,
+                                    AnimationState &prev_anim, std::uint64_t now,
+                                    bool &out_layout_changed);
     void RebuildReactiveOverridesMap();
+    void DrainWatchEvents(std::vector<EventBinding> &out) noexcept;
 
     const animation::AnimationClock &clock;
     std::map<Key, std::unique_ptr<Track>> tracks;
@@ -673,6 +677,7 @@ struct Scene::AnimationState {
     std::unordered_map<std::uint32_t, ChildMagnifyEffect> child_magnify;
     std::map<ReactiveKey, std::unique_ptr<ReactiveBehaviorRuntime>> reactive_behaviors;
     std::unordered_map<std::uint32_t, ReactiveNodeOverride> reactive_overrides;
+    std::vector<EventBinding> pending_watch_events;
 };
 
 namespace scene_detail {

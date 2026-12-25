@@ -39,6 +39,9 @@ enum class TokenKind : std::uint8_t {
     Bang,
     AndAnd,
     OrOr,
+    Pipe,
+    Arrow,
+    ColonColon,
     Plus,
     Minus,
     Star,
@@ -77,6 +80,21 @@ enum class Keyword : std::uint8_t {
     Enter,
     Exit,
     Magnify,
+    Behavior,
+    Channel,
+    Using,
+    Attach,
+    Watch,
+    Let,
+    Index,
+    Count,
+    Self,
+    Parent,
+    Child,
+    Ref,
+    Follow,
+    Hysteresis,
+    SnapOnEnter,
     If,
     Else,
     For,
@@ -100,6 +118,7 @@ enum class SpecialArgKind : std::uint8_t {
     None = 0,
     Preset,
     Key,
+    Ref,
 };
 
 struct Token {
@@ -256,6 +275,55 @@ struct MagnifyAst {
     compiler::SourceSpan span{};
 };
 
+struct AttachAst {
+    std::string behavior_name;
+    std::vector<PropArg> args;
+    compiler::SourceSpan span{};
+};
+
+struct WatchAst {
+    ExprPtr condition;
+    ExprPtr action;
+    compiler::SourceSpan span{};
+};
+
+struct BehaviorHysteresisAst {
+    std::vector<PropArg> properties;
+    compiler::SourceSpan span{};
+};
+
+struct BehaviorChannelAst {
+    std::string name;
+    ExprPtr target_expr;
+    ExprPtr motion_expr;
+    bool is_follow{false};
+    ExprPtr follow_ratio_expr;
+    ExprPtr follow_damping_expr;
+    ExprPtr snap_on_enter_expr;
+    compiler::SourceSpan span{};
+};
+
+struct BehaviorLetAst {
+    std::string name;
+    ExprPtr value;
+    compiler::SourceSpan span{};
+};
+
+struct BehaviorAssignAst {
+    std::string target_var;
+    std::string property;
+    ExprPtr value;
+    compiler::SourceSpan span{};
+};
+
+struct BehaviorChildBlockAst {
+    std::string child_var;
+    ExprPtr where_expr;
+    std::vector<BehaviorLetAst> lets;
+    std::vector<BehaviorAssignAst> assigns;
+    compiler::SourceSpan span{};
+};
+
 struct UiNode;
 using UiNodePtr = std::shared_ptr<const UiNode>;
 
@@ -266,6 +334,8 @@ struct ElementNode {
     std::optional<LifecyclePoseAst> enter_pose;
     std::optional<LifecyclePoseAst> exit_pose;
     std::optional<MagnifyAst> magnify;
+    std::vector<AttachAst> attaches;
+    std::vector<WatchAst> watches;
     std::vector<UiNodePtr> children;
 };
 
@@ -277,6 +347,8 @@ struct ConditionalNode {
 
 struct ForLoopNode {
     std::string item_name;
+    std::string index_name;
+    std::string count_name;
     ExprPtr list_expr;
     ExprPtr filter_expr;
     ExprPtr key_expr;
@@ -382,14 +454,28 @@ struct AppDecl {
     compiler::SourceSpan span{};
 };
 
+struct BehaviorDecl {
+    bool is_public{false};
+    std::string name;
+    std::vector<ParamAst> params;
+    std::vector<std::string> target_kinds;
+    std::optional<BehaviorHysteresisAst> hysteresis;
+    std::vector<BehaviorChannelAst> channels;
+    std::vector<BehaviorLetAst> lets;
+    std::vector<BehaviorAssignAst> assigns;
+    std::vector<BehaviorChildBlockAst> child_blocks;
+    std::vector<WatchAst> watches;
+    compiler::SourceSpan span{};
+};
+
 struct PreviewDecl {
     std::string name;
     UiNodePtr root;
     compiler::SourceSpan span{};
 };
 
-using TopLevelDecl =
-    std::variant<StructDecl, ConstDecl, PresetDecl, ComponentDecl, ViewDecl, AppDecl, PreviewDecl>;
+using TopLevelDecl = std::variant<StructDecl, ConstDecl, PresetDecl, ComponentDecl, ViewDecl,
+                                  BehaviorDecl, AppDecl, PreviewDecl>;
 
 struct ModuleAst {
     compiler::SourceOrigin origin;

@@ -14,6 +14,21 @@ static ir::Purity CombinePurity(ir::Purity lhs, ir::Purity rhs) noexcept
         std::max(static_cast<std::uint8_t>(lhs), static_cast<std::uint8_t>(rhs)));
 }
 
+static bool NodeHasChildReactiveBinding(const ir::CompiledPackageIR &ir,
+                                        const ir::TemplateNode &node) noexcept
+{
+    for (std::uint32_t bi = 0; bi < node.behaviors.count; ++bi) {
+        const auto &beh = ir.reactive_behaviors[node.behaviors.offset + bi];
+        for (std::uint32_t ki = 0; ki < beh.bindings.count; ++ki) {
+            if (ir.reactive_bindings[beh.bindings.offset + ki].target_kind ==
+                ui::ReactiveTargetKind::Child) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 static bool NodeHasFixedSize(const ir::CompiledPackageIR &ir, std::uint32_t node_id) noexcept
 {
     return ir.nodes[node_id].fixed_size;
@@ -145,9 +160,10 @@ void IrLowerer::ComputeNodePurityAndFlags()
             }
         }
 
-        if (node.dynamic_bindings.count > 0 || node.kind == ir::ControlKind::Conditional ||
-            node.kind == ir::ControlKind::KeyedList || node.kind == ir::ControlKind::TextArea ||
-            node.kind == ir::ControlKind::TextField || node.kind == ir::ControlKind::VideoSurface) {
+        if (node.dynamic_bindings.count > 0 || node.behaviors.count > 0 ||
+            node.kind == ir::ControlKind::Conditional || node.kind == ir::ControlKind::KeyedList ||
+            node.kind == ir::ControlKind::TextArea || node.kind == ir::ControlKind::TextField ||
+            node.kind == ir::ControlKind::VideoSurface) {
             purity = ir::Purity::Dynamic;
         }
 
@@ -158,6 +174,17 @@ void IrLowerer::ComputeNodePurityAndFlags()
         }
 
         node.purity = purity;
+    }
+
+    // Prevent StaticChunk hoisting on direct children driven by parent reactive child behaviors.
+    for (std::uint32_t node_id = 0; node_id < ir_.nodes.size(); ++node_id) {
+        if (!NodeHasChildReactiveBinding(ir_, ir_.nodes[node_id])) {
+            continue;
+        }
+        for (std::uint32_t child = ir_.nodes[node_id].first_child; child != ir::kInvalidIndex;
+             child = ir_.nodes[child].next_sibling) {
+            ir_.nodes[child].purity = ir::Purity::Dynamic;
+        }
     }
 }
 

@@ -24,6 +24,7 @@ enum class CliFlag : std::uint8_t {
     Namespace,
     Json,
     VerifyAssets,
+    StdRoot,
 };
 
 constexpr std::array<std::pair<std::string_view, CliCommand>, 4> kCommands = {{
@@ -33,11 +34,12 @@ constexpr std::array<std::pair<std::string_view, CliCommand>, 4> kCommands = {{
     {"inspect", CliCommand::Inspect},
 }};
 
-constexpr std::array<std::pair<std::string_view, CliFlag>, 4> kFlags = {{
+constexpr std::array<std::pair<std::string_view, CliFlag>, 5> kFlags = {{
     {"-o", CliFlag::Output},
     {"--namespace", CliFlag::Namespace},
     {"--json", CliFlag::Json},
     {"--verify-assets", CliFlag::VerifyAssets},
+    {"--std-root", CliFlag::StdRoot},
 }};
 
 static std::optional<CliCommand> ParseCommand(std::string_view name) noexcept
@@ -62,11 +64,13 @@ static std::optional<CliFlag> ParseFlag(std::string_view name) noexcept
 
 static void PrintUsage()
 {
-    std::cerr << "Usage:\n"
-              << "  prismc check <entry.prism> [--json] [--verify-assets]\n"
-              << "  prismc compile <entry.prism> -o <out.pir> [--json] [--verify-assets]\n"
-              << "  prismc emit-cpp <entry.prism> --namespace <ns> -o <out.hpp>\n"
-              << "  prismc inspect <file.pir>\n";
+    std::cerr
+        << "Usage:\n"
+        << "  prismc check <entry.prism> [--json] [--verify-assets] [--std-root <dir>]\n"
+        << "  prismc compile <entry.prism> -o <out.pir> [--json] [--verify-assets] [--std-root "
+           "<dir>]\n"
+        << "  prismc emit-cpp <entry.prism> --namespace <ns> -o <out.hpp> [--std-root <dir>]\n"
+        << "  prismc inspect <file.pir>\n";
 }
 
 static bool WriteBinaryFile(const std::filesystem::path &path, std::span<const std::uint8_t> bytes)
@@ -117,6 +121,7 @@ static void PrintSummaryLine(const prism::ir::CompiledPackageIR &ir,
               << " chunks=" << summary.chunk_count << " (static=" << summary.static_chunk_count
               << ", cache_boundaries=" << summary.cache_boundary_count << ")\n"
               << "  semantics=" << summary.semantic_node_count << " assets=" << summary.asset_count
+              << " behaviors=" << summary.reactive_behavior_count
               << " pir_bytes=" << summary.encoded_bytes
               << " string_pool=" << summary.string_pool_bytes << "\n";
 }
@@ -158,6 +163,8 @@ int main(int argc, char **argv)
             json_output = true;
         } else if (*flag == CliFlag::VerifyAssets) {
             options.verify_assets = true;
+        } else if (*flag == CliFlag::StdRoot && i + 1 < argc) {
+            options.std_root = argv[++i];
         } else {
             std::cerr << "prismc: missing value for argument '" << argv[i] << "'\n";
             PrintUsage();

@@ -466,7 +466,8 @@ void Scene::AdoptTransitionsFrom(Scene &previous)
 
     const bool has_prev_ghosts =
         previous.animation_state_ && (!previous.animation_state_->exit_ghosts.empty() ||
-                                      !previous.animation_state_->text_transitions.empty());
+                                      !previous.animation_state_->text_transitions.empty() ||
+                                      !previous.animation_state_->reactive_behaviors.empty());
     if (!has_motion_nodes_ && !previous.has_motion_nodes_ && !has_prev_ghosts) {
         return;
     }
@@ -509,9 +510,19 @@ void Scene::AdoptTransitionsFrom(Scene &previous)
     }
 
     bool any_started = false;
+    bool reactive_adopted = false;
+    bool reactive_layout_changed = false;
     for (const auto &[key, node] : next_nodes) {
         if (const auto prev_it = prev_nodes.find(key); prev_it != prev_nodes.end()) {
             const Node *prev_node = prev_it->second;
+            if (previous.animation_state_ && !node->Content().descriptor->behaviors.empty()) {
+                if (animation_state_->AdoptReactiveBehaviorsFrom(*this, *node, *prev_node,
+                                                                 *previous.animation_state_, now,
+                                                                 reactive_layout_changed)) {
+                    reactive_adopted = true;
+                    any_started = true;
+                }
+            }
             for (const auto &spec : node->Content().descriptor->transitions) {
                 if (IsStateProperty(*node, spec.property)) {
                     continue;
@@ -612,8 +623,17 @@ void Scene::AdoptTransitionsFrom(Scene &previous)
         }
     }
 
+    if (reactive_adopted) {
+        animation_state_->RebuildReactiveOverridesMap();
+    }
+
     if (any_started) {
-        Invalidate(Dirty::Paint);
+        if (reactive_layout_changed) {
+            input_dirty_ = true;
+            Invalidate(Dirty::Layout | Dirty::Paint | Dirty::Composite);
+        } else {
+            Invalidate(Dirty::Paint);
+        }
         RecordAnimationSample(now);
     }
 }

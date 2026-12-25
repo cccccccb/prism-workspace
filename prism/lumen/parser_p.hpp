@@ -38,6 +38,7 @@ private:
     PresetDecl ParsePreset(bool is_public, compiler::SourcePosition start);
     ComponentDecl ParseComponent(bool is_public, compiler::SourcePosition start);
     ViewDecl ParseView(bool is_public, compiler::SourcePosition start);
+    BehaviorDecl ParseBehavior(bool is_public, compiler::SourcePosition start);
     AppDecl ParseApp(compiler::SourcePosition start);
     PreviewDecl ParsePreview(compiler::SourcePosition start);
 
@@ -46,6 +47,13 @@ private:
     FocusRingAst ParseFocusRing();
     LifecyclePoseAst ParseLifecyclePose(Keyword keyword);
     MagnifyAst ParseMagnify();
+    AttachAst ParseAttach();
+    WatchAst ParseWatch();
+    BehaviorHysteresisAst ParseBehaviorHysteresis();
+    BehaviorChannelAst ParseBehaviorChannel();
+    BehaviorLetAst ParseBehaviorLet();
+    BehaviorAssignAst ParseBehaviorAssign();
+    BehaviorChildBlockAst ParseBehaviorChildBlock();
     std::vector<PropArg> ParsePropArgs(TokenKind closing_token);
     std::string ParsePropKeyName();
 

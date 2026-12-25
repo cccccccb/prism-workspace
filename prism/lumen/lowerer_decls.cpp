@@ -173,6 +173,8 @@ void IrLowerer::IndexModuleDeclarations()
                 RegisterPreset(mod.id, *pr);
             } else if (const auto *comp = std::get_if<ComponentDecl>(&decl)) {
                 syms.components[comp->name] = comp;
+            } else if (const auto *beh = std::get_if<BehaviorDecl>(&decl)) {
+                syms.behaviors[beh->name] = beh;
             } else if (const auto *view = std::get_if<ViewDecl>(&decl)) {
                 syms.views[view->name] = view;
             }
@@ -544,7 +546,9 @@ void IrLowerer::LowerApp(std::uint32_t module_id, const AppDecl &app)
         EvalScope layout_scope;
         layout_scope.module_id = module_id;
         layout_scope.allow_global_state = true;
+        BeginViewRefScope();
         ir_.root_node = LowerUiNode(*app.layout_root, ir::kInvalidIndex, layout_scope, 0);
+        FinalizeViewRefScope();
     }
 
     for (std::size_t i = 0; i < app.regions.size(); ++i) {
@@ -557,7 +561,9 @@ void IrLowerer::LowerApp(std::uint32_t module_id, const AppDecl &app)
         EvalScope view_scope;
         view_scope.module_id = view_module;
         view_scope.allow_global_state = true;
+        BeginViewRefScope();
         ir_.regions[i].root_node = LowerUiNode(*view->root, ir::kInvalidIndex, view_scope, 0);
+        FinalizeViewRefScope();
     }
 }
 
@@ -569,7 +575,117 @@ void IrLowerer::LowerPreview(std::uint32_t module_id, const PreviewDecl &preview
     EvalScope scope;
     scope.module_id = module_id;
     scope.allow_global_state = false;
+    BeginViewRefScope();
     ir_.root_node = LowerUiNode(*preview.root, ir::kInvalidIndex, scope, 0);
+    FinalizeViewRefScope();
+}
+
+void IrLowerer::BeginViewRefScope()
+{
+    view_refs_.clear();
+    pending_refs_.clear();
+}
+
+void IrLowerer::RegisterRefSlot(std::uint32_t ref_key_slot, std::uint32_t module_id,
+                                std::string ref_name, compiler::SourceSpan span)
+{
+    pending_refs_.push_back({ref_key_slot, module_id, std::move(ref_name), span});
+}
+
+void IrLowerer::FinalizeViewRefScope()
+{
+    for (const auto &pending : pending_refs_) {
+        const auto it = view_refs_.find(pending.ref_name);
+        if (it == view_refs_.end()) {
+            Error(pending.module_id, pending.span,
+                  "Unknown ref target '" + pending.ref_name + "' in view");
+        }
+        ir_.reactive_ref_keys[pending.ref_key_slot] = static_cast<std::uint64_t>(it->second);
+    }
+    view_refs_.clear();
+    pending_refs_.clear();
+}
+
+std::uint32_t IrLowerer::RegisterActionCall(const CallExpr &call, const EvalScope &scope,
+                                            compiler::SourceSpan span)
+{
+    const auto *member = std::get_if<MemberExpr>(&call.callee->data);
+    const auto *root_builtin =
+        member ? std::get_if<BuiltinRootExpr>(&member->object->data) : nullptr;
+    if (!root_builtin || root_builtin->root != BuiltinRoot::Actions) {
+        Error(scope.module_id, span, "Only 'actions.<name>(...)' calls are allowed");
+    }
+    if (!scope.allow_global_state) {
+        Error(scope.module_id, span,
+              "Immutable components cannot reference 'actions' directly; pass ActionRef via props");
+    }
+
+    const auto it = action_ids_.find(member->member);
+    if (it == action_ids_.end()) {
+        Error(scope.module_id, span, "Unknown action '" + member->member + "'");
+    }
+
+    const std::uint32_t action_id = it->second;
+    const auto &action_desc = ir_.actions[action_id];
+    const auto last_param_type =
+        action_desc.params.count > 0
+            ? ir_.action_params[action_desc.params.offset + action_desc.params.count - 1].type
+            : ir::ValueType::Void;
+    const bool allow_implicit_control_value =
+        call.args.size() + 1 == action_desc.params.count &&
+        (last_param_type == ir::ValueType::String || last_param_type == ir::ValueType::Number ||
+         last_param_type == ir::ValueType::Bool);
+
+    if (call.args.size() != action_desc.params.count && !allow_implicit_control_value) {
+        Error(scope.module_id, span, "Action '" + member->member + "' argument count mismatch");
+    }
+
+    const std::uint32_t args_offset = static_cast<std::uint32_t>(ir_.action_arg_exprs.size());
+    for (std::size_t i = 0; i < call.args.size(); ++i) {
+        const auto expected = ir_.action_params[action_desc.params.offset + i].type;
+        const BoundExpr arg = CompileExpr(*call.args[i], scope, expected);
+        ir_.action_arg_exprs.push_back(MaterializeBoundExpr(arg));
+    }
+
+    const std::uint32_t call_id = static_cast<std::uint32_t>(ir_.action_calls.size());
+    ir_.action_calls.push_back(
+        {action_id, {args_offset, static_cast<std::uint32_t>(call.args.size())}});
+    return call_id;
+}
+
+std::uint32_t IrLowerer::RegisterLocalMutation(const LocalMutationExpr &mutation,
+                                               const EvalScope &scope, compiler::SourceSpan span)
+{
+    if (!scope.allow_global_state) {
+        Error(scope.module_id, span, "Immutable components cannot mutate state directly");
+    }
+
+    const auto it = slot_ids_.find(mutation.target_slot);
+    if (it == slot_ids_.end()) {
+        Error(scope.module_id, span, "Unknown state slot '" + mutation.target_slot + "'");
+    }
+
+    const std::uint32_t slot_id = it->second;
+    const auto &slot = ir_.slots[slot_id];
+    if (!slot.is_local) {
+        Error(scope.module_id, span,
+              "Only 'local' state fields may be mutated with 'set'/'toggle': " +
+                  mutation.target_slot);
+    }
+
+    std::uint32_t expr_index = ir::kInvalidIndex;
+    if (mutation.kind == ir::LocalMutationKind::Toggle) {
+        if (slot.type != ir::ValueType::Bool) {
+            Error(scope.module_id, span, "'toggle' requires a bool local state slot");
+        }
+    } else {
+        const BoundExpr val = CompileExpr(*mutation.value, scope, slot.type);
+        expr_index = MaterializeBoundExpr(val);
+    }
+
+    const std::uint32_t mutation_id = static_cast<std::uint32_t>(ir_.local_mutations.size());
+    ir_.local_mutations.push_back({mutation.kind, slot_id, expr_index});
+    return mutation_id;
 }
 
 } // namespace prism::lumen

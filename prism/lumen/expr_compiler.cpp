@@ -236,6 +236,10 @@ private:
         }
 
         if (const auto *ident = std::get_if<IdentExpr>(&expr.data)) {
+            if ((!scope_.loop_index_var.empty() && ident->name == scope_.loop_index_var) ||
+                (!scope_.loop_count_var.empty() && ident->name == scope_.loop_count_var)) {
+                return std::nullopt;
+            }
             if (const auto pit = scope_.params.find(ident->name); pit != scope_.params.end()) {
                 if (pit->second.is_static) {
                     return pit->second;
@@ -396,6 +400,21 @@ private:
         }
 
         if (const auto *ident = std::get_if<IdentExpr>(&expr.data)) {
+            const bool is_loop_idx =
+                !scope_.loop_index_var.empty() && ident->name == scope_.loop_index_var;
+            const bool is_loop_cnt =
+                !scope_.loop_count_var.empty() && ident->name == scope_.loop_count_var;
+            if (is_loop_idx || is_loop_cnt) {
+                uses_item_field_ = true;
+                if (scope_.loop_source_slot != ir::kInvalidIndex) {
+                    RecordSlot(scope_.loop_source_slot);
+                }
+                const auto op =
+                    is_loop_idx ? ir::ExprOpCode::LoadLoopIndex : ir::ExprOpCode::LoadLoopCount;
+                PushOp({op, 0, 0, 0.0}, 1);
+                return ir::ValueType::Number;
+            }
+
             if (const auto pit = scope_.params.find(ident->name); pit != scope_.params.end()) {
                 const BoundExpr &param = pit->second;
                 if (param.is_static) {
@@ -704,88 +723,6 @@ std::uint32_t IrLowerer::MaterializeBoundExpr(const BoundExpr &expr)
     const std::uint32_t expr_id = static_cast<std::uint32_t>(ir_.exprs.size());
     ir_.exprs.push_back({{start_op, 1U}, expr.type, 1U, 1U});
     return expr_id;
-}
-
-std::uint32_t IrLowerer::RegisterActionCall(const CallExpr &call, const EvalScope &scope,
-                                            compiler::SourceSpan span)
-{
-    const auto *member = std::get_if<MemberExpr>(&call.callee->data);
-    const auto *root_builtin =
-        member ? std::get_if<BuiltinRootExpr>(&member->object->data) : nullptr;
-    if (!root_builtin || root_builtin->root != BuiltinRoot::Actions) {
-        Error(scope.module_id, span, "Only 'actions.<name>(...)' calls are allowed");
-    }
-    if (!scope.allow_global_state) {
-        Error(scope.module_id, span,
-              "Immutable components cannot reference 'actions' directly; pass ActionRef via props");
-    }
-
-    const auto it = action_ids_.find(member->member);
-    if (it == action_ids_.end()) {
-        Error(scope.module_id, span, "Unknown action '" + member->member + "'");
-    }
-
-    const std::uint32_t action_id = it->second;
-    const auto &action_desc = ir_.actions[action_id];
-    const auto last_param_type =
-        action_desc.params.count > 0
-            ? ir_.action_params[action_desc.params.offset + action_desc.params.count - 1].type
-            : ir::ValueType::Void;
-    const bool allow_implicit_control_value =
-        call.args.size() + 1 == action_desc.params.count &&
-        (last_param_type == ir::ValueType::String || last_param_type == ir::ValueType::Number ||
-         last_param_type == ir::ValueType::Bool);
-
-    if (call.args.size() != action_desc.params.count && !allow_implicit_control_value) {
-        Error(scope.module_id, span, "Action '" + member->member + "' argument count mismatch");
-    }
-
-    const std::uint32_t args_offset = static_cast<std::uint32_t>(ir_.action_arg_exprs.size());
-    for (std::size_t i = 0; i < call.args.size(); ++i) {
-        const auto expected = ir_.action_params[action_desc.params.offset + i].type;
-        const BoundExpr arg = CompileExpr(*call.args[i], scope, expected);
-        ir_.action_arg_exprs.push_back(MaterializeBoundExpr(arg));
-    }
-
-    const std::uint32_t call_id = static_cast<std::uint32_t>(ir_.action_calls.size());
-    ir_.action_calls.push_back(
-        {action_id, {args_offset, static_cast<std::uint32_t>(call.args.size())}});
-    return call_id;
-}
-
-std::uint32_t IrLowerer::RegisterLocalMutation(const LocalMutationExpr &mutation,
-                                               const EvalScope &scope, compiler::SourceSpan span)
-{
-    if (!scope.allow_global_state) {
-        Error(scope.module_id, span, "Immutable components cannot mutate state directly");
-    }
-
-    const auto it = slot_ids_.find(mutation.target_slot);
-    if (it == slot_ids_.end()) {
-        Error(scope.module_id, span, "Unknown state slot '" + mutation.target_slot + "'");
-    }
-
-    const std::uint32_t slot_id = it->second;
-    const auto &slot = ir_.slots[slot_id];
-    if (!slot.is_local) {
-        Error(scope.module_id, span,
-              "Only 'local' state fields may be mutated with 'set'/'toggle': " +
-                  mutation.target_slot);
-    }
-
-    std::uint32_t expr_index = ir::kInvalidIndex;
-    if (mutation.kind == ir::LocalMutationKind::Toggle) {
-        if (slot.type != ir::ValueType::Bool) {
-            Error(scope.module_id, span, "'toggle' requires a bool local state slot");
-        }
-    } else {
-        const BoundExpr val = CompileExpr(*mutation.value, scope, slot.type);
-        expr_index = MaterializeBoundExpr(val);
-    }
-
-    const std::uint32_t mutation_id = static_cast<std::uint32_t>(ir_.local_mutations.size());
-    ir_.local_mutations.push_back({mutation.kind, slot_id, expr_index});
-    return mutation_id;
 }
 
 } // namespace prism::lumen

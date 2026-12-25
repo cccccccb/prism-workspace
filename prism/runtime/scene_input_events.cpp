@@ -340,6 +340,9 @@ InteractionResult Scene::DispatchInput(const contracts::WindowEvent &event,
     if (HandleScrollInput(event, snapshot, submitted)) {
         result.changed = ReconcileInput() || pixels_revision_ != previous_pixels;
         ResolveInteractionStyles();
+        if (animation_state_) {
+            animation_state_->DrainWatchEvents(result.watch_events);
+        }
         return result;
     }
     if (HandleSliderInput(event, snapshot, submitted)) {
@@ -349,7 +352,10 @@ InteractionResult Scene::DispatchInput(const contracts::WindowEvent &event,
     }
     if (HandleTextInput(event, result, snapshot, submitted)) {
         if (animation_state_ && has_motion_nodes_) {
-            (void)animation_state_->SyncMagnifyPointers(*this, AnimationNowNs());
+            const auto now = AnimationNowNs();
+            (void)animation_state_->SyncMagnifyPointers(*this, now);
+            (void)animation_state_->SyncReactiveBehaviors(*this, now);
+            animation_state_->DrainWatchEvents(result.watch_events);
         }
         result.changed = ReconcileInput() || result.changed || pixels_revision_ != previous_pixels;
         return result;
@@ -416,6 +422,7 @@ InteractionResult Scene::DispatchInput(const contracts::WindowEvent &event,
         const auto now = AnimationNowNs();
         (void)animation_state_->SyncMagnifyPointers(*this, now);
         (void)animation_state_->SyncReactiveBehaviors(*this, now);
+        animation_state_->DrainWatchEvents(result.watch_events);
     }
     result.changed = ReconcileInput() || result.changed || pixels_revision_ != previous_pixels;
     ResolveInteractionStyles();

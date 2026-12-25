@@ -12,6 +12,7 @@ namespace prism::lumen {
 
 struct CompileOptions {
     std::filesystem::path package_root{};
+    std::filesystem::path std_root{};
     std::filesystem::path assets_dir{"assets"};
     bool verify_assets{false};
     std::size_t max_modules{128};

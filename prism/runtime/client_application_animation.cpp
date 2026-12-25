@@ -37,6 +37,16 @@ bool ClientApplication::Impl::AdvanceAnimations(std::uint64_t now)
     }
     const bool changed = scene->AdvanceAnimations(now);
     ReconcileGhostPinnedImages();
+    auto watch_events = scene->TakeWatchEvents();
+    if (!watch_events.empty() && on_hover && !closed && !failed) {
+        const auto current_ui = installed_ui;
+        for (const auto &watch_ev : watch_events) {
+            if (current_ui != installed_ui || closed || failed) {
+                break;
+            }
+            on_hover(watch_ev);
+        }
+    }
     return changed;
 }
 

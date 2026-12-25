@@ -81,36 +81,6 @@ double EvalMathFn(ReactiveMathFn fn, const double *args, std::size_t argc) noexc
     return 0.0;
 }
 
-std::uint8_t ExpectedMathArity(ReactiveMathFn fn) noexcept
-{
-    switch (fn) {
-    case ReactiveMathFn::Abs:
-    case ReactiveMathFn::Round:
-    case ReactiveMathFn::Floor:
-    case ReactiveMathFn::Ceil:
-    case ReactiveMathFn::Sin:
-    case ReactiveMathFn::Cos:
-    case ReactiveMathFn::Tan:
-    case ReactiveMathFn::Sqrt:
-    case ReactiveMathFn::Exp:
-    case ReactiveMathFn::Sign:
-        return 1U;
-    case ReactiveMathFn::Min:
-    case ReactiveMathFn::Max:
-    case ReactiveMathFn::Pow:
-        return 2U;
-    case ReactiveMathFn::Clamp:
-    case ReactiveMathFn::Lerp:
-    case ReactiveMathFn::Smoothstep:
-        return 3U;
-    case ReactiveMathFn::Remap:
-        return 5U;
-    case ReactiveMathFn::Count:
-        return 0U;
-    }
-    return 0U;
-}
-
 const SignalFrame *ResolveScopeFrame(SignalScope scope, const ReactiveEvalContext &ctx) noexcept
 {
     switch (scope) {
@@ -363,6 +333,8 @@ double EvaluateReactiveExpr(const ReactiveExpr &expr, const ReactiveEvalContext 
             sp -= (argc - 1U);
             break;
         }
+        case ReactiveOpCode::Count:
+            return 0.0;
         }
     }
 
@@ -469,13 +441,16 @@ bool ValidateReactiveExpr(const ReactiveExpr &expr, std::size_t channel_count,
             if (op.arg_a >= static_cast<std::uint16_t>(ReactiveMathFn::Count)) {
                 return FailValidation(out_error, "Unknown reactive math function");
             }
-            const auto expected = ExpectedMathArity(static_cast<ReactiveMathFn>(op.arg_a));
+            const auto expected =
+                ui::ExpectedReactiveMathArity(static_cast<ReactiveMathFn>(op.arg_a));
             if (op.arg_b != expected || sp < static_cast<int>(expected)) {
                 return FailValidation(out_error, "Reactive math function arity/stack mismatch");
             }
             sp -= static_cast<int>(expected) - 1;
             break;
         }
+        case ReactiveOpCode::Count:
+            return FailValidation(out_error, "Invalid reactive opcode");
         }
         if (sp > static_cast<int>(kMaxReactiveStack)) {
             return FailValidation(out_error, "Reactive VM stack overflow");
