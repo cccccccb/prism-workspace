@@ -30,13 +30,12 @@ void WlrServer::NotifyView(WlrXdgView *view, launch::ControlType type)
     message.permit.session = control_session_;
     message.permit.instance = {view->instance};
     message.permit.pid = view->pid;
-    if (const auto found = registrations_.find(view->pid);
-        found != registrations_.end() && found->second->permit.instance.value == view->instance) {
-        message.permit.wm_capabilities = found->second->permit.wm_capabilities;
-    }
+    message.permit.wm_capabilities = view->wm_capabilities;
     message.success = true;
     if (!control_->Queue(launch::EncodeControl(message))) {
         control_failed_ = true;
+    } else {
+        control_->Flush();
     }
 }
 
@@ -68,6 +67,14 @@ void WlrServer::PumpControl()
                     control_failed_ = true;
                 }
             } else if (m.type == launch::ControlType::Grant) {
+                if (const auto existing = registrations_.find(p.pid);
+                    existing != registrations_.end()) {
+                    pollfd dead{existing->second->pidfd, POLLIN, 0};
+                    if (existing->second->pidfd < 0 || poll(&dead, 1, 0) != 0) {
+                        layout_controls_.Revoke(existing->second->permit.instance);
+                        registrations_.erase(existing);
+                    }
+                }
                 bool occupied = !contracts::ValidWmCapabilities(p.wm_capabilities);
                 for (const auto &[pid, r] : registrations_) {
                     if (r->permit.instance == p.instance) {
@@ -98,27 +105,33 @@ void WlrServer::PumpControl()
                     if (had_layout_control) {
                         RestoreDesktopGroup(true);
                     }
-                    wl_client *client = nullptr;
-                    for (const auto &view : xdg_views_) {
-                        if (view->instance == p.instance.value &&
-                            view->pid == static_cast<pid_t>(p.pid)) {
-                            client =
-                                wl_resource_get_client(view->toplevel->base->surface->resource);
+                }
+                wl_client *client = nullptr;
+                for (const auto &view : xdg_views_) {
+                    if (view->instance == p.instance.value &&
+                        view->pid == static_cast<pid_t>(p.pid)) {
+                        client = wl_resource_get_client(view->toplevel->base->surface->resource);
+                        break;
+                    }
+                }
+                if (!client) {
+                    for (const auto &layer : layer_surfaces_) {
+                        if (layer && layer->instance == p.instance.value &&
+                            layer->pid == static_cast<pid_t>(p.pid) && layer->layer_surface) {
+                            client = wl_resource_get_client(layer->layer_surface->resource);
                             break;
                         }
                     }
-                    if (!client) {
-                        for (const auto &layer : layer_surfaces_) {
-                            if (layer && layer->instance == p.instance.value &&
-                                layer->pid == static_cast<pid_t>(p.pid) && layer->layer_surface) {
-                                client = wl_resource_get_client(layer->layer_surface->resource);
-                                break;
-                            }
-                        }
-                    }
-                    if (client) {
-                        wl_client_destroy(client);
-                    }
+                }
+                if (client) {
+                    wl_client_destroy(client);
+                }
+                launch::ControlMessage ack;
+                ack.type = launch::ControlType::Revoked;
+                ack.permit = p;
+                ack.success = true;
+                if (!control_->Queue(launch::EncodeControl(ack))) {
+                    control_failed_ = true;
                 }
             } else if (m.type == launch::ControlType::Activate) {
                 m.type = launch::ControlType::Activated;

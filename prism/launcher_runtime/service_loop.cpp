@@ -261,6 +261,7 @@ void Service::Impl::Maintain()
             job->history.push_back(assigned);
             Deliver(job->owner, assigned);
             if (control) {
+                job->grant_sent = true;
                 SendControl(launch::ControlType::Grant, *job);
             } else {
                 SendWorkerBind(worker, *job);
@@ -304,12 +305,14 @@ void Service::Impl::Maintain()
         }
     }
     for (auto it = jobs.begin(); it != jobs.end();) {
-        // Keep session autostart identities until session shutdown. WM
-        // registration/unmap replies may arrive after the worker is reaped;
-        // their original identity must remain available for validation.
-        if (!it->second->autostart_session && it->second->state.Terminal() &&
-            (!it->second->state.Pid() || it->second->state.ExitCode()) &&
-            !Find(it->second->owner)) {
+        // Keep session autostart identities until session shutdown, and retain
+        // WM-granted / activation jobs until WM acknowledges Revoked / Activated
+        // on the FIFO control stream so late WM events always validate cleanly.
+        const auto &job = *it->second;
+        const bool wm_settled = !control || ((!job.grant_sent || job.wm_revoked) &&
+                                             (!job.activation_sent || job.activation_acked));
+        if (!job.autostart_session && wm_settled && job.state.Terminal() &&
+            (!job.state.Pid() || job.state.ExitCode()) && !Find(job.owner)) {
             it = jobs.erase(it);
         } else {
             ++it;

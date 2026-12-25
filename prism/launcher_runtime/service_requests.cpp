@@ -166,7 +166,7 @@ void Service::Impl::Fail(Job &job, LaunchError error, std::string detail)
         return; // An activation request never owns the existing worker.
     }
     if (job.state.Pid()) {
-        SendControl(launch::ControlType::Revoke, job);
+        RevokeWm(job);
     }
     if (auto pid = job.state.Pid()) {
         auto worker = workers.find(pid);

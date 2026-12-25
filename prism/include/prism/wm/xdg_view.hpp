@@ -45,6 +45,7 @@ struct WlrXdgView {
     int configured_width{}, configured_height{};
     std::uint32_t tiled_edges{~std::uint32_t{0}};
     std::uint64_t instance{}, authorized_instance{};
+    std::uint32_t wm_capabilities{};
     pid_t pid{};
     float prism_rim_intensity{0.0f};
     float prism_rim_phase{0.0f};

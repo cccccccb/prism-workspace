@@ -61,6 +61,7 @@ void WlrServer::HandleNewXdgToplevel(struct wlr_xdg_toplevel *toplevel)
     uid_t uid{};
     wl_client_get_credentials(client, &peer, &uid, nullptr);
     std::uint64_t instance{};
+    std::uint32_t wm_capabilities{};
     if (auto found = registrations_.find(peer);
         found != registrations_.end() && !found->second->consumed) {
         auto &r = *found->second;
@@ -74,12 +75,14 @@ void WlrServer::HandleNewXdgToplevel(struct wlr_xdg_toplevel *toplevel)
         }
         r.consumed = true;
         instance = r.permit.instance.value;
+        wm_capabilities = r.permit.wm_capabilities;
     }
     auto view = std::make_unique<WlrXdgView>();
     view->server = this;
     view->toplevel = toplevel;
     view->instance = instance;
     view->authorized_instance = instance;
+    view->wm_capabilities = wm_capabilities;
     view->pid = peer;
     view->x = 0;
     view->y = 0;

@@ -77,7 +77,7 @@ void VerifyControlPeer(int fd, int parent_pid)
 
 std::vector<std::uint8_t> EncodeControl(const ControlMessage &m)
 {
-    Check(static_cast<unsigned>(m.type) >= 1 && static_cast<unsigned>(m.type) <= 15);
+    Check(static_cast<unsigned>(m.type) >= 1 && static_cast<unsigned>(m.type) <= 16);
     Check(m.permit.session && contracts::ValidWmCapabilities(m.permit.wm_capabilities));
     std::vector<std::uint8_t> body;
     const auto &p = m.permit;
@@ -133,8 +133,8 @@ std::size_t ControlFrameSize(std::span<const std::uint8_t> b)
     Reader r{b.first(12)};
     Check(r.Get(4) == 0x50574331 && r.Get(2) == 1);
     auto t = r.Get(2), n = r.Get(4);
-    Check(t >= 1 && t <= 15);
-    if (t <= 8) {
+    Check(t >= 1 && t <= 16);
+    if (t <= 8 || t == 16) {
         Check(n == kPermitFrameBytes);
     } else if (t <= 10) {
         Check(n >= 8 && n <= contracts::kMaxThemePayload + 8);

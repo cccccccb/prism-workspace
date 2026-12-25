@@ -28,6 +28,26 @@ void Service::Impl::SendControl(launch::ControlType type, const Job &job, std::u
     }
 }
 
+void Service::Impl::RevokeWm(Job &job)
+{
+    if (job.alias || !job.grant_sent || job.revoke_sent || !job.state.Pid()) {
+        return;
+    }
+    job.revoke_sent = true;
+    SendControl(launch::ControlType::Revoke, job);
+}
+
+Job *Service::Impl::FindWmJob(InstanceId instance, std::uint32_t pid) const noexcept
+{
+    for (const auto &[id, job] : jobs) {
+        (void)id;
+        if (!job->alias && job->instance == instance && job->state.Pid() == pid) {
+            return job.get();
+        }
+    }
+    return nullptr;
+}
+
 void Service::Impl::ReadControl()
 {
     if (!control) {
@@ -84,6 +104,11 @@ void Service::Impl::ReadControl()
                 Require(p.instance == job.instance && p.pid == job.state.Pid() &&
                             p.wm_capabilities == job.wm_capabilities,
                         "WM identity mismatch");
+                if (m.type == launch::ControlType::Activated) {
+                    Require(job.alias && job.activation_sent && !job.activation_acked,
+                            "Unexpected activation ACK");
+                    job.activation_acked = true;
+                }
                 if (job.state.Terminal()) {
                     continue;
                 }
@@ -96,18 +121,17 @@ void Service::Impl::ReadControl()
                     job.registered = true;
                     // Binding is gated in Maintain by the current acknowledged theme.
                 } else {
-                    Require(job.alias && job.activation_sent, "Unexpected activation ACK");
                     Event(job, LaunchMilestone::Activated);
                 }
+            } else if (m.type == launch::ControlType::Revoked) {
+                Job *found = FindWmJob(p.instance, p.pid);
+                Require(found && found->wm_capabilities == p.wm_capabilities &&
+                            found->revoke_sent && !found->wm_revoked,
+                        "Unexpected WM revoke ACK");
+                found->wm_revoked = true;
             } else if (m.type == launch::ControlType::Mapped ||
                        m.type == launch::ControlType::Unmapped) {
-                Job *found = nullptr;
-                for (auto &[id, job] : jobs) {
-                    if (!job->alias && job->instance == p.instance && job->state.Pid() == p.pid) {
-                        found = job.get();
-                        break;
-                    }
-                }
+                Job *found = FindWmJob(p.instance, p.pid);
                 Require(found && found->wm_capabilities == p.wm_capabilities, "Unknown WM window");
                 if (m.type == launch::ControlType::Mapped && found->state.Terminal()) {
                     continue; // An in-flight map must not revive a retired instance.

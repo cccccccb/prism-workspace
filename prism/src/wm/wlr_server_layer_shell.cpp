@@ -257,13 +257,12 @@ void WlrServer::NotifyLayerSurface(WlrLayerSurface *item, launch::ControlType ty
     message.permit.session = control_session_;
     message.permit.instance = {item->instance};
     message.permit.pid = static_cast<std::uint32_t>(item->pid);
-    if (const auto found = registrations_.find(item->pid);
-        found != registrations_.end() && found->second->permit.instance.value == item->instance) {
-        message.permit.wm_capabilities = found->second->permit.wm_capabilities;
-    }
+    message.permit.wm_capabilities = item->wm_capabilities;
     message.success = true;
     if (!control_->Queue(launch::EncodeControl(message))) {
         control_failed_ = true;
+    } else {
+        control_->Flush();
     }
 }
 
@@ -293,6 +292,7 @@ void WlrServer::HandleNewLayerSurface(wlr_layer_surface_v1 *layer_surface)
     uid_t uid{};
     wl_client_get_credentials(client, &peer, &uid, nullptr);
     std::uint64_t instance{};
+    std::uint32_t wm_capabilities{};
     if (auto found = registrations_.find(peer); found != registrations_.end()) {
         auto &r = *found->second;
         pollfd dead{r.pidfd, POLLIN, 0};
@@ -304,6 +304,7 @@ void WlrServer::HandleNewLayerSurface(wlr_layer_surface_v1 *layer_surface)
         }
         r.consumed = true;
         instance = r.permit.instance.value;
+        wm_capabilities = r.permit.wm_capabilities;
     }
 
     auto *parent = LayerTreeFor(layer_surface->pending.layer);
@@ -320,6 +321,7 @@ void WlrServer::HandleNewLayerSurface(wlr_layer_surface_v1 *layer_surface)
     record->current_layer = layer_surface->pending.layer;
     record->pid = peer;
     record->instance = instance;
+    record->wm_capabilities = wm_capabilities;
     record->needs_configure = true;
     layer_surface->data = record.get();
 
@@ -386,8 +388,8 @@ void WlrServer::HandleLayerUnmap(WlrLayerSurface *item)
     layout_controls_.Revoke({item->instance});
     const bool recovery_control =
         IsTopRecoveryLayer(*item) ||
-        (registrations_.contains(item->pid) && registrations_.at(item->pid)->permit.HasWmCapability(
-                                                   contracts::WmCapabilityFlags::LayoutControl));
+        contracts::HasWmCapability(item->wm_capabilities,
+                                   contracts::WmCapabilityFlags::LayoutControl);
     item->mapped = false;
     item->visible = false;
     NotifyLayerSurface(item, launch::ControlType::Unmapped);
@@ -418,8 +420,8 @@ void WlrServer::HandleLayerDestroy(WlrLayerSurface *item)
     layout_controls_.Revoke({item->instance});
     const bool recovery_control =
         IsTopRecoveryLayer(*item) ||
-        (registrations_.contains(item->pid) && registrations_.at(item->pid)->permit.HasWmCapability(
-                                                   contracts::WmCapabilityFlags::LayoutControl));
+        contracts::HasWmCapability(item->wm_capabilities,
+                                   contracts::WmCapabilityFlags::LayoutControl);
     auto it = std::find_if(layer_surfaces_.begin(), layer_surfaces_.end(),
                            [item](const auto &candidate) { return candidate.get() == item; });
     if (it != layer_surfaces_.end()) {

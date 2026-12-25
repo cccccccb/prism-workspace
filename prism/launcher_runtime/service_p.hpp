@@ -52,8 +52,8 @@ struct Job {
 
     std::uint64_t alias{};
     std::uint32_t wm_capabilities{};
-    bool hidden{}, autostart_session{}, mapped{}, registered{}, activation_sent{}, bound_sent{},
-        autostart_unavailable{};
+    bool hidden{}, autostart_session{}, mapped{}, registered{}, grant_sent{}, revoke_sent{},
+        wm_revoked{}, activation_sent{}, activation_acked{}, bound_sent{}, autostart_unavailable{};
 
     constexpr bool HasWmCapability(contracts::WmCapabilityFlags flag) const noexcept
     {
@@ -148,6 +148,8 @@ struct Service::Impl {
     void ThemeAck(Worker &worker, const ThemeApplied &ack);
     void SelectTheme(Owner owner, const ThemeRequest &request);
     void SendControl(launch::ControlType type, const Job &job, std::uint64_t transaction = 0);
+    void RevokeWm(Job &job);
+    Job *FindWmJob(InstanceId instance, std::uint32_t pid) const noexcept;
     void Fail(Job &job, LaunchError error, std::string detail);
     void BootstrapAutostart();
     void ReadControl();

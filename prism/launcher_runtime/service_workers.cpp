@@ -234,7 +234,7 @@ void Service::Impl::ReadWorker(Worker &worker)
                         WindowChanged(job, true);
                     }
                     if (event->milestone == LaunchMilestone::Failed) {
-                        SendControl(launch::ControlType::Revoke, job);
+                        RevokeWm(job);
                         FinishWorker(worker); // Blocked cleanup still reaches TERM then KILL.
                         AutostartUnavailable(job);
                     }
@@ -345,6 +345,7 @@ void Service::Impl::Reap()
 
         if (worker.job) {
             auto &job = *jobs.at(worker.job);
+            RevokeWm(job);
             const int exit_code = WIFSIGNALED(status) ? -WTERMSIG(status) : WEXITSTATUS(status);
             if (!job.state.Terminal() &&
                 (exit_code != 0 || !job.state.FirstPresented() || !job.state.BackendReady())) {

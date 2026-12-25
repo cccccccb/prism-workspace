@@ -164,7 +164,7 @@ void Service::Impl::RevokeWorkerLayout(Worker &worker)
     if (!worker.layout_revoked && worker.job) {
         const auto found = jobs.find(worker.job);
         if (found != jobs.end() && found->second->state.Pid()) {
-            SendControl(launch::ControlType::Revoke, *found->second);
+            RevokeWm(*found->second);
         }
     }
     worker.layout_revoked = true;

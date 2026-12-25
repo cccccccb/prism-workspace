@@ -18,6 +18,7 @@ struct WlrLayerSurface {
     std::uint32_t current_layer{};
     pid_t pid{};
     std::uint64_t instance{};
+    std::uint32_t wm_capabilities{};
     int x{}, y{}, width{}, height{};
     int last_full_x{}, last_full_y{}, last_full_w{}, last_full_h{};
     int last_usable_x{}, last_usable_y{}, last_usable_w{}, last_usable_h{};
