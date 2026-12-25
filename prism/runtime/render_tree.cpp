@@ -130,15 +130,12 @@ void AppendShadowAndFillVisuals(const SnapshotNode &source, double radius,
                                 std::vector<Visual> &visuals)
 {
     const auto &style = source.style;
-    if (style.ambient_shadow_color.a && style.ambient_shadow_blur > 0.0) {
-        visuals.emplace_back(ShadowVisual{
-            radius, style.ambient_shadow_blur, style.ambient_shadow_y, style.ambient_shadow_color,
-            false, 0.0, style.ambient_shadow_spread, contracts::ShadowStyle::Outer, std::nullopt});
-    }
-    if ((style.shadow_color.a || style.shadow_gradient) && style.shadow_blur > 0.0) {
-        visuals.emplace_back(ShadowVisual{
-            radius, style.shadow_blur, style.shadow_y, style.shadow_color, false, style.shadow_x,
-            style.shadow_spread, style.shadow_style, style.shadow_gradient});
+    for (const auto &shadow : style.shadows) {
+        if (!shadow.inset && shadow.Visible()) {
+            visuals.emplace_back(ShadowVisual{radius, shadow.blur, shadow.offset_y, shadow.color,
+                                              false, shadow.offset_x, shadow.spread, shadow.style,
+                                              shadow.gradient});
+        }
     }
     if (style.background.a || style.background_gradient || source.kind == Kind::Visual) {
         if (radius > 0.0) {
@@ -159,14 +156,12 @@ void AppendBorderAndOverlayVisuals(const SceneSnapshot &snapshot, const Snapshot
     if (standard_control && source.interaction.hovered && snapshot.controls.hover.a) {
         visuals.emplace_back(RoundedRectVisual{radius, snapshot.controls.hover, std::nullopt});
     }
-    if (style.inner_shadow_color.a && style.inner_shadow_blur > 0.0) {
-        ShadowVisual inner{};
-        inner.radius = radius;
-        inner.blur = style.inner_shadow_blur;
-        inner.offset_y = style.inner_shadow_y;
-        inner.color = style.inner_shadow_color;
-        inner.inset = true;
-        visuals.emplace_back(std::move(inner));
+    for (const auto &shadow : style.shadows) {
+        if (shadow.inset && shadow.Visible()) {
+            visuals.emplace_back(ShadowVisual{radius, shadow.blur, shadow.offset_y, shadow.color,
+                                              true, shadow.offset_x, shadow.spread, shadow.style,
+                                              shadow.gradient});
+        }
     }
     if (style.border_width > 0.0 && (style.border_color.a || style.border_gradient)) {
         visuals.emplace_back(

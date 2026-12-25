@@ -61,7 +61,7 @@ struct Scene::NodeValues {
     std::shared_ptr<const contracts::Contour> contour_prepared;
     std::optional<PopupPlacement> popup_placement;
     NodeProperties authored;
-    std::vector<GradientSpecRef> gradient_specs;
+    std::vector<GradientTemplateRef> gradient_templates;
     std::string text;
     std::string placeholder;
     std::string action;

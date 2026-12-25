@@ -100,15 +100,8 @@ struct Style {
     double border_width{0};
     contracts::Color border_color{255, 255, 255, 0};
     std::optional<contracts::Gradient> border_gradient;
-    double shadow_blur{0}, shadow_x{0}, shadow_y{0}, shadow_spread{0};
-    contracts::ShadowStyle shadow_style{contracts::ShadowStyle::Normal};
-    contracts::Color shadow_color{0, 0, 0, 0};
-    std::optional<contracts::Gradient> shadow_gradient;
-    double ambient_shadow_blur{0}, ambient_shadow_y{0}, ambient_shadow_spread{0};
-    contracts::Color ambient_shadow_color{0, 0, 0, 0};
-    double inner_shadow_blur{0};
-    double inner_shadow_y{0};
-    contracts::Color inner_shadow_color{0, 0, 0, 0};
+    std::vector<contracts::ShadowSpec> shadows;
+    double default_inner_shadow_y{1.0};
     double backdrop_blur{0};
     contracts::ImageFit image_fit{contracts::ImageFit::Fill};
     std::string material;
@@ -119,6 +112,14 @@ struct Style {
     ui::PopupArrow popup_arrow{ui::PopupArrow::None};
     ui::DismissPolicy dismiss_policy{ui::DismissPolicy::LightDismiss};
     ui::OverlayBackdrop overlay_backdrop{ui::OverlayBackdrop::None};
+
+    enum class ShadowField : std::uint8_t { Blur, OffsetX, OffsetY, Spread, StyleMode, Color };
+
+    const contracts::ShadowSpec *FindPrimaryShadow(bool inset) const noexcept;
+    contracts::ShadowSpec *FindPrimaryShadow(bool inset) noexcept;
+    contracts::ShadowSpec &EnsurePrimaryShadow(bool inset);
+    void WriteShadowField(bool inset, ShadowField field, const PropertyValue &value);
+    PropertyValue ReadShadowField(bool inset, ShadowField field) const;
 
     bool ClipsContent() const noexcept
     {

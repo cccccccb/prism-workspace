@@ -53,14 +53,16 @@ void CollectBounds(const SceneSnapshot &snapshot, contracts::NodeId id, bool pai
     if (DialogSurfaceNodeHasContent(node)) {
         ExtendClipped(bounds, shape, clip);
     }
-    if (node.style.shadow_color.a && node.style.shadow_blur > 0) {
-        ExtendClipped(bounds, shape, clip);
-        if (paint) {
-            const double pad = std::ceil(node.style.shadow_blur * 3) + 4;
-            ExtendClipped(bounds,
-                          {shape.x - pad, shape.y + node.style.shadow_y - pad,
-                           shape.width + 2 * pad, shape.height + 2 * pad},
-                          clip);
+    for (const auto &shadow : node.style.shadows) {
+        if (!shadow.inset && shadow.Visible()) {
+            ExtendClipped(bounds, shape, clip);
+            if (paint) {
+                const double pad = std::ceil(shadow.blur * 3 + std::max(0.0, shadow.spread)) + 4;
+                ExtendClipped(bounds,
+                              {shape.x + shadow.offset_x - pad, shape.y + shadow.offset_y - pad,
+                               shape.width + 2 * pad, shape.height + 2 * pad},
+                              clip);
+            }
         }
     }
     const bool clipped = node.style.ClipsContent() || node.kind == Kind::ScrollView ||

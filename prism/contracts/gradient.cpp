@@ -81,20 +81,6 @@ std::optional<Color> ParseHexColor(std::string_view text) noexcept
                  static_cast<std::uint8_t>(b), static_cast<std::uint8_t>(a)};
 }
 
-std::optional<Color> ResolveStopColor(std::string_view token, const GradientColorResolver &resolver)
-{
-    if (token.empty()) {
-        return std::nullopt;
-    }
-    if (token.front() == '#') {
-        return ParseHexColor(token);
-    }
-    if (token.front() == '@' && token.size() > 1U && resolver) {
-        return resolver(token.substr(1));
-    }
-    return std::nullopt;
-}
-
 std::optional<double> ParseAngleArg(std::string_view arg) noexcept
 {
     arg = Trim(arg);
@@ -128,10 +114,11 @@ std::vector<std::string_view> SplitArgs(std::string_view body)
 
 struct ParsedStop {
     Color color{};
+    std::string theme_token;
     std::optional<double> offset;
 };
 
-std::optional<ParsedStop> ParseStopArg(std::string_view arg, const GradientColorResolver &resolver)
+std::optional<ParsedStop> ParseStopTemplateArg(std::string_view arg)
 {
     arg = Trim(arg);
     if (arg.empty()) {
@@ -143,12 +130,23 @@ std::optional<ParsedStop> ParseStopArg(std::string_view arg, const GradientColor
         ++sep;
     }
     const std::string_view color_part = arg.substr(0, sep);
-    const auto color = ResolveStopColor(color_part, resolver);
-    if (!color) {
+
+    ParsedStop stop{};
+    if (color_part.empty()) {
+        return std::nullopt;
+    }
+    if (color_part.front() == '#') {
+        const auto color = ParseHexColor(color_part);
+        if (!color) {
+            return std::nullopt;
+        }
+        stop.color = *color;
+    } else if (color_part.front() == '@' && color_part.size() > 1U) {
+        stop.theme_token = std::string(color_part.substr(1));
+    } else {
         return std::nullopt;
     }
 
-    ParsedStop stop{*color, std::nullopt};
     const std::string_view rest = Trim(arg.substr(sep));
     if (!rest.empty()) {
         double value = 0.0;
@@ -224,8 +222,28 @@ void ValidateGradient(const Gradient &gradient)
     }
 }
 
-std::optional<Gradient> ParseGradientSpec(std::string_view text,
-                                          const GradientColorResolver &resolver)
+void ValidateGradientTemplate(const GradientTemplate &tmpl)
+{
+    if (tmpl.kind > GradientKind::Sweep) {
+        throw std::invalid_argument("Unsupported gradient kind");
+    }
+    if (!std::isfinite(tmpl.angle_deg) || std::abs(tmpl.angle_deg) > 36000.0) {
+        throw std::invalid_argument("Invalid gradient angle");
+    }
+    if (tmpl.stops.size() < kMinGradientStops || tmpl.stops.size() > kMaxGradientStops) {
+        throw std::invalid_argument("Gradient requires between 2 and 8 stops");
+    }
+    double prev = -1.0;
+    for (const auto &stop : tmpl.stops) {
+        if (!std::isfinite(stop.offset) || stop.offset < 0.0 || stop.offset > 1.0 ||
+            stop.offset < prev) {
+            throw std::invalid_argument("Gradient stop offsets must be monotonic in [0, 1]");
+        }
+        prev = stop.offset;
+    }
+}
+
+std::optional<GradientTemplate> ParseGradientTemplate(std::string_view text)
 {
     text = Trim(text);
     if (text.size() < 8U || text.back() != ')') {
@@ -250,7 +268,7 @@ std::optional<Gradient> ParseGradientSpec(std::string_view text,
         return std::nullopt;
     }
 
-    Gradient out;
+    GradientTemplate out;
     out.kind = matched->kind;
     out.angle_deg = matched->kind == GradientKind::Linear ? 90.0 : 0.0;
 
@@ -272,24 +290,76 @@ std::optional<Gradient> ParseGradientSpec(std::string_view text,
     std::vector<ParsedStop> parsed;
     parsed.reserve(stop_count);
     for (std::size_t i = stop_start; i < args.size(); ++i) {
-        auto stop = ParseStopArg(args[i], resolver);
+        auto stop = ParseStopTemplateArg(args[i]);
         if (!stop) {
             return std::nullopt;
         }
-        parsed.push_back(*stop);
+        parsed.push_back(std::move(*stop));
     }
 
     FillMissingOffsets(parsed);
     out.stops.reserve(parsed.size());
     double prev = -1.0;
-    for (const auto &item : parsed) {
+    for (auto &item : parsed) {
         if (*item.offset < prev) {
             return std::nullopt;
         }
         prev = *item.offset;
-        out.stops.push_back({*item.offset, item.color.r, item.color.g, item.color.b, item.color.a});
+        if (!item.theme_token.empty()) {
+            out.uses_theme_token = true;
+        }
+        out.stops.push_back({*item.offset, item.color.r, item.color.g, item.color.b, item.color.a,
+                             std::move(item.theme_token)});
     }
     return out;
+}
+
+std::optional<Gradient> ResolveGradientTemplate(const GradientTemplate &tmpl,
+                                                const GradientColorResolver &resolver)
+{
+    if (tmpl.kind > GradientKind::Sweep || !std::isfinite(tmpl.angle_deg) ||
+        std::abs(tmpl.angle_deg) > 36000.0 || tmpl.stops.size() < kMinGradientStops ||
+        tmpl.stops.size() > kMaxGradientStops) {
+        return std::nullopt;
+    }
+
+    Gradient out;
+    out.kind = tmpl.kind;
+    out.angle_deg = tmpl.angle_deg;
+    out.stops.reserve(tmpl.stops.size());
+
+    double prev = -1.0;
+    for (const auto &stop : tmpl.stops) {
+        if (!std::isfinite(stop.offset) || stop.offset < 0.0 || stop.offset > 1.0 ||
+            stop.offset < prev) {
+            return std::nullopt;
+        }
+        prev = stop.offset;
+
+        if (!stop.theme_token.empty()) {
+            if (!resolver) {
+                return std::nullopt;
+            }
+            const auto resolved = resolver(stop.theme_token);
+            if (!resolved) {
+                return std::nullopt;
+            }
+            out.stops.push_back({stop.offset, resolved->r, resolved->g, resolved->b, resolved->a});
+        } else {
+            out.stops.push_back({stop.offset, stop.r, stop.g, stop.b, stop.a});
+        }
+    }
+    return out;
+}
+
+std::optional<Gradient> ParseGradientSpec(std::string_view text,
+                                          const GradientColorResolver &resolver)
+{
+    const auto tmpl = ParseGradientTemplate(text);
+    if (!tmpl) {
+        return std::nullopt;
+    }
+    return ResolveGradientTemplate(*tmpl, resolver);
 }
 
 } // namespace prism::contracts

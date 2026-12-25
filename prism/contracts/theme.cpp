@@ -233,6 +233,33 @@ void CheckEvent(const ThemeEvent &e)
     Check(e.detail.size() <= 2048 && Utf8(e.detail), "Invalid theme detail");
 }
 
+void EncodeGradientValue(Writer &w, const Gradient &g)
+{
+    w.U(static_cast<unsigned>(g.kind), 1);
+    w.Number(g.angle_deg);
+    w.U(g.stops.size(), 1);
+    for (const auto &stop : g.stops) {
+        w.Number(stop.offset);
+        w.ColorValue({stop.r, stop.g, stop.b, stop.a});
+    }
+}
+
+Gradient DecodeGradientValue(Reader &r)
+{
+    Gradient g;
+    g.kind = static_cast<GradientKind>(r.U(1));
+    g.angle_deg = r.Number();
+    auto scount = r.U(1);
+    Check(scount >= 2 && scount <= 8, "Invalid theme gradient stop count");
+    g.stops.reserve(scount);
+    while (scount--) {
+        const double offset = r.Number();
+        const Color c = r.ColorValue();
+        g.stops.push_back({offset, c.r, c.g, c.b, c.a});
+    }
+    return g;
+}
+
 void EncodeMaterial(Writer &w, const ThemeMaterial &m)
 {
     w.Text(m.name);
@@ -241,19 +268,21 @@ void EncodeMaterial(Writer &w, const ThemeMaterial &m)
     w.Number(m.backdrop_blur);
     w.Number(m.border_width);
     w.ColorValue(m.border);
-    w.Number(m.shadow_blur);
-    w.Number(m.shadow_y);
-    w.ColorValue(m.shadow);
-    w.Number(m.inner_shadow_blur);
-    w.Number(m.inner_shadow_y);
-    w.ColorValue(m.inner_shadow);
     w.U(static_cast<unsigned>(m.input_shape), 1);
-    w.Number(m.shadow_spread);
-    w.U(static_cast<unsigned>(m.shadow_style), 1);
-    w.Number(m.ambient_shadow_blur);
-    w.Number(m.ambient_shadow_y);
-    w.Number(m.ambient_shadow_spread);
-    w.ColorValue(m.ambient_shadow);
+    w.U(m.shadows.size(), 1);
+    for (const auto &s : m.shadows) {
+        w.Number(s.offset_x);
+        w.Number(s.offset_y);
+        w.Number(s.blur);
+        w.Number(s.spread);
+        w.ColorValue(s.color);
+        w.U(static_cast<unsigned>(s.style), 1);
+        w.U(s.inset ? 1U : 0U, 1);
+        w.U(s.gradient ? 1U : 0U, 1);
+        if (s.gradient) {
+            EncodeGradientValue(w, *s.gradient);
+        }
+    }
 }
 
 ThemeMaterial DecodeMaterial(Reader &r)
@@ -265,19 +294,24 @@ ThemeMaterial DecodeMaterial(Reader &r)
     m.backdrop_blur = r.Number();
     m.border_width = r.Number();
     m.border = r.ColorValue();
-    m.shadow_blur = r.Number();
-    m.shadow_y = r.Number();
-    m.shadow = r.ColorValue();
-    m.inner_shadow_blur = r.Number();
-    m.inner_shadow_y = r.Number();
-    m.inner_shadow = r.ColorValue();
     m.input_shape = static_cast<ThemeInputShape>(r.U(1));
-    m.shadow_spread = r.Number();
-    m.shadow_style = static_cast<ShadowStyle>(r.U(1));
-    m.ambient_shadow_blur = r.Number();
-    m.ambient_shadow_y = r.Number();
-    m.ambient_shadow_spread = r.Number();
-    m.ambient_shadow = r.ColorValue();
+    auto count = r.U(1);
+    Check(count <= kMaxMaterialShadows, "Too many material shadows");
+    m.shadows.reserve(count);
+    while (count--) {
+        ShadowSpec s;
+        s.offset_x = r.Number();
+        s.offset_y = r.Number();
+        s.blur = r.Number();
+        s.spread = r.Number();
+        s.color = r.ColorValue();
+        s.style = static_cast<ShadowStyle>(r.U(1));
+        s.inset = r.Bool();
+        if (r.Bool()) {
+            s.gradient = DecodeGradientValue(r);
+        }
+        m.shadows.push_back(std::move(s));
+    }
     return m;
 }
 
@@ -488,16 +522,18 @@ void ValidateThemeAppearance(const ThemeSnapshot &t)
         Range(m.radius, 0, 256);
         Range(m.backdrop_blur, 0, 48);
         Range(m.border_width, 0, 32);
-        Range(m.shadow_blur, 0, 128);
-        Range(m.shadow_y, -128, 128);
-        Range(m.inner_shadow_blur, 0, 128);
-        Range(m.inner_shadow_y, -128, 128);
         Check(static_cast<unsigned>(m.input_shape) <= 1, "Invalid material input shape");
-        Range(m.shadow_spread, -64, 64);
-        Check(m.shadow_style <= ShadowStyle::Outer, "Invalid material shadow style");
-        Range(m.ambient_shadow_blur, 0, 128);
-        Range(m.ambient_shadow_y, -128, 128);
-        Range(m.ambient_shadow_spread, -64, 64);
+        Check(m.shadows.size() <= kMaxMaterialShadows, "Too many material shadows");
+        for (const auto &s : m.shadows) {
+            Range(s.offset_x, -128, 128);
+            Range(s.offset_y, -128, 128);
+            Range(s.blur, 0, 128);
+            Range(s.spread, -64, 64);
+            Check(s.style <= ShadowStyle::Outer, "Invalid material shadow style");
+            if (s.gradient) {
+                ValidateGradient(*s.gradient);
+            }
+        }
     }
 
     Decoration(t.normal);
@@ -543,13 +579,7 @@ std::vector<std::uint8_t> EncodeTheme(const ThemeSnapshot &t)
     w.U(t.gradients.size(), 2);
     for (const auto &g : t.gradients) {
         w.Text(g.name);
-        w.U(static_cast<unsigned>(g.value.kind), 1);
-        w.Number(g.value.angle_deg);
-        w.U(g.value.stops.size(), 1);
-        for (const auto &stop : g.value.stops) {
-            w.Number(stop.offset);
-            w.ColorValue({stop.r, stop.g, stop.b, stop.a});
-        }
+        EncodeGradientValue(w, g.value);
     }
     w.U(t.materials.size(), 2);
     for (const auto &m : t.materials) {
@@ -615,16 +645,7 @@ ThemeSnapshot DecodeTheme(std::span<const std::uint8_t> bytes)
     while (n--) {
         ThemeGradient g;
         g.name = r.Text();
-        g.value.kind = static_cast<GradientKind>(r.U(1));
-        g.value.angle_deg = r.Number();
-        auto scount = r.U(1);
-        Check(scount <= 8, "Too many gradient stops");
-        g.value.stops.reserve(scount);
-        while (scount--) {
-            const double off = r.Number();
-            const auto col = r.ColorValue();
-            g.value.stops.push_back({off, col.r, col.g, col.b, col.a});
-        }
+        g.value = DecodeGradientValue(r);
         t.gradients.push_back(std::move(g));
     }
 

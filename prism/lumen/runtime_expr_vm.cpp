@@ -215,8 +215,7 @@ private:
 
     void OpPushGradient(const ir::ExprOp &op)
     {
-        Push(std::string(PRISM_LUMEN_GRADIENT_PREFIX) +
-             std::string(ctx_.ir.String({op.arg_a, op.arg_b})));
+        Push(GradientId{op.arg_a});
     }
 
     void OpLoadSlot(const ir::ExprOp &op)

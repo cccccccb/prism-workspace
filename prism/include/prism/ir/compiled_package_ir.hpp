@@ -201,6 +201,23 @@ struct AssetDesc {
     Sha256Digest content_digest{};
 };
 
+struct CompiledGradientStopDesc {
+    double offset{0.0};
+    std::uint32_t rgba{0};
+    StringSlice theme_token{};
+
+    bool operator==(const CompiledGradientStopDesc &) const = default;
+};
+
+struct CompiledGradientDesc {
+    std::uint8_t kind{0};
+    bool uses_theme_token{false};
+    double angle_deg{90.0};
+    IndexRange stops{};
+
+    bool operator==(const CompiledGradientDesc &) const = default;
+};
+
 struct StructFieldDesc {
     StringSlice name{};
     ValueType type{ValueType::String};
@@ -338,6 +355,8 @@ struct CompiledPackageIR {
     std::vector<TransitionDesc> transitions;
     std::vector<PresetDesc> presets;
     std::vector<AssetDesc> assets;
+    std::vector<CompiledGradientStopDesc> gradient_stops;
+    std::vector<CompiledGradientDesc> gradients;
 
     std::vector<ExprOp> expr_ops;
     std::vector<ExprSlice> exprs;

@@ -119,6 +119,11 @@ public:
     {
         return v;
     }
+
+    nlohmann::json operator()(GradientId v) const
+    {
+        return v.index;
+    }
 };
 
 static nlohmann::json SerializeRuntimeValue(const RuntimeValue &value)

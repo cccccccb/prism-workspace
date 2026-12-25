@@ -207,22 +207,19 @@ private:
         }
 
         if (const auto *grad = std::get_if<GradientExpr>(&expr.data)) {
-            const auto parsed = contracts::ParseGradientSpec(
-                grad->spec, [](std::string_view) -> std::optional<contracts::Color> {
-                    return contracts::Color{255, 255, 255, 255};
-                });
+            const auto parsed = contracts::ParseGradientTemplate(grad->spec);
             if (!parsed) {
                 lowerer_.Error(scope_.module_id, expr.span,
                                "Invalid gradient expression '" + grad->spec + "'");
             }
-            const auto slice = lowerer_.InternString(grad->spec);
+            const std::uint32_t gradient_id = lowerer_.InternGradient(*parsed);
             BoundExpr out;
             out.is_static = true;
-            out.uses_theme_token = grad->uses_theme_token;
+            out.uses_theme_token = parsed->uses_theme_token;
             out.type = ir::ValueType::Color;
             out.static_value.kind = ir::ValueKind::Gradient;
-            out.static_value.u32_a = slice.offset;
-            out.static_value.u32_b = slice.length;
+            out.static_value.u32_a = gradient_id;
+            out.static_value.u32_b = 0U;
             return out;
         }
 
@@ -370,7 +367,7 @@ private:
         case ir::ValueKind::Gradient:
             op.opcode = ir::ExprOpCode::PushGradient;
             op.arg_a = val.static_value.u32_a;
-            op.arg_b = val.static_value.u32_b;
+            op.arg_b = 0U;
             break;
         default:
             op.opcode = ir::ExprOpCode::PushBool;

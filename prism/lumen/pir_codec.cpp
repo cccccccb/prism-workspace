@@ -364,6 +364,17 @@ std::vector<std::uint8_t> EncodePackageIR(const CompiledPackageIR &ir)
         out.WriteSlice(a.resolved_relative_path);
         out.WriteBytes(a.content_digest.bytes.data(), a.content_digest.bytes.size());
     });
+    WriteVector(w, ir.gradient_stops, [](BinaryWriter &out, const CompiledGradientStopDesc &s) {
+        out.WriteF64(s.offset);
+        out.WriteU32(s.rgba);
+        out.WriteSlice(s.theme_token);
+    });
+    WriteVector(w, ir.gradients, [](BinaryWriter &out, const CompiledGradientDesc &g) {
+        out.WriteU8(g.kind);
+        out.WriteU8(g.uses_theme_token ? 1U : 0U);
+        out.WriteF64(g.angle_deg);
+        out.WriteRange(g.stops);
+    });
     WriteVector(w, ir.expr_ops, [](BinaryWriter &out, const ExprOp &op) {
         out.WriteU8(static_cast<std::uint8_t>(op.opcode));
         out.WriteU32(op.arg_a);
@@ -514,6 +525,24 @@ CompiledPackageIR DecodePackageIR(std::span<const std::uint8_t> bytes)
         in.ReadBytes(a.content_digest.bytes.data(), a.content_digest.bytes.size());
         return a;
     });
+    ir.gradient_stops = ReadVector<CompiledGradientStopDesc>(r, kLimit, [](BinaryReader &in) {
+        return CompiledGradientStopDesc{in.ReadF64(), in.ReadU32(), in.ReadSlice()};
+    });
+    ir.gradients = ReadVector<CompiledGradientDesc>(r, kLimit, [](BinaryReader &in) {
+        CompiledGradientDesc g;
+        g.kind = in.ReadU8();
+        g.uses_theme_token = in.ReadU8() != 0U;
+        g.angle_deg = in.ReadF64();
+        g.stops = in.ReadRange();
+        return g;
+    });
+    for (const auto &g : ir.gradients) {
+        if (g.kind > 2U || g.stops.count < 2U || g.stops.count > 8U ||
+            g.stops.offset > ir.gradient_stops.size() ||
+            g.stops.count > ir.gradient_stops.size() - g.stops.offset) {
+            throw std::runtime_error("Invalid .pir compiled gradient descriptor");
+        }
+    }
     ir.expr_ops = ReadVector<ExprOp>(r, kLimit, [](BinaryReader &in) {
         return ExprOp{static_cast<ExprOpCode>(in.ReadU8()), in.ReadU32(), in.ReadU32(),
                       in.ReadF64()};

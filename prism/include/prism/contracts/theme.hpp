@@ -11,6 +11,7 @@ namespace prism::contracts {
 inline constexpr std::size_t kMaxThemePayload = 262144;
 inline constexpr std::size_t kMaxThemeTokens = 2048;
 inline constexpr std::size_t kMaxThemeMaterials = 64;
+inline constexpr std::size_t kMaxMaterialShadows = 16;
 
 enum class ThemePolarity : std::uint8_t { Dark = 0, Light = 1 };
 enum class ThemeContrast : std::uint8_t { Normal = 0, High = 1 };
@@ -41,20 +42,31 @@ struct ThemeGradient {
 
 enum class ThemeInputShape : std::uint8_t { Visible, Bounds };
 
+struct ShadowSpec {
+    double offset_x{0.0};
+    double offset_y{0.0};
+    double blur{0.0};
+    double spread{0.0};
+    Color color{0, 0, 0, 0};
+    std::optional<Gradient> gradient;
+    ShadowStyle style{ShadowStyle::Normal};
+    bool inset{false};
+
+    bool Visible() const noexcept
+    {
+        return blur > 0.0 && (color.a > 0U || gradient.has_value());
+    }
+
+    bool operator==(const ShadowSpec &) const = default;
+};
+
 struct ThemeMaterial {
     std::string name;
     Color tint{};
     double radius{}, backdrop_blur{}, border_width{};
     Color border{};
-    double shadow_blur{}, shadow_y{};
-    Color shadow{};
-    double inner_shadow_blur{}, inner_shadow_y{};
-    Color inner_shadow{};
     ThemeInputShape input_shape{ThemeInputShape::Bounds};
-    double shadow_spread{};
-    ShadowStyle shadow_style{ShadowStyle::Normal};
-    double ambient_shadow_blur{}, ambient_shadow_y{}, ambient_shadow_spread{};
-    Color ambient_shadow{};
+    std::vector<ShadowSpec> shadows;
     bool operator==(const ThemeMaterial &) const = default;
 };
 

@@ -14,12 +14,24 @@ struct FieldBinding {
     SourceOrigin origin;
 };
 
+struct ShadowNodeBinding {
+    const BoundDomain *node{};
+    SourceOrigin origin;
+};
+
 struct MaterialAccumulator {
     std::string name;
     std::optional<std::string> extends_name;
     std::map<Role, FieldBinding> fields;
+    bool has_shadow_override{false};
+    std::vector<ShadowNodeBinding> shadows;
     SourceSpan span{};
     SourceOrigin origin;
+};
+
+struct ResolvedMaterialData {
+    std::map<Role, FieldBinding> fields;
+    std::vector<ShadowNodeBinding> shadows;
 };
 
 struct DecorationAccumulator {
@@ -47,13 +59,35 @@ void MergeMaterialFields(MaterialAccumulator &target, const BoundDomain &node,
         if (role == Role::Name || role == Role::Extends) {
             continue;
         }
+        if (role == Role::ClearShadows) {
+            if (const auto *val = std::get_if<PropertyValue>(&field.value)) {
+                if (const auto *flag = std::get_if<bool>(val); flag && *flag) {
+                    target.has_shadow_override = true;
+                    target.shadows.clear();
+                }
+            }
+            continue;
+        }
         target.fields.insert_or_assign(role, FieldBinding{&field, origin});
     }
+
+    if (!node.children.empty()) {
+        target.has_shadow_override = true;
+        target.shadows.clear();
+        for (const auto &child : node.children) {
+            if (child.strategy != Strategy::ThemeShadow) {
+                ThemeError(origin, child.span,
+                           "Unsupported child inside material '" + target.name + "'");
+            }
+            target.shadows.push_back({&child, origin});
+        }
+    }
+
     target.span = node.span;
     target.origin = origin;
 }
 
-std::map<Role, FieldBinding>
+ResolvedMaterialData
 ResolveMaterialFields(const std::string &name,
                       const std::map<std::string, MaterialAccumulator, std::less<>> &materials,
                       std::set<std::string> &visiting, std::size_t depth)
@@ -66,7 +100,7 @@ ResolveMaterialFields(const std::string &name,
         ThemeError(acc.origin, acc.span, "Material inheritance cycle: " + name);
     }
 
-    std::map<Role, FieldBinding> resolved;
+    ResolvedMaterialData resolved;
     if (acc.extends_name) {
         const auto parent_it = materials.find(*acc.extends_name);
         if (parent_it == materials.end()) {
@@ -77,7 +111,10 @@ ResolveMaterialFields(const std::string &name,
         resolved = ResolveMaterialFields(*acc.extends_name, materials, visiting, depth + 1);
     }
     for (const auto &[role, binding] : acc.fields) {
-        resolved.insert_or_assign(role, binding);
+        resolved.fields.insert_or_assign(role, binding);
+    }
+    if (acc.has_shadow_override) {
+        resolved.shadows = acc.shadows;
     }
     visiting.erase(name);
     return resolved;
@@ -105,16 +142,6 @@ double OptionalNum(const std::map<Role, FieldBinding> &fields, Role role,
     return tokens.NumberField(*it->second.field, it->second.origin);
 }
 
-contracts::Color OptionalCol(const std::map<Role, FieldBinding> &fields, Role role,
-                             ThemeTokenResolver &tokens, contracts::Color fallback)
-{
-    const auto it = fields.find(role);
-    if (it == fields.end() || !it->second.field) {
-        return fallback;
-    }
-    return tokens.ColorField(*it->second.field, it->second.origin);
-}
-
 unsigned OptionalCode(const std::map<Role, FieldBinding> &fields, Role role, unsigned fallback)
 {
     const auto it = fields.find(role);
@@ -124,10 +151,49 @@ unsigned OptionalCode(const std::map<Role, FieldBinding> &fields, Role role, uns
     return *it->second.field->code;
 }
 
+bool OptionalBool(const std::map<Role, FieldBinding> &fields, Role role, bool fallback)
+{
+    const auto it = fields.find(role);
+    if (it == fields.end() || !it->second.field) {
+        return fallback;
+    }
+    if (const auto *val = std::get_if<PropertyValue>(&it->second.field->value)) {
+        if (const auto *flag = std::get_if<bool>(val)) {
+            return *flag;
+        }
+    }
+    return fallback;
+}
+
+contracts::ShadowSpec BuildShadowSpec(const ShadowNodeBinding &binding, const std::string &owner,
+                                      ThemeTokenResolver &tokens)
+{
+    std::map<Role, FieldBinding> fields;
+    for (const auto &[role, field] : binding.node->fields) {
+        fields.insert_or_assign(role, FieldBinding{&field, binding.origin});
+    }
+
+    const auto &blur_field =
+        RequireField(fields, Role::Blur, binding.origin, binding.node->span, "blur", owner);
+    const auto &color_field =
+        RequireField(fields, Role::Color, binding.origin, binding.node->span, "color", owner);
+
+    contracts::ShadowSpec spec;
+    spec.offset_x = OptionalNum(fields, Role::OffsetX, tokens, 0.0);
+    spec.offset_y = OptionalNum(fields, Role::OffsetY, tokens, 0.0);
+    spec.blur = tokens.NumberField(*blur_field.field, blur_field.origin);
+    spec.spread = OptionalNum(fields, Role::Spread, tokens, 0.0);
+    spec.color = tokens.ColorField(*color_field.field, color_field.origin);
+    spec.style = static_cast<contracts::ShadowStyle>(OptionalCode(fields, Role::ShadowStyle, 0));
+    spec.inset = OptionalBool(fields, Role::Inset, false);
+    return spec;
+}
+
 contracts::ThemeMaterial BuildMaterial(const MaterialAccumulator &acc,
-                                       const std::map<Role, FieldBinding> &fields,
+                                       const ResolvedMaterialData &resolved,
                                        ThemeTokenResolver &tokens)
 {
+    const auto &fields = resolved.fields;
     const auto owner = "material '" + acc.name + "'";
     const auto req_num = [&](Role r, const char *n) {
         const auto &b = RequireField(fields, r, acc.origin, acc.span, n, owner);
@@ -147,20 +213,11 @@ contracts::ThemeMaterial BuildMaterial(const MaterialAccumulator &acc,
     out.backdrop_blur = req_num(Role::Blur, "blur");
     out.border_width = req_num(Role::BorderWidth, "borderWidth");
     out.border = req_col(Role::Border, "border");
-    out.shadow_blur = req_num(Role::ShadowBlur, "shadowBlur");
-    out.shadow_y = req_num(Role::ShadowY, "shadowY");
-    out.shadow = req_col(Role::Shadow, "shadow");
-    out.shadow_spread = OptionalNum(fields, Role::ShadowSpread, tokens, 0.0);
-    out.shadow_style =
-        static_cast<contracts::ShadowStyle>(OptionalCode(fields, Role::ShadowStyle, 0));
-    out.ambient_shadow_blur = OptionalNum(fields, Role::AmbientShadowBlur, tokens, 0.0);
-    out.ambient_shadow_y = OptionalNum(fields, Role::AmbientShadowY, tokens, 0.0);
-    out.ambient_shadow_spread = OptionalNum(fields, Role::AmbientShadowSpread, tokens, 0.0);
-    out.ambient_shadow = OptionalCol(fields, Role::AmbientShadow, tokens, contracts::Color{});
-    out.inner_shadow_blur = req_num(Role::InnerShadowBlur, "innerShadowBlur");
-    out.inner_shadow_y = req_num(Role::InnerShadowY, "innerShadowY");
-    out.inner_shadow = req_col(Role::InnerShadow, "innerShadow");
     out.input_shape = static_cast<contracts::ThemeInputShape>(input_shape.field->code.value());
+    out.shadows.reserve(resolved.shadows.size());
+    for (const auto &shadow : resolved.shadows) {
+        out.shadows.push_back(BuildShadowSpec(shadow, owner, tokens));
+    }
     return out;
 }
 

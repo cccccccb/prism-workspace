@@ -20,11 +20,17 @@ struct NodePatch;
 } // namespace prism::runtime
 
 #define PRISM_LUMEN_THEME_TOKEN_PREFIX "@"
-#define PRISM_LUMEN_GRADIENT_PREFIX "__lumen_gradient:"
 
 namespace prism::lumen {
 
-using RuntimeValue = std::variant<std::monostate, double, bool, std::string, std::uint32_t>;
+struct GradientId {
+    std::uint32_t index{ir::kInvalidIndex};
+
+    bool operator==(const GradientId &) const = default;
+};
+
+using RuntimeValue =
+    std::variant<std::monostate, double, bool, std::string, std::uint32_t, GradientId>;
 
 struct StructRow {
     std::int64_t key{0};

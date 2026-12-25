@@ -39,7 +39,7 @@ struct Blueprint {
     std::vector<PropertyAssignment> properties;
     std::vector<PropertyBinding> bindings;
     std::vector<ThemeRef> theme_refs;
-    std::vector<GradientSpecRef> gradient_specs;
+    std::vector<GradientTemplateRef> gradient_templates;
     std::vector<TransitionSpec> transitions;
     std::vector<StateRule> state_rules;
     LifecyclePose enter_pose;

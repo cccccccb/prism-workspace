@@ -374,23 +374,34 @@ export document Default {
         }
 
         D.Material("window", tint: "@windowTint", radius: "@window_radius", blur: "@blur_radius",
-                 borderWidth: 0, border: "@none", shadowBlur: 0, shadowY: 0, shadow: "@none",
-                 innerShadowBlur: "@local_inner_shadow_blur", innerShadowY: "@inner_shadow_y", innerShadow: "@innerShadow", inputShape: "bounds")
+                 borderWidth: 0, border: "@none", inputShape: "bounds") {
+            D.Shadow(y: "@inner_shadow_y", blur: "@local_inner_shadow_blur", color: "@innerShadow", inset: true)
+        }
         D.Material("panel", tint: "@panelTint", radius: "@panel_radius", blur: "@blur_radius",
-                 borderWidth: "@panel_border_width", border: "@border",
-                 shadowBlur: "@panel_shadow_blur", shadowY: "@panel_shadow_y", shadow: "@shadow",
-                 shadowStyle: "outer", ambientShadowBlur: "@panel_ambient_shadow_blur",
-                 ambientShadowY: "@panel_ambient_shadow_y", ambientShadow: "@ambientShadow",
-                 innerShadowBlur: "@panel_inner_shadow_blur", innerShadowY: "@inner_shadow_y",
-                 innerShadow: "@innerShadow", inputShape: "bounds")
-        D.Material("shellBar", extends: "panel",
-                 ambientShadowBlur: 0, ambientShadowY: 0, ambientShadow: "@none")
+                 borderWidth: "@panel_border_width", border: "@border", inputShape: "bounds") {
+            D.Shadow(y: "@panel_ambient_shadow_y", blur: "@panel_ambient_shadow_blur",
+                     color: "@ambientShadow", style: "outer")
+            D.Shadow(y: "@panel_shadow_y", blur: "@panel_shadow_blur",
+                     color: "@shadow", style: "outer")
+            D.Shadow(y: "@inner_shadow_y", blur: "@panel_inner_shadow_blur",
+                     color: "@innerShadow", inset: true)
+        }
+        D.Material("shellBar", extends: "panel") {
+            D.Shadow(y: "@panel_shadow_y", blur: "@panel_shadow_blur",
+                     color: "@shadow", style: "outer")
+            D.Shadow(y: "@inner_shadow_y", blur: "@panel_inner_shadow_blur",
+                     color: "@innerShadow", inset: true)
+        }
         D.Material("card", tint: "@cardTint", radius: "@card_radius", blur: 0,
-                 borderWidth: 1, border: "@border", shadowBlur: "@card_shadow_blur", shadowY: "@local_shadow_y", shadow: "@shadow",
-                 innerShadowBlur: "@local_inner_shadow_blur", innerShadowY: "@inner_shadow_y", innerShadow: "@innerShadow", inputShape: "bounds")
+                 borderWidth: 1, border: "@border", inputShape: "bounds") {
+            D.Shadow(y: "@local_shadow_y", blur: "@card_shadow_blur", color: "@shadow")
+            D.Shadow(y: "@inner_shadow_y", blur: "@local_inner_shadow_blur", color: "@innerShadow", inset: true)
+        }
         D.Material("control", tint: "@controlTint", radius: "@control_radius", blur: 0,
-                 borderWidth: 1, border: "@border", shadowBlur: "@control_shadow_blur", shadowY: "@local_shadow_y", shadow: "@shadow",
-                 innerShadowBlur: "@local_inner_shadow_blur", innerShadowY: "@inner_shadow_y", innerShadow: "@innerShadow", inputShape: "bounds")
+                 borderWidth: 1, border: "@border", inputShape: "bounds") {
+            D.Shadow(y: "@local_shadow_y", blur: "@control_shadow_blur", color: "@shadow")
+            D.Shadow(y: "@inner_shadow_y", blur: "@local_inner_shadow_blur", color: "@innerShadow", inset: true)
+        }
         D.Material("dockTile", extends: "control", tint: "@dockTileTint", border: "@dockTileBorder")
         D.Decoration("normal", shape: "window", enabled: true,
                    borderWidth: "@window_border_width", border: "@border",

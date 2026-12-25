@@ -47,7 +47,7 @@ struct Scene::NodePatchApplier {
         PatchKind kind{PatchKind::Literal};
         PropertyValue literal;
         ThemeRef theme_ref;
-        GradientSpecRef gradient_spec;
+        GradientTemplateRef gradient_template;
         std::optional<contracts::Gradient> gradient;
         std::uint64_t remount_key{0};
     };
@@ -96,22 +96,22 @@ struct Scene::NodePatchApplier {
         return true;
     }
 
-    bool ResolveGradientSpec(const GradientSpecRef &spec, ResolvedPatch &out) const
+    bool ResolveGradientTemplateRef(const GradientTemplateRef &spec, ResolvedPatch &out) const
     {
         if (!SupportsGradientProperty(out.prop)) {
             return false;
         }
         const auto *theme = scene.theme_ ? &(*scene.theme_) : nullptr;
-        const auto parsed = contracts::ParseGradientSpec(
-            spec.spec, [theme](std::string_view token) -> std::optional<contracts::Color> {
+        const auto resolved = contracts::ResolveGradientTemplate(
+            spec.gradient, [theme](std::string_view token) -> std::optional<contracts::Color> {
                 return theme ? contracts::ThemeColorValue(*theme, token) : std::nullopt;
             });
-        if (!parsed) {
+        if (!resolved) {
             return false;
         }
         out.kind = PatchKind::InlineGradient;
-        out.gradient_spec = spec;
-        out.gradient = *parsed;
+        out.gradient_template = spec;
+        out.gradient = *resolved;
         return true;
     }
 
@@ -159,8 +159,8 @@ struct Scene::NodePatchApplier {
                     return ResolveLiteral(*node, payload, out);
                 } else if constexpr (std::is_same_v<PayloadT, ThemeRef>) {
                     return ResolveTheme(*node, *descriptor, payload, out);
-                } else if constexpr (std::is_same_v<PayloadT, GradientSpecRef>) {
-                    return ResolveGradientSpec(payload, out);
+                } else if constexpr (std::is_same_v<PayloadT, GradientTemplateRef>) {
+                    return ResolveGradientTemplateRef(payload, out);
                 } else {
                     return false;
                 }
@@ -224,9 +224,9 @@ struct Scene::NodePatchApplier {
         }
 
         auto &content = node->EditContent();
-        std::erase_if(content.gradient_specs, [prop = entry.prop](const GradientSpecRef &item) {
-            return item.target == prop;
-        });
+        std::erase_if(
+            content.gradient_templates,
+            [prop = entry.prop](const GradientTemplateRef &item) { return item.target == prop; });
 
         switch (entry.kind) {
         case PatchKind::InlineGradient:
@@ -235,7 +235,7 @@ struct Scene::NodePatchApplier {
             }
             content.authored.ClearThemeRef(entry.prop);
             content.authored.MarkExplicit(entry.prop);
-            content.gradient_specs.push_back(entry.gradient_spec);
+            content.gradient_templates.push_back(entry.gradient_template);
             Scene::PropertyBinder::AssignGradient(content.style, entry.prop, entry.gradient);
             break;
         case PatchKind::ThemeGradient:

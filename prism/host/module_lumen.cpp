@@ -69,6 +69,11 @@ public:
         out.as.rgba = rgba;
         return out;
     }
+
+    PrismValueV1 operator()(lumen::GradientId) const noexcept
+    {
+        return {};
+    }
 };
 
 static PrismValueV1 ToCValue(const lumen::RuntimeValue &value) noexcept

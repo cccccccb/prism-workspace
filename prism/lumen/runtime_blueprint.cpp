@@ -34,6 +34,33 @@ contracts::Color UnpackColor(std::uint32_t rgba) noexcept
             static_cast<std::uint8_t>(rgba & 0xFFU)};
 }
 
+std::optional<contracts::GradientTemplate>
+MaterializeGradientTemplate(const ir::CompiledPackageIR &ir, std::uint32_t gradient_id)
+{
+    if (gradient_id >= ir.gradients.size()) {
+        return std::nullopt;
+    }
+    const auto &desc = ir.gradients[gradient_id];
+    if (desc.kind > static_cast<std::uint8_t>(contracts::GradientKind::Sweep) ||
+        desc.stops.offset > ir.gradient_stops.size() ||
+        desc.stops.count > ir.gradient_stops.size() - desc.stops.offset) {
+        return std::nullopt;
+    }
+
+    contracts::GradientTemplate out;
+    out.kind = static_cast<contracts::GradientKind>(desc.kind);
+    out.angle_deg = desc.angle_deg;
+    out.uses_theme_token = desc.uses_theme_token;
+    out.stops.reserve(desc.stops.count);
+    for (std::uint32_t i = 0; i < desc.stops.count; ++i) {
+        const auto &stop = ir.gradient_stops[desc.stops.offset + i];
+        const auto color = UnpackColor(stop.rgba);
+        out.stops.push_back({stop.offset, color.r, color.g, color.b, color.a,
+                             std::string(ir.String(stop.theme_token))});
+    }
+    return out;
+}
+
 std::string NormalizePropString(runtime::DslProperty prop, std::string value)
 {
     if (prop == runtime::DslProperty::Icon && !value.starts_with("asset:")) {
@@ -178,8 +205,8 @@ static void ErasePropEntries(runtime::Blueprint &bp, runtime::DslProperty prop)
     for (auto it = bp.theme_refs.begin(); it != bp.theme_refs.end();) {
         it = it->target == prop ? bp.theme_refs.erase(it) : std::next(it);
     }
-    for (auto it = bp.gradient_specs.begin(); it != bp.gradient_specs.end();) {
-        it = it->target == prop ? bp.gradient_specs.erase(it) : std::next(it);
+    for (auto it = bp.gradient_templates.begin(); it != bp.gradient_templates.end();) {
+        it = it->target == prop ? bp.gradient_templates.erase(it) : std::next(it);
     }
 }
 
@@ -201,18 +228,18 @@ static void SetBlueprintThemeRef(runtime::Blueprint &bp, runtime::DslProperty pr
     bp.theme_refs.push_back({std::move(token), prop});
 }
 
-static void SetBlueprintGradientSpec(runtime::Blueprint &bp, runtime::DslProperty prop,
-                                     std::string spec)
+static void SetBlueprintGradientTemplate(runtime::Blueprint &bp, runtime::DslProperty prop,
+                                         contracts::GradientTemplate tmpl)
 {
     ErasePropEntries(bp, prop);
-    bp.gradient_specs.push_back({std::move(spec), prop});
+    bp.gradient_templates.push_back({std::move(tmpl), prop});
 }
 
 class RuntimeValuePropApplier {
 public:
-    RuntimeValuePropApplier(runtime::Blueprint &bp, ir::PropId ir_prop,
-                            runtime::DslProperty prop) noexcept
-        : bp_(bp), ir_prop_(ir_prop), prop_(prop)
+    RuntimeValuePropApplier(const ir::CompiledPackageIR &ir, runtime::Blueprint &bp,
+                            ir::PropId ir_prop, runtime::DslProperty prop) noexcept
+        : ir_(ir), bp_(bp), ir_prop_(ir_prop), prop_(prop)
     {
     }
 
@@ -230,14 +257,15 @@ public:
         SetBlueprintProp(bp_, prop_, b);
     }
 
+    void operator()(GradientId g) const
+    {
+        if (auto tmpl = detail::MaterializeGradientTemplate(ir_, g.index)) {
+            SetBlueprintGradientTemplate(bp_, prop_, std::move(*tmpl));
+        }
+    }
+
     void operator()(const std::string &s) const
     {
-        constexpr std::string_view kGradientPrefix = PRISM_LUMEN_GRADIENT_PREFIX;
-        if (s.starts_with(kGradientPrefix)) {
-            SetBlueprintGradientSpec(bp_, prop_, s.substr(kGradientPrefix.size()));
-            return;
-        }
-
         constexpr std::string_view kThemePrefix = PRISM_LUMEN_THEME_TOKEN_PREFIX;
         if (s.starts_with(kThemePrefix)) {
             SetBlueprintThemeRef(bp_, prop_, s.substr(kThemePrefix.size()));
@@ -262,6 +290,7 @@ public:
     }
 
 private:
+    const ir::CompiledPackageIR &ir_;
     runtime::Blueprint &bp_;
     ir::PropId ir_prop_;
     runtime::DslProperty prop_;
@@ -544,7 +573,9 @@ private:
         } else if (val.kind == ir::ValueKind::Color) {
             SetBlueprintProp(bp, *mapped, UnpackColor(val.u32_a));
         } else if (val.kind == ir::ValueKind::Gradient) {
-            SetBlueprintGradientSpec(bp, *mapped, std::string(ir_.String({val.u32_a, val.u32_b})));
+            if (auto tmpl = detail::MaterializeGradientTemplate(ir_, val.u32_a)) {
+                SetBlueprintGradientTemplate(bp, *mapped, std::move(*tmpl));
+            }
         } else if (val.kind == ir::ValueKind::Enum) {
             if (const auto *desc = DescribeProp(assign.prop);
                 desc && desc->enum_domain != EnumDomain::None &&
@@ -566,10 +597,10 @@ private:
         }
     }
 
-    static void ApplyRuntimeValue(runtime::Blueprint &bp, ir::PropId ir_prop,
-                                  runtime::DslProperty prop, const RuntimeValue &val)
+    void ApplyRuntimeValue(runtime::Blueprint &bp, ir::PropId ir_prop, runtime::DslProperty prop,
+                           const RuntimeValue &val) const
     {
-        std::visit(RuntimeValuePropApplier(bp, ir_prop, prop), val);
+        std::visit(RuntimeValuePropApplier(ir_, bp, ir_prop, prop), val);
     }
 
     void MountRegionSlot(runtime::Blueprint &bp, const ir::TemplateNode &slot_node)

@@ -111,20 +111,14 @@ Rect PaintBounds(const SnapshotNode &popup)
     double top = bounds.y - 2;
     double right = bounds.x + bounds.width + 2;
     double bottom = bounds.y + bounds.height + 2;
-    auto expand_shadow = [&](double blur, double ox, double oy, double spread) {
-        const double pad = std::ceil(3 * blur + std::max(0.0, spread)) + 4;
-        left = std::min(left, bounds.x + ox - pad);
-        right = std::max(right, bounds.x + bounds.width + ox + pad);
-        top = std::min(top, bounds.y + oy - pad);
-        bottom = std::max(bottom, bounds.y + bounds.height + oy + pad);
-    };
-    if (popup.style.shadow_color.a || popup.style.shadow_gradient) {
-        expand_shadow(popup.style.shadow_blur, popup.style.shadow_x, popup.style.shadow_y,
-                      popup.style.shadow_spread);
-    }
-    if (popup.style.ambient_shadow_color.a && popup.style.ambient_shadow_blur > 0) {
-        expand_shadow(popup.style.ambient_shadow_blur, 0.0, popup.style.ambient_shadow_y,
-                      popup.style.ambient_shadow_spread);
+    for (const auto &shadow : popup.style.shadows) {
+        if (!shadow.inset && shadow.Visible()) {
+            const double pad = std::ceil(3 * shadow.blur + std::max(0.0, shadow.spread)) + 4;
+            left = std::min(left, bounds.x + shadow.offset_x - pad);
+            right = std::max(right, bounds.x + bounds.width + shadow.offset_x + pad);
+            top = std::min(top, bounds.y + shadow.offset_y - pad);
+            bottom = std::max(bottom, bounds.y + bounds.height + shadow.offset_y + pad);
+        }
     }
     return {std::floor(left), std::floor(top), std::ceil(right) - std::floor(left),
             std::ceil(bottom) - std::floor(top)};

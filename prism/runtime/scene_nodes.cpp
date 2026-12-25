@@ -1,4 +1,5 @@
 #include "prism/runtime/theme_tokens.hpp"
+#include "property_bindings_p.hpp"
 #include "scene_contour_p.hpp"
 #include "scene_p.hpp"
 #include <algorithm>
@@ -156,7 +157,7 @@ Scene::Node *Scene::MakeShallowNode(Blueprint blueprint, std::size_t depth,
     }
     descriptor->allowed_properties = blueprint.allowed_properties;
     if (theme_) {
-        node->EditContent().style.inner_shadow_y =
+        node->EditContent().style.default_inner_shadow_y =
             contracts::ThemeNumberValue(*theme_, "inner_shadow_y").value_or(1.0);
     }
     for (const auto &property : blueprint.properties) {
@@ -179,16 +180,6 @@ Scene::Node *Scene::MakeShallowNode(Blueprint blueprint, std::size_t depth,
                 {DslProperty::BackdropBlur, material->backdrop_blur},
                 {DslProperty::BorderWidth, material->border_width},
                 {DslProperty::BorderColor, material->border},
-                {DslProperty::ShadowBlur, material->shadow_blur},
-                {DslProperty::ShadowY, material->shadow_y},
-                {DslProperty::ShadowSpread, material->shadow_spread},
-                {DslProperty::ShadowStyle,
-                 std::string(material->shadow_style == contracts::ShadowStyle::Outer ? "outer"
-                                                                                     : "normal")},
-                {DslProperty::ShadowColor, material->shadow},
-                {DslProperty::InnerShadowBlur, material->inner_shadow_blur},
-                {DslProperty::InnerShadowY, material->inner_shadow_y},
-                {DslProperty::InnerShadowColor, material->inner_shadow},
                 {DslProperty::InputShape,
                  std::string(material->input_shape == contracts::ThemeInputShape::Bounds
                                  ? "bounds"
@@ -201,11 +192,36 @@ Scene::Node *Scene::MakeShallowNode(Blueprint blueprint, std::size_t depth,
                 node->EditContent().authored.SetResolved(value.id, value.value);
                 ApplyCachedProperty(*node, value.id, value.value);
             }
+
             auto &style = node->EditContent().style;
-            style.ambient_shadow_blur = material->ambient_shadow_blur;
-            style.ambient_shadow_y = material->ambient_shadow_y;
-            style.ambient_shadow_spread = material->ambient_shadow_spread;
-            style.ambient_shadow_color = material->ambient_shadow;
+            style.shadows = material->shadows;
+            if (const auto *outer = style.FindPrimaryShadow(false)) {
+                const PropertyAssignment outer_vals[] = {
+                    {DslProperty::ShadowBlur, outer->blur},
+                    {DslProperty::ShadowX, outer->offset_x},
+                    {DslProperty::ShadowY, outer->offset_y},
+                    {DslProperty::ShadowSpread, outer->spread},
+                    {DslProperty::ShadowStyle,
+                     std::string(outer->style == contracts::ShadowStyle::Outer ? "outer"
+                                                                               : "normal")},
+                    {DslProperty::ShadowColor, outer->color}};
+                for (const auto &value : outer_vals) {
+                    if (node->Content().descriptor->allowed_properties & PropertyBit(value.id)) {
+                        node->EditContent().authored.SetResolved(value.id, value.value);
+                    }
+                }
+            }
+            if (const auto *inner = style.FindPrimaryShadow(true)) {
+                const PropertyAssignment inner_vals[] = {
+                    {DslProperty::InnerShadowBlur, inner->blur},
+                    {DslProperty::InnerShadowY, inner->offset_y},
+                    {DslProperty::InnerShadowColor, inner->color}};
+                for (const auto &value : inner_vals) {
+                    if (node->Content().descriptor->allowed_properties & PropertyBit(value.id)) {
+                        node->EditContent().authored.SetResolved(value.id, value.value);
+                    }
+                }
+            }
         }
     }
     for (auto &property : blueprint.properties) {
@@ -226,12 +242,9 @@ Scene::Node *Scene::MakeShallowNode(Blueprint blueprint, std::size_t depth,
                 throw std::invalid_argument("Invalid gradient token for property: " + ref.name);
             }
             auto &style = node->EditContent().style;
-            if (ref.target == DslProperty::Background) {
-                style.background_gradient = *gradient;
-            } else if (ref.target == DslProperty::BorderColor) {
-                style.border_gradient = *gradient;
-            } else if (ref.target == DslProperty::ShadowColor) {
-                style.shadow_gradient = *gradient;
+            if (ref.target == DslProperty::Background || ref.target == DslProperty::BorderColor ||
+                ref.target == DslProperty::ShadowColor) {
+                Scene::PropertyBinder::AssignGradient(style, ref.target, *gradient);
             } else {
                 throw std::invalid_argument("Gradient token unsupported on property: " + ref.name);
             }
@@ -251,29 +264,27 @@ Scene::Node *Scene::MakeShallowNode(Blueprint blueprint, std::size_t depth,
         ApplyCachedProperty(*node, ref.target, *value);
         node->EditContent().authored.AddThemeRef(ref);
     }
-    for (const auto &spec_ref : blueprint.gradient_specs) {
-        if (!(node->Content().descriptor->allowed_properties & PropertyBit(spec_ref.target))) {
+    for (const auto &tmpl_ref : blueprint.gradient_templates) {
+        if (!(node->Content().descriptor->allowed_properties & PropertyBit(tmpl_ref.target))) {
             throw std::invalid_argument("Inline gradient unsupported on property");
         }
         const auto resolver = [this](std::string_view token) -> std::optional<contracts::Color> {
             return theme_ ? contracts::ThemeColorValue(*theme_, token) : std::nullopt;
         };
-        const auto parsed = contracts::ParseGradientSpec(spec_ref.spec, resolver);
-        if (!parsed) {
-            throw std::invalid_argument("Invalid gradient specification: " + spec_ref.spec);
+        const auto resolved = contracts::ResolveGradientTemplate(tmpl_ref.gradient, resolver);
+        if (!resolved) {
+            throw std::invalid_argument("Unresolved gradient template");
         }
         auto &style = node->EditContent().style;
-        if (spec_ref.target == DslProperty::Background) {
-            style.background_gradient = *parsed;
-        } else if (spec_ref.target == DslProperty::BorderColor) {
-            style.border_gradient = *parsed;
-        } else if (spec_ref.target == DslProperty::ShadowColor) {
-            style.shadow_gradient = *parsed;
+        if (tmpl_ref.target == DslProperty::Background ||
+            tmpl_ref.target == DslProperty::BorderColor ||
+            tmpl_ref.target == DslProperty::ShadowColor) {
+            Scene::PropertyBinder::AssignGradient(style, tmpl_ref.target, *resolved);
         } else {
             throw std::invalid_argument("Gradient unsupported on property");
         }
-        node->EditContent().authored.MarkExplicit(spec_ref.target);
-        node->EditContent().gradient_specs.push_back(spec_ref);
+        node->EditContent().authored.MarkExplicit(tmpl_ref.target);
+        node->EditContent().gradient_templates.push_back(tmpl_ref);
     }
     for (auto &binding : blueprint.bindings) {
         const auto *descriptor = NodeProperty(*node, binding.target);
@@ -359,7 +370,7 @@ Blueprint Scene::CurrentBlueprint(const Node &node) const
     result.component_trace = node.Content().descriptor->component_trace;
     result.origin = node.Content().descriptor->origin;
     result.theme_refs = node.Content().authored.ThemeRefs();
-    result.gradient_specs = node.Content().gradient_specs;
+    result.gradient_templates = node.Content().gradient_templates;
     for (const auto id : node.Content().authored.Explicit()) {
         if (std::any_of(node.Content().authored.ThemeRefs().begin(),
                         node.Content().authored.ThemeRefs().end(),
@@ -375,6 +386,128 @@ Blueprint Scene::CurrentBlueprint(const Node &node) const
         result.children.push_back(CurrentBlueprint(*child));
     }
     return result;
+}
+
+const contracts::ShadowSpec *Style::FindPrimaryShadow(bool inset) const noexcept
+{
+    if (inset) {
+        for (const auto &s : shadows) {
+            if (s.inset) {
+                return &s;
+            }
+        }
+        return nullptr;
+    }
+    for (auto it = shadows.rbegin(); it != shadows.rend(); ++it) {
+        if (!it->inset) {
+            return &(*it);
+        }
+    }
+    return nullptr;
+}
+
+contracts::ShadowSpec *Style::FindPrimaryShadow(bool inset) noexcept
+{
+    return const_cast<contracts::ShadowSpec *>(
+        static_cast<const Style *>(this)->FindPrimaryShadow(inset));
+}
+
+contracts::ShadowSpec &Style::EnsurePrimaryShadow(bool inset)
+{
+    if (auto *existing = FindPrimaryShadow(inset)) {
+        return *existing;
+    }
+    contracts::ShadowSpec spec{};
+    spec.inset = inset;
+    if (inset) {
+        spec.offset_y = default_inner_shadow_y;
+    }
+    shadows.push_back(std::move(spec));
+    return shadows.back();
+}
+
+void Style::WriteShadowField(bool inset, ShadowField field, const PropertyValue &value)
+{
+    switch (field) {
+    case ShadowField::Blur: {
+        const double v = std::get<double>(value);
+        if (v == 0.0 && !FindPrimaryShadow(inset)) {
+            return;
+        }
+        EnsurePrimaryShadow(inset).blur = v;
+        return;
+    }
+    case ShadowField::OffsetX: {
+        const double v = std::get<double>(value);
+        if (v == 0.0 && !FindPrimaryShadow(inset)) {
+            return;
+        }
+        EnsurePrimaryShadow(inset).offset_x = v;
+        return;
+    }
+    case ShadowField::OffsetY: {
+        const double v = std::get<double>(value);
+        const double def = inset ? default_inner_shadow_y : 0.0;
+        if (v == def && !FindPrimaryShadow(inset)) {
+            return;
+        }
+        EnsurePrimaryShadow(inset).offset_y = v;
+        return;
+    }
+    case ShadowField::Spread: {
+        const double v = std::get<double>(value);
+        if (v == 0.0 && !FindPrimaryShadow(inset)) {
+            return;
+        }
+        EnsurePrimaryShadow(inset).spread = v;
+        return;
+    }
+    case ShadowField::StyleMode: {
+        const auto raw =
+            ui::ResolveEnumValue(ui::EnumDomain::ShadowStyle, std::get<std::string>(value));
+        const auto mode =
+            raw ? static_cast<contracts::ShadowStyle>(*raw) : contracts::ShadowStyle::Normal;
+        if (mode == contracts::ShadowStyle::Normal && !FindPrimaryShadow(inset)) {
+            return;
+        }
+        EnsurePrimaryShadow(inset).style = mode;
+        return;
+    }
+    case ShadowField::Color: {
+        const auto color = std::get<contracts::Color>(value);
+        if (color.a == 0U && !FindPrimaryShadow(inset)) {
+            return;
+        }
+        auto &slot = EnsurePrimaryShadow(inset);
+        slot.color = color;
+        slot.gradient.reset();
+        return;
+    }
+    }
+}
+
+PropertyValue Style::ReadShadowField(bool inset, ShadowField field) const
+{
+    const auto *slot = FindPrimaryShadow(inset);
+    switch (field) {
+    case ShadowField::Blur:
+        return slot ? slot->blur : 0.0;
+    case ShadowField::OffsetX:
+        return slot ? slot->offset_x : 0.0;
+    case ShadowField::OffsetY:
+        return slot ? slot->offset_y : (inset ? default_inner_shadow_y : 0.0);
+    case ShadowField::Spread:
+        return slot ? slot->spread : 0.0;
+    case ShadowField::StyleMode: {
+        const auto mode = slot ? slot->style : contracts::ShadowStyle::Normal;
+        const auto name =
+            ui::ResolveEnumName(ui::EnumDomain::ShadowStyle, static_cast<std::uint32_t>(mode));
+        return std::string(name.value_or("normal"));
+    }
+    case ShadowField::Color:
+        return slot ? slot->color : contracts::Color{0, 0, 0, 0};
+    }
+    return 0.0;
 }
 
 } // namespace prism::runtime

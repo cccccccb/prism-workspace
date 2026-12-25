@@ -1,5 +1,6 @@
 #pragma once
 #include "prism/contracts/display_list.hpp"
+#include "prism/contracts/gradient.hpp"
 #include "prism/ui/ui_enums.hpp"
 
 #include <cstdint>
@@ -34,16 +35,16 @@ struct PropertyBinding {
 
 struct ThemeRef {
     std::string name;
-    DslProperty target;
+    DslProperty target{DslProperty::Width};
 
     bool operator==(const ThemeRef &) const = default;
 };
 
-struct GradientSpecRef {
-    std::string spec;
-    DslProperty target;
+struct GradientTemplateRef {
+    contracts::GradientTemplate gradient;
+    DslProperty target{DslProperty::Width};
 
-    bool operator==(const GradientSpecRef &) const = default;
+    bool operator==(const GradientTemplateRef &) const = default;
 };
 
 struct RemountKeyRef {
@@ -55,6 +56,6 @@ struct RemountKeyRef {
 struct NodePatch {
     std::uint64_t source_key{0};
     DslProperty property{DslProperty::Width};
-    std::variant<PropertyValue, ThemeRef, GradientSpecRef, RemountKeyRef> value;
+    std::variant<PropertyValue, ThemeRef, GradientTemplateRef, RemountKeyRef> value;
 };
 } // namespace prism::runtime

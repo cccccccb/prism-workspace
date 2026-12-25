@@ -41,6 +41,56 @@ ir::StringSlice IrLowerer::InternString(std::string_view text)
     return slice;
 }
 
+std::uint32_t IrLowerer::InternGradient(const contracts::GradientTemplate &tmpl)
+{
+    const std::uint32_t stop_offset = static_cast<std::uint32_t>(ir_.gradient_stops.size());
+    const std::uint32_t stop_count = static_cast<std::uint32_t>(tmpl.stops.size());
+
+    std::vector<ir::CompiledGradientStopDesc> stops;
+    stops.reserve(stop_count);
+    for (const auto &stop : tmpl.stops) {
+        ir::CompiledGradientStopDesc desc;
+        desc.offset = stop.offset;
+        desc.rgba = (static_cast<std::uint32_t>(stop.r) << 24U) |
+                    (static_cast<std::uint32_t>(stop.g) << 16U) |
+                    (static_cast<std::uint32_t>(stop.b) << 8U) | static_cast<std::uint32_t>(stop.a);
+        if (!stop.theme_token.empty()) {
+            desc.theme_token = InternString(stop.theme_token);
+        }
+        stops.push_back(desc);
+    }
+
+    for (std::uint32_t i = 0; i < ir_.gradients.size(); ++i) {
+        const auto &existing = ir_.gradients[i];
+        if (existing.kind != static_cast<std::uint8_t>(tmpl.kind) ||
+            existing.uses_theme_token != tmpl.uses_theme_token ||
+            existing.angle_deg != tmpl.angle_deg || existing.stops.count != stop_count) {
+            continue;
+        }
+        bool match = true;
+        for (std::uint32_t k = 0; k < stop_count; ++k) {
+            if (ir_.gradient_stops[existing.stops.offset + k] != stops[k]) {
+                match = false;
+                break;
+            }
+        }
+        if (match) {
+            return i;
+        }
+    }
+
+    ir_.gradient_stops.insert(ir_.gradient_stops.end(), stops.begin(), stops.end());
+    ir::CompiledGradientDesc desc;
+    desc.kind = static_cast<std::uint8_t>(tmpl.kind);
+    desc.uses_theme_token = tmpl.uses_theme_token;
+    desc.angle_deg = tmpl.angle_deg;
+    desc.stops = {stop_offset, stop_count};
+
+    const std::uint32_t id = static_cast<std::uint32_t>(ir_.gradients.size());
+    ir_.gradients.push_back(desc);
+    return id;
+}
+
 std::uint32_t IrLowerer::RegisterAsset(std::string_view path, const compiler::SourceOrigin &origin,
                                        compiler::SourceSpan span)
 {

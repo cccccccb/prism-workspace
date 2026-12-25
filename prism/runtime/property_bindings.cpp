@@ -25,6 +25,88 @@ using ui::ValueType;
 
 struct UnboundMember {};
 
+template <typename EnumT> struct EnumBindingTraits;
+
+template <> struct EnumBindingTraits<ui::Align> {
+    static constexpr EnumDomain domain = EnumDomain::Align;
+    static constexpr ui::Align fallback = ui::Align::Stretch;
+};
+
+template <> struct EnumBindingTraits<ui::Justify> {
+    static constexpr EnumDomain domain = EnumDomain::Justify;
+    static constexpr ui::Justify fallback = ui::Justify::Start;
+};
+
+template <> struct EnumBindingTraits<ui::Anchor> {
+    static constexpr EnumDomain domain = EnumDomain::Anchor;
+    static constexpr ui::Anchor fallback = ui::Anchor::Fill;
+};
+
+template <> struct EnumBindingTraits<OverflowMode> {
+    static constexpr EnumDomain domain = EnumDomain::Overflow;
+    static constexpr OverflowMode fallback = OverflowMode::Visible;
+};
+
+template <> struct EnumBindingTraits<InputShapeMode> {
+    static constexpr EnumDomain domain = EnumDomain::InputShape;
+    static constexpr InputShapeMode fallback = InputShapeMode::Visible;
+};
+
+template <> struct EnumBindingTraits<contracts::ImageFit> {
+    static constexpr EnumDomain domain = EnumDomain::ImageFit;
+    static constexpr contracts::ImageFit fallback = contracts::ImageFit::Fill;
+};
+
+template <> struct EnumBindingTraits<contracts::FontWeight> {
+    static constexpr EnumDomain domain = EnumDomain::FontWeight;
+    static constexpr contracts::FontWeight fallback = contracts::FontWeight::Regular;
+};
+
+template <> struct EnumBindingTraits<contracts::FontSlant> {
+    static constexpr EnumDomain domain = EnumDomain::FontStyle;
+    static constexpr contracts::FontSlant fallback = contracts::FontSlant::Normal;
+};
+
+template <> struct EnumBindingTraits<contracts::TextAlign> {
+    static constexpr EnumDomain domain = EnumDomain::TextAlign;
+    static constexpr contracts::TextAlign fallback = contracts::TextAlign::Start;
+};
+
+template <> struct EnumBindingTraits<contracts::TextWrap> {
+    static constexpr EnumDomain domain = EnumDomain::TextWrap;
+    static constexpr contracts::TextWrap fallback = contracts::TextWrap::None;
+};
+
+template <> struct EnumBindingTraits<contracts::TextMotion> {
+    static constexpr EnumDomain domain = EnumDomain::TextMotion;
+    static constexpr contracts::TextMotion fallback = contracts::TextMotion::None;
+};
+
+template <> struct EnumBindingTraits<ui::PopupPlacement> {
+    static constexpr EnumDomain domain = EnumDomain::PopupPlacement;
+    static constexpr ui::PopupPlacement fallback = ui::PopupPlacement::Auto;
+};
+
+template <> struct EnumBindingTraits<ui::PopupAnchorAlign> {
+    static constexpr EnumDomain domain = EnumDomain::PopupAnchorAlign;
+    static constexpr ui::PopupAnchorAlign fallback = ui::PopupAnchorAlign::Start;
+};
+
+template <> struct EnumBindingTraits<ui::PopupArrow> {
+    static constexpr EnumDomain domain = EnumDomain::PopupArrow;
+    static constexpr ui::PopupArrow fallback = ui::PopupArrow::None;
+};
+
+template <> struct EnumBindingTraits<ui::DismissPolicy> {
+    static constexpr EnumDomain domain = EnumDomain::DismissPolicy;
+    static constexpr ui::DismissPolicy fallback = ui::DismissPolicy::LightDismiss;
+};
+
+template <> struct EnumBindingTraits<ui::OverlayBackdrop> {
+    static constexpr EnumDomain domain = EnumDomain::OverlayBackdrop;
+    static constexpr ui::OverlayBackdrop fallback = ui::OverlayBackdrop::None;
+};
+
 template <typename EnumT>
 EnumT ParseDomainEnum(EnumDomain domain, std::string_view name, EnumT fallback) noexcept
 {
@@ -52,12 +134,19 @@ std::string FormatDomainEnum(EnumDomain domain, EnumT value, bool omit_zero = fa
 struct Scene::PropertyBinder::Impl {
     using NodeValues = Scene::NodeValues;
 
+    struct ShadowSlotBinding {
+        bool inset{false};
+        Style::ShadowField field{Style::ShadowField::Blur};
+    };
+
+    enum class GradientSlot : std::uint8_t { None = 0, Background, Border, Shadow };
+
     using MemberPointer = std::variant<
-        UnboundMember, double Style::*, std::optional<double> Style::*, bool Style::*,
-        std::string Style::*, contracts::Color Style::*, std::optional<contracts::Color> Style::*,
-        ui::Align Style::*, ui::Justify Style::*, ui::Anchor Style::*, OverflowMode Style::*,
-        InputShapeMode Style::*, contracts::ImageFit Style::*, contracts::ShadowStyle Style::*,
-        contracts::FontWeight Style::*, contracts::FontSlant Style::*,
+        UnboundMember, ShadowSlotBinding, double Style::*, std::optional<double> Style::*,
+        bool Style::*, std::string Style::*, contracts::Color Style::*,
+        std::optional<contracts::Color> Style::*, ui::Align Style::*, ui::Justify Style::*,
+        ui::Anchor Style::*, OverflowMode Style::*, InputShapeMode Style::*,
+        contracts::ImageFit Style::*, contracts::FontWeight Style::*, contracts::FontSlant Style::*,
         contracts::TextAlign Style::*, contracts::TextWrap Style::*, contracts::TextMotion Style::*,
         ui::PopupPlacement Style::*, ui::PopupAnchorAlign Style::*, ui::PopupArrow Style::*,
         ui::DismissPolicy Style::*, ui::OverlayBackdrop Style::*, double VisualPresentation::*,
@@ -77,7 +166,7 @@ struct Scene::PropertyBinder::Impl {
     struct PropBinding {
         PropId id{PropId::Width};
         MemberPointer member{UnboundMember{}};
-        std::optional<contracts::Gradient> Style::*gradient{nullptr};
+        GradientSlot gradient{GradientSlot::None};
         WriteHook hook{WriteHook::None};
     };
 
@@ -102,35 +191,37 @@ struct Scene::PropertyBinder::Impl {
             {PropId::Justify, &Style::justify},
             {PropId::Anchor, &Style::anchor},
             {PropId::Overflow, &Style::overflow},
-            {PropId::Background, &Style::background, &Style::background_gradient},
+            {PropId::Background, &Style::background, GradientSlot::Background},
             {PropId::Foreground, &Style::foreground},
             {PropId::BorderWidth, &Style::border_width},
-            {PropId::BorderColor, &Style::border_color, &Style::border_gradient},
-            {PropId::ShadowBlur, &Style::shadow_blur},
-            {PropId::ShadowX, &Style::shadow_x},
-            {PropId::ShadowY, &Style::shadow_y},
-            {PropId::ShadowSpread, &Style::shadow_spread},
-            {PropId::ShadowStyle, &Style::shadow_style},
-            {PropId::ShadowColor, &Style::shadow_color, &Style::shadow_gradient},
-            {PropId::InnerShadowBlur, &Style::inner_shadow_blur},
-            {PropId::InnerShadowY, &Style::inner_shadow_y},
-            {PropId::InnerShadowColor, &Style::inner_shadow_color},
+            {PropId::BorderColor, &Style::border_color, GradientSlot::Border},
+            {PropId::ShadowBlur, ShadowSlotBinding{false, Style::ShadowField::Blur}},
+            {PropId::ShadowX, ShadowSlotBinding{false, Style::ShadowField::OffsetX}},
+            {PropId::ShadowY, ShadowSlotBinding{false, Style::ShadowField::OffsetY}},
+            {PropId::ShadowSpread, ShadowSlotBinding{false, Style::ShadowField::Spread}},
+            {PropId::ShadowStyle, ShadowSlotBinding{false, Style::ShadowField::StyleMode}},
+            {PropId::ShadowColor, ShadowSlotBinding{false, Style::ShadowField::Color},
+             GradientSlot::Shadow},
+            {PropId::InnerShadowBlur, ShadowSlotBinding{true, Style::ShadowField::Blur}},
+            {PropId::InnerShadowY, ShadowSlotBinding{true, Style::ShadowField::OffsetY}},
+            {PropId::InnerShadowColor, ShadowSlotBinding{true, Style::ShadowField::Color}},
             {PropId::BackdropBlur, &Style::backdrop_blur},
             {PropId::Material, &Style::material},
             {PropId::InputShape, &Style::input_shape},
             {PropId::Font, &Style::font_size},
             {PropId::LineHeight, &Style::line_height},
-            {PropId::Text, &NodeValues::text, nullptr, WriteHook::SyncTextEditor},
+            {PropId::Text, &NodeValues::text, GradientSlot::None, WriteHook::SyncTextEditor},
             {PropId::Placeholder, &NodeValues::placeholder},
             {PropId::PlaceholderColor, &Style::placeholder_color},
             {PropId::Icon, &NodeValues::icon},
-            {PropId::Source, &NodeValues::image, nullptr, WriteHook::ResetImage},
+            {PropId::Source, &NodeValues::image, GradientSlot::None, WriteHook::ResetImage},
             {PropId::ImageFit, &Style::image_fit},
-            {PropId::Value, &NodeValues::value, nullptr, WriteHook::BumpSliderRevision},
-            {PropId::Checked, &NodeValues::checked, nullptr, WriteHook::BumpCheckedRevision},
+            {PropId::Value, &NodeValues::value, GradientSlot::None, WriteHook::BumpSliderRevision},
+            {PropId::Checked, &NodeValues::checked, GradientSlot::None,
+             WriteHook::BumpCheckedRevision},
             {PropId::Visible, &Style::visible},
             {PropId::Enabled, &NodeValues::enabled},
-            {PropId::SelectedKey, &NodeValues::selected_key, nullptr,
+            {PropId::SelectedKey, &NodeValues::selected_key, GradientSlot::None,
              WriteHook::BumpSelectedKeyRevision},
             {PropId::OptionKey, &NodeValues::option_key},
             {PropId::Minimum, &NumberDomain::minimum},
@@ -198,6 +289,19 @@ struct Scene::PropertyBinder::Impl {
         if (std::holds_alternative<UnboundMember>(member)) {
             return true;
         }
+        if (const auto *shadow = std::get_if<ShadowSlotBinding>(&member)) {
+            switch (shadow->field) {
+            case Style::ShadowField::Blur:
+            case Style::ShadowField::OffsetX:
+            case Style::ShadowField::OffsetY:
+            case Style::ShadowField::Spread:
+                return type == ValueType::Number;
+            case Style::ShadowField::StyleMode:
+                return type == ValueType::Enum;
+            case Style::ShadowField::Color:
+                return type == ValueType::Color;
+            }
+        }
         switch (type) {
         case ValueType::Number:
             return std::holds_alternative<double Style::*>(member) ||
@@ -225,7 +329,6 @@ struct Scene::PropertyBinder::Impl {
                    std::holds_alternative<OverflowMode Style::*>(member) ||
                    std::holds_alternative<InputShapeMode Style::*>(member) ||
                    std::holds_alternative<contracts::ImageFit Style::*>(member) ||
-                   std::holds_alternative<contracts::ShadowStyle Style::*>(member) ||
                    std::holds_alternative<contracts::FontWeight Style::*>(member) ||
                    std::holds_alternative<contracts::FontSlant Style::*>(member) ||
                    std::holds_alternative<contracts::TextAlign Style::*>(member) ||
@@ -256,7 +359,7 @@ struct Scene::PropertyBinder::Impl {
             if (meta.Has(PropFlags::SceneBound) != bound) {
                 return false;
             }
-            if (meta.Has(PropFlags::GradientCapable) != (binding.gradient != nullptr)) {
+            if (meta.Has(PropFlags::GradientCapable) != (binding.gradient != GradientSlot::None)) {
                 return false;
             }
             if (!BindingTypeMatches(meta.value_type, binding.member)) {
@@ -317,6 +420,11 @@ struct Scene::PropertyBinder::Impl {
         {
         }
 
+        void operator()(ShadowSlotBinding slot) const
+        {
+            content.style.WriteShadowField(slot.inset, slot.field, value);
+        }
+
         void operator()(double Style::*ptr) const
         {
             content.style.*ptr = std::get<double>(value);
@@ -340,8 +448,10 @@ struct Scene::PropertyBinder::Impl {
         void operator()(contracts::Color Style::*ptr) const
         {
             content.style.*ptr = std::get<contracts::Color>(value);
-            if (binding.gradient) {
-                (content.style.*(binding.gradient)).reset();
+            if (binding.gradient == GradientSlot::Background) {
+                content.style.background_gradient.reset();
+            } else if (binding.gradient == GradientSlot::Border) {
+                content.style.border_gradient.reset();
             }
         }
 
@@ -350,111 +460,13 @@ struct Scene::PropertyBinder::Impl {
             content.style.*ptr = std::get<contracts::Color>(value);
         }
 
-        void operator()(ui::Align Style::*ptr) const
+        template <typename EnumT>
+            requires std::is_enum_v<EnumT>
+        void operator()(EnumT Style::*ptr) const
         {
-            content.style.*ptr = ParseDomainEnum(EnumDomain::Align, std::get<std::string>(value),
-                                                 ui::Align::Stretch);
-        }
-
-        void operator()(ui::Justify Style::*ptr) const
-        {
-            content.style.*ptr = ParseDomainEnum(EnumDomain::Justify, std::get<std::string>(value),
-                                                 ui::Justify::Start);
-        }
-
-        void operator()(ui::Anchor Style::*ptr) const
-        {
+            using Traits = EnumBindingTraits<EnumT>;
             content.style.*ptr =
-                ParseDomainEnum(EnumDomain::Anchor, std::get<std::string>(value), ui::Anchor::Fill);
-        }
-
-        void operator()(OverflowMode Style::*ptr) const
-        {
-            content.style.*ptr = ParseDomainEnum(EnumDomain::Overflow, std::get<std::string>(value),
-                                                 OverflowMode::Visible);
-        }
-
-        void operator()(InputShapeMode Style::*ptr) const
-        {
-            content.style.*ptr = ParseDomainEnum(
-                EnumDomain::InputShape, std::get<std::string>(value), InputShapeMode::Visible);
-        }
-
-        void operator()(contracts::ImageFit Style::*ptr) const
-        {
-            content.style.*ptr = ParseDomainEnum(EnumDomain::ImageFit, std::get<std::string>(value),
-                                                 contracts::ImageFit::Fill);
-        }
-
-        void operator()(contracts::ShadowStyle Style::*ptr) const
-        {
-            content.style.*ptr =
-                ParseDomainEnum(EnumDomain::ShadowStyle, std::get<std::string>(value),
-                                contracts::ShadowStyle::Normal);
-        }
-
-        void operator()(contracts::FontWeight Style::*ptr) const
-        {
-            content.style.*ptr =
-                ParseDomainEnum(EnumDomain::FontWeight, std::get<std::string>(value),
-                                contracts::FontWeight::Regular);
-        }
-
-        void operator()(contracts::FontSlant Style::*ptr) const
-        {
-            content.style.*ptr = ParseDomainEnum(
-                EnumDomain::FontStyle, std::get<std::string>(value), contracts::FontSlant::Normal);
-        }
-
-        void operator()(contracts::TextAlign Style::*ptr) const
-        {
-            content.style.*ptr = ParseDomainEnum(
-                EnumDomain::TextAlign, std::get<std::string>(value), contracts::TextAlign::Start);
-        }
-
-        void operator()(contracts::TextWrap Style::*ptr) const
-        {
-            content.style.*ptr = ParseDomainEnum(EnumDomain::TextWrap, std::get<std::string>(value),
-                                                 contracts::TextWrap::None);
-        }
-
-        void operator()(contracts::TextMotion Style::*ptr) const
-        {
-            content.style.*ptr = ParseDomainEnum(
-                EnumDomain::TextMotion, std::get<std::string>(value), contracts::TextMotion::None);
-        }
-
-        void operator()(ui::PopupPlacement Style::*ptr) const
-        {
-            content.style.*ptr = ParseDomainEnum(
-                EnumDomain::PopupPlacement, std::get<std::string>(value), ui::PopupPlacement::Auto);
-        }
-
-        void operator()(ui::PopupAnchorAlign Style::*ptr) const
-        {
-            content.style.*ptr =
-                ParseDomainEnum(EnumDomain::PopupAnchorAlign, std::get<std::string>(value),
-                                ui::PopupAnchorAlign::Start);
-        }
-
-        void operator()(ui::PopupArrow Style::*ptr) const
-        {
-            content.style.*ptr = ParseDomainEnum(
-                EnumDomain::PopupArrow, std::get<std::string>(value), ui::PopupArrow::None);
-        }
-
-        void operator()(ui::DismissPolicy Style::*ptr) const
-        {
-            content.style.*ptr =
-                ParseDomainEnum(EnumDomain::DismissPolicy, std::get<std::string>(value),
-                                ui::DismissPolicy::LightDismiss);
-        }
-
-        void operator()(ui::OverlayBackdrop Style::*ptr) const
-        {
-            content.style.*ptr =
-                ParseDomainEnum(EnumDomain::OverlayBackdrop, std::get<std::string>(value),
-                                ui::OverlayBackdrop::None);
+                ParseDomainEnum(Traits::domain, std::get<std::string>(value), Traits::fallback);
         }
 
         void operator()(double VisualPresentation::*ptr) const
@@ -508,6 +520,11 @@ struct Scene::PropertyBinder::Impl {
             return std::nullopt;
         }
 
+        std::optional<PropertyValue> operator()(ShadowSlotBinding slot) const
+        {
+            return content.style.ReadShadowField(slot.inset, slot.field);
+        }
+
         std::optional<PropertyValue> operator()(double Style::*ptr) const
         {
             return content.style.*ptr;
@@ -538,89 +555,11 @@ struct Scene::PropertyBinder::Impl {
             return (content.style.*ptr).value_or(contracts::Color{0, 0, 0, 0});
         }
 
-        std::optional<PropertyValue> operator()(ui::Align Style::*ptr) const
+        template <typename EnumT>
+            requires std::is_enum_v<EnumT>
+        std::optional<PropertyValue> operator()(EnumT Style::*ptr) const
         {
-            return FormatDomainEnum(EnumDomain::Align, content.style.*ptr);
-        }
-
-        std::optional<PropertyValue> operator()(ui::Justify Style::*ptr) const
-        {
-            return FormatDomainEnum(EnumDomain::Justify, content.style.*ptr);
-        }
-
-        std::optional<PropertyValue> operator()(ui::Anchor Style::*ptr) const
-        {
-            return FormatDomainEnum(EnumDomain::Anchor, content.style.*ptr);
-        }
-
-        std::optional<PropertyValue> operator()(OverflowMode Style::*ptr) const
-        {
-            return FormatDomainEnum(EnumDomain::Overflow, content.style.*ptr);
-        }
-
-        std::optional<PropertyValue> operator()(InputShapeMode Style::*ptr) const
-        {
-            return FormatDomainEnum(EnumDomain::InputShape, content.style.*ptr);
-        }
-
-        std::optional<PropertyValue> operator()(contracts::ImageFit Style::*ptr) const
-        {
-            return FormatDomainEnum(EnumDomain::ImageFit, content.style.*ptr);
-        }
-
-        std::optional<PropertyValue> operator()(contracts::ShadowStyle Style::*ptr) const
-        {
-            return FormatDomainEnum(EnumDomain::ShadowStyle, content.style.*ptr);
-        }
-
-        std::optional<PropertyValue> operator()(contracts::FontWeight Style::*ptr) const
-        {
-            return FormatDomainEnum(EnumDomain::FontWeight, content.style.*ptr);
-        }
-
-        std::optional<PropertyValue> operator()(contracts::FontSlant Style::*ptr) const
-        {
-            return FormatDomainEnum(EnumDomain::FontStyle, content.style.*ptr);
-        }
-
-        std::optional<PropertyValue> operator()(contracts::TextAlign Style::*ptr) const
-        {
-            return FormatDomainEnum(EnumDomain::TextAlign, content.style.*ptr);
-        }
-
-        std::optional<PropertyValue> operator()(contracts::TextWrap Style::*ptr) const
-        {
-            return FormatDomainEnum(EnumDomain::TextWrap, content.style.*ptr);
-        }
-
-        std::optional<PropertyValue> operator()(contracts::TextMotion Style::*ptr) const
-        {
-            return FormatDomainEnum(EnumDomain::TextMotion, content.style.*ptr);
-        }
-
-        std::optional<PropertyValue> operator()(ui::PopupPlacement Style::*ptr) const
-        {
-            return FormatDomainEnum(EnumDomain::PopupPlacement, content.style.*ptr);
-        }
-
-        std::optional<PropertyValue> operator()(ui::PopupAnchorAlign Style::*ptr) const
-        {
-            return FormatDomainEnum(EnumDomain::PopupAnchorAlign, content.style.*ptr);
-        }
-
-        std::optional<PropertyValue> operator()(ui::PopupArrow Style::*ptr) const
-        {
-            return FormatDomainEnum(EnumDomain::PopupArrow, content.style.*ptr);
-        }
-
-        std::optional<PropertyValue> operator()(ui::DismissPolicy Style::*ptr) const
-        {
-            return FormatDomainEnum(EnumDomain::DismissPolicy, content.style.*ptr);
-        }
-
-        std::optional<PropertyValue> operator()(ui::OverlayBackdrop Style::*ptr) const
-        {
-            return FormatDomainEnum(EnumDomain::OverlayBackdrop, content.style.*ptr);
+            return FormatDomainEnum(EnumBindingTraits<EnumT>::domain, content.style.*ptr);
         }
 
         std::optional<PropertyValue> operator()(double VisualPresentation::*ptr) const
@@ -669,6 +608,11 @@ struct Scene::PropertyBinder::Impl {
         const PropBinding &binding;
         const PropertyValue &value;
 
+        void operator()(ShadowSlotBinding slot) const
+        {
+            snapshot.style.WriteShadowField(slot.inset, slot.field, value);
+        }
+
         void operator()(double Style::*ptr) const
         {
             snapshot.style.*ptr = std::get<double>(value);
@@ -687,8 +631,10 @@ struct Scene::PropertyBinder::Impl {
         void operator()(contracts::Color Style::*ptr) const
         {
             snapshot.style.*ptr = std::get<contracts::Color>(value);
-            if (binding.gradient) {
-                (snapshot.style.*(binding.gradient)).reset();
+            if (binding.gradient == GradientSlot::Background) {
+                snapshot.style.background_gradient.reset();
+            } else if (binding.gradient == GradientSlot::Border) {
+                snapshot.style.border_gradient.reset();
             }
         }
 
@@ -754,8 +700,22 @@ void Scene::PropertyBinder::AssignGradient(Style &style, DslProperty id,
     if (static_cast<std::size_t>(id) >= kPropCount) {
         return;
     }
-    if (const auto ptr = Impl::BindingOf(id).gradient) {
-        style.*ptr = std::move(grad);
+    switch (Impl::BindingOf(id).gradient) {
+    case Impl::GradientSlot::Background:
+        style.background_gradient = std::move(grad);
+        break;
+    case Impl::GradientSlot::Border:
+        style.border_gradient = std::move(grad);
+        break;
+    case Impl::GradientSlot::Shadow:
+        if (grad) {
+            style.EnsurePrimaryShadow(false).gradient = std::move(grad);
+        } else if (auto *slot = style.FindPrimaryShadow(false)) {
+            slot->gradient.reset();
+        }
+        break;
+    case Impl::GradientSlot::None:
+        break;
     }
 }
 

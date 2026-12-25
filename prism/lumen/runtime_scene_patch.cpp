@@ -17,7 +17,8 @@ bool IsPatchableDslProperty(runtime::DslProperty prop) noexcept
     return ui::MetaOf(prop).Has(ui::PropFlags::Patchable);
 }
 
-std::optional<runtime::NodePatch> BuildScenePatch(std::uint64_t source_key, ir::PropId ir_prop,
+std::optional<runtime::NodePatch> BuildScenePatch(const ir::CompiledPackageIR &ir,
+                                                  std::uint64_t source_key, ir::PropId ir_prop,
                                                   runtime::DslProperty prop,
                                                   const RuntimeValue &val)
 {
@@ -33,12 +34,15 @@ std::optional<runtime::NodePatch> BuildScenePatch(std::uint64_t source_key, ir::
         patch.value = runtime::PropertyValue{*b};
         return patch;
     }
-    if (const auto *s = std::get_if<std::string>(&val)) {
-        constexpr std::string_view kGrad = PRISM_LUMEN_GRADIENT_PREFIX;
-        if (s->starts_with(kGrad)) {
-            patch.value = runtime::GradientSpecRef{s->substr(kGrad.size()), prop};
-            return patch;
+    if (const auto *g = std::get_if<GradientId>(&val)) {
+        auto tmpl = detail::MaterializeGradientTemplate(ir, g->index);
+        if (!tmpl) {
+            return std::nullopt;
         }
+        patch.value = runtime::GradientTemplateRef{std::move(*tmpl), prop};
+        return patch;
+    }
+    if (const auto *s = std::get_if<std::string>(&val)) {
         constexpr std::string_view kTheme = PRISM_LUMEN_THEME_TOKEN_PREFIX;
         if (s->starts_with(kTheme)) {
             patch.value = runtime::ThemeRef{s->substr(kTheme.size()), prop};
@@ -112,7 +116,7 @@ bool AppendRowPatches(const ir::CompiledPackageIR &ir, const StateStore &state,
         const std::int64_t row_key = detail::EvaluateRowKey(ir, state, list_desc, row, i);
         const std::uint64_t key =
             detail::MakeNodeSourceKey(template_node, true, list_desc.source_slot, row_key);
-        auto patch = BuildScenePatch(key, binding.prop, mapped, val);
+        auto patch = BuildScenePatch(ir, key, binding.prop, mapped, val);
         if (!patch) {
             return false;
         }
@@ -218,7 +222,7 @@ bool EmitBindingPatch(PatchEvalContext &ctx, std::uint32_t binding_idx)
     const ExprEvalContext eval_ctx{ctx.ir, ctx.state, nullptr};
     const RuntimeValue val = EvaluateExpr(eval_ctx, binding.expr_index);
     const std::uint64_t key = detail::MakeNodeSourceKey(node_id, false, 0, 0);
-    auto patch = BuildScenePatch(key, binding.prop, *mapped, val);
+    auto patch = BuildScenePatch(ctx.ir, key, binding.prop, *mapped, val);
     if (!patch) {
         return false;
     }

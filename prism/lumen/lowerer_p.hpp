@@ -3,6 +3,7 @@
 #include "catalog_p.hpp"
 #include "module_loader_p.hpp"
 
+#include "prism/contracts/gradient.hpp"
 #include "prism/ir/compiled_package_ir.hpp"
 #include "prism/lumen/ast.hpp"
 #include "prism/lumen/compiler.hpp"
@@ -47,6 +48,7 @@ public:
     ir::CompiledPackageIR Lower();
 
     ir::StringSlice InternString(std::string_view text);
+    std::uint32_t InternGradient(const contracts::GradientTemplate &tmpl);
     std::uint32_t RegisterAsset(std::string_view path, const compiler::SourceOrigin &origin,
                                 compiler::SourceSpan span);
 

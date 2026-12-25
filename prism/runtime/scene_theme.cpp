@@ -36,12 +36,7 @@ bool Scene::ApplyTheme(const contracts::ThemeSnapshot &theme, std::string *diagn
             const auto &ls = live->Content().style;
             const auto &ps = prepared->Content().style;
             if (ls.background_gradient != ps.background_gradient ||
-                ls.border_gradient != ps.border_gradient ||
-                ls.shadow_gradient != ps.shadow_gradient ||
-                ls.ambient_shadow_blur != ps.ambient_shadow_blur ||
-                ls.ambient_shadow_y != ps.ambient_shadow_y ||
-                ls.ambient_shadow_spread != ps.ambient_shadow_spread ||
-                ls.ambient_shadow_color != ps.ambient_shadow_color) {
+                ls.border_gradient != ps.border_gradient || ls.shadows != ps.shadows) {
                 affected = affected | Dirty::Paint;
             }
             for (std::size_t id = 0; id < prism::ui::kPropCount; ++id) {
