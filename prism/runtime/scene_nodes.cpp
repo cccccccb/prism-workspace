@@ -1,5 +1,6 @@
 #include "prism/runtime/theme_tokens.hpp"
 #include "property_bindings_p.hpp"
+#include "reactive_vm.hpp"
 #include "scene_contour_p.hpp"
 #include "scene_p.hpp"
 #include <algorithm>
@@ -87,6 +88,13 @@ Scene::Node *Scene::MakeShallowNode(Blueprint blueprint, std::size_t depth,
     descriptor->enter_pose = blueprint.enter_pose;
     descriptor->exit_pose = blueprint.exit_pose;
     descriptor->magnify = blueprint.magnify;
+    for (const auto &behavior : blueprint.behaviors) {
+        std::string error;
+        if (!ValidateReactiveBehavior(behavior, &error)) {
+            throw std::invalid_argument("Invalid reactive behavior: " + error);
+        }
+    }
+    descriptor->behaviors = std::move(blueprint.behaviors);
     descriptor->property_contract = std::move(blueprint.property_contract);
     descriptor->model_contract = std::move(blueprint.model_contract);
     descriptor->component_trace = std::move(blueprint.component_trace);
@@ -334,7 +342,8 @@ Scene::Node *Scene::MakeShallowNode(Blueprint blueprint, std::size_t depth,
     PrepareNodeStates(*node);
     const std::uint64_t source_key = descriptor->source_key;
     if (!descriptor->transitions.empty() || !descriptor->enter_pose.Empty() ||
-        !descriptor->exit_pose.Empty() || descriptor->magnify.Active()) {
+        !descriptor->exit_pose.Empty() || descriptor->magnify.Active() ||
+        !descriptor->behaviors.empty()) {
         has_motion_nodes_ = true;
     }
     Node *adopted = AdoptNode(std::move(node));
@@ -362,6 +371,7 @@ Blueprint Scene::CurrentBlueprint(const Node &node) const
     result.enter_pose = node.Content().descriptor->enter_pose;
     result.exit_pose = node.Content().descriptor->exit_pose;
     result.magnify = node.Content().descriptor->magnify;
+    result.behaviors = node.Content().descriptor->behaviors;
     result.events = node.Content().events;
     result.gesture = node.Content().gesture;
     result.allowed_properties = node.Content().descriptor->allowed_properties;

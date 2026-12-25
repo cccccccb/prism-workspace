@@ -103,6 +103,16 @@ enum class BuiltinFn : std::uint16_t {
     Empty,
     Format,
     Alpha,
+    Sin,
+    Cos,
+    Tan,
+    Sqrt,
+    Pow,
+    Exp,
+    Lerp,
+    Smoothstep,
+    Remap,
+    Sign,
     Count,
 };
 

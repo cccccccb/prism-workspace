@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <variant>
 
 namespace prism::lumen {
@@ -244,6 +245,15 @@ private:
             if (const auto cit = lowerer_.Consts().find(ident->name);
                 cit != lowerer_.Consts().end()) {
                 return cit->second;
+            }
+            if (ident->name == "PI" || ident->name == "TAU") {
+                BoundExpr out;
+                out.is_static = true;
+                out.type = ir::ValueType::Number;
+                out.static_value.kind = ir::ValueKind::Number;
+                out.static_value.number_value =
+                    ident->name == "PI" ? std::numbers::pi : (2.0 * std::numbers::pi);
+                return out;
             }
             return std::nullopt;
         }

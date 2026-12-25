@@ -171,6 +171,9 @@ bool Scene::ScrollTo(contracts::NodeId id, double offset)
         EditNode(nodes_[index]->id)->EditContent().contour = std::move(contour);
     }
     node->layout.scroll_offset = next;
+    if (animation_state_ && has_motion_nodes_) {
+        (void)animation_state_->SyncReactiveBehaviors(*this, AnimationNowNs());
+    }
     ++node->revision;
     ++transaction_revision_;
     input_snapshot_dirty_ = true;

@@ -130,7 +130,8 @@ bool Scene::HasActiveAnimations() const noexcept
 {
     return animation_state_ &&
            (!animation_state_->tracks.empty() || !animation_state_->text_transitions.empty() ||
-            !animation_state_->exit_ghosts.empty() || animation_state_->HasRunningMagnifyWaves());
+            !animation_state_->exit_ghosts.empty() || animation_state_->HasRunningMagnifyWaves() ||
+            animation_state_->HasRunningReactiveBehaviors());
 }
 
 std::uint64_t Scene::AnimationNowNs() const noexcept
@@ -351,6 +352,9 @@ bool Scene::AdvanceAnimations(std::uint64_t now)
         layout_changed = true;
         changed = true;
     }
+    if (animation_state_->AdvanceReactiveBehaviors(*this, now, layout_changed)) {
+        changed = true;
+    }
     if (layout_changed) {
         input_dirty_ = true;
         Invalidate(Dirty::Layout | Dirty::Paint | Dirty::Composite);
@@ -388,6 +392,7 @@ std::optional<std::uint64_t> Scene::NextAnimationDeadlineNs(std::uint64_t now) c
         ghost->UpdateDeadline(now, next);
     }
     animation_state_->UpdateMagnifyDeadlines(now, next);
+    animation_state_->UpdateReactiveDeadlines(now, next);
     return next == std::numeric_limits<std::uint64_t>::max()
                ? std::optional<std::uint64_t>(scene_detail::AddSaturated(now, kMinimumWakeNs))
                : std::optional<std::uint64_t>(next);
@@ -430,6 +435,7 @@ void Scene::ApplyPresentation(const Node &node, SnapshotNode &snapshot) const
         snapshot.text_transition = {it->second->data, it->second->presented_progress};
     }
     animation_state_->ApplyChildMagnify(node, snapshot);
+    animation_state_->ApplyReactiveOverrides(node, snapshot);
 }
 
 void Scene::CancelAnimations() noexcept
@@ -449,6 +455,7 @@ void Scene::CancelAnimations() noexcept
     }
     animation_state_->text_transitions.clear();
     bool layout_changed = animation_state_->ClearMagnifyWaves(*this);
+    layout_changed = animation_state_->ClearReactiveBehaviors(*this) || layout_changed;
     for (const auto &[key, owned] : animation_state_->tracks) {
         (void)key;
         Node *node = EditNode(owned->node);
@@ -573,7 +580,9 @@ void Scene::DropAnimationsForNodes(const std::vector<const Node *> &nodes) noexc
             animation_state_->text_transitions.erase(tit);
         }
     }
-    if (animation_state_->DropMagnifyNodes(*this, nodes)) {
+    const bool dropped_magnify = animation_state_->DropMagnifyNodes(*this, nodes);
+    const bool dropped_reactive = animation_state_->DropReactiveNodes(*this, nodes);
+    if (dropped_magnify || dropped_reactive) {
         input_dirty_ = true;
         Invalidate(Dirty::Layout | Dirty::Paint | Dirty::Composite);
     }

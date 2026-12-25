@@ -313,6 +313,7 @@ void Scene::ApplyProjectedPresentation(const Node &node, const InteractionState 
             }
         }
         animation_state_->ApplyChildMagnify(node, snapshot);
+        animation_state_->ApplyReactiveOverrides(node, snapshot);
     }
 
     if (visual_changed && snapshot.style.visible) {

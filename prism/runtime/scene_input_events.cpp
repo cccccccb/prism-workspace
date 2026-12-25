@@ -413,7 +413,9 @@ InteractionResult Scene::DispatchInput(const contracts::WindowEvent &event,
     }
 
     if (animation_state_ && has_motion_nodes_) {
-        (void)animation_state_->SyncMagnifyPointers(*this, AnimationNowNs());
+        const auto now = AnimationNowNs();
+        (void)animation_state_->SyncMagnifyPointers(*this, now);
+        (void)animation_state_->SyncReactiveBehaviors(*this, now);
     }
     result.changed = ReconcileInput() || result.changed || pixels_revision_ != previous_pixels;
     ResolveInteractionStyles();

@@ -35,6 +35,7 @@ struct NodeDescriptor {
     LifecyclePose enter_pose;
     LifecyclePose exit_pose;
     MagnifySpec magnify;
+    std::vector<ReactiveBehaviorSpec> behaviors;
     PropertyMask allowed_properties{PropertyMask::All()};
     std::uint64_t source_key{0};
     std::shared_ptr<const NodePropertyContract> property_contract;
@@ -588,12 +589,90 @@ struct Scene::AnimationState {
     bool DropMagnifyNodes(Scene &scene, const std::vector<const Node *> &nodes) noexcept;
     void RebuildChildMagnifyMap();
 
+    using ReactiveKey = std::pair<std::uint32_t, std::uint32_t>;
+
+    struct ReactiveNodeOverride {
+        static constexpr std::uint8_t kMaxProps = 8U;
+        std::optional<double> axis_layout_scale;
+        std::array<std::pair<DslProperty, double>, kMaxProps> props{};
+        std::uint8_t prop_count{0};
+
+        bool SameAs(const ReactiveNodeOverride &other) const noexcept;
+        bool AffectsLayout() const noexcept;
+        void WriteProp(const ReactivePropTarget &target, double raw_value) noexcept;
+        void MergeFrom(const ReactiveNodeOverride &src) noexcept;
+    };
+
+    struct ReactiveChannelRuntime {
+        explicit ReactiveChannelRuntime(const animation::AnimationClock &clock) : timeline(clock)
+        {
+        }
+
+        animation::ScalarTimeline timeline;
+        double presented{0.0};
+        double target{0.0};
+        bool initialized{false};
+        bool prev_snap_high{false};
+    };
+
+    struct ReactiveBehaviorRuntime {
+        ReactiveBehaviorRuntime(const animation::AnimationClock &clock, contracts::NodeId id,
+                                std::size_t index, std::size_t initial_channels)
+            : owner(id), behavior_index(index)
+        {
+            channels.reserve(initial_channels);
+            for (std::size_t i = 0; i < initial_channels; ++i) {
+                channels.emplace_back(clock);
+            }
+        }
+
+        contracts::NodeId owner;
+        std::size_t behavior_index{0};
+        bool pointer_engaged{false};
+        bool has_last_rest{false};
+        double last_rest_main{0.0};
+        double last_rest_cross{0.0};
+        std::vector<ReactiveChannelRuntime> channels;
+        std::vector<bool> prev_watch_states;
+        std::unordered_map<std::uint32_t, ReactiveNodeOverride> node_overrides;
+
+        bool HasRunningChannels() const noexcept
+        {
+            for (const auto &ch : channels) {
+                if (ch.timeline.State() == animation::MotionState::Running) {
+                    return true;
+                }
+            }
+            return false;
+        }
+    };
+
+    static void BumpReactiveOverrideRevisions(
+        Scene &scene, const std::unordered_map<std::uint32_t, ReactiveNodeOverride> &map);
+    static SignalFrame BuildNodeSignalFrame(const Scene &scene, const Node &node,
+                                            const ReactiveBehaviorSpec *behavior_hint,
+                                            bool engaged_hint);
+    bool EvaluateReactiveBehaviorInstance(Scene &scene, const Node &owner,
+                                          const ReactiveBehaviorSpec &spec,
+                                          ReactiveBehaviorRuntime &rt, std::uint64_t now,
+                                          bool sync_targets, bool &out_layout_changed);
+    bool SyncReactiveBehaviors(Scene &scene, std::uint64_t now);
+    bool AdvanceReactiveBehaviors(Scene &scene, std::uint64_t now, bool &out_layout_changed);
+    bool HasRunningReactiveBehaviors() const noexcept;
+    void UpdateReactiveDeadlines(std::uint64_t now, std::uint64_t &next) const noexcept;
+    void ApplyReactiveOverrides(const Node &node, SnapshotNode &snapshot) const noexcept;
+    bool ClearReactiveBehaviors(Scene &scene) noexcept;
+    bool DropReactiveNodes(Scene &scene, const std::vector<const Node *> &nodes) noexcept;
+    void RebuildReactiveOverridesMap();
+
     const animation::AnimationClock &clock;
     std::map<Key, std::unique_ptr<Track>> tracks;
     std::map<std::uint32_t, std::unique_ptr<TextTransition>> text_transitions;
     std::vector<std::unique_ptr<ExitGhost>> exit_ghosts;
     std::map<std::uint32_t, std::unique_ptr<MagnifyWave>> magnify_waves;
     std::unordered_map<std::uint32_t, ChildMagnifyEffect> child_magnify;
+    std::map<ReactiveKey, std::unique_ptr<ReactiveBehaviorRuntime>> reactive_behaviors;
+    std::unordered_map<std::uint32_t, ReactiveNodeOverride> reactive_overrides;
 };
 
 namespace scene_detail {

@@ -87,6 +87,8 @@ add_library(prism_client_scene STATIC
     scene_animation.cpp
     scene_lifecycle_motion.cpp
     scene_magnify.cpp
+    reactive_vm.cpp
+    scene_signals.cpp
     scene_nodes.cpp
     scene_theme.cpp
     scene_construction.cpp

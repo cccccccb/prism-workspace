@@ -122,6 +122,11 @@ static RuntimeValue EvalBuiltinFormat(std::span<const RuntimeValue> args)
     return oss.str();
 }
 
+static double SanitizeNumber(double v) noexcept
+{
+    return std::isfinite(v) ? v : 0.0;
+}
+
 static RuntimeValue EvalBuiltinAlpha(std::span<const RuntimeValue> args)
 {
     const std::uint32_t rgba =
@@ -129,13 +134,86 @@ static RuntimeValue EvalBuiltinAlpha(std::span<const RuntimeValue> args)
     return ApplyColorAlpha(rgba, AsNumber(args[1]));
 }
 
+static RuntimeValue EvalBuiltinSin(std::span<const RuntimeValue> args)
+{
+    return SanitizeNumber(std::sin(AsNumber(args[0])));
+}
+
+static RuntimeValue EvalBuiltinCos(std::span<const RuntimeValue> args)
+{
+    return SanitizeNumber(std::cos(AsNumber(args[0])));
+}
+
+static RuntimeValue EvalBuiltinTan(std::span<const RuntimeValue> args)
+{
+    return SanitizeNumber(std::tan(AsNumber(args[0])));
+}
+
+static RuntimeValue EvalBuiltinSqrt(std::span<const RuntimeValue> args)
+{
+    const double v = AsNumber(args[0]);
+    return v > 0.0 ? SanitizeNumber(std::sqrt(v)) : 0.0;
+}
+
+static RuntimeValue EvalBuiltinPow(std::span<const RuntimeValue> args)
+{
+    return SanitizeNumber(std::pow(AsNumber(args[0]), AsNumber(args[1])));
+}
+
+static RuntimeValue EvalBuiltinExp(std::span<const RuntimeValue> args)
+{
+    return SanitizeNumber(std::exp(std::clamp(AsNumber(args[0]), -64.0, 64.0)));
+}
+
+static RuntimeValue EvalBuiltinLerp(std::span<const RuntimeValue> args)
+{
+    return SanitizeNumber(std::lerp(AsNumber(args[0]), AsNumber(args[1]), AsNumber(args[2])));
+}
+
+static RuntimeValue EvalBuiltinSmoothstep(std::span<const RuntimeValue> args)
+{
+    const double e0 = AsNumber(args[0]);
+    const double e1 = AsNumber(args[1]);
+    const double x = AsNumber(args[2]);
+    const double span = e1 - e0;
+    if (std::abs(span) <= 1e-12) {
+        return x < e0 ? 0.0 : 1.0;
+    }
+    const double t = std::clamp((x - e0) / span, 0.0, 1.0);
+    return t * t * (3.0 - 2.0 * t);
+}
+
+static RuntimeValue EvalBuiltinRemap(std::span<const RuntimeValue> args)
+{
+    const double x = AsNumber(args[0]);
+    const double in_lo = AsNumber(args[1]);
+    const double in_hi = AsNumber(args[2]);
+    const double out_lo = AsNumber(args[3]);
+    const double out_hi = AsNumber(args[4]);
+    const double span = in_hi - in_lo;
+    if (std::abs(span) <= 1e-12) {
+        return out_lo;
+    }
+    const double t = (x - in_lo) / span;
+    return SanitizeNumber(std::lerp(out_lo, out_hi, t));
+}
+
+static RuntimeValue EvalBuiltinSign(std::span<const RuntimeValue> args)
+{
+    const double v = AsNumber(args[0]);
+    return v > 0.0 ? 1.0 : (v < 0.0 ? -1.0 : 0.0);
+}
+
 using BuiltinEvaluator = RuntimeValue (*)(std::span<const RuntimeValue>);
 
 inline constexpr std::array<BuiltinEvaluator, static_cast<std::size_t>(ir::BuiltinFn::Count)>
     kBuiltinEvaluators = {
-        &EvalBuiltinMin,   &EvalBuiltinMax,    &EvalBuiltinClamp, &EvalBuiltinAbs,
-        &EvalBuiltinRound, &EvalBuiltinFloor,  &EvalBuiltinCeil,  &EvalBuiltinLen,
-        &EvalBuiltinEmpty, &EvalBuiltinFormat, &EvalBuiltinAlpha,
+        &EvalBuiltinMin,   &EvalBuiltinMax,    &EvalBuiltinClamp,      &EvalBuiltinAbs,
+        &EvalBuiltinRound, &EvalBuiltinFloor,  &EvalBuiltinCeil,       &EvalBuiltinLen,
+        &EvalBuiltinEmpty, &EvalBuiltinFormat, &EvalBuiltinAlpha,      &EvalBuiltinSin,
+        &EvalBuiltinCos,   &EvalBuiltinTan,    &EvalBuiltinSqrt,       &EvalBuiltinPow,
+        &EvalBuiltinExp,   &EvalBuiltinLerp,   &EvalBuiltinSmoothstep, &EvalBuiltinRemap,
+        &EvalBuiltinSign,
 };
 
 class ExprVm {
