@@ -86,6 +86,7 @@ Scene::Node *Scene::MakeShallowNode(Blueprint blueprint, std::size_t depth,
     descriptor->source_key = blueprint.source_key;
     descriptor->enter_pose = blueprint.enter_pose;
     descriptor->exit_pose = blueprint.exit_pose;
+    descriptor->magnify = blueprint.magnify;
     descriptor->property_contract = std::move(blueprint.property_contract);
     descriptor->model_contract = std::move(blueprint.model_contract);
     descriptor->component_trace = std::move(blueprint.component_trace);
@@ -333,7 +334,7 @@ Scene::Node *Scene::MakeShallowNode(Blueprint blueprint, std::size_t depth,
     PrepareNodeStates(*node);
     const std::uint64_t source_key = descriptor->source_key;
     if (!descriptor->transitions.empty() || !descriptor->enter_pose.Empty() ||
-        !descriptor->exit_pose.Empty()) {
+        !descriptor->exit_pose.Empty() || descriptor->magnify.Active()) {
         has_motion_nodes_ = true;
     }
     Node *adopted = AdoptNode(std::move(node));
@@ -360,6 +361,7 @@ Blueprint Scene::CurrentBlueprint(const Node &node) const
     result.state_rules = node.Content().descriptor->state_rules;
     result.enter_pose = node.Content().descriptor->enter_pose;
     result.exit_pose = node.Content().descriptor->exit_pose;
+    result.magnify = node.Content().descriptor->magnify;
     result.events = node.Content().events;
     result.gesture = node.Content().gesture;
     result.allowed_properties = node.Content().descriptor->allowed_properties;

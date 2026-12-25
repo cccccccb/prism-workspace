@@ -86,14 +86,13 @@ bool MeasureStep(SceneSnapshot &snapshot, std::deque<MeasureFrame> &stack, const
     }
 
     auto size = MeasureNode(snapshot, frame.id, shaper, frame.natural, frame.visible_count);
+    const double mag_scale = node.axis_magnify_scale;
     const bool child_reflows = node.has_width_dependent_text;
     const auto inset = node.style.inset * 2;
     stack.pop_back();
     if (stack.empty()) {
         return true;
     }
-    size.width += inset;
-    size.height += inset;
     auto &parent = stack.back();
     auto &parent_node = snapshot.Get(parent.id);
     if (child_reflows) {
@@ -102,14 +101,17 @@ bool MeasureStep(SceneSnapshot &snapshot, std::deque<MeasureFrame> &stack, const
     const auto role = ui::MetaOf(parent_node.kind).layout_role;
     ++parent.visible_count;
     if (role == ui::LayoutRole::Row) {
-        parent.natural.width += size.width;
-        parent.natural.height = std::max(parent.natural.height, size.height);
-    } else if (role == ui::LayoutRole::Column || role == ui::LayoutRole::Grid) {
-        parent.natural.height += size.height;
-        parent.natural.width = std::max(parent.natural.width, size.width);
+        parent.natural.width += size.width * mag_scale + inset;
+        parent.natural.height = std::max(parent.natural.height, size.height + inset);
+    } else if (role == ui::LayoutRole::Column) {
+        parent.natural.height += size.height * mag_scale + inset;
+        parent.natural.width = std::max(parent.natural.width, size.width + inset);
+    } else if (role == ui::LayoutRole::Grid) {
+        parent.natural.height += size.height + inset;
+        parent.natural.width = std::max(parent.natural.width, size.width + inset);
     } else {
-        parent.natural.width = std::max(parent.natural.width, size.width);
-        parent.natural.height = std::max(parent.natural.height, size.height);
+        parent.natural.width = std::max(parent.natural.width, size.width + inset);
+        parent.natural.height = std::max(parent.natural.height, size.height + inset);
     }
     return false;
 }

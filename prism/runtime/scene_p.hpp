@@ -34,6 +34,7 @@ struct NodeDescriptor {
     std::vector<StateRule> state_rules;
     LifecyclePose enter_pose;
     LifecyclePose exit_pose;
+    MagnifySpec magnify;
     PropertyMask allowed_properties{PropertyMask::All()};
     std::uint64_t source_key{0};
     std::shared_ptr<const NodePropertyContract> property_contract;
@@ -507,14 +508,92 @@ struct Scene::AnimationState {
                                  std::uint64_t old_lifecycle_key, std::uint64_t now);
     bool SpawnRemountEnterTracks(const std::optional<contracts::ThemeSnapshot> &theme, Node &node,
                                  std::uint64_t new_lifecycle_key, std::uint64_t now);
+
+    struct ChildMagnifyEffect {
+        double layout_scale{1.0};
+        double visual_scale{1.0};
+        double lift{0.0};
+        bool row{true};
+
+        bool Active() const noexcept
+        {
+            return std::abs(layout_scale - 1.0) > 1e-4 || std::abs(visual_scale - 1.0) > 1e-4 ||
+                   std::abs(lift) > 1e-4;
+        }
+
+        bool ApproximatelyEqual(const ChildMagnifyEffect &other) const noexcept
+        {
+            return row == other.row && std::abs(layout_scale - other.layout_scale) <= 1e-4 &&
+                   std::abs(visual_scale - other.visual_scale) <= 1e-4 &&
+                   std::abs(lift - other.lift) <= 1e-4;
+        }
+    };
+
+    struct MagnifyWave {
+        MagnifyWave(const animation::AnimationClock &clock, contracts::NodeId id)
+            : container(id), engagement(clock), axis_pos(clock)
+        {
+        }
+
+        contracts::NodeId container;
+        bool engaged{false};
+        bool has_axis{false};
+        double target_axis{0.0};
+        double presented_engagement{0.0};
+        double presented_axis{0.0};
+        animation::ScalarTimeline engagement;
+        animation::ScalarTimeline axis_pos;
+        std::unordered_map<std::uint32_t, ChildMagnifyEffect> child_effects;
+
+        bool IsRunning() const noexcept
+        {
+            return engagement.State() == animation::MotionState::Running ||
+                   axis_pos.State() == animation::MotionState::Running;
+        }
+    };
+
+    struct MagnifyRestSlot {
+        contracts::NodeId id;
+        bool magnifiable{false};
+        double rest_start{0.0};
+        double rest_size{0.0};
+        double rest_center{0.0};
+        double live_start{0.0};
+        double live_size{0.0};
+    };
+
+    static bool CollectMagnifyRestSlots(const Scene &scene, const Node &container, bool row,
+                                        std::vector<MagnifyRestSlot> &out, double &rest_total);
+    static double MapPointerToRestAxis(double pointer_axis,
+                                       const std::vector<MagnifyRestSlot> &slots, double rest_total,
+                                       double spacing) noexcept;
+    static contracts::LogicalRect ComputeMagnifyActivationBox(const Node &container,
+                                                              const MagnifySpec &spec, bool row,
+                                                              bool engaged) noexcept;
+    static bool RecomputeMagnifyWaveChildren(Scene &scene, MagnifyWave &wave,
+                                             const MagnifySpec &spec, bool row,
+                                             const std::vector<MagnifyRestSlot> &slots);
+    static void
+    BumpMagnifyEffectRevisions(Scene &scene,
+                               const std::unordered_map<std::uint32_t, ChildMagnifyEffect> &map);
     bool StartTextTransition(const std::optional<contracts::ThemeSnapshot> &theme, Node &node,
                              std::string old_text, std::shared_ptr<const ShapedText> old_shaped,
                              bool shape_was_dirty, std::uint64_t now);
+    bool SyncMagnifyPointers(Scene &scene, std::uint64_t now);
+    bool AdvanceMagnifyWaves(Scene &scene, std::uint64_t now);
+    bool HasRunningMagnifyWaves() const noexcept;
+    void UpdateMagnifyDeadlines(std::uint64_t now, std::uint64_t &next) const noexcept;
+    void ApplyChildMagnify(const Node &node, SnapshotNode &snapshot) const noexcept;
+    bool ClearMagnifyWaves(Scene &scene) noexcept;
+    bool DropMagnifyNodes(Scene &scene, const std::vector<const Node *> &nodes) noexcept;
+    void RebuildChildMagnifyMap();
 
     const animation::AnimationClock &clock;
     std::map<Key, std::unique_ptr<Track>> tracks;
     std::map<std::uint32_t, std::unique_ptr<TextTransition>> text_transitions;
     std::vector<std::unique_ptr<ExitGhost>> exit_ghosts;
+    std::map<std::uint32_t, std::unique_ptr<MagnifyWave>> magnify_waves;
+    std::unordered_map<std::uint32_t, ChildMagnifyEffect> child_magnify;
 };
 
 namespace scene_detail {

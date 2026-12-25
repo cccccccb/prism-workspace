@@ -403,6 +403,16 @@ public:
             }
         }
 
+        if (node.magnify.enabled) {
+            bp.magnify.enabled = true;
+            bp.magnify.scale = node.magnify.scale;
+            bp.magnify.lift = node.magnify.lift;
+            bp.magnify.radius = node.magnify.radius;
+            if (node.magnify.motion_name.length > 0U) {
+                bp.magnify.motion = std::string(ir_.String(node.magnify.motion_name));
+            }
+        }
+
         if (ui::IsPopupKind(node.kind) && HasArrowNotch(bp)) {
             bp.contour_recipe = CanonicalOptionCPanelRecipe();
         }

@@ -51,6 +51,28 @@ contracts::Color BlendColor(contracts::Color from, contracts::Color target, doub
             static_cast<std::uint8_t>(std::lround(std::clamp(alpha, 0.0, 1.0) * 255.0))};
 }
 
+bool PropertyAffectsLayout(DslProperty property) noexcept
+{
+    return Has(ui::MetaOf(property).dirty, Dirty::Layout);
+}
+
+bool CrossesLayoutSentinel(DslProperty property, const PropertyValue &from,
+                           const PropertyValue &target) noexcept
+{
+    const auto *a = std::get_if<double>(&from);
+    const auto *b = std::get_if<double>(&target);
+    if (!a || !b) {
+        return false;
+    }
+    if (property == DslProperty::Width || property == DslProperty::Height) {
+        return *a <= 0.0 || *b <= 0.0;
+    }
+    if (property == DslProperty::PaddingX || property == DslProperty::PaddingY) {
+        return *a < 0.0 || *b < 0.0;
+    }
+    return false;
+}
+
 animation::MotionSpec ResolveMotion(const TransitionSpec &spec,
                                     const std::optional<contracts::ThemeSnapshot> &theme)
 {
@@ -108,7 +130,7 @@ bool Scene::HasActiveAnimations() const noexcept
 {
     return animation_state_ &&
            (!animation_state_->tracks.empty() || !animation_state_->text_transitions.empty() ||
-            !animation_state_->exit_ghosts.empty());
+            !animation_state_->exit_ghosts.empty() || animation_state_->HasRunningMagnifyWaves());
 }
 
 std::uint64_t Scene::AnimationNowNs() const noexcept
@@ -132,7 +154,8 @@ void Scene::RecordAnimationSample(std::uint64_t now) noexcept
 bool Scene::RetargetPresentation(Node &node, DslProperty property, const PropertyValue &previous,
                                  const PropertyValue &target, std::uint64_t now)
 {
-    if (!animation_state_ || !IsVisible(node) || property == DslProperty::Text) {
+    if (!animation_state_ || !IsVisible(node) || property == DslProperty::Text ||
+        CrossesLayoutSentinel(property, previous, target)) {
         return false;
     }
 
@@ -175,7 +198,12 @@ bool Scene::RetargetPresentation(Node &node, DslProperty property, const Propert
         if (old.presented != visual) {
             old.presented = visual;
             ++node.revision;
-            Invalidate(Dirty::Paint);
+            if (PropertyAffectsLayout(property)) {
+                input_dirty_ = true;
+                Invalidate(Dirty::Layout | Dirty::Paint | Dirty::Composite);
+            } else {
+                Invalidate(Dirty::Paint);
+            }
             RecordAnimationSample(now);
         }
     }
@@ -221,6 +249,12 @@ bool Scene::RetargetPresentation(Node &node, DslProperty property, const Propert
             track.progress.RestartAt(0.0, 1.0, 0.0, motion, now);
         }
     }
+    if (PropertyAffectsLayout(property)) {
+        ++node.revision;
+        input_dirty_ = true;
+        Invalidate(Dirty::Layout | Dirty::Paint | Dirty::Composite);
+        RecordAnimationSample(now);
+    }
     return true;
 }
 
@@ -233,10 +267,15 @@ bool Scene::AdvanceAnimations(std::uint64_t now)
     }
 
     bool changed = false;
+    bool layout_changed = false;
     for (auto it = animation_state_->tracks.begin(); it != animation_state_->tracks.end();) {
         auto &track = *it->second;
+        const bool affects_layout = PropertyAffectsLayout(track.property);
         Node *node = EditNode(track.node);
         if (!node || !IsVisible(*node)) {
+            if (affects_layout) {
+                layout_changed = true;
+            }
             it = animation_state_->tracks.erase(it);
             continue;
         }
@@ -246,11 +285,16 @@ bool Scene::AdvanceAnimations(std::uint64_t now)
         if (track.presented != visual) {
             track.presented = visual;
             ++node->revision;
-            Invalidate(Dirty::Paint);
             changed = true;
+            if (affects_layout) {
+                layout_changed = true;
+            }
         }
         if (sample.state == animation::MotionState::Finished ||
             sample.state == animation::MotionState::Cancelled) {
+            if (affects_layout) {
+                layout_changed = true;
+            }
             it = animation_state_->tracks.erase(it);
         } else {
             ++it;
@@ -303,7 +347,16 @@ bool Scene::AdvanceAnimations(std::uint64_t now)
             ++it;
         }
     }
-    if (changed) {
+    if (animation_state_->AdvanceMagnifyWaves(*this, now)) {
+        layout_changed = true;
+        changed = true;
+    }
+    if (layout_changed) {
+        input_dirty_ = true;
+        Invalidate(Dirty::Layout | Dirty::Paint | Dirty::Composite);
+        RecordAnimationSample(now);
+        changed = true;
+    } else if (changed) {
         Invalidate(Dirty::Paint);
         RecordAnimationSample(now);
     }
@@ -334,6 +387,7 @@ std::optional<std::uint64_t> Scene::NextAnimationDeadlineNs(std::uint64_t now) c
     for (const auto &ghost : animation_state_->exit_ghosts) {
         ghost->UpdateDeadline(now, next);
     }
+    animation_state_->UpdateMagnifyDeadlines(now, next);
     return next == std::numeric_limits<std::uint64_t>::max()
                ? std::optional<std::uint64_t>(scene_detail::AddSaturated(now, kMinimumWakeNs))
                : std::optional<std::uint64_t>(next);
@@ -351,6 +405,10 @@ bool Scene::HasPresentationTransition(const Node &node, DslProperty property) co
 
 void Scene::ApplyPresentation(const Node &node, SnapshotNode &snapshot) const
 {
+    snapshot.presentation = node.Content().presentation;
+    snapshot.presentation_scope_override = node.Content().presentation_scope_override;
+    snapshot.axis_magnify_scale = 1.0;
+
     for (const auto &value : node.state_values) {
         ApplySnapshotProperty(snapshot, value.id, value.value);
     }
@@ -371,6 +429,7 @@ void Scene::ApplyPresentation(const Node &node, SnapshotNode &snapshot) const
         it != animation_state_->text_transitions.end() && it->second->node == node.id) {
         snapshot.text_transition = {it->second->data, it->second->presented_progress};
     }
+    animation_state_->ApplyChildMagnify(node, snapshot);
 }
 
 void Scene::CancelAnimations() noexcept
@@ -389,17 +448,24 @@ void Scene::CancelAnimations() noexcept
         }
     }
     animation_state_->text_transitions.clear();
+    bool layout_changed = animation_state_->ClearMagnifyWaves(*this);
     for (const auto &[key, owned] : animation_state_->tracks) {
         (void)key;
         Node *node = EditNode(owned->node);
         if (node && IsVisible(*node) &&
             owned->presented != EffectiveProperty(*node, owned->property)) {
             ++node->revision;
-            Invalidate(Dirty::Paint);
+            if (PropertyAffectsLayout(owned->property)) {
+                layout_changed = true;
+            }
             changed = true;
         }
     }
-    if (changed) {
+    if (layout_changed) {
+        input_dirty_ = true;
+        Invalidate(Dirty::Layout | Dirty::Paint | Dirty::Composite);
+        RecordAnimationSample(animation_state_->clock.NowNs());
+    } else if (changed) {
         Invalidate(Dirty::Paint);
         RecordAnimationSample(animation_state_->clock.NowNs());
     }
@@ -412,13 +478,21 @@ void Scene::CancelHiddenAnimations() noexcept
         return;
     }
 
+    bool layout_changed = false;
     for (auto it = animation_state_->tracks.begin(); it != animation_state_->tracks.end();) {
         const Node *node = Find(it->second->node);
         if (!node || !IsVisible(*node)) {
+            if (PropertyAffectsLayout(it->second->property)) {
+                layout_changed = true;
+            }
             it = animation_state_->tracks.erase(it);
         } else {
             ++it;
         }
+    }
+    if (layout_changed) {
+        input_dirty_ = true;
+        Invalidate(Dirty::Layout | Dirty::Paint | Dirty::Composite);
     }
     for (auto it = animation_state_->text_transitions.begin();
          it != animation_state_->text_transitions.end();) {
@@ -498,6 +572,10 @@ void Scene::DropAnimationsForNodes(const std::vector<const Node *> &nodes) noexc
             tit != animation_state_->text_transitions.end() && tit->second->node == node->id) {
             animation_state_->text_transitions.erase(tit);
         }
+    }
+    if (animation_state_->DropMagnifyNodes(*this, nodes)) {
+        input_dirty_ = true;
+        Invalidate(Dirty::Layout | Dirty::Paint | Dirty::Composite);
     }
 }
 } // namespace prism::runtime

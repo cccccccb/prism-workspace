@@ -76,6 +76,7 @@ enum class Keyword : std::uint8_t {
     FocusRing,
     Enter,
     Exit,
+    Magnify,
     If,
     Else,
     For,
@@ -250,6 +251,11 @@ struct LifecyclePoseAst {
     compiler::SourceSpan span{};
 };
 
+struct MagnifyAst {
+    std::vector<PropArg> properties;
+    compiler::SourceSpan span{};
+};
+
 struct UiNode;
 using UiNodePtr = std::shared_ptr<const UiNode>;
 
@@ -259,6 +265,7 @@ struct ElementNode {
     std::vector<MotionRule> motions;
     std::optional<LifecyclePoseAst> enter_pose;
     std::optional<LifecyclePoseAst> exit_pose;
+    std::optional<MagnifyAst> magnify;
     std::vector<UiNodePtr> children;
 };
 

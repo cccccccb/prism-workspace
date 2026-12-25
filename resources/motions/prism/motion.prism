@@ -11,6 +11,7 @@ export document Default {
         D.Timing("popupExit", durationMs: 110, easing: "cubic-bezier(0.4, 0.0, 1.0, 1.0)")
         D.Spring("workspaceSwitch", responseMs: 280, dampingRatio: 0.92)
         D.Spring("digitRoll", responseMs: 220, dampingRatio: 0.88)
+        D.Spring("magnify", responseMs: 185, dampingRatio: 0.78)
         D.Transition("group.geometry", timing: "spatial")
         D.Transition("window.geometry", timing: "spatial")
         D.Transition("panel.visibility", timing: "feedback")
@@ -22,6 +23,7 @@ export document Default {
         D.Transition("popup.close", timing: "popupExit")
         D.Transition("workspace.switch", timing: "workspaceSwitch")
         D.Transition("digit.tick", timing: "digitRoll")
+        D.Transition("control.magnify", timing: "magnify")
         D.Choreography("dialog.modal") {
             D.EnterPose(translateX: 0, translateY: 14, scale: 0.98,
                         originX: 0.5, originY: 1, opacity: 0)

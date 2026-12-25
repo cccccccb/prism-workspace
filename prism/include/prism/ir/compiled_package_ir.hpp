@@ -185,6 +185,14 @@ struct LifecyclePoseDesc {
     }
 };
 
+struct MagnifyDesc {
+    bool enabled{false};
+    double scale{1.5};
+    double lift{0.0};
+    double radius{120.0};
+    StringSlice motion_name{};
+};
+
 struct PresetDesc {
     StringSlice name{};
     IndexRange base_props{};
@@ -307,6 +315,7 @@ struct TemplateNode {
     IndexRange transitions{};
     LifecyclePoseDesc enter_pose{};
     LifecyclePoseDesc exit_pose{};
+    MagnifyDesc magnify{};
     Purity purity{Purity::PureStatic};
     bool fixed_size{false};
     bool has_backdrop{false};

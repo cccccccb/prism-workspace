@@ -357,8 +357,8 @@ void LayoutFlowChildren(LayoutContext &ctx, SnapshotNode &node)
         const auto &child = ctx.snapshot.Get(child_id);
         const double weight = ResolveFlowWeight(child, row);
         const double base_length = weight > 0.0 ? 0.0
-                                   : row        ? child.intrinsic_size.width
-                                                : child.intrinsic_size.height;
+                                   : row ? child.intrinsic_size.width * child.axis_magnify_scale
+                                         : child.intrinsic_size.height * child.axis_magnify_scale;
         fixed += base_length + 2.0 * child.style.inset;
         total_weight += weight;
         slots.push_back({base_length, weight});

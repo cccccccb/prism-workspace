@@ -45,6 +45,7 @@ private:
     StateRuleAst ParseStateRule();
     FocusRingAst ParseFocusRing();
     LifecyclePoseAst ParseLifecyclePose(Keyword keyword);
+    MagnifyAst ParseMagnify();
     std::vector<PropArg> ParsePropArgs(TokenKind closing_token);
     std::string ParsePropKeyName();
 

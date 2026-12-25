@@ -37,8 +37,7 @@ pub preset DockAppSquircle {
     align: .center
     justify: .center
 
-    on hovered { scale: 1.10 translateY: -2.5 }
-    on pressed { scale: 0.93 translateY: 0 }
+    on pressed { scale: 0.92 translateY: 1.5 }
 
     motion (scaleX, scaleY, translateY): "control.feedback"
 }

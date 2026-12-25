@@ -252,8 +252,15 @@ app PrismDock {
                      shadowY: @dock_shadow_y, shadowColor: @dockShadow) {
                     HStack(fitWidth: true, height: @dock_slot_height, align: .center,
                            spacing: @dock_spacing) {
+                        magnify {
+                            scale: 1.50
+                            lift: 10
+                            radius: 108
+                            motion: "control.magnify"
+                        }
                         for entry in state.pinned_apps key entry.app_id {
                             InteractionTarget(width: @dock_icon_size, height: @dock_slot_height,
+                                              align: .center, justify: .end,
                                               action: actions.launch_app(entry.app_id),
                                               tooltip: entry.name,
                                               a11y.role: .button, a11y.label: entry.name) {
@@ -278,6 +285,7 @@ app PrismDock {
 
                         for entry in state.running_unpinned_apps key entry.app_id {
                             InteractionTarget(width: @dock_icon_size, height: @dock_slot_height,
+                                              align: .center, justify: .end,
                                               action: actions.launch_app(entry.app_id),
                                               tooltip: entry.name,
                                               a11y.role: .button, a11y.label: entry.name) {

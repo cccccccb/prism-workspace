@@ -78,6 +78,7 @@ struct SnapshotNode {
     contracts::LogicalRect text_caret{};
     std::vector<contracts::NodeId> children;
     std::uint64_t revision{0};
+    double axis_magnify_scale{1.0};
     std::optional<bool> presentation_scope_override;
     bool cache_boundary{false};
     bool has_width_dependent_text{false};

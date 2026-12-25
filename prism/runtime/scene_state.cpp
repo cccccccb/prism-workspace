@@ -262,6 +262,10 @@ void Scene::ApplyProjectedPresentation(const Node &node, const InteractionState 
         return;
     }
 
+    snapshot.presentation = node.Content().presentation;
+    snapshot.presentation_scope_override = node.Content().presentation_scope_override;
+    snapshot.axis_magnify_scale = 1.0;
+
     bool visual_changed = false;
     for (const auto &target : node.state_values) {
         auto value = CurrentProperty(node, target.id);
@@ -308,6 +312,7 @@ void Scene::ApplyProjectedPresentation(const Node &node, const InteractionState 
                 ApplySnapshotProperty(snapshot, spec.property, found->second->presented);
             }
         }
+        animation_state_->ApplyChildMagnify(node, snapshot);
     }
 
     if (visual_changed && snapshot.style.visible) {

@@ -1,6 +1,7 @@
 #include "surface_effect_geometry_p.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <stdexcept>
 #include <string>
@@ -51,15 +52,22 @@ bool ContainsShapeBox(const Shape &outer, Rect box)
                          : ContainsRoundedBox(outer.rounded, box);
 }
 
+bool RectApproximatelyEqual(Rect a, Rect b) noexcept
+{
+    constexpr double kEps = 1e-6;
+    return std::abs(a.x - b.x) <= kEps && std::abs(a.y - b.y) <= kEps &&
+           std::abs(a.width - b.width) <= kEps && std::abs(a.height - b.height) <= kEps;
+}
+
 std::optional<Shape> IntersectRoundedEffects(RoundedShape a, RoundedShape b, Rect box)
 {
-    if (a.bounds == b.bounds) {
+    if (RectApproximatelyEqual(a.bounds, b.bounds)) {
         return Shape{{box, std::max(a.corner_radius, b.corner_radius)}, {}};
     }
-    if (box == a.bounds && ContainsRoundedBox(b, a.bounds)) {
+    if (ContainsRoundedBox(b, a.bounds)) {
         return Shape{a, {}};
     }
-    if (box == b.bounds && ContainsRoundedBox(a, b.bounds)) {
+    if (ContainsRoundedBox(a, b.bounds)) {
         return Shape{b, {}};
     }
     if (ContainsRoundedBox(a, box) && ContainsRoundedBox(b, box)) {

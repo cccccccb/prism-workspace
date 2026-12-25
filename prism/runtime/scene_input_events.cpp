@@ -348,6 +348,9 @@ InteractionResult Scene::DispatchInput(const contracts::WindowEvent &event,
         return result;
     }
     if (HandleTextInput(event, result, snapshot, submitted)) {
+        if (animation_state_ && has_motion_nodes_) {
+            (void)animation_state_->SyncMagnifyPointers(*this, AnimationNowNs());
+        }
         result.changed = ReconcileInput() || result.changed || pixels_revision_ != previous_pixels;
         return result;
     }
@@ -409,6 +412,9 @@ InteractionResult Scene::DispatchInput(const contracts::WindowEvent &event,
         }
     }
 
+    if (animation_state_ && has_motion_nodes_) {
+        (void)animation_state_->SyncMagnifyPointers(*this, AnimationNowNs());
+    }
     result.changed = ReconcileInput() || result.changed || pixels_revision_ != previous_pixels;
     ResolveInteractionStyles();
     const Node *hovered =

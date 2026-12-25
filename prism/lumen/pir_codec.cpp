@@ -2,6 +2,7 @@
 
 #include "sha256_p.hpp"
 
+#include <cmath>
 #include <cstring>
 #include <stdexcept>
 #include <type_traits>
@@ -197,6 +198,35 @@ static LifecyclePoseDesc ReadLifecyclePose(BinaryReader &in)
     return pose;
 }
 
+static void WriteMagnifyDesc(BinaryWriter &out, const MagnifyDesc &mag)
+{
+    out.WriteU8(mag.enabled ? 1U : 0U);
+    if (mag.enabled) {
+        out.WriteF64(mag.scale);
+        out.WriteF64(mag.lift);
+        out.WriteF64(mag.radius);
+        out.WriteSlice(mag.motion_name);
+    }
+}
+
+static MagnifyDesc ReadMagnifyDesc(BinaryReader &in)
+{
+    MagnifyDesc mag;
+    mag.enabled = in.ReadU8() != 0U;
+    if (mag.enabled) {
+        mag.scale = in.ReadF64();
+        mag.lift = in.ReadF64();
+        mag.radius = in.ReadF64();
+        mag.motion_name = in.ReadSlice();
+        if (mag.motion_name.length == 0U || !std::isfinite(mag.scale) || mag.scale < 1.0 ||
+            mag.scale > 2.5 || !std::isfinite(mag.lift) || mag.lift < -64.0 || mag.lift > 64.0 ||
+            !std::isfinite(mag.radius) || mag.radius < 16.0 || mag.radius > 512.0) {
+            throw std::runtime_error("Corrupt PIR magnify descriptor");
+        }
+    }
+    return mag;
+}
+
 static void WritePresetDesc(BinaryWriter &out, const PresetDesc &p)
 {
     out.WriteSlice(p.name);
@@ -244,6 +274,7 @@ static void WriteTemplateNode(BinaryWriter &out, const TemplateNode &n)
     out.WriteRange(n.transitions);
     WriteLifecyclePose(out, n.enter_pose);
     WriteLifecyclePose(out, n.exit_pose);
+    WriteMagnifyDesc(out, n.magnify);
     out.WriteU8(static_cast<std::uint8_t>(n.purity));
     out.WriteU8(static_cast<std::uint8_t>((n.fixed_size ? 1U : 0U) | (n.has_backdrop ? 2U : 0U) |
                                           (n.needs_presentation_scope ? 4U : 0U)));
@@ -265,6 +296,7 @@ static TemplateNode ReadTemplateNode(BinaryReader &in)
     n.transitions = in.ReadRange();
     n.enter_pose = ReadLifecyclePose(in);
     n.exit_pose = ReadLifecyclePose(in);
+    n.magnify = ReadMagnifyDesc(in);
     n.purity = static_cast<Purity>(in.ReadU8());
     const std::uint8_t flags = in.ReadU8();
     n.fixed_size = (flags & 1U) != 0U;
