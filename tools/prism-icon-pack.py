@@ -88,6 +88,16 @@ def write_index_theme(src_dir: Path, out_dir: Path, categories: set[str], sizes:
 
     dirs: list[str] = []
     sections: list[str] = []
+    for cat in sorted(categories):
+        rel_dir = f"scalable/{cat}"
+        dirs.append(rel_dir)
+        sections.append(
+            f"[{rel_dir}]\n"
+            "Size=24\n"
+            "MinSize=8\n"
+            "MaxSize=512\n"
+            "Type=Scalable\n"
+        )
     for size in sizes:
         scale = 2 if size >= 48 else 1
         base_size = size // scale
@@ -140,6 +150,11 @@ def main() -> int:
         categories.add(category)
         logical_name = icon_name[:-len("-symbolic")] if is_symbolic else icon_name
         suffix = ".symbolic.png" if is_symbolic else ".png"
+        rel_svg = f"scalable/{category}/{icon_name}.svg"
+        svg_dest = out_dir / rel_svg
+        svg_dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(svg_path, svg_dest)
+
         variants: dict[str, str] = {}
         for size in sizes:
             rel_out = f"{size}x{size}/{category}/{icon_name}{suffix}"
@@ -148,6 +163,7 @@ def main() -> int:
             variants[str(size)] = rel_out
         record = {
             "symbolic": is_symbolic,
+            "svg": rel_svg,
             "variants": variants,
         }
         index_entries[icon_name] = record

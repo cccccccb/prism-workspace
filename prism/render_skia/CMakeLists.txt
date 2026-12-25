@@ -15,8 +15,27 @@ foreach(SKIA_SUPPORT_LIBRARY IN ITEMS libskcms.a libwuffs.a)
 endforeach()
 pkg_check_modules(PRISM_FONTCONFIG REQUIRED IMPORTED_TARGET fontconfig)
 pkg_check_modules(PRISM_SKIA_PNG REQUIRED IMPORTED_TARGET libpng)
+
+function(prism_add_vendored_lunasvg)
+    if(TARGET lunasvg)
+        return()
+    endif()
+    set(BUILD_SHARED_LIBS OFF)
+    set(USE_SYSTEM_PLUTOVG OFF)
+    set(LUNASVG_BUILD_EXAMPLES OFF)
+    set(LUNASVG_DISABLE_LOAD_SYSTEM_FONTS ON)
+    set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+    add_subdirectory("${CMAKE_SOURCE_DIR}/deps/lunasvg" "${CMAKE_BINARY_DIR}/deps/lunasvg" EXCLUDE_FROM_ALL)
+    set_target_properties(lunasvg plutovg PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    target_compile_options(lunasvg PRIVATE -w)
+    target_compile_options(plutovg PRIVATE -w)
+endfunction()
+
+prism_add_vendored_lunasvg()
+
 add_library(prism_skia_raster STATIC raster_renderer.cpp resource_table.cpp icon_theme_loader.cpp
-    render_geometry.cpp display_list_damage.cpp opacity_layers.cpp contour_renderer.cpp paint_replay.cpp paint_replay_plan.cpp prepared_paint.cpp)
+    icon_svg_codec.cpp render_geometry.cpp display_list_damage.cpp opacity_layers.cpp
+    contour_renderer.cpp paint_replay.cpp paint_replay_plan.cpp prepared_paint.cpp)
 target_include_directories(prism_skia_raster PRIVATE "${PRISM_SKIA_ROOT}")
 target_include_directories(prism_skia_raster PUBLIC "${CMAKE_CURRENT_LIST_DIR}/../include")
 target_link_libraries(prism_skia_raster PUBLIC prism_client_scene prism_display_list_contract
@@ -24,7 +43,8 @@ target_link_libraries(prism_skia_raster PUBLIC prism_client_scene prism_display_
     "${PRISM_SKIA_LIBRARY}"
     "${PRISM_SKIA_ROOT}/out/${PRISM_SKIA_VARIANT}/libskcms.a"
     "${PRISM_SKIA_ROOT}/out/${PRISM_SKIA_VARIANT}/libwuffs.a"
-    PkgConfig::PRISM_FONTCONFIG PkgConfig::PRISM_SKIA_PNG)
+    PkgConfig::PRISM_FONTCONFIG PkgConfig::PRISM_SKIA_PNG
+    PRIVATE lunasvg::lunasvg)
 
 if(PRISM_ENABLE_GLES)
     if(NOT PRISM_SKIA_VARIANT STREQUAL "PrismGLES")
