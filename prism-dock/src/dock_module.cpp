@@ -20,6 +20,7 @@ struct DockModule::ListAppsCallback {
             const auto batch = module->writer_.Batch();
             module->WriteCatalogModel();
             module->WriteActiveAppsModel();
+            module->WritePresetsModel();
         }
     }
 };
@@ -443,7 +444,7 @@ void DockModule::WritePresetsModel()
     presets_owned_.reserve(src.size());
     for (std::size_t i = 0; i < src.size(); ++i) {
         const auto &p = src[i];
-        presets_owned_.push_back(MakeOwnedPreset(p, workspace_tracker_.IsPresetOpen(p.id),
+        presets_owned_.push_back(MakeOwnedPreset(p, catalog_, workspace_tracker_.IsPresetOpen(p.id),
                                                  workspace_tracker_.IsPresetActive(p.id), i));
     }
     presets_buf_.clear();

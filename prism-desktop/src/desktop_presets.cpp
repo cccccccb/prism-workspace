@@ -135,7 +135,8 @@ std::string DesktopPresetsStore::FormatWorkspaceLabel(std::string_view workspace
 }
 
 std::vector<OwnedPresetCard>
-DesktopPresetsStore::BuildCards(const OverviewSnapshotData &overview) const
+DesktopPresetsStore::BuildCards(const OverviewSnapshotData &overview,
+                                const prism::app::AppVisualResolver &app_visuals) const
 {
     std::unordered_map<std::string, std::string> open_by_preset;
     for (const auto &ws : overview.workspaces) {
@@ -170,16 +171,23 @@ DesktopPresetsStore::BuildCards(const OverviewSnapshotData &overview) const
             card.sort_rank = 10000.0 + static_cast<double>(i);
         }
 
-        card.slots.reserve(src.slots.size());
+        card.owned_slots.reserve(src.slots.size());
         for (std::size_t s = 0; s < src.slots.size(); ++s) {
             const auto &slot = src.slots[s];
-            PresetSlotBox box{};
+            OwnedPresetSlotBox box{};
             box.idx = static_cast<double>(s);
             box.x = std::round(kSlotAreaX + slot.x * kSlotAreaW + kSlotGap * 0.5);
             box.y = std::round(kSlotAreaY + slot.y * kSlotAreaH + kSlotGap * 0.5);
             box.w = std::max(8.0, std::round(slot.w * kSlotAreaW - kSlotGap));
             box.h = std::max(8.0, std::round(slot.h * kSlotAreaH - kSlotGap));
-            card.slots.push_back(box);
+            const auto visual = app_visuals.Resolve(slot.app_id);
+            const auto icon_spec =
+                prism::app::ComputeSlotIconSpec(box.w, box.h, 0.46, 10.0, 20.0, 14.0);
+            box.icon = visual.icon;
+            box.has_icon = icon_spec.visible && !box.icon.empty();
+            box.icon_size = icon_spec.icon_size;
+            box.accent_kind = static_cast<double>(visual.accent_kind);
+            card.owned_slots.push_back(std::move(box));
         }
 
         cards.push_back(std::move(card));

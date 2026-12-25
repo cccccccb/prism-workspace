@@ -20,6 +20,8 @@
     "--parent-pid",
     "${parent_pid}",
     "--autostart",
+    "--max-workers",
+    "24",
     "--apps-root",
     "${apps_root}",
     "--themes-root",

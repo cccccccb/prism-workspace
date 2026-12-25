@@ -16,6 +16,7 @@ struct MiniTileRect {
     double y{0.0};
     double w{0.0};
     double h{0.0};
+    std::string app_id;
 
     bool operator==(const MiniTileRect &) const noexcept = default;
 };

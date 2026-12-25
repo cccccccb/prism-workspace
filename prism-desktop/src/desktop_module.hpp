@@ -5,6 +5,7 @@
 #include "overview_model.hpp"
 #include "wallpaper_helpers.hpp"
 
+#include "prism/app/app_visuals.hpp"
 #include "prism/app/message_bus.hpp"
 #include "prism/contracts/app_control.h"
 #include "prism/protocols/apps.hpp"
@@ -23,6 +24,18 @@
 
 namespace prism::desktop {
 
+struct OwnedMiniTile {
+    double idx{0.0};
+    double x{0.0};
+    double y{0.0};
+    double w{0.0};
+    double h{0.0};
+    std::string icon;
+    bool has_icon{false};
+    double icon_size{0.0};
+    double accent_kind{0.0};
+};
+
 struct OwnedWorkspaceRow {
     std::string name;
     std::string title;
@@ -31,10 +44,26 @@ struct OwnedWorkspaceRow {
     bool empty{true};
     bool removable{false};
     bool can_save{false};
-    std::vector<MiniTile> tiles;
+    std::vector<OwnedMiniTile> owned_tiles;
+    mutable std::vector<MiniTile> tiles_view;
 
-    OverviewWorkspaceCard AsView() const noexcept
+    OverviewWorkspaceCard AsView() const
     {
+        tiles_view.clear();
+        tiles_view.reserve(owned_tiles.size());
+        for (const auto &t : owned_tiles) {
+            MiniTile v{};
+            v.idx = t.idx;
+            v.x = t.x;
+            v.y = t.y;
+            v.w = t.w;
+            v.h = t.h;
+            v.icon = t.icon;
+            v.has_icon = t.has_icon;
+            v.icon_size = t.icon_size;
+            v.accent_kind = t.accent_kind;
+            tiles_view.push_back(v);
+        }
         OverviewWorkspaceCard out{};
         out.name = name;
         out.title = title;
@@ -43,7 +72,7 @@ struct OwnedWorkspaceRow {
         out.empty = empty;
         out.removable = removable;
         out.can_save = can_save;
-        out.tiles = tiles;
+        out.tiles = tiles_view;
         return out;
     }
 };
@@ -55,10 +84,26 @@ struct OwnedPeekRow {
     double w{0.0};
     double h{0.0};
     bool empty{true};
-    std::vector<MiniTile> tiles;
+    std::vector<OwnedMiniTile> owned_tiles;
+    mutable std::vector<MiniTile> tiles_view;
 
-    OverviewPeekCard AsView() const noexcept
+    OverviewPeekCard AsView() const
     {
+        tiles_view.clear();
+        tiles_view.reserve(owned_tiles.size());
+        for (const auto &t : owned_tiles) {
+            MiniTile v{};
+            v.idx = t.idx;
+            v.x = t.x;
+            v.y = t.y;
+            v.w = t.w;
+            v.h = t.h;
+            v.icon = t.icon;
+            v.has_icon = t.has_icon;
+            v.icon_size = t.icon_size;
+            v.accent_kind = t.accent_kind;
+            tiles_view.push_back(v);
+        }
         OverviewPeekCard out{};
         out.name = name;
         out.x = x;
@@ -66,7 +111,7 @@ struct OwnedPeekRow {
         out.w = w;
         out.h = h;
         out.empty = empty;
-        out.tiles = tiles;
+        out.tiles = tiles_view;
         return out;
     }
 };
@@ -91,6 +136,7 @@ private:
     struct GetWallpaperCallback;
     struct GetClockCallback;
     struct SettingsChangedCallback;
+    struct ListAppsCallback;
     struct ListPresetsCallback;
     struct PresetsEventCallback;
     struct SaveDialogCallback;
@@ -152,6 +198,7 @@ private:
     prism::app::CallGuard persist_wp_call_;
     prism::app::CallGuard load_wp_call_;
     prism::app::CallGuard launch_call_;
+    prism::app::CallGuard apps_list_call_;
     prism::app::CallGuard shortcut_reg_call_;
     prism::app::CallGuard presets_list_call_;
     prism::app::CallGuard save_dialog_call_;
@@ -180,6 +227,7 @@ private:
     std::vector<proto::presets::PresetNode> pending_save_nodes_;
 
     OverviewModel overview_model_;
+    prism::app::AppVisualResolver app_visuals_;
     DesktopPresetsStore presets_store_;
     std::vector<OwnedPeekRow> peek_owned_;
     std::vector<OverviewPeekCard> peek_buf_;

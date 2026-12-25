@@ -38,6 +38,10 @@ pub struct MiniTile {
     y: number
     w: number
     h: number
+    icon: string
+    has_icon: bool
+    icon_size: number
+    accent_kind: number
 }
 
 pub struct OverviewWorkspaceCard {
@@ -67,6 +71,10 @@ pub struct PresetSlotBox {
     y: number
     w: number
     h: number
+    icon: string
+    has_icon: bool
+    icon_size: number
+    accent_kind: number
 }
 
 pub struct PresetBlueprintCard {
@@ -271,8 +279,15 @@ app PrismDesktop {
                         Visual(preset: DesktopPeekCardSurface, width: peek.w, height: peek.h) {
                             for tile in peek.tiles key tile.idx {
                                 Card(x: tile.x, y: tile.y, width: tile.w, height: tile.h,
-                                     cornerRadius: 8, background: #7FB2F024,
-                                     borderWidth: 1, borderColor: #A8D0FF38) {}
+                                     cornerRadius: 8, align: .center, justify: .center,
+                                     background: #7FB2F024,
+                                     borderWidth: 1, borderColor: #A8D0FF38) {
+                                    if (tile.has_icon) {
+                                        Icon(tile.icon, width: tile.icon_size,
+                                             height: tile.icon_size,
+                                             foreground: #E4EEFDC0)
+                                    }
+                                }
                             }
                             if (peek.empty) {
                                 Card(x: (peek.w - 32) / 2, y: (peek.h - 32) / 2,
@@ -377,10 +392,17 @@ app PrismDesktop {
                                             for tile in ws.tiles key tile.idx {
                                                 Card(x: tile.x, y: tile.y,
                                                      width: tile.w, height: tile.h,
-                                                     cornerRadius: 2.5,
-                                                     background: ws.active ? #89BDF840 : #89BDF826,
+                                                     cornerRadius: 3,
+                                                     align: .center, justify: .center,
+                                                     background: tile.accent_kind == 1 ? @appTileRose : (tile.accent_kind == 2 ? @appTileCyan : (tile.accent_kind == 3 ? @appTileIce : (tile.accent_kind == 4 ? @appTileEmerald : (tile.accent_kind == 5 ? @appTileViolet : #89BDF82E)))),
                                                      borderWidth: 1,
-                                                     borderColor: ws.active ? #A8D4FF80 : #A8D4FF44) {}
+                                                     borderColor: ws.active ? #A8D4FF80 : #A8D4FF44) {
+                                                    if (tile.has_icon) {
+                                                        Icon(tile.icon, width: tile.icon_size,
+                                                             height: tile.icon_size,
+                                                             foreground: @appTileGlyph)
+                                                    }
+                                                }
                                             }
                                             if (ws.empty) {
                                                 Card(x: 34, y: 17, width: 6, height: 6,
@@ -507,15 +529,23 @@ app PrismDesktop {
                                                             }
                                                         }
 
-                                                        // Mini BSP wireframe preview
+                                                        // Mini BSP wireframe preview with auto-sized app icons
                                                         for slot_box in card.slots key slot_box.idx {
                                                             Card(x: slot_box.x, y: slot_box.y,
                                                                  width: slot_box.w,
                                                                  height: slot_box.h,
-                                                                 cornerRadius: 4,
-                                                                 background: card.ai_recommended ? #7FB2F02E : #89BDF822,
+                                                                 cornerRadius: 5,
+                                                                 align: .center, justify: .center,
+                                                                 background: slot_box.accent_kind == 1 ? @appTileRose : (slot_box.accent_kind == 2 ? @appTileCyan : (slot_box.accent_kind == 3 ? @appTileIce : (slot_box.accent_kind == 4 ? @appTileEmerald : (slot_box.accent_kind == 5 ? @appTileViolet : #89BDF826)))),
                                                                  borderWidth: 1,
-                                                                 borderColor: card.ai_recommended ? @aiPillBorder : #A8D4FF44) {}
+                                                                 borderColor: card.ai_recommended ? @aiPillBorder : #A8D4FF4A) {
+                                                                if (slot_box.has_icon) {
+                                                                    Icon(slot_box.icon,
+                                                                         width: slot_box.icon_size,
+                                                                         height: slot_box.icon_size,
+                                                                         foreground: @appTileGlyph)
+                                                                }
+                                                            }
                                                         }
                                                     }
                                                 }

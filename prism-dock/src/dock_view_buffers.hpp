@@ -3,6 +3,8 @@
 #include "dock_contract.hpp"
 #include "dock_models.hpp"
 
+#include "prism/app/app_visuals.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -205,6 +207,18 @@ struct OwnedActiveAppEntry {
     }
 };
 
+struct OwnedDockPresetSlot {
+    double idx{0.0};
+    double x{0.0};
+    double y{0.0};
+    double w{0.0};
+    double h{0.0};
+    std::string icon;
+    bool has_icon{false};
+    double icon_size{0.0};
+    double accent_kind{0.0};
+};
+
 struct OwnedPresetEntry {
     std::string id;
     std::string name;
@@ -214,10 +228,26 @@ struct OwnedPresetEntry {
     bool is_open{false};
     bool is_active{false};
     double sort_order{0.0};
-    std::vector<DockPresetSlot> slots;
+    std::vector<OwnedDockPresetSlot> owned_slots;
+    mutable std::vector<DockPresetSlot> slots_view;
 
-    DockPresetEntry AsView() const noexcept
+    DockPresetEntry AsView() const
     {
+        slots_view.clear();
+        slots_view.reserve(owned_slots.size());
+        for (const auto &s : owned_slots) {
+            DockPresetSlot v{};
+            v.idx = s.idx;
+            v.x = s.x;
+            v.y = s.y;
+            v.w = s.w;
+            v.h = s.h;
+            v.icon = s.icon;
+            v.has_icon = s.has_icon;
+            v.icon_size = s.icon_size;
+            v.accent_kind = s.accent_kind;
+            slots_view.push_back(v);
+        }
         DockPresetEntry out{};
         out.id = id;
         out.name = name;
@@ -227,18 +257,19 @@ struct OwnedPresetEntry {
         out.is_open = is_open;
         out.is_active = is_active;
         out.sort_order = sort_order;
-        out.slots = slots;
+        out.slots = slots_view;
         return out;
     }
 };
 
-inline OwnedPresetEntry MakeOwnedPreset(const proto::presets::WorkspacePreset &preset, bool is_open,
+inline OwnedPresetEntry MakeOwnedPreset(const proto::presets::WorkspacePreset &preset,
+                                        const DockCatalogModel &catalog, bool is_open,
                                         bool is_active, std::size_t index)
 {
-    constexpr double kPadX = 4.0;
-    constexpr double kPadY = 4.0;
-    constexpr double kInnerW = 36.0;
-    constexpr double kInnerH = 22.0;
+    constexpr double kPadX = 3.0;
+    constexpr double kPadY = 3.0;
+    constexpr double kInnerW = 42.0;
+    constexpr double kInnerH = 24.0;
     constexpr double kGap = 2.0;
 
     OwnedPresetEntry out;
@@ -251,16 +282,23 @@ inline OwnedPresetEntry MakeOwnedPreset(const proto::presets::WorkspacePreset &p
     out.is_active = is_active;
     out.sort_order = preset.pinned ? static_cast<double>(preset.pin_order)
                                    : (10000.0 + static_cast<double>(index));
-    out.slots.reserve(preset.slots.size());
+    out.owned_slots.reserve(preset.slots.size());
     for (std::size_t i = 0; i < preset.slots.size(); ++i) {
         const auto &src = preset.slots[i];
-        DockPresetSlot slot{};
+        OwnedDockPresetSlot slot{};
         slot.idx = static_cast<double>(i);
         slot.x = std::round(kPadX + src.x * kInnerW + kGap * 0.5);
         slot.y = std::round(kPadY + src.y * kInnerH + kGap * 0.5);
         slot.w = std::max(4.0, std::round(src.w * kInnerW - kGap));
         slot.h = std::max(4.0, std::round(src.h * kInnerH - kGap));
-        out.slots.push_back(slot);
+        const auto resolved = catalog.ResolveOne(src.app_id);
+        const auto icon_spec =
+            prism::app::ComputeSlotIconSpec(slot.w, slot.h, 0.56, 7.0, 12.0, 9.0);
+        slot.icon = resolved.icon;
+        slot.has_icon = icon_spec.visible && !slot.icon.empty();
+        slot.icon_size = icon_spec.icon_size;
+        slot.accent_kind = static_cast<double>(resolved.accent_kind);
+        out.owned_slots.push_back(std::move(slot));
     }
     return out;
 }

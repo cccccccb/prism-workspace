@@ -12,7 +12,7 @@ struct ServiceConfig {
     std::string socket_name{"launcher.sock"}, wayland;
     int wm_fd{-1}, parent_pid{};
     bool autostart{};
-    unsigned pool_size{1}, max_workers{8}, startup_timeout_ms{15000};
+    unsigned pool_size{1}, max_workers{24}, startup_timeout_ms{15000};
     runtime::TaskBudgetConfig load_budget;
 };
 

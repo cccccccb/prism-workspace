@@ -1,5 +1,7 @@
 #include "dock_models.hpp"
 
+#include "prism/app/app_visuals.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <cstddef>
@@ -42,22 +44,7 @@ void SortShellItems(std::vector<proto::shell::ShellItem> &items)
 
 std::uint8_t DockCatalogModel::AccentKindFor(std::string_view accent) noexcept
 {
-    if (accent == "rose") {
-        return 1;
-    }
-    if (accent == "cyan") {
-        return 2;
-    }
-    if (accent == "ice" || accent == "blue") {
-        return 3;
-    }
-    if (accent == "emerald" || accent == "green") {
-        return 4;
-    }
-    if (accent == "violet" || accent == "purple") {
-        return 5;
-    }
-    return 0;
+    return prism::app::ResolveAppAccentKind(accent);
 }
 
 void DockCatalogModel::SetInstalledApps(const std::vector<proto::apps::InstalledApp> &apps)

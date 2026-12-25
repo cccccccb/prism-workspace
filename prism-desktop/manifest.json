@@ -15,6 +15,7 @@
     "settings.read",
     "settings.write",
     "system.settings.write",
+    "apps.read",
     "apps.launch",
     "dialog.show",
     "dialog.system",

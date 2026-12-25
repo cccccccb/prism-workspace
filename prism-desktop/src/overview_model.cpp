@@ -29,6 +29,7 @@ struct NormalizedBox {
     double ny{0.0};
     double nw{0.0};
     double nh{0.0};
+    std::string app_id;
 };
 
 struct BspDraft {
@@ -204,7 +205,11 @@ std::vector<NormalizedBox> CollectWorkspaceBoxes(const PrismLayoutStateV1 &state
         const double ny = std::clamp((rect.y - work_y) / safe_h, 0.0, 0.95);
         const double nw = std::clamp(rect.width / safe_w, 0.08, 1.0 - nx);
         const double nh = std::clamp(rect.height / safe_h, 0.08, 1.0 - ny);
-        out.push_back({nx, ny, nw, nh});
+        std::string app_id;
+        if (node.app_id && node.app_id_size > 0U) {
+            app_id.assign(node.app_id, node.app_id_size);
+        }
+        out.push_back({nx, ny, nw, nh, std::move(app_id)});
     }
     return out;
 }
@@ -221,7 +226,8 @@ std::vector<MiniTileRect> ProjectBoxes(const std::vector<NormalizedBox> &boxes, 
         tile.y = std::round(pad_y + b.ny * inner_h + inset_gap * 0.5);
         tile.w = std::max(4.0, std::round(b.nw * inner_w - inset_gap));
         tile.h = std::max(4.0, std::round(b.nh * inner_h - inset_gap));
-        tiles.push_back(tile);
+        tile.app_id = b.app_id;
+        tiles.push_back(std::move(tile));
     }
     return tiles;
 }

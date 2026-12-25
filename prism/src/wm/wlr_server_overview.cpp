@@ -408,12 +408,25 @@ bool WlrServer::HandleOverviewPointerButton(double lx, double ly, uint32_t butto
         return false;
     }
 
+    for (const auto &view : xdg_views_) {
+        if (view && view->dialog && view->modal && view->mapped && view->visible &&
+            !view->dialog_orphaned) {
+            return false;
+        }
+    }
+
+    double sx = 0.0;
+    double sy = 0.0;
+    for (auto *tree : {overlay_tree_, chrome_tree_}) {
+        if (tree && wlr_scene_node_at(&tree->node, lx, ly, &sx, &sy) != nullptr) {
+            return false;
+        }
+    }
+
     for (auto it = overview_geometries_.rbegin(); it != overview_geometries_.rend(); ++it) {
         if (!*it) {
             continue;
         }
-        double sx = 0.0;
-        double sy = 0.0;
         if ((*it)->Hit(lx, ly, sx, sy) != nullptr) {
             WlrXdgView *target = (*it)->View();
             if (target) {

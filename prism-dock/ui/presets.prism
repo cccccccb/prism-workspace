@@ -46,7 +46,7 @@ pub preset DockAppSquircle {
 }
 
 pub preset DockPresetTileSurface {
-    width: 44
+    width: 48
     height: 30
     cornerRadius: 8
     borderWidth: 1

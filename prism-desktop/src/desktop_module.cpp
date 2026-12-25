@@ -18,12 +18,28 @@ constexpr std::string_view kSettingsWatchPrefix = "system.desktop.";
 constexpr std::string_view kWallpaperPickerPopup = "wallpaper_picker";
 constexpr std::string_view kSettingsAppId = "demo_settings";
 
-std::vector<MiniTile> ConvertMiniTiles(const std::vector<MiniTileRect> &src)
+std::vector<OwnedMiniTile> ConvertMiniTiles(const std::vector<MiniTileRect> &src,
+                                            const prism::app::AppVisualResolver &app_visuals,
+                                            double ratio, double min_px, double max_px,
+                                            double min_slot_side)
 {
-    std::vector<MiniTile> out;
+    std::vector<OwnedMiniTile> out;
     out.reserve(src.size());
     for (std::size_t i = 0; i < src.size(); ++i) {
-        out.push_back({static_cast<double>(i), src[i].x, src[i].y, src[i].w, src[i].h});
+        OwnedMiniTile tile{};
+        tile.idx = static_cast<double>(i);
+        tile.x = src[i].x;
+        tile.y = src[i].y;
+        tile.w = src[i].w;
+        tile.h = src[i].h;
+        const auto visual = app_visuals.Resolve(src[i].app_id);
+        const auto spec =
+            prism::app::ComputeSlotIconSpec(tile.w, tile.h, ratio, min_px, max_px, min_slot_side);
+        tile.icon = visual.icon;
+        tile.has_icon = spec.visible && !tile.icon.empty();
+        tile.icon_size = spec.icon_size;
+        tile.accent_kind = static_cast<double>(visual.accent_kind);
+        out.push_back(std::move(tile));
     }
     return out;
 }
@@ -71,6 +87,22 @@ struct DesktopModule::SettingsChangedCallback {
             if (next != module->show_clock_) {
                 module->show_clock_ = next;
                 module->PublishClockState();
+            }
+        }
+    }
+};
+
+struct DesktopModule::ListAppsCallback {
+    DesktopModule *module{nullptr};
+
+    void operator()(prism::app::ServiceResult<proto::apps::ListInstalledReply> r) const
+    {
+        if (module && r.Ok()) {
+            module->app_visuals_.SetInstalledApps(r.value.apps);
+            const auto batch = module->writer_.Batch();
+            module->WritePresetsModel();
+            if (module->overview_active_) {
+                module->WriteOverviewSlots();
             }
         }
     }
@@ -378,6 +410,7 @@ void DesktopModule::ConnectServices()
     settings_sub_ = bus_.Subscribe(watch, SettingsChangedCallback{this});
 
     presets_sub_ = bus_.Subscribe(proto::presets::WatchEvents{}, PresetsEventCallback{this});
+    apps_list_call_ = bus_.Send(proto::apps::ListInstalled{}, ListAppsCallback{this});
     RefreshPresets();
 
     shortcut_sub_ =
@@ -606,7 +639,7 @@ void DesktopModule::PublishAll()
 
 void DesktopModule::WritePresetsModel()
 {
-    preset_cards_owned_ = presets_store_.BuildCards(overview_model_.Data());
+    preset_cards_owned_ = presets_store_.BuildCards(overview_model_.Data(), app_visuals_);
     preset_cards_buf_.clear();
     preset_cards_buf_.reserve(preset_cards_owned_.size());
     for (const auto &card : preset_cards_owned_) {
@@ -627,7 +660,7 @@ void DesktopModule::AppendPeekRow(const OverviewPeekData &p)
     row.w = p.w;
     row.h = p.h;
     row.empty = p.empty;
-    row.tiles = ConvertMiniTiles(p.tiles);
+    row.owned_tiles = ConvertMiniTiles(p.tiles, app_visuals_, 0.28, 16.0, 32.0, 26.0);
     peek_owned_.push_back(std::move(row));
 }
 
@@ -677,7 +710,7 @@ void DesktopModule::WriteOverviewSlots()
         row.empty = ws.empty;
         row.removable = ws.removable;
         row.can_save = ws.can_save;
-        row.tiles = ConvertMiniTiles(ws.tiles);
+        row.owned_tiles = ConvertMiniTiles(ws.tiles, app_visuals_, 0.48, 8.0, 14.0, 12.0);
         ws_owned_.push_back(std::move(row));
     }
     ws_buf_.clear();

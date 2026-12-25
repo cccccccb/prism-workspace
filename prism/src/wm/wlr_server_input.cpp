@@ -193,10 +193,25 @@ void WlrServer::HandleKeyboardKey(WlrKeyboardBinding *binding, void *data)
         binding->consumed_keys[event->keycode] = false;
     }
 
+    auto *focused_kbd = XdgOwner(seat_->keyboard_state.focused_surface);
+    const bool modal_focused = focused_kbd && focused_kbd->dialog && focused_kbd->modal &&
+                               focused_kbd->mapped && focused_kbd->visible &&
+                               !focused_kbd->dialog_orphaned;
+    auto *focused_layer = (!focused_kbd && seat_->keyboard_state.focused_surface)
+                              ? FindLayerSurface(seat_->keyboard_state.focused_surface)
+                              : nullptr;
+    const bool layer_text_focused = focused_layer && focused_layer->mapped &&
+                                    focused_layer->visible && focused_layer->layer_surface &&
+                                    focused_layer->layer_surface->current.keyboard_interactive ==
+                                        ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_ON_DEMAND;
+
     if (!handled && shortcuts_) {
         const auto mods = wlr_keyboard_get_modifiers(binding->keyboard);
-        const auto context = overview_active_ ? proto::shortcuts::ShortcutContext::Overview
-                                              : proto::shortcuts::ShortcutContext::Global;
+        const bool suppress_overview_shortcuts =
+            modal_focused || (layer_text_focused && mods == 0U && event->keycode != KEY_ESC);
+        const auto context = (overview_active_ && !suppress_overview_shortcuts)
+                                 ? proto::shortcuts::ShortcutContext::Overview
+                                 : proto::shortcuts::ShortcutContext::Global;
         const auto trigger = (event->state == WL_KEYBOARD_KEY_STATE_PRESSED)
                                  ? proto::shortcuts::TriggerMode::OnPress
                                  : proto::shortcuts::TriggerMode::OnRelease;
