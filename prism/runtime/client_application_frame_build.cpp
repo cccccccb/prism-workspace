@@ -26,6 +26,7 @@ bool ClientFrameCoordinator::ComputeNeedsPixels(const ClientApplication::Impl &a
                                                 contracts::BufferSize size, double scale) noexcept
 {
     return app.force_frame_capture || !app.last_list || !app.ui_submitted_frame ||
+           app.platform_status.presentation_count == 0 ||
            app.ui_submitted_frame->buffer_size.width != size.width ||
            app.ui_submitted_frame->buffer_size.height != size.height ||
            app.ui_submitted_frame->scale != scale ||

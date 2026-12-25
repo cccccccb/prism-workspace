@@ -84,6 +84,13 @@ platform::SubmitResult ClientRenderOwner::PrepareSubmit(const platform::SubmitRe
         return platform::SubmitResult::None;
     }
     if (pixels && (!frame->display_list || !frame->image_uses)) {
+        if (!frame_preparation_pending_ && request.allow_pixels && !popup_.FrameCallbackPending() &&
+            !frame_opportunity_) {
+            frame_preparation_pending_ = true;
+            if (!IssueFrameOpportunity()) {
+                return platform::SubmitResult::Failed;
+            }
+        }
         return platform::SubmitResult::AwaitFrame;
     }
 

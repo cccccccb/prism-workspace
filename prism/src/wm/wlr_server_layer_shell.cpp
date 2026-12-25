@@ -46,6 +46,48 @@ void ApplyExclusiveZone(const wlr_layer_surface_v1 &ls, wlr_box &usable_target) 
     }
 }
 
+wlr_box ComputeLayerTargetBox(const wlr_layer_surface_v1 &ls, const wlr_box &full_area,
+                              const wlr_box &usable_target) noexcept
+{
+    const wlr_box bounds = ls.current.exclusive_zone < 0 ? full_area : usable_target;
+    const auto anchor = ls.current.anchor;
+    constexpr std::uint32_t kHoriz =
+        ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT;
+    constexpr std::uint32_t kVert =
+        ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM;
+
+    int w = static_cast<int>(ls.current.desired_width);
+    int h = static_cast<int>(ls.current.desired_height);
+    int x = bounds.x;
+    int y = bounds.y;
+
+    if ((anchor & kHoriz) == kHoriz && w == 0) {
+        x = bounds.x + static_cast<int>(ls.current.margin.left);
+        w = bounds.width - static_cast<int>(ls.current.margin.left) -
+            static_cast<int>(ls.current.margin.right);
+    } else if ((anchor & kHoriz) == ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT) {
+        x = bounds.x + static_cast<int>(ls.current.margin.left);
+    } else if ((anchor & kHoriz) == ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT) {
+        x = bounds.x + bounds.width - w - static_cast<int>(ls.current.margin.right);
+    } else {
+        x = bounds.x + (bounds.width - w) / 2;
+    }
+
+    if ((anchor & kVert) == kVert && h == 0) {
+        y = bounds.y + static_cast<int>(ls.current.margin.top);
+        h = bounds.height - static_cast<int>(ls.current.margin.top) -
+            static_cast<int>(ls.current.margin.bottom);
+    } else if ((anchor & kVert) == ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP) {
+        y = bounds.y + static_cast<int>(ls.current.margin.top);
+    } else if ((anchor & kVert) == ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM) {
+        y = bounds.y + bounds.height - h - static_cast<int>(ls.current.margin.bottom);
+    } else {
+        y = bounds.y + (bounds.height - h) / 2;
+    }
+
+    return {x, y, std::max(0, w), std::max(0, h)};
+}
+
 bool ConfigureLayerSurface(WlrLayerSurface &item, const wlr_box &full_area,
                            wlr_box &usable_target) noexcept
 {
@@ -53,12 +95,18 @@ bool ConfigureLayerSurface(WlrLayerSurface &item, const wlr_box &full_area,
     if (!ls || !ls->initialized || !item.scene_layer) {
         return false;
     }
+    const wlr_box target_box = ComputeLayerTargetBox(*ls, full_area, usable_target);
+    const bool same_geometry = ls->configured && !item.needs_configure &&
+                               item.scene_layer->tree->node.x == target_box.x &&
+                               item.scene_layer->tree->node.y == target_box.y &&
+                               static_cast<int>(ls->current.actual_width) == target_box.width &&
+                               static_cast<int>(ls->current.actual_height) == target_box.height;
     const bool same_areas = ls->configured && !item.needs_configure &&
                             SameBox(full_area, item.last_full_x, item.last_full_y, item.last_full_w,
                                     item.last_full_h) &&
                             SameBox(usable_target, item.last_usable_x, item.last_usable_y,
                                     item.last_usable_w, item.last_usable_h);
-    if (!same_areas) {
+    if (!same_areas && !same_geometry) {
         item.last_full_x = full_area.x;
         item.last_full_y = full_area.y;
         item.last_full_w = full_area.width;
@@ -69,9 +117,19 @@ bool ConfigureLayerSurface(WlrLayerSurface &item, const wlr_box &full_area,
         item.last_usable_h = usable_target.height;
         wlr_scene_layer_surface_v1_configure(item.scene_layer, &full_area, &usable_target);
         item.needs_configure = false;
-    } else if (ls->current.exclusive_zone > 0) {
-        // Re-apply exclusive zone reduction to usable_target without resending configure.
-        ApplyExclusiveZone(*ls, usable_target);
+    } else {
+        item.last_full_x = full_area.x;
+        item.last_full_y = full_area.y;
+        item.last_full_w = full_area.width;
+        item.last_full_h = full_area.height;
+        item.last_usable_x = usable_target.x;
+        item.last_usable_y = usable_target.y;
+        item.last_usable_w = usable_target.width;
+        item.last_usable_h = usable_target.height;
+        if (ls->current.exclusive_zone > 0) {
+            // Re-apply exclusive zone reduction to usable_target without resending configure.
+            ApplyExclusiveZone(*ls, usable_target);
+        }
     }
 
     const int nx = item.scene_layer->tree->node.x;

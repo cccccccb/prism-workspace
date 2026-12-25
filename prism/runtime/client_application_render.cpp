@@ -326,11 +326,14 @@ void ClientApplication::Impl::HandleSubmitted(const runtime::SubmittedFrameEvent
 void ClientApplication::Impl::HandlePresentation(const platform::PixelPresentation &event)
 {
     const auto load = ui_presentation.Present(event);
-    if (load != installed_ui || event.outcome != platform::PresentationOutcome::Discarded) {
+    if (event.outcome != platform::PresentationOutcome::Discarded) {
         return;
     }
+    const bool never_presented = platform_status.presentation_count == 0;
     const auto state = ui_presentation.Get(load);
-    if (state.installed && !state.presented && event.submission.value == state.last_submission) {
+    const bool current_unpresented = load == installed_ui && state.installed && !state.presented &&
+                                     event.submission.value == state.last_submission;
+    if (current_unpresented || never_presented) {
         queued_frame.reset();
         force_frame_capture = true;
         PublishFramePacket();
