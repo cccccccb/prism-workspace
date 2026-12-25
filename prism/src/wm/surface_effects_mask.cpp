@@ -55,7 +55,7 @@ effect_detail::ContourMask::~ContourMask()
     }
 
     ContextScope context(renderer);
-    if (context.current) {
+    if (context.IsCurrent()) {
         glDeleteTextures(1, &texture);
     }
 }
@@ -90,7 +90,7 @@ bool SurfaceEffects::Impl::PrepareMask(Paint &paint, const Region &region, int w
         }
 
         ContextScope context(renderer);
-        if (!context.current) {
+        if (!context.IsCurrent()) {
             ++counters.mask_failures;
             return false;
         }

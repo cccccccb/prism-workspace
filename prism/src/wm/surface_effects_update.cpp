@@ -248,26 +248,27 @@ void SurfaceEffects::Impl::FailPaint(Paint &paint, UpdateResult &result)
     }
 }
 
-bool SurfaceEffects::Impl::CaptureAndBlurBackdrop(Paint &paint, const Region &region,
+bool SurfaceEffects::Impl::CaptureAndBlurBackdrop(Paint &paint, const Region &,
+                                                  const effects::KawaseParams &params,
                                                   wlr_scene *scene, wlr_scene_node *target_node,
                                                   const std::set<wlr_scene_node *> &own,
                                                   const LogicalRect &footprint, int x, int y,
                                                   const std::optional<effects::RepaintPlan> &repair)
 {
     ++counters.capture_pass_attempts;
-    auto *pass = wlr_renderer_begin_buffer_pass(renderer, paint.source->buffer, nullptr);
+    auto &base = *paint.mip_chain[0];
+    auto *pass = wlr_renderer_begin_buffer_pass(renderer, base.buffer, nullptr);
     if (!pass) {
         PRISM_LOG_ERROR("SURFACE-EFFECT", "Capture pass failed");
         return false;
     }
 
     wlr_render_rect_options clear{};
-    clear.box = {0, 0, paint.source->buffer->width, paint.source->buffer->height};
+    clear.box = {0, 0, base.buffer->width, base.buffer->height};
     clear.blend_mode = WLR_RENDER_BLEND_MODE_NONE;
     const effects::PixelRegion capture_area =
-        repair
-            ? repair->capture
-            : effects::PixelRegion{0, 0, paint.source->buffer->width, paint.source->buffer->height};
+        repair ? repair->capture
+               : effects::PixelRegion{0, 0, base.buffer->width, base.buffer->height};
 
     glEnable(GL_SCISSOR_TEST);
     glScissor(capture_area.x, capture_area.y, capture_area.width, capture_area.height);
@@ -285,44 +286,80 @@ bool SurfaceEffects::Impl::CaptureAndBlurBackdrop(Paint &paint, const Region &re
         ++counters.capture_passes;
         counters.capture_pixels += capture_area.Area();
     }
-    if (!captured ||
-        !Blur(*paint.intermediate, *paint.source, region.blur_radius / 2, true,
-              repair ? &repair->horizontal : nullptr) ||
-        !Blur(*paint.source, *paint.intermediate, region.blur_radius / 2, false,
-              repair ? &repair->vertical : nullptr)) {
-        PRISM_LOG_ERROR("SURFACE-EFFECT", "Capture or blur submission failed");
+    if (!captured) {
+        PRISM_LOG_ERROR("SURFACE-EFFECT", "Capture submission failed");
         return false;
+    }
+
+    const int levels = params.levels;
+    for (int lvl = 0; lvl < levels; ++lvl) {
+        const effects::PixelRegion *clip =
+            repair ? &repair->down[static_cast<std::size_t>(lvl)] : nullptr;
+        if (!KawasePass(*paint.mip_chain[static_cast<std::size_t>(lvl + 1)],
+                        *paint.mip_chain[static_cast<std::size_t>(lvl)], kawase_down,
+                        kawase_down_uniforms, params.offset, clip)) {
+            PRISM_LOG_ERROR("SURFACE-EFFECT", "Dual-Kawase downsample pass %d failed", lvl);
+            return false;
+        }
+    }
+
+    for (int lvl = levels - 1; lvl >= 0; --lvl) {
+        const effects::PixelRegion *clip =
+            repair ? &repair->up[static_cast<std::size_t>(lvl)] : nullptr;
+        if (!KawasePass(*paint.mip_chain[static_cast<std::size_t>(lvl)],
+                        *paint.mip_chain[static_cast<std::size_t>(lvl + 1)], kawase_up,
+                        kawase_up_uniforms, params.offset, clip)) {
+            PRISM_LOG_ERROR("SURFACE-EFFECT", "Dual-Kawase upsample pass %d failed", lvl);
+            return false;
+        }
     }
     return true;
 }
 
-bool SurfaceEffects::Impl::EnsurePaintBuffers(Paint &paint, int w, int h, bool backdrop)
+bool SurfaceEffects::Impl::EnsurePaintBuffers(Paint &paint, int w, int h, int kawase_levels)
 {
     if (paint.width != w || paint.height != h) {
-        paint.source.reset();
-        paint.intermediate.reset();
+        for (auto &mip : paint.mip_chain) {
+            mip.reset();
+        }
+        paint.mip_levels = 0;
         paint.result.reset();
         paint.width = w;
         paint.height = h;
     }
 
-    if (!backdrop) {
-        paint.source.reset();
-        paint.intermediate.reset();
+    if (kawase_levels <= 0) {
+        for (auto &mip : paint.mip_chain) {
+            mip.reset();
+        }
+        paint.mip_levels = 0;
     } else {
-        if (!paint.source) {
-            paint.source = Allocate((w + 1) / 2, (h + 1) / 2);
+        const int half_w = (w + 1) / 2;
+        const int half_h = (h + 1) / 2;
+        for (int lvl = 0; lvl <= kawase_levels; ++lvl) {
+            auto &slot = paint.mip_chain[static_cast<std::size_t>(lvl)];
+            if (!slot) {
+                const auto [mw, mh] = effects::KawaseMipSize(half_w, half_h, lvl);
+                slot = Allocate(mw, mh);
+                if (!slot) {
+                    PRISM_LOG_ERROR("SURFACE-EFFECT", "Mip buffer allocation failed at level %d",
+                                    lvl);
+                    return false;
+                }
+            }
         }
-        if (!paint.intermediate) {
-            paint.intermediate = Allocate((w + 1) / 2, (h + 1) / 2);
+        for (std::size_t lvl = static_cast<std::size_t>(kawase_levels) + 1;
+             lvl < paint.mip_chain.size(); ++lvl) {
+            paint.mip_chain[lvl].reset();
         }
+        paint.mip_levels = kawase_levels;
     }
 
     if (!paint.result) {
         paint.result = Allocate(w, h);
     }
-    if (!paint.result || (backdrop && (!paint.source || !paint.intermediate))) {
-        PRISM_LOG_ERROR("SURFACE-EFFECT", "Buffer allocation failed");
+    if (!paint.result) {
+        PRISM_LOG_ERROR("SURFACE-EFFECT", "Result buffer allocation failed");
         return false;
     }
     return true;
@@ -448,13 +485,16 @@ void SurfaceEffects::Impl::UpdateTargetRegion(
 
     ++counters.cache_misses;
     const LogicalRect output_bounds{double(x), double(y), double(w), double(h)};
+    const effects::KawaseParams kawase =
+        effects::ComputeKawaseParams(r.blur_radius, (w + 1) / 2, (h + 1) / 2);
+    const bool backdrop = kawase.levels > 0;
+    const bool has_mips = backdrop && p.mip_levels == kawase.levels && p.mip_chain[0] != nullptr;
     const bool reuse_backdrop = p.valid && !walk.dependency_changed &&
                                 p.backdrop_key == backdrop_hash && p.width == w && p.height == h &&
-                                (!r.blur_radius || p.source != nullptr);
-    const bool full = reuse_backdrop || !p.valid || !p.result ||
-                      (r.blur_radius > 0 && (!p.source || !p.intermediate)) || walk.full_damage ||
-                      p.structure_key != walk.structure_hash || p.bounds != output_bounds ||
-                      effects::IsEmpty(walk.damage);
+                                (!backdrop || has_mips);
+    const bool full = reuse_backdrop || !p.valid || !p.result || (backdrop && !has_mips) ||
+                      walk.full_damage || p.structure_key != walk.structure_hash ||
+                      p.bounds != output_bounds || effects::IsEmpty(walk.damage);
     const auto damage = effects::MaterialDamage(walk.damage, output_bounds, r.blur_radius);
     const auto repair =
         full ? std::nullopt : effects::PlanRepaint(damage, output_bounds, r.blur_radius);
@@ -464,13 +504,13 @@ void SurfaceEffects::Impl::UpdateTargetRegion(
         return;
     }
 
-    const bool backdrop = r.blur_radius > 0;
-    if (!EnsurePaintBuffers(p, w, h, backdrop)) {
+    if (!EnsurePaintBuffers(p, w, h, kawase.levels)) {
         FailPaint(p, result);
         return;
     }
     if (backdrop && !reuse_backdrop &&
-        !CaptureAndBlurBackdrop(p, r, scene, target_node, own, walk.footprint, x, y, repair)) {
+        !CaptureAndBlurBackdrop(p, r, kawase, scene, target_node, own, walk.footprint, x, y,
+                                repair)) {
         FailPaint(p, result);
         return;
     }
@@ -479,7 +519,7 @@ void SurfaceEffects::Impl::UpdateTargetRegion(
     const std::span<const effects::PixelRegion> repair_span =
         repair ? std::span<const effects::PixelRegion>(single_repair)
                : std::span<const effects::PixelRegion>{};
-    if (!Draw(*p.result, p.source.get(), backdrop ? material : decoration_material, w, h, &r,
+    if (!Draw(*p.result, p.mip_chain[0].get(), backdrop ? material : decoration_material, w, h, &r,
               geometry->local_x, geometry->local_y, decoration ? &style : nullptr, &p, repair_span,
               want_rim ? &rim : nullptr)) {
         PRISM_LOG_ERROR("SURFACE-EFFECT", "Material pass failed");

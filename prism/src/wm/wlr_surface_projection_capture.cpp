@@ -251,7 +251,7 @@ bool SurfaceProjection::Impl::Group(projection_detail::Capture &capture)
     }
 
     projection_detail::ContextScope context(renderer);
-    if (!context.current) {
+    if (!context.IsCurrent()) {
         return false;
     }
     ++counters.group_pass_attempts;

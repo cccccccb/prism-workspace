@@ -56,6 +56,7 @@ add_library(prism_core
     src/wm/wlr_shortcuts.cpp
     src/wm/wlr_server_group_input.cpp
     src/wm/wlr_server_surface_coords.cpp
+    src/wm/gl_shader_program.cpp
     src/wm/surface_effects.cpp
     src/wm/surface_effects_dependencies.cpp
     src/wm/surface_effects_content.cpp
@@ -145,6 +146,49 @@ target_link_libraries(prism_core PUBLIC
     ${PIXMAN_LIBRARIES}
     ${XKBCOMMON_LIBRARIES}
 )
+target_compile_definitions(prism_core PRIVATE
+    PRISM_INSTALL_SHADER_DIR="${CMAKE_INSTALL_FULL_DATADIR}/prism/shaders"
+    PRISM_SOURCE_SHADER_DIR="${CMAKE_CURRENT_SOURCE_DIR}/src/wm/shaders"
+)
+
+set(PRISM_WM_SHADER_FILES
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/wm/shaders/fullscreen.vert"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/wm/shaders/kawase_down.frag"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/wm/shaders/kawase_up.frag"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/wm/shaders/surface_material.frag"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/wm/shaders/projection.vert"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/wm/shaders/projection.frag"
+)
+set(PRISM_WM_STAGED_SHADERS)
+find_program(PRISM_GLSLANG_VALIDATOR glslangValidator)
+foreach(SHADER_FILE IN LISTS PRISM_WM_SHADER_FILES)
+    get_filename_component(SHADER_NAME "${SHADER_FILE}" NAME)
+    set(STAGED_SHADER "${CMAKE_BINARY_DIR}/share/prism/shaders/${SHADER_NAME}")
+    if(PRISM_GLSLANG_VALIDATOR)
+        add_custom_command(
+            OUTPUT "${STAGED_SHADER}"
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_BINARY_DIR}/share/prism/shaders"
+            COMMAND "${PRISM_GLSLANG_VALIDATOR}" "${SHADER_FILE}"
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${SHADER_FILE}" "${STAGED_SHADER}"
+            DEPENDS "${SHADER_FILE}"
+            COMMENT "Validating and staging WM GLSL shader ${SHADER_NAME}"
+            VERBATIM
+        )
+    else()
+        add_custom_command(
+            OUTPUT "${STAGED_SHADER}"
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_BINARY_DIR}/share/prism/shaders"
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${SHADER_FILE}" "${STAGED_SHADER}"
+            DEPENDS "${SHADER_FILE}"
+            COMMENT "Staging WM GLSL shader ${SHADER_NAME}"
+            VERBATIM
+        )
+    endif()
+    list(APPEND PRISM_WM_STAGED_SHADERS "${STAGED_SHADER}")
+endforeach()
+add_custom_target(prism_wm_shaders DEPENDS ${PRISM_WM_STAGED_SHADERS})
+add_dependencies(prism_core prism_wm_shaders)
+
 pkg_check_modules(PRISM_WM_GLES REQUIRED IMPORTED_TARGET glesv2)
 target_link_libraries(prism_core
     PRIVATE PkgConfig::PRISM_WM_GLES prism_protocols prism_svc

@@ -2,25 +2,6 @@
 
 namespace prism::wm::projection_detail {
 
-ContextScope::ContextScope(wlr_renderer *renderer)
-{
-    auto *egl = wlr_gles2_renderer_get_egl(renderer);
-    display = wlr_egl_get_display(egl);
-    current = eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, wlr_egl_get_context(egl));
-}
-
-ContextScope::~ContextScope()
-{
-    if (!current) {
-        return;
-    }
-    if (old_display != EGL_NO_DISPLAY) {
-        eglMakeCurrent(old_display, old_draw, old_read, old_context);
-    } else {
-        eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
-    }
-}
-
 Buffer::~Buffer()
 {
     if (texture) {
@@ -76,72 +57,10 @@ bool RejectInput(wlr_scene_buffer *, double *, double *)
     return false;
 }
 
-namespace {
-GLuint Shader(GLenum type, const char *source)
-{
-    const auto shader = glCreateShader(type);
-    glShaderSource(shader, 1, &source, nullptr);
-    glCompileShader(shader);
-    GLint compiled{};
-    glGetShaderiv(shader, GL_COMPILE_STATUS, &compiled);
-    if (!compiled) {
-        glDeleteShader(shader);
-        return 0;
-    }
-    return shader;
-}
-
-constexpr const char *vertex_shader = R"(
-attribute vec2 position;
-uniform mat3 projection;
-uniform vec4 source_box;
-uniform vec4 output_box;
-varying vec2 uv;
-void main() {
-    vec2 source = source_box.xy + position * source_box.zw;
-    vec3 mapped = projection * vec3(source, 1.0);
-    vec2 clip = (mapped.xy - output_box.xy * mapped.z) * 2.0 / output_box.zw - mapped.z;
-    gl_Position = vec4(clip, 0.0, mapped.z);
-    uv = position;
-})";
-
-constexpr const char *fragment_shader = R"(
-precision mediump float;
-uniform sampler2D image;
-uniform float opacity;
-varying vec2 uv;
-void main() { gl_FragColor = texture2D(image, uv) * opacity; }
-)";
-} // namespace
-
 GLuint CreateProgram()
 {
-    const auto vertex = Shader(GL_VERTEX_SHADER, vertex_shader);
-    const auto fragment = Shader(GL_FRAGMENT_SHADER, fragment_shader);
-    if (!vertex || !fragment) {
-        if (vertex) {
-            glDeleteShader(vertex);
-        }
-        if (fragment) {
-            glDeleteShader(fragment);
-        }
-        return 0;
-    }
-
-    const auto program = glCreateProgram();
-    glAttachShader(program, vertex);
-    glAttachShader(program, fragment);
-    glBindAttribLocation(program, 0, "position");
-    glLinkProgram(program);
-    glDeleteShader(vertex);
-    glDeleteShader(fragment);
-    GLint linked{};
-    glGetProgramiv(program, GL_LINK_STATUS, &linked);
-    if (!linked) {
-        glDeleteProgram(program);
-        return 0;
-    }
-    return program;
+    static constexpr std::array<gl::AttribBinding, 1> kAttribs = {{{0, "position"}}};
+    return gl::LinkProgramFromFiles("projection.vert", "projection.frag", {}, kAttribs);
 }
 
 struct CachedProgram {
@@ -154,7 +73,7 @@ struct CachedProgram {
         wl_list_remove(&destroy.link);
         if (handle.program && renderer) {
             ContextScope context(renderer);
-            if (context.current) {
+            if (context.IsCurrent()) {
                 glDeleteProgram(handle.program);
             }
         }
@@ -193,7 +112,7 @@ ProgramHandle AcquireProgram(wlr_renderer *renderer)
     }
 
     ContextScope context(renderer);
-    if (!context.current) {
+    if (!context.IsCurrent()) {
         return {};
     }
     const GLuint program = CreateProgram();
@@ -269,7 +188,7 @@ bool SurfaceProjection::Impl::Project(const contracts::ProjectiveTransform &tran
         return false;
     }
     projection_detail::ContextScope context(renderer);
-    if (!context.current) {
+    if (!context.IsCurrent()) {
         return false;
     }
     ++counters.projection_pass_attempts;

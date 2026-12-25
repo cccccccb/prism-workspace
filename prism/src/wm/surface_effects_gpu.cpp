@@ -163,6 +163,16 @@ std::unique_ptr<Buffer> SurfaceEffects::Impl::Allocate(int width, int height)
     return result;
 }
 
+void SurfaceEffects::Impl::KawaseUniforms::Load(GLuint program)
+{
+    if (!program) {
+        return;
+    }
+    image = glGetUniformLocation(program, "image");
+    halfpixel = glGetUniformLocation(program, "halfpixel");
+    offset = glGetUniformLocation(program, "offset");
+}
+
 void SurfaceEffects::Impl::Uniforms::Load(GLuint program)
 {
     if (!program) {
@@ -181,7 +191,6 @@ void SurfaceEffects::Impl::Uniforms::Load(GLuint program)
     border_color = glGetUniformLocation(program, "border_color");
     shadow_color = glGetUniformLocation(program, "shadow_color");
     shadow_offset = glGetUniformLocation(program, "shadow_offset");
-    step_size = glGetUniformLocation(program, "step_size");
     rim_intensity = glGetUniformLocation(program, "rim_intensity");
     rim_phase = glGetUniformLocation(program, "rim_phase");
     rim_c0 = glGetUniformLocation(program, "rim_c0");
@@ -303,8 +312,9 @@ bool SurfaceEffects::Impl::Draw(Buffer &target, Buffer *source, GLuint program, 
     return submitted;
 }
 
-bool SurfaceEffects::Impl::Blur(Buffer &target, Buffer &source, double radius, bool horizontal,
-                                const effects::PixelRegion *repair)
+bool SurfaceEffects::Impl::KawasePass(Buffer &target, Buffer &source, GLuint program,
+                                      const KawaseUniforms &uniforms, float offset,
+                                      const effects::PixelRegion *repair)
 {
     ++counters.blur_pass_attempts;
     auto *pass = wlr_renderer_begin_buffer_pass(renderer, target.buffer, nullptr);
@@ -318,7 +328,7 @@ bool SurfaceEffects::Impl::Blur(Buffer &target, Buffer &source, double radius, b
         return false;
     }
 
-    glUseProgram(blur);
+    glUseProgram(program);
     glDisable(GL_BLEND);
     Scissor(repair);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
@@ -328,10 +338,10 @@ bool SurfaceEffects::Impl::Blur(Buffer &target, Buffer &source, double radius, b
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glUniform1i(blur_uniforms.image, 0);
-    // Two separable passes at half resolution; sample footprint is logical.
-    glUniform2f(blur_uniforms.step_size, horizontal ? radius / (6.46 * source.buffer->width) : 0,
-                horizontal ? 0 : radius / (6.46 * source.buffer->height));
+    glUniform1i(uniforms.image, 0);
+    glUniform2f(uniforms.halfpixel, 0.5f / static_cast<float>(source.buffer->width),
+                0.5f / static_cast<float>(source.buffer->height));
+    glUniform1f(uniforms.offset, offset);
 
     static const GLfloat quad[]{0, 0, 1, 0, 0, 1, 1, 1};
     glEnableVertexAttribArray(0);
@@ -380,7 +390,7 @@ SurfaceEffects::Impl::UpdateRimOnlyFastPath(std::span<WlrXdgView *const> views,
                 continue;
             }
             if (!paint.valid || !paint.result || !paint.node ||
-                (paint.last_region.blur_radius > 0 && !paint.source)) {
+                (paint.last_region.blur_radius > 0 && !paint.mip_chain[0])) {
                 return std::nullopt;
             }
 
@@ -403,10 +413,10 @@ SurfaceEffects::Impl::UpdateRimOnlyFastPath(std::span<WlrXdgView *const> views,
             const RimRingStrips strips = BuildRimRingStrips(paint);
             const std::span<const effects::PixelRegion> strip_span(strips.rects.data(),
                                                                    strips.count);
-            if (!Draw(*paint.result, paint.source.get(), backdrop ? material : decoration_material,
-                      paint.width, paint.height, &paint.last_region, paint.last_local_x,
-                      paint.last_local_y, &paint.last_style, &paint, strip_span,
-                      want_rim ? &rim : nullptr)) {
+            if (!Draw(*paint.result, paint.mip_chain[0].get(),
+                      backdrop ? material : decoration_material, paint.width, paint.height,
+                      &paint.last_region, paint.last_local_x, paint.last_local_y, &paint.last_style,
+                      &paint, strip_span, want_rim ? &rim : nullptr)) {
                 FailPaint(paint, result);
                 return std::nullopt;
             }

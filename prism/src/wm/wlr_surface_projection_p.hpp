@@ -1,5 +1,6 @@
 #pragma once
 
+#include "gl_shader_program.hpp"
 #include "prism/animation/timeline.hpp"
 #include "prism/wm/surface_effects.hpp"
 #include "prism/wm/xdg_view.hpp"
@@ -35,16 +36,7 @@ extern "C" {
 
 namespace prism::wm::projection_detail {
 
-struct ContextScope {
-    EGLDisplay old_display{eglGetCurrentDisplay()};
-    EGLContext old_context{eglGetCurrentContext()};
-    EGLSurface old_draw{eglGetCurrentSurface(EGL_DRAW)};
-    EGLSurface old_read{eglGetCurrentSurface(EGL_READ)};
-    EGLDisplay display{};
-    bool current{};
-    explicit ContextScope(wlr_renderer *);
-    ~ContextScope();
-};
+using ContextScope = gl::ContextScope;
 
 struct Buffer {
     wlr_buffer *buffer{};

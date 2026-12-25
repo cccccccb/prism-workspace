@@ -43,6 +43,54 @@ Rect Union(const Rect &a, const Rect &b)
             std::max(a.y + a.height, b.y + b.height) - y};
 }
 
+KawaseParams ComputeKawaseParams(double blur_radius, int base_width, int base_height) noexcept
+{
+    if (!std::isfinite(blur_radius) || blur_radius <= 0.0 || base_width <= 0 || base_height <= 0) {
+        return {0, 0.0f};
+    }
+
+    int levels = 1;
+    double offset = 1.0;
+    if (blur_radius <= 6.0) {
+        levels = 1;
+        offset = 0.5 + 0.75 * (blur_radius / 6.0);
+    } else if (blur_radius <= 16.0) {
+        levels = 2;
+        offset = 0.65 + 0.75 * ((blur_radius - 6.0) / 10.0);
+    } else if (blur_radius <= 32.0) {
+        levels = 3;
+        offset = 0.75 + 0.75 * ((blur_radius - 16.0) / 16.0);
+    } else {
+        levels = 4;
+        offset = 0.85 + 0.75 * std::min(1.0, (blur_radius - 32.0) / 32.0);
+    }
+
+    int max_levels = 1;
+    int mw = base_width;
+    int mh = base_height;
+    while (max_levels < static_cast<int>(kMaxKawaseLevels) && mw > 4 && mh > 4) {
+        mw = std::max(2, (mw + 1) / 2);
+        mh = std::max(2, (mh + 1) / 2);
+        ++max_levels;
+    }
+    if (levels > max_levels) {
+        offset = std::min(1.8, offset * (1.0 + 0.25 * (levels - max_levels)));
+        levels = max_levels;
+    }
+    return {levels, static_cast<float>(std::clamp(offset, 0.5, 1.8))};
+}
+
+std::pair<int, int> KawaseMipSize(int base_width, int base_height, int level) noexcept
+{
+    int w = std::max(1, base_width);
+    int h = std::max(1, base_height);
+    for (int i = 0; i < level; ++i) {
+        w = std::max(2, (w + 1) / 2);
+        h = std::max(2, (h + 1) / 2);
+    }
+    return {w, h};
+}
+
 Rect MaterialDamage(const Rect &input, const Rect &output, double radius)
 {
     if (!IsFinite(input) || !IsFinite(output) || !std::isfinite(radius) || radius < 0) {
@@ -51,12 +99,12 @@ Rect MaterialDamage(const Rect &input, const Rect &output, double radius)
     if (IsEmpty(input)) {
         return {};
     }
-    // Each half-resolution blur reaches (radius/2)/6.46 * 3.230769
-    // texels per axis, i.e. <= radius/2 logical pixels. Use a full radius
-    // plus 16 logical pixels for capture raster rounding, bilinear support
-    // in capture/H/V/material and odd-size ceil targets. This deliberately
-    // overestimates support; geometry/style/mapping changes use full damage.
-    const double halo = std::ceil(radius) + 16;
+    const int half_w = std::max(1, (int(std::ceil(output.width)) + 1) / 2);
+    const int half_h = std::max(1, (int(std::ceil(output.height)) + 1) / 2);
+    const KawaseParams params = ComputeKawaseParams(radius, half_w, half_h);
+    const double kawase_reach =
+        params.levels > 0 ? 3.0 * double(params.offset) * double((1 << params.levels) - 1) : 0.0;
+    const double halo = std::ceil(std::max(radius, kawase_reach)) + 16.0;
     const auto x = std::floor(input.x - halo), y = std::floor(input.y - halo);
     const Rect expanded{x, y, std::ceil(input.x + input.width + halo) - x,
                         std::ceil(input.y + input.height + halo) - y};
@@ -72,11 +120,6 @@ PixelRegion PixelBounds(double left, double top, double right, double bottom, in
     const int b = int(std::clamp(std::ceil(bottom), double(y), double(height)));
     return {x, y, r - x, b - y};
 }
-
-PixelRegion Expand(PixelRegion r, int x, int y, int width, int height)
-{
-    return PixelBounds(r.x - x, r.y - y, r.x + r.width + x, r.y + r.height + y, width, height);
-}
 } // namespace
 
 std::optional<RepaintPlan> PlanRepaint(const Rect &damage, const Rect &output, double radius)
@@ -87,9 +130,18 @@ std::optional<RepaintPlan> PlanRepaint(const Rect &damage, const Rect &output, d
         output.height != std::floor(output.height)) {
         return std::nullopt;
     }
-    const int width = int(output.width), height = int(output.height);
-    const int half_width = (width + 1) / 2, half_height = (height + 1) / 2;
+
+    const int width = int(output.width);
+    const int height = int(output.height);
+    const int half_width = (width + 1) / 2;
+    const int half_height = (height + 1) / 2;
+    const KawaseParams params = ComputeKawaseParams(radius, half_width, half_height);
+    if (params.levels <= 0) {
+        return std::nullopt;
+    }
+
     RepaintPlan plan;
+    plan.levels = params.levels;
     plan.material =
         PixelBounds(damage.x - output.x, damage.y - output.y, damage.x + damage.width - output.x,
                     damage.y + damage.height - output.y, width, height);
@@ -98,21 +150,57 @@ std::optional<RepaintPlan> PlanRepaint(const Rect &damage, const Rect &output, d
     if (!m.Area() || m.Area() * 4 > full_material) {
         return std::nullopt;
     }
-    // Material samples logical/2, including at odd result sizes. Two texels
-    // conservatively cover linear filtering and raster/mediump coordinate error.
-    plan.vertical = PixelBounds(m.x / 2.0 - 2, m.y / 2.0 - 2, (m.x + m.width) / 2.0 + 2,
-                                (m.y + m.height) / 2.0 + 2, half_width, half_height);
-    // Blur is passed radius/2. Farthest tap is 3.230769 / 6.46 of that,
-    // i.e. radius/4 half-resolution texels. At the maximum 4096-texel
-    // target, mediump interpolation/tap rounding can cross several texels on
-    // either axis, including the axis with zero step. Keep eight on both axes.
-    constexpr int filtering_guard = 8;
-    const int halo = int(std::ceil(radius / 4)) + filtering_guard;
-    plan.horizontal = Expand(plan.vertical, filtering_guard, halo, half_width, half_height);
-    plan.capture = Expand(plan.horizontal, halo, filtering_guard, half_width, half_height);
-    const auto work =
-        m.Area() + plan.vertical.Area() + plan.horizontal.Area() + plan.capture.Area();
-    const auto full_work = full_material + 3 * std::uint64_t(half_width) * half_height;
+
+    std::array<std::pair<int, int>, kMaxKawaseLevels + 1> dims{};
+    for (int lvl = 0; lvl <= params.levels; ++lvl) {
+        dims[static_cast<std::size_t>(lvl)] = KawaseMipSize(half_width, half_height, lvl);
+    }
+
+    const int guard = int(std::ceil(params.offset)) + 3;
+
+    // Reverse pass 1: material -> up[0] -> up[1] -> ... -> up[levels - 1].
+    plan.up[0] = PixelBounds(m.x / 2.0 - 2.0, m.y / 2.0 - 2.0, (m.x + m.width) / 2.0 + 2.0,
+                             (m.y + m.height) / 2.0 + 2.0, half_width, half_height);
+    PixelRegion need = plan.up[0];
+    for (int lvl = 0; lvl < params.levels; ++lvl) {
+        const auto [src_w, src_h] = dims[static_cast<std::size_t>(lvl + 1)];
+        const auto [dst_w, dst_h] = dims[static_cast<std::size_t>(lvl)];
+        const double sx = double(src_w) / double(dst_w);
+        const double sy = double(src_h) / double(dst_h);
+        need = PixelBounds(need.x * sx - guard, need.y * sy - guard,
+                           (need.x + need.width) * sx + guard, (need.y + need.height) * sy + guard,
+                           src_w, src_h);
+        if (lvl + 1 < params.levels) {
+            plan.up[static_cast<std::size_t>(lvl + 1)] = need;
+        }
+    }
+
+    // Reverse pass 2: down[levels - 1] -> ... -> down[0] -> capture.
+    plan.down[static_cast<std::size_t>(params.levels - 1)] = need;
+    for (int lvl = params.levels - 1; lvl >= 0; --lvl) {
+        const auto [src_w, src_h] = dims[static_cast<std::size_t>(lvl)];
+        const auto [dst_w, dst_h] = dims[static_cast<std::size_t>(lvl + 1)];
+        const double sx = double(src_w) / double(dst_w);
+        const double sy = double(src_h) / double(dst_h);
+        const auto &cur = plan.down[static_cast<std::size_t>(lvl)];
+        need = PixelBounds(cur.x * sx - guard, cur.y * sy - guard, (cur.x + cur.width) * sx + guard,
+                           (cur.y + cur.height) * sy + guard, src_w, src_h);
+        if (lvl > 0) {
+            plan.down[static_cast<std::size_t>(lvl - 1)] = need;
+        }
+    }
+    plan.capture = need;
+
+    std::uint64_t work = m.Area() + plan.capture.Area();
+    std::uint64_t full_work = full_material + std::uint64_t(half_width) * half_height;
+    for (int lvl = 0; lvl < params.levels; ++lvl) {
+        work += plan.down[static_cast<std::size_t>(lvl)].Area();
+        work += plan.up[static_cast<std::size_t>(lvl)].Area();
+        const auto [dw, dh] = dims[static_cast<std::size_t>(lvl + 1)];
+        const auto [uw, uh] = dims[static_cast<std::size_t>(lvl)];
+        full_work += std::uint64_t(dw) * dh + std::uint64_t(uw) * uh;
+    }
+
     return work * 2 <= full_work ? std::optional{plan} : std::nullopt;
 }
 

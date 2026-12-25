@@ -1,5 +1,5 @@
-#include "wlr_material_storage.hpp"
 #pragma once
+#include "gl_shader_program.hpp"
 #include "prism-surface-effects-server.h"
 #include "prism/contracts/surface_effect.hpp"
 #include "prism/core/logging.hpp"
@@ -7,6 +7,7 @@
 #include "prism/wm/surface_effects.hpp"
 #include "prism/wm/theme.hpp"
 #include "prism/wm/xdg_view.hpp"
+#include "wlr_material_storage.hpp"
 extern "C" {
 #include <drm_fourcc.h>
 #include <wlr/render/allocator.h>
@@ -76,125 +77,6 @@ struct SurfaceContent {
     effects::DamageHistory history;
     bool initialized{};
 };
-
-struct ContextScope {
-    EGLDisplay old_display = eglGetCurrentDisplay();
-    EGLContext old_context = eglGetCurrentContext();
-    EGLSurface old_draw = eglGetCurrentSurface(EGL_DRAW), old_read = eglGetCurrentSurface(EGL_READ);
-    EGLDisplay display{};
-    bool current{};
-
-    explicit ContextScope(wlr_renderer *renderer)
-    {
-        auto *egl = wlr_gles2_renderer_get_egl(renderer);
-        display = wlr_egl_get_display(egl);
-        current = eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, wlr_egl_get_context(egl));
-    }
-
-    ~ContextScope()
-    {
-        if (!current) {
-            return;
-        }
-        if (old_display != EGL_NO_DISPLAY) {
-            eglMakeCurrent(old_display, old_draw, old_read, old_context);
-        } else {
-            eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
-        }
-    }
-};
-
-inline GLuint Shader(GLenum type, const char *source, const char *prefix = "")
-{
-    auto id = glCreateShader(type);
-    const char *sources[]{prefix, source};
-    glShaderSource(id, 2, sources, nullptr);
-    glCompileShader(id);
-    GLint success{};
-    glGetShaderiv(id, GL_COMPILE_STATUS, &success);
-    if (!success) {
-        char log[512]{};
-        glGetShaderInfoLog(id, sizeof(log), nullptr, log);
-        PRISM_LOG_ERROR("SURFACE-EFFECT", "shader: %s", log);
-        glDeleteShader(id);
-        return 0;
-    }
-    return id;
-}
-
-inline GLuint Program(const char *fragment, const char *prefix = "")
-{
-    const char *vertex = "attribute vec2 position; varying vec2 uv; void "
-                         "main(){uv=position;gl_Position=vec4(position*2.0-1.0,0.0,1.0);}";
-    auto v = Shader(GL_VERTEX_SHADER, vertex), f = Shader(GL_FRAGMENT_SHADER, fragment, prefix);
-    if (!v || !f) {
-        if (v) {
-            glDeleteShader(v);
-        }
-        if (f) {
-            glDeleteShader(f);
-        }
-        return 0;
-    }
-    auto p = glCreateProgram();
-    glAttachShader(p, v);
-    glAttachShader(p, f);
-    glBindAttribLocation(p, 0, "position");
-    glLinkProgram(p);
-    glDeleteShader(v);
-    glDeleteShader(f);
-    GLint success{};
-    glGetProgramiv(p, GL_LINK_STATUS, &success);
-    if (!success) {
-        glDeleteProgram(p);
-        return 0;
-    }
-    return p;
-}
-
-constexpr const char *blur_shader = R"(
-precision mediump float;varying vec2 uv;uniform sampler2D image;uniform vec2 step_size;
-void main(){vec4 c=texture2D(image,uv)*0.227027;
-c+=(texture2D(image,uv+step_size*1.384615)+texture2D(image,uv-step_size*1.384615))*0.316216;
-c+=(texture2D(image,uv+step_size*3.230769)+texture2D(image,uv-step_size*3.230769))*0.070270;
-gl_FragColor=c;})";
-constexpr const char *material_shader = R"(
-precision highp float;varying vec2 uv;uniform sampler2D image;uniform vec2 size;
-uniform sampler2D contour_mask;uniform float contour_enabled;uniform vec2 image_uv_scale;
-uniform vec4 box;uniform float radius;uniform float shadow;uniform float blur_enabled;
-uniform float border_width;uniform vec4 border_color;uniform vec4 shadow_color;uniform float shadow_offset;
-uniform float rim_intensity;uniform float rim_phase;
-uniform vec3 rim_c0;uniform vec3 rim_c1;uniform vec3 rim_c2;uniform vec3 rim_c3;
-float distance_box(vec2 p){vec2 q=abs(p-(box.xy+box.zw*0.5))-(box.zw*0.5-vec2(radius));return length(max(q,0.0))+min(max(q.x,q.y),0.0)-radius;}
-vec3 prism_spectrum(float t){float s=fract(t)*4.0;
-if(s<1.0)return mix(rim_c0,rim_c1,smoothstep(0.0,1.0,s));
-if(s<2.0)return mix(rim_c1,rim_c2,smoothstep(0.0,1.0,s-1.0));
-if(s<3.0)return mix(rim_c2,rim_c3,smoothstep(0.0,1.0,s-2.0));
-return mix(rim_c3,rim_c0,smoothstep(0.0,1.0,s-3.0));}
-void main(){vec2 logical_uv=uv;vec2 p=logical_uv*size;
-float d=distance_box(p);float inside=contour_enabled>0.5?texture2D(contour_mask,logical_uv).a:1.0-smoothstep(-0.5,0.5,d);
-vec2 image_uv=uv*image_uv_scale;
-vec4 c=vec4(0.0);
-#ifdef PRISM_BACKDROP
-c=texture2D(image,image_uv)*inside;
-#endif
-if(contour_enabled>0.5){gl_FragColor=c;return;}
-float sd=max(distance_box(p-vec2(0.0,shadow_offset)),0.0);
-float a=shadow>0.0?exp(-sd*sd/(shadow*shadow*0.32))*shadow_color.a*(1.0-inside):0.0;
-c+=vec4(shadow_color.rgb*a,a)*(1.0-c.a);
-float ring=(1.0-smoothstep(border_width-0.5,border_width+0.5,abs(d)))*(1.0-inside);
-vec4 b=vec4(border_color.rgb*border_color.a,border_color.a)*ring;c=b+c*(1.0-b.a);
-if(rim_intensity>0.001){
-vec2 rel=p-(box.xy+box.zw*0.5);
-float ang=atan(rel.y,rel.x)/6.2831853+0.5;
-vec3 rim_rgb=prism_spectrum(ang-rim_phase*0.15915494);
-float rim_w=max(border_width,1.8);
-float rim_ring=(1.0-smoothstep(rim_w-0.45,rim_w+0.65,abs(d)))*(1.0-inside);
-float rim_halo=exp(-max(d,0.0)*max(d,0.0)/16.0)*0.28*(1.0-inside);
-float rim_a=clamp((rim_ring+rim_halo)*rim_intensity,0.0,1.0);
-vec4 rb=vec4(rim_rgb*rim_a,rim_a);c=rb+c*(1.0-rb.a);
-}
-gl_FragColor=c;})";
 
 struct PrismRimParams {
     float intensity{0.0f};
@@ -282,7 +164,9 @@ struct ContourMask {
 struct Paint {
     wlr_scene_tree *tree{};
     wlr_scene_buffer *node{};
-    std::unique_ptr<Buffer> source, intermediate, result;
+    std::array<std::unique_ptr<Buffer>, effects::kMaxKawaseLevels + 1> mip_chain;
+    int mip_levels{0};
+    std::unique_ptr<Buffer> result;
     std::unique_ptr<ContourMask> mask;
     int width{}, height{};
     std::uint64_t key{}, backdrop_key{}, generation{}, identity{}, structure_key{};
@@ -506,18 +390,15 @@ struct Walk {
 
 } // namespace effect_detail
 
-using effect_detail::blur_shader;
 using effect_detail::Buffer;
-using effect_detail::ContextScope;
 using effect_detail::LogicalRect;
-using effect_detail::material_shader;
 using effect_detail::Paint;
 using effect_detail::PrismRimParams;
-using effect_detail::Program;
 using effect_detail::Region;
 using effect_detail::SurfaceContent;
 using effect_detail::SurfaceMapping;
 using effect_detail::Walk;
+using gl::ContextScope;
 
 struct SurfaceEffects::Impl {
     struct State {
@@ -538,7 +419,14 @@ struct SurfaceEffects::Impl {
     std::map<wlr_surface *, std::vector<std::unique_ptr<Paint>>> paints;
     std::map<wlr_surface *, SurfaceContent> contents;
     std::uint64_t next_surface_identity{};
-    GLuint blur{}, material{}, decoration_material{};
+    GLuint kawase_down{}, kawase_up{}, material{}, decoration_material{};
+
+    struct KawaseUniforms {
+        GLint image{-1};
+        GLint halfpixel{-1};
+        GLint offset{-1};
+        void Load(GLuint program);
+    };
 
     struct Uniforms {
         GLint image{-1};
@@ -554,7 +442,6 @@ struct SurfaceEffects::Impl {
         GLint border_color{-1};
         GLint shadow_color{-1};
         GLint shadow_offset{-1};
-        GLint step_size{-1};
         GLint rim_intensity{-1};
         GLint rim_phase{-1};
         GLint rim_c0{-1};
@@ -564,7 +451,8 @@ struct SurfaceEffects::Impl {
         void Load(GLuint program);
     };
 
-    Uniforms blur_uniforms, material_uniforms, decoration_uniforms;
+    KawaseUniforms kawase_down_uniforms, kawase_up_uniforms;
+    Uniforms material_uniforms, decoration_uniforms;
 
     bool supported{}, needs_update{true}, rim_only_dirty{false};
     std::uint64_t generated{};
@@ -599,13 +487,14 @@ struct SurfaceEffects::Impl {
               const PrismRimParams *rim = nullptr);
     bool PrepareMask(Paint &paint, const Region &region, int width, int height, double origin_x,
                      double origin_y);
-    bool Blur(Buffer &target, Buffer &source, double radius, bool horizontal,
-              const effects::PixelRegion *repair = nullptr);
+    bool KawasePass(Buffer &target, Buffer &source, GLuint program, const KawaseUniforms &uniforms,
+                    float offset, const effects::PixelRegion *repair = nullptr);
     std::optional<UpdateResult> UpdateRimOnlyFastPath(std::span<WlrXdgView *const> views,
                                                       const contracts::ThemeSnapshot *theme);
     void FailPaint(Paint &paint, UpdateResult &result);
-    bool EnsurePaintBuffers(Paint &paint, int w, int h, bool backdrop);
-    bool CaptureAndBlurBackdrop(Paint &paint, const Region &region, wlr_scene *scene,
+    bool EnsurePaintBuffers(Paint &paint, int w, int h, int kawase_levels);
+    bool CaptureAndBlurBackdrop(Paint &paint, const Region &region,
+                                const effects::KawaseParams &params, wlr_scene *scene,
                                 wlr_scene_node *target_node, const std::set<wlr_scene_node *> &own,
                                 const LogicalRect &footprint, int x, int y,
                                 const std::optional<effects::RepaintPlan> &repair);

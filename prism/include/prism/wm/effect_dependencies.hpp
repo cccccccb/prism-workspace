@@ -25,6 +25,17 @@ Rect CaptureFootprint(double x, double y, int result_width, int result_height, d
 // nullopt means an unprovable mapping; a zero rectangle means no intersection.
 std::optional<Rect> MapRect(const Rect &, const Rect &source, const Rect &destination);
 
+inline constexpr std::size_t kMaxKawaseLevels = 4;
+
+struct KawaseParams {
+    int levels{0};
+    float offset{1.0f};
+    bool operator==(const KawaseParams &) const = default;
+};
+
+KawaseParams ComputeKawaseParams(double blur_radius, int base_width, int base_height) noexcept;
+std::pair<int, int> KawaseMipSize(int base_width, int base_height, int level) noexcept;
+
 struct PixelRegion {
     int x{}, y{}, width{}, height{};
 
@@ -37,7 +48,11 @@ struct PixelRegion {
 };
 
 struct RepaintPlan {
-    PixelRegion material, capture, horizontal, vertical;
+    int levels{0};
+    PixelRegion material{};
+    PixelRegion capture{};
+    std::array<PixelRegion, kMaxKawaseLevels> down{};
+    std::array<PixelRegion, kMaxKawaseLevels> up{};
 };
 
 // Reverse dependency footprint; all coordinates retain their full-target origin.

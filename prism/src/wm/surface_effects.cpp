@@ -11,18 +11,26 @@ SurfaceEffects::Impl::Impl(wl_display *display, wlr_renderer *r, wlr_allocator *
     supported = wlr_renderer_is_gles2(renderer);
     if (supported) {
         ContextScope context(renderer);
-        if (context.current) {
-            blur = Program(blur_shader);
-            material = Program(material_shader, "#define PRISM_BACKDROP\n");
-            decoration_material = Program(material_shader);
-            blur_uniforms.Load(blur);
+        if (context.IsCurrent()) {
+            static constexpr std::array<gl::AttribBinding, 1> kAttribs = {{{0, "position"}}};
+            kawase_down =
+                gl::LinkProgramFromFiles("fullscreen.vert", "kawase_down.frag", {}, kAttribs);
+            kawase_up = gl::LinkProgramFromFiles("fullscreen.vert", "kawase_up.frag", {}, kAttribs);
+            material = gl::LinkProgramFromFiles("fullscreen.vert", "surface_material.frag",
+                                                "#define PRISM_BACKDROP\n", kAttribs);
+            decoration_material =
+                gl::LinkProgramFromFiles("fullscreen.vert", "surface_material.frag", {}, kAttribs);
+            kawase_down_uniforms.Load(kawase_down);
+            kawase_up_uniforms.Load(kawase_up);
             material_uniforms.Load(material);
             decoration_uniforms.Load(decoration_material);
         }
-        supported = context.current && blur && material && decoration_material;
+        supported =
+            context.IsCurrent() && kawase_down && kawase_up && material && decoration_material;
     }
     global = wl_global_create(display, &prism_surface_effect_manager_v1_interface, 3, this, Bind);
-    PRISM_LOG_INFO("SURFACE-EFFECT", "GPU backdrop capability=%d (typed protocol v3)", supported);
+    PRISM_LOG_INFO("SURFACE-EFFECT", "GPU backdrop capability=%d (Dual-Kawase + external GLSL)",
+                   supported);
 }
 
 SurfaceEffects::Impl::~Impl()
@@ -45,9 +53,12 @@ SurfaceEffects::Impl::~Impl()
     }
     if (wlr_renderer_is_gles2(renderer)) {
         ContextScope context(renderer);
-        if (context.current) {
-            if (blur) {
-                glDeleteProgram(blur);
+        if (context.IsCurrent()) {
+            if (kawase_down) {
+                glDeleteProgram(kawase_down);
+            }
+            if (kawase_up) {
+                glDeleteProgram(kawase_up);
             }
             if (decoration_material) {
                 glDeleteProgram(decoration_material);
