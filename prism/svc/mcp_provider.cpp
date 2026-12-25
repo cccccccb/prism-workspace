@@ -272,7 +272,8 @@ private:
             PRISM_SVC_CAP_FS_WRITE,       PRISM_SVC_CAP_SYSTEM_INFO,
             PRISM_SVC_CAP_APPS_READ,      PRISM_SVC_CAP_APPS_LAUNCH,
             PRISM_SVC_CAP_DIALOG,         PRISM_SVC_CAP_NOTIFY,
-            PRISM_SVC_CAP_SHORTCUTS_READ,
+            PRISM_SVC_CAP_SHORTCUTS_READ, PRISM_SVC_CAP_PRESETS_READ,
+            PRISM_SVC_CAP_PRESETS_WRITE,  PRISM_SVC_CAP_PRESETS_RECOMMEND,
         };
         if (allow_system_write_) {
             req.capabilities.push_back(PRISM_SVC_CAP_SYSTEM_SETTINGS_WRITE);

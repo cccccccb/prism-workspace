@@ -1,0 +1,39 @@
+{
+  "id": "full_desk",
+  "name": "Full Desk",
+  "category": "work",
+  "icon": "grid",
+  "pinned": false,
+  "pin_order": 30,
+  "nodes": [
+    {
+      "kind": "split",
+      "axis": "horizontal",
+      "ratio": 0.58,
+      "first_child": 1,
+      "second_child": 2
+    },
+    {
+      "kind": "leaf",
+      "slot_id": 1,
+      "app_id": "prism_notepad"
+    },
+    {
+      "kind": "split",
+      "axis": "vertical",
+      "ratio": 0.50,
+      "first_child": 3,
+      "second_child": 4
+    },
+    {
+      "kind": "leaf",
+      "slot_id": 2,
+      "app_id": "demo_settings"
+    },
+    {
+      "kind": "leaf",
+      "slot_id": 3,
+      "app_id": "demo_player"
+    }
+  ]
+}

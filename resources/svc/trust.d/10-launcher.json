@@ -3,7 +3,8 @@
   "executable": "${bin_dir}/prism-launcher",
   "capabilities": [
     "broker.register_worker",
-    "service.register_system"
+    "service.register_system",
+    "presets.read"
   ],
   "lock_context": true
 }

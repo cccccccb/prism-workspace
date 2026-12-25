@@ -1,0 +1,164 @@
+/// OS-wide workspace preset registry, persistence, and AI recommendation bus.
+service prism.presets {
+    domain system;
+
+    enum PresetSource : u8 {
+        System = 0,
+        User = 1,
+        AiEphemeral = 2,
+    }
+
+    enum PresetNodeKind : u8 {
+        Leaf = 0,
+        Split = 1,
+    }
+
+    enum SplitAxis : u8 {
+        Horizontal = 0,
+        Vertical = 1,
+    }
+
+    enum ChangeKind : u8 {
+        Reloaded = 0,
+        Saved = 1,
+        Deleted = 2,
+        PinChanged = 3,
+        RecommendationsChanged = 4,
+    }
+
+    struct PresetNode {
+        kind: PresetNodeKind = PresetNodeKind.Leaf;
+        axis: SplitAxis = SplitAxis.Horizontal;
+        ratio: f64 = 0.5;
+        first_child: u32 = 0;
+        second_child: u32 = 0;
+        slot_id: u32 = 0;
+        app_id: string;
+    }
+
+    struct PresetSlotPreview {
+        slot_id: u32 = 0;
+        app_id: string;
+        x: f64 = 0.0;
+        y: f64 = 0.0;
+        w: f64 = 1.0;
+        h: f64 = 1.0;
+    }
+
+    struct WorkspacePreset {
+        id: string;
+        name: string;
+        category: string;
+        icon: string;
+        source: PresetSource = PresetSource.User;
+        read_only: bool = false;
+        pinned: bool = false;
+        pin_order: i32 = 100;
+        ai_recommended: bool = false;
+        ai_reason: string;
+        updated_ms: u64 = 0;
+        nodes: list<PresetNode>;
+        slots: list<PresetSlotPreview>;
+    }
+
+    struct AiRecommendation {
+        preset_id: string;
+        reason: string;
+        ephemeral_name: string;
+        ephemeral_category: string;
+        ephemeral_icon: string;
+        ephemeral_nodes: list<PresetNode>;
+    }
+
+    struct ListReply {
+        revision: u64 = 0;
+        presets: list<WorkspacePreset>;
+    }
+
+    struct GetReply {
+        found: bool = false;
+        preset: WorkspacePreset;
+    }
+
+    struct SaveReply {
+        revision: u64 = 0;
+        preset: WorkspacePreset;
+    }
+
+    struct AckReply {
+        ok: bool = false;
+        revision: u64 = 0;
+    }
+
+    struct PresetsChangedEvent {
+        revision: u64 = 0;
+        change: ChangeKind = ChangeKind.Reloaded;
+        preset_id: string;
+    }
+
+    /// List all system, user-saved, and ephemeral AI-recommended workspace presets.
+    method List(1) () -> ListReply {
+        wire: "presets.list";
+        cap: "presets.read";
+        risk: low;
+    }
+
+    /// Fetch a single workspace preset by identifier.
+    method Get(2) {
+        id: string;
+    } -> GetReply {
+        wire: "presets.get";
+        cap: "presets.read";
+        risk: low;
+    }
+
+    /// Create or update a user-owned workspace preset (or promote an AI-ephemeral preset).
+    method Save(3) {
+        id: string;
+        name: string;
+        category: string;
+        icon: string;
+        pinned: bool = false;
+        pin_order: i32 = 100;
+        nodes: list<PresetNode>;
+    } -> SaveReply {
+        wire: "presets.save";
+        cap: "presets.write";
+        risk: low;
+    }
+
+    /// Delete a user-owned workspace preset. Read-only system presets cannot be deleted.
+    method Delete(4) {
+        id: string;
+    } -> AckReply {
+        wire: "presets.delete";
+        cap: "presets.write";
+        risk: medium;
+    }
+
+    /// Pin, unpin, or reorder any preset (persisted as user override for read-only system presets).
+    method SetPinned(5) {
+        id: string;
+        pinned: bool = true;
+        pin_order: i32 = 100;
+    } -> SaveReply {
+        wire: "presets.set_pinned";
+        cap: "presets.write";
+        risk: low;
+    }
+
+    /// Replace ephemeral in-memory AI workspace recommendations for the active session.
+    method SetRecommendations(6) {
+        items: list<AiRecommendation>;
+    } -> AckReply {
+        wire: "presets.set_recommendations";
+        cap: "presets.recommend";
+        risk: low;
+    }
+
+    /// Subscribe to workspace preset change notifications.
+    topic Events(1) as WatchEvents () -> PresetsChangedEvent {
+        wire: "presets.events";
+        cap: "presets.read";
+    }
+}

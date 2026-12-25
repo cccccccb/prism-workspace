@@ -50,6 +50,9 @@ extern "C" {
 #define PRISM_SVC_CAP_WM_LAYER_SURFACE "wm.layer_surface"
 #define PRISM_SVC_CAP_WM_LAYOUT_CONTROL "wm.layout_control"
 #define PRISM_SVC_CAP_WM_WORKSPACE_CONTROL "wm.workspace_control"
+#define PRISM_SVC_CAP_PRESETS_READ "presets.read"
+#define PRISM_SVC_CAP_PRESETS_WRITE "presets.write"
+#define PRISM_SVC_CAP_PRESETS_RECOMMEND "presets.recommend"
 
 enum PrismSvcStatusV1 {
     PRISM_SVC_OK_V1 = 0,

@@ -16,6 +16,7 @@ enum class CliFlag : std::uint8_t {
     AppsDir,
     TrustDir,
     HardwareDir,
+    PresetsDir,
     AllowUnregisteredDev,
     Help,
 };
@@ -32,12 +33,13 @@ struct CliFlagEntry {
     bool takes_value;
 };
 
-constexpr std::array<CliFlagEntry, 7> kCliFlags = {{
+constexpr std::array<CliFlagEntry, 8> kCliFlags = {{
     {"--socket", CliFlag::Socket, true},
     {"--data-dir", CliFlag::DataDir, true},
     {"--apps-dir", CliFlag::AppsDir, true},
     {"--trust-dir", CliFlag::TrustDir, true},
     {"--hardware-dir", CliFlag::HardwareDir, true},
+    {"--presets-dir", CliFlag::PresetsDir, true},
     {"--allow-unregistered-dev", CliFlag::AllowUnregisteredDev, false},
     {"--help", CliFlag::Help, false},
 }};
@@ -78,7 +80,7 @@ static std::filesystem::path ResolveDefaultSvcSubdir(std::string_view subdir)
 static void PrintUsage()
 {
     std::cout << "Usage: prismd [--socket <path>] [--data-dir <dir>] [--apps-dir <dir>]\n"
-              << "              [--trust-dir <dir>] [--hardware-dir <dir>]\n"
+              << "              [--trust-dir <dir>] [--hardware-dir <dir>] [--presets-dir <dir>]\n"
               << "              [--allow-unregistered-dev]\n";
 }
 
@@ -99,6 +101,9 @@ static void ApplyFlagValue(CliFlag flag, std::string_view value, prism::svc::Dae
         break;
     case CliFlag::HardwareDir:
         config.hardware_dirs.emplace_back(value);
+        break;
+    case CliFlag::PresetsDir:
+        config.presets_dirs.emplace_back(value);
         break;
     case CliFlag::AllowUnregisteredDev:
     case CliFlag::Help:
@@ -152,6 +157,9 @@ int main(int argc, char **argv)
     }
     if (config.hardware_dirs.empty()) {
         config.hardware_dirs.push_back(ResolveDefaultSvcSubdir("hardware.d"));
+    }
+    if (config.presets_dirs.empty()) {
+        config.presets_dirs.push_back(ResolveDefaultSvcSubdir("presets.d"));
     }
 
     prism::svc::PrismDaemon daemon(std::move(config));

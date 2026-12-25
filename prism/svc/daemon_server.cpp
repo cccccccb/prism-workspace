@@ -143,6 +143,7 @@ void PrismDaemon::RegisterCoreModules()
     RegisterModule(CreateFontsService());
     RegisterModule(CreateShellService());
     RegisterModule(CreateShortcutsService(config_.data_dir / "shortcuts.db"));
+    RegisterModule(CreatePresetsService(config_.data_dir / "presets", config_.presets_dirs));
 }
 
 bool PrismDaemon::Start()

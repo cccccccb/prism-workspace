@@ -1,0 +1,27 @@
+{
+  "id": "focus_media",
+  "name": "Focus & Music",
+  "category": "focus",
+  "icon": "music",
+  "pinned": true,
+  "pin_order": 20,
+  "nodes": [
+    {
+      "kind": "split",
+      "axis": "horizontal",
+      "ratio": 0.65,
+      "first_child": 1,
+      "second_child": 2
+    },
+    {
+      "kind": "leaf",
+      "slot_id": 1,
+      "app_id": "prism_notepad"
+    },
+    {
+      "kind": "leaf",
+      "slot_id": 2,
+      "app_id": "demo_player"
+    }
+  ]
+}

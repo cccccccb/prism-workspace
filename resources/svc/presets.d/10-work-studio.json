@@ -1,0 +1,27 @@
+{
+  "id": "work_studio",
+  "name": "Work Studio",
+  "category": "work",
+  "icon": "document",
+  "pinned": true,
+  "pin_order": 10,
+  "nodes": [
+    {
+      "kind": "split",
+      "axis": "horizontal",
+      "ratio": 0.60,
+      "first_child": 1,
+      "second_child": 2
+    },
+    {
+      "kind": "leaf",
+      "slot_id": 1,
+      "app_id": "prism_notepad"
+    },
+    {
+      "kind": "leaf",
+      "slot_id": 2,
+      "app_id": "demo_settings"
+    }
+  ]
+}

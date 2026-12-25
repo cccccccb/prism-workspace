@@ -22,7 +22,9 @@
     "shortcuts.bind",
     "shortcuts.system",
     "wm.layer_surface",
-    "wm.workspace_control"
+    "wm.workspace_control",
+    "presets.read",
+    "presets.write"
   ],
   "layer": {
     "namespace": "prism.desktop",

@@ -26,6 +26,7 @@ struct DaemonConfig {
     bool strict_authority_mode{false};
     std::vector<std::filesystem::path> trust_dirs;
     std::vector<std::filesystem::path> hardware_dirs;
+    std::vector<std::filesystem::path> presets_dirs;
     std::vector<TrustedPrincipal> extra_trusted_principals;
 };
 

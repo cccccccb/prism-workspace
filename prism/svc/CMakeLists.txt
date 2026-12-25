@@ -18,6 +18,9 @@ add_library(prism_svc STATIC
     fonts_service.cpp
     shell_service.cpp
     shortcuts_service.cpp
+    presets_codec.cpp
+    presets_store.cpp
+    presets_service.cpp
     hardware_profile_loader.cpp
     hardware_telemetry.cpp
     system_service.cpp
@@ -67,7 +70,11 @@ add_custom_command(TARGET prismd POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
         "${CMAKE_SOURCE_DIR}/resources/svc/hardware.d"
         "${CMAKE_BINARY_DIR}/share/prism/svc/hardware.d"
-    COMMENT "Syncing prismd trust.d and hardware.d manifests to build tree"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/share/prism/svc/presets.d"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${CMAKE_SOURCE_DIR}/resources/svc/presets.d"
+        "${CMAKE_BINARY_DIR}/share/prism/svc/presets.d"
+    COMMENT "Syncing prismd trust.d, hardware.d, and presets.d manifests to build tree"
 )
 
 if(COMMAND prism_add_mcp_provider)

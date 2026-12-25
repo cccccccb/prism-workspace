@@ -5,7 +5,8 @@
     "shortcuts.compositor",
     "shortcuts.system",
     "shortcuts.bind",
-    "shortcuts.read"
+    "shortcuts.read",
+    "presets.read"
   ],
   "lock_context": true
 }
