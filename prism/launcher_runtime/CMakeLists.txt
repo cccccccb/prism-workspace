@@ -5,6 +5,7 @@ add_library(prism_launcher_runtime STATIC
     service_theme.cpp
     service_control.cpp
     service_layout.cpp
+    service_presets.cpp
     service_workers.cpp
     service_loop.cpp)
 target_link_libraries(prism_launcher_runtime PUBLIC prism_launch prism_theme_compiler prism_task_budget prism_svc PRIVATE nlohmann_json::nlohmann_json)

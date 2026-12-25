@@ -25,7 +25,7 @@ constexpr std::array<std::string_view, 5> kAlwaysDeniedWorkerCapabilities = {{
     PRISM_SVC_CAP_BROKER_SET_CONTEXT,
 }};
 
-constexpr std::array<std::string_view, 12> kSystemPackageOnlyCapabilities = {{
+constexpr std::array<std::string_view, 14> kSystemPackageOnlyCapabilities = {{
     PRISM_SVC_CAP_SHELL_HOST,
     PRISM_SVC_CAP_SHELL_PROVIDE,
     PRISM_SVC_CAP_SHORTCUTS_SYSTEM,
@@ -38,6 +38,8 @@ constexpr std::array<std::string_view, 12> kSystemPackageOnlyCapabilities = {{
     PRISM_SVC_CAP_WM_LAYER_SURFACE,
     PRISM_SVC_CAP_WM_LAYOUT_CONTROL,
     PRISM_SVC_CAP_WM_WORKSPACE_CONTROL,
+    PRISM_SVC_CAP_PRESETS_WRITE,
+    PRISM_SVC_CAP_PRESETS_RECOMMEND,
 }};
 
 bool ContainsCapability(std::span<const std::string_view> list, std::string_view cap) noexcept

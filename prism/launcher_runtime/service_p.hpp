@@ -74,6 +74,9 @@ struct Job {
     Owner owner;
     launch::InstanceState state;
     InstanceId instance;
+    std::string target_workspace;
+    std::string target_preset_id;
+    std::uint32_t target_slot_id{0U};
     std::vector<LaunchEvent> history;
     std::uint64_t created;
 };
@@ -170,7 +173,9 @@ struct Service::Impl {
                                  LaunchError error, const std::string &detail);
     std::uint64_t EnqueueLaunchJob(LaunchRequest source, Owner owner,
                                    std::uint64_t activation_target, std::uint32_t wm_capabilities,
-                                   bool hidden);
+                                   bool hidden, std::string target_workspace = {},
+                                   std::uint32_t target_slot_id = 0U,
+                                   std::string target_preset_id = {});
     void Fail(Job &job, LaunchError error, std::string detail);
     void BootstrapAutostart();
     void ReadControl();
@@ -181,6 +186,7 @@ struct Service::Impl {
     void PublishLayout();
     void RequestLayoutControl(Worker &worker, const LayoutControlRequest &request);
     void RequestWorkspaceCommand(Worker &worker, const WorkspaceCommand &command);
+    void ApplyWorkspacePreset(const Job &caller_job, std::string_view preset_id);
     void ReceiveLayoutControl(const launch::ControlMessage &message);
     void RevokeWorkerLayout(Worker &worker);
     void DisconnectLayout();

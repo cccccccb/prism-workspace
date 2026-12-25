@@ -85,7 +85,10 @@ struct LayoutStateEvent {
     bool operator==(const LayoutStateEvent &) const = default;
 };
 
-inline constexpr std::size_t kMaxWorkspaceCommandPayload = 160;
+inline constexpr std::size_t kMinWorkspaceCommandPayload = 19;
+inline constexpr std::size_t kMaxWorkspaceCommandPayload = 256;
+inline constexpr std::size_t kMaxPresetTopologyNodes = 23;
+inline constexpr std::size_t kMaxApplyPresetTopologyPayload = 4096;
 
 enum class WorkspaceCommandOp : std::uint8_t {
     ToggleOverview = 1,
@@ -95,7 +98,9 @@ enum class WorkspaceCommandOp : std::uint8_t {
     SwitchRelative = 5,
     CreateWorkspace = 6,
     RemoveWorkspace = 7,
-    FocusNode = 8
+    FocusNode = 8,
+    ApplyPreset = 9,
+    SetWorkspacePresetId = 10
 };
 
 struct WorkspaceCommand {
@@ -103,7 +108,27 @@ struct WorkspaceCommand {
     std::int32_t delta{};
     std::uint64_t node_id{};
     std::string workspace_name;
+    std::string preset_id;
     bool operator==(const WorkspaceCommand &) const = default;
+};
+
+struct PresetTopologyNode {
+    bool is_split{};
+    LayoutArrangement axis{LayoutArrangement::Horizontal};
+    double ratio{0.5};
+    std::uint32_t first_child{};
+    std::uint32_t second_child{};
+    std::uint32_t slot_id{};
+    std::string app_id;
+    bool operator==(const PresetTopologyNode &) const = default;
+};
+
+struct ApplyPresetTopology {
+    std::string workspace_name;
+    std::string preset_id;
+    std::uint64_t expires_ns{};
+    std::vector<PresetTopologyNode> nodes;
+    bool operator==(const ApplyPresetTopology &) const = default;
 };
 
 bool AllowsLayoutIntent(LayoutControlOperation, LayoutControlIntent);
@@ -119,5 +144,8 @@ LayoutStateEvent DecodeLayoutState(std::span<const std::uint8_t>);
 void ValidateWorkspaceCommand(const WorkspaceCommand &);
 std::vector<std::uint8_t> EncodeWorkspaceCommand(const WorkspaceCommand &);
 WorkspaceCommand DecodeWorkspaceCommand(std::span<const std::uint8_t>);
+void ValidateApplyPresetTopology(const ApplyPresetTopology &);
+std::vector<std::uint8_t> EncodeApplyPresetTopology(const ApplyPresetTopology &);
+ApplyPresetTopology DecodeApplyPresetTopology(std::span<const std::uint8_t>);
 
 } // namespace prism::contracts

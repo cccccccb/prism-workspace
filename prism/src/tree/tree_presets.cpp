@@ -483,8 +483,8 @@ bool TreeEngine::MoveNodeRelative(std::uint64_t source_id, std::uint64_t target_
 
     auto source = FindNodeById(source_id);
     auto target = FindNodeById(target_id);
-    if (!source || !target || !source->IsView() || !target->IsView() ||
-        source->GetWorkspace() != active_workspace_ ||
+    if (!source || !target || !source->IsView() || !target->IsView() || !source->GetWindow() ||
+        !target->GetWindow() || source->GetWorkspace() != active_workspace_ ||
         target->GetWorkspace() != active_workspace_) {
         return false;
     }

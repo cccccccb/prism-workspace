@@ -8,7 +8,9 @@
 
 namespace prism::launch {
 namespace {
-constexpr std::size_t kPermitFrameBytes = 73U;
+constexpr std::size_t kMaxTargetWorkspaceBytes = 128U;
+constexpr std::size_t kPermitMinBytes = 79U;
+constexpr std::size_t kPermitMaxBytes = kPermitMinBytes + kMaxTargetWorkspaceBytes;
 
 void Check(bool ok)
 {
@@ -77,7 +79,7 @@ void VerifyControlPeer(int fd, int parent_pid)
 
 std::vector<std::uint8_t> EncodeControl(const ControlMessage &m)
 {
-    Check(static_cast<unsigned>(m.type) >= 1 && static_cast<unsigned>(m.type) <= 16);
+    Check(static_cast<unsigned>(m.type) >= 1 && static_cast<unsigned>(m.type) <= 17);
     Check(m.permit.session && contracts::ValidWmCapabilities(m.permit.wm_capabilities));
     std::vector<std::uint8_t> body;
     const auto &p = m.permit;
@@ -96,7 +98,11 @@ std::vector<std::uint8_t> EncodeControl(const ControlMessage &m)
                            ? contracts::EncodeTheme(m.theme)
                            : contracts::EncodeThemeApplied(m.theme_applied);
         body.insert(body.end(), payload.begin(), payload.end());
+    } else if (m.type == ControlType::ApplyPresetTopology) {
+        auto payload = contracts::EncodeApplyPresetTopology(m.preset_topology);
+        body.insert(body.end(), payload.begin(), payload.end());
     } else {
+        Check(p.target_workspace.size() <= kMaxTargetWorkspaceBytes);
         Put(body, p.request.value, 8);
         Put(body, p.instance.value, 8);
         Put(body, p.pid, 4);
@@ -104,6 +110,9 @@ std::vector<std::uint8_t> EncodeControl(const ControlMessage &m)
         body.insert(body.end(), p.token.begin(), p.token.end());
         Put(body, p.expires_ns, 8);
         Put(body, m.success, 1);
+        Put(body, p.target_slot_id, 4);
+        Put(body, p.target_workspace.size(), 2);
+        body.insert(body.end(), p.target_workspace.begin(), p.target_workspace.end());
         if (m.type == ControlType::LayoutControl || m.type == ControlType::LayoutControlResult) {
             Check(p.instance.value && p.pid);
             auto payload = m.type == ControlType::LayoutControl
@@ -133,9 +142,9 @@ std::size_t ControlFrameSize(std::span<const std::uint8_t> b)
     Reader r{b.first(12)};
     Check(r.Get(4) == 0x50574331 && r.Get(2) == 1);
     auto t = r.Get(2), n = r.Get(4);
-    Check(t >= 1 && t <= 16);
+    Check(t >= 1 && t <= 17);
     if (t <= 8 || t == 16) {
-        Check(n == kPermitFrameBytes);
+        Check(n >= kPermitMinBytes && n <= kPermitMaxBytes);
     } else if (t <= 10) {
         Check(n >= 8 && n <= contracts::kMaxThemePayload + 8);
     } else if (t == 11) {
@@ -143,11 +152,14 @@ std::size_t ControlFrameSize(std::span<const std::uint8_t> b)
     } else if (t == 12) {
         Check(n >= 8 && n <= contracts::kMaxLayoutSnapshotPayload + 8);
     } else if (t == 15) {
-        Check(n >= kPermitFrameBytes + 17 &&
-              n <= kPermitFrameBytes + contracts::kMaxWorkspaceCommandPayload);
+        Check(n >= kPermitMinBytes + contracts::kMinWorkspaceCommandPayload &&
+              n <= kPermitMaxBytes + contracts::kMaxWorkspaceCommandPayload);
+    } else if (t == 17) {
+        Check(n >= 24 && n <= contracts::kMaxApplyPresetTopologyPayload + 8);
     } else {
-        Check(n == kPermitFrameBytes + (t == 13 ? contracts::kLayoutControlPayload
-                                                : contracts::kLayoutControlResultPayload));
+        const auto tail =
+            t == 13 ? contracts::kLayoutControlPayload : contracts::kLayoutControlResultPayload;
+        Check(n >= kPermitMinBytes + tail && n <= kPermitMaxBytes + tail);
     }
     return 12 + n;
 }
@@ -184,6 +196,10 @@ ControlMessage DecodeControl(std::span<const std::uint8_t> b)
         m.theme_applied = contracts::DecodeThemeApplied(b.subspan(20));
         return m;
     }
+    if (m.type == ControlType::ApplyPresetTopology) {
+        m.preset_topology = contracts::DecodeApplyPresetTopology(b.subspan(20));
+        return m;
+    }
     p.request = {h.Get(8)};
     p.instance = {h.Get(8)};
     p.pid = h.Get(4);
@@ -196,6 +212,11 @@ ControlMessage DecodeControl(std::span<const std::uint8_t> b)
     auto success = h.Get(1);
     Check(success <= 1);
     m.success = success;
+    p.target_slot_id = static_cast<std::uint32_t>(h.Get(4));
+    const auto ws_len = static_cast<std::size_t>(h.Get(2));
+    Check(ws_len <= kMaxTargetWorkspaceBytes && ws_len <= b.size() - h.at);
+    p.target_workspace.assign(reinterpret_cast<const char *>(b.data() + h.at), ws_len);
+    h.at += ws_len;
     if (m.type == ControlType::LayoutControl || m.type == ControlType::LayoutControlResult) {
         Check(p.instance.value && p.pid);
         if (m.type == ControlType::LayoutControl) {
@@ -206,6 +227,8 @@ ControlMessage DecodeControl(std::span<const std::uint8_t> b)
     } else if (m.type == ControlType::WorkspaceCommand) {
         Check(p.instance.value && p.pid);
         m.workspace_command = contracts::DecodeWorkspaceCommand(b.subspan(h.at));
+    } else {
+        Check(h.at == b.size());
     }
     return m;
 }

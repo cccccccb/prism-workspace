@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <string>
 #include <sys/types.h>
 #include <wayland-server-core.h>
 
@@ -46,6 +47,8 @@ struct WlrXdgView {
     std::uint32_t tiled_edges{~std::uint32_t{0}};
     std::uint64_t instance{}, authorized_instance{};
     std::uint32_t wm_capabilities{};
+    std::string target_workspace;
+    std::uint32_t target_slot_id{};
     pid_t pid{};
     float prism_rim_intensity{0.0f};
     float prism_rim_phase{0.0f};

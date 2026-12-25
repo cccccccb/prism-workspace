@@ -121,6 +121,7 @@ void WriteWorkspace(Writer &writer, const LayoutWorkspace &workspace)
     writer.U(static_cast<unsigned>(workspace.mode), 1);
     writer.U(workspace.mode_revision, 8);
     writer.U(static_cast<unsigned>(workspace.preset), 1);
+    writer.Text(workspace.preset_id);
 }
 
 LayoutWorkspace ReadWorkspace(Reader &reader)
@@ -134,6 +135,7 @@ LayoutWorkspace ReadWorkspace(Reader &reader)
     workspace.mode = static_cast<LayoutGroupMode>(reader.U(1));
     workspace.mode_revision = reader.U(8);
     workspace.preset = static_cast<LayoutWorkspacePreset>(reader.U(1));
+    workspace.preset_id = reader.Text();
     return workspace;
 }
 
@@ -160,6 +162,7 @@ void WriteNode(Writer &writer, const LayoutNode &node)
     writer.U(node.visible, 1);
     writer.U(node.fullscreen, 1);
     writer.U(node.has_committed, 1);
+    writer.U(node.placeholder, 1);
 }
 
 LayoutNode ReadNode(Reader &reader, std::size_t &total_children)
@@ -187,6 +190,7 @@ LayoutNode ReadNode(Reader &reader, std::size_t &total_children)
     node.visible = reader.Flag();
     node.fullscreen = reader.Flag();
     node.has_committed = reader.Flag();
+    node.placeholder = reader.Flag();
     return node;
 }
 

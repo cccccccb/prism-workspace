@@ -123,6 +123,11 @@ void Service::Impl::RequestWorkspaceCommand(Worker &worker, const WorkspaceComma
         return;
     }
 
+    if (command.op == WorkspaceCommandOp::ApplyPreset) {
+        ApplyWorkspacePreset(*job, command.preset_id);
+        return;
+    }
+
     launch::ControlMessage message;
     message.type = launch::ControlType::WorkspaceCommand;
     message.permit.session = session;

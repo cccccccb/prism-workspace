@@ -31,7 +31,8 @@ public:
                                   workspace.name.data(), workspace.name.size(), workspace.active,
                                   static_cast<std::uint32_t>(workspace.mode),
                                   workspace.mode_revision,
-                                  static_cast<std::uint32_t>(workspace.preset)});
+                                  static_cast<std::uint32_t>(workspace.preset),
+                                  workspace.preset_id.data(), workspace.preset_id.size()});
         }
         nodes.reserve(snapshot.nodes.size());
         for (const auto &node : snapshot.nodes) {
@@ -55,7 +56,8 @@ public:
                              node.focused,
                              node.visible,
                              node.fullscreen,
-                             node.has_committed});
+                             node.has_committed,
+                             node.placeholder});
         }
         boundaries.reserve(snapshot.boundaries.size());
         for (const auto &boundary : snapshot.boundaries) {
@@ -177,6 +179,9 @@ int32_t ModuleSession::SubmitWorkspaceCommand(void *context,
         req.node_id = command->node_id;
         if (command->workspace_name && command->workspace_name_size > 0) {
             req.workspace_name.assign(command->workspace_name, command->workspace_name_size);
+        }
+        if (command->preset_id && command->preset_id_size > 0) {
+            req.preset_id.assign(command->preset_id, command->preset_id_size);
         }
         contracts::ValidateWorkspaceCommand(req);
         return self.workspace_command_sink_(req) ? 0 : -1;

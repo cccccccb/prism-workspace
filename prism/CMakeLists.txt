@@ -77,6 +77,7 @@ add_library(prism_core
     src/tree/tree_workspace.cpp
     src/tree/tree_engine.cpp
     src/tree/tree_presets.cpp
+    src/tree/tree_topology.cpp
     src/tree/tree_constraints.cpp
     src/tree/tree_boundary.cpp
     src/tree/tree_snapshot.cpp

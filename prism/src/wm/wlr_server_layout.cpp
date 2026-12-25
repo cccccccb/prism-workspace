@@ -77,7 +77,7 @@ bool SameGeometry(const contracts::LayoutSnapshot &a, const contracts::LayoutSna
         if (x.id != y.id || x.tile_bounds != y.tile_bounds || x.target_bounds != y.target_bounds ||
             x.width_fraction != y.width_fraction || x.height_fraction != y.height_fraction ||
             x.app_id != y.app_id || x.title != y.title || x.visible != y.visible ||
-            x.fullscreen != y.fullscreen) {
+            x.fullscreen != y.fullscreen || x.placeholder != y.placeholder) {
             return false;
         }
     }
@@ -130,7 +130,17 @@ void AppendNodes(contracts::LayoutSnapshot &result, const tree::TreeSnapshot &sn
         node.width_fraction = source.width_fraction;
         node.height_fraction = source.height_fraction;
         node.visible = source.workspace == snapshot.active_workspace && output_enabled;
-        if (const auto it = windows.find(node.id); it != windows.end() && it->second) {
+        node.placeholder = source.placeholder;
+        if (source.placeholder) {
+            if (!source.placeholder_app_id.empty()) {
+                node.app_id = contracts::LayoutDisplayName(source.placeholder_app_id);
+            }
+            node.visible = false;
+            node.focused = false;
+            node.fullscreen = false;
+            node.has_committed = false;
+            node.instance = {};
+        } else if (const auto it = windows.find(node.id); it != windows.end() && it->second) {
             const auto &window = *it->second;
             node.instance = {window.GetInstance()};
             if (!window.GetAppId().empty()) {
@@ -149,6 +159,8 @@ void AppendNodes(contracts::LayoutSnapshot &result, const tree::TreeSnapshot &sn
             if (node.focused) {
                 result.active_instance = node.instance;
             }
+        } else if (node.kind == contracts::LayoutNodeKind::View) {
+            node.visible = false;
         }
         indices.emplace(node.id, result.nodes.size());
         result.nodes.push_back(std::move(node));
@@ -253,7 +265,9 @@ std::shared_ptr<const contracts::LayoutSnapshot> WlrServer::GetLayoutSnapshot()
             {workspace.id, workspace.root,
              workspace.active && !next.outputs.empty() ? next.outputs.front().id : 0,
              contracts::LayoutDisplayName(workspace.name), workspace.active, mode, mode_revision,
-             WorkspacePresetContract(workspace.preset)});
+             WorkspacePresetContract(workspace.preset),
+             workspace.preset_id.empty() ? std::string{}
+                                         : contracts::LayoutDisplayName(workspace.preset_id)});
     }
     AppendNodes(next, *tree, engine, focused_xdg_view_ ? focused_xdg_view_->managed.get() : nullptr,
                 !outputs_.empty() && outputs_.front()->wlr_output->enabled);

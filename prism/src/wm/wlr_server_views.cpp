@@ -62,6 +62,8 @@ void WlrServer::HandleNewXdgToplevel(struct wlr_xdg_toplevel *toplevel)
     wl_client_get_credentials(client, &peer, &uid, nullptr);
     std::uint64_t instance{};
     std::uint32_t wm_capabilities{};
+    std::string target_workspace;
+    std::uint32_t target_slot_id{};
     if (auto found = registrations_.find(peer);
         found != registrations_.end() && !found->second->consumed) {
         auto &r = *found->second;
@@ -76,6 +78,8 @@ void WlrServer::HandleNewXdgToplevel(struct wlr_xdg_toplevel *toplevel)
         r.consumed = true;
         instance = r.permit.instance.value;
         wm_capabilities = r.permit.wm_capabilities;
+        target_workspace = r.permit.target_workspace;
+        target_slot_id = r.permit.target_slot_id;
     }
     auto view = std::make_unique<WlrXdgView>();
     view->server = this;
@@ -83,6 +87,8 @@ void WlrServer::HandleNewXdgToplevel(struct wlr_xdg_toplevel *toplevel)
     view->instance = instance;
     view->authorized_instance = instance;
     view->wm_capabilities = wm_capabilities;
+    view->target_workspace = std::move(target_workspace);
+    view->target_slot_id = target_slot_id;
     view->pid = peer;
     view->x = 0;
     view->y = 0;
@@ -130,15 +136,23 @@ void WlrServer::HandleXdgMap(WlrXdgView *view)
         CloseXdgPopups(view->dialog_parent);
         CancelTouchesForSurface(view->dialog_parent->toplevel->base->surface);
     }
+    bool on_active_workspace = true;
     if (!view->dialog && compositor_) {
         view->managed = compositor_->ManageNativeWindow(
             view->toplevel->app_id ? view->toplevel->app_id : "",
-            view->toplevel->title ? view->toplevel->title : "", view->pid, view->instance);
+            view->toplevel->title ? view->toplevel->title : "", view->pid, view->instance,
+            view->target_workspace, view->target_slot_id);
         if (!view->managed) {
             wl_client_post_implementation_error(
                 wl_resource_get_client(view->toplevel->base->surface->resource),
                 "Prism window capacity exceeded");
             return;
+        }
+        view->target_workspace.clear();
+        view->target_slot_id = 0U;
+        if (const auto bound = compositor_->GetTreeEngine().FindViewForWindow(view->managed)) {
+            on_active_workspace =
+                bound->GetWorkspace() == compositor_->GetTreeEngine().GetActiveWorkspace();
         }
         view->fullscreen = view->toplevel->requested.fullscreen;
         view->maximized = view->toplevel->requested.maximized;
@@ -151,7 +165,7 @@ void WlrServer::HandleXdgMap(WlrXdgView *view)
     if (!view->dialog) {
         NotifyView(view, launch::ControlType::Mapped);
     }
-    if (!view->dialog && (overview_active_ || overview_exiting_)) {
+    if (!view->dialog && on_active_workspace && (overview_active_ || overview_exiting_)) {
         overview_active_ = false;
         overview_exiting_ = false;
         overview_stage_bounds_ = {};
@@ -159,7 +173,7 @@ void WlrServer::HandleXdgMap(WlrXdgView *view)
     }
     ArrangeXdgViews();
     ReconcileDialogPresentations();
-    if (!view->no_focus) {
+    if (!view->no_focus && on_active_workspace) {
         FocusXdgView(view);
     } else {
         SynchronizeXdgFocus();
@@ -182,6 +196,12 @@ void WlrServer::HandleXdgUnmap(WlrXdgView *view)
 
     if (!view->dialog) {
         layout_controls_.Revoke({view->instance});
+        if (!view->mapped && view->target_slot_id != 0U && compositor_) {
+            compositor_->GetTreeEngine().ReleasePlaceholder(view->target_workspace,
+                                                            view->target_slot_id);
+            view->target_workspace.clear();
+            view->target_slot_id = 0U;
+        }
     }
     view->mapped = false;
     view->visible = false;
@@ -217,6 +237,12 @@ void WlrServer::HandleXdgDestroy(WlrXdgView *view)
     EraseOverviewGeometry(view);
     if (!view->dialog) {
         layout_controls_.Revoke({view->instance});
+        if (!view->mapped && view->target_slot_id != 0U && compositor_) {
+            compositor_->GetTreeEngine().ReleasePlaceholder(view->target_workspace,
+                                                            view->target_slot_id);
+            view->target_workspace.clear();
+            view->target_slot_id = 0U;
+        }
     }
     if (view->managed && compositor_) {
         compositor_->DestroyWindow(view->managed);

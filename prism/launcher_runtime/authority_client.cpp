@@ -13,6 +13,7 @@ namespace {
 
 constexpr int kRegisterTimeoutMs = 250;
 constexpr int kRevokeTimeoutMs = 100;
+constexpr int kGetPresetTimeoutMs = 250;
 
 enum class SingleCallOutcome : std::uint8_t {
     Replied,
@@ -24,11 +25,15 @@ struct ReplyCollector {
     std::uint64_t target_id{0};
     bool *done{nullptr};
     svc::Status *status{nullptr};
+    std::vector<std::uint8_t> *reply_payload{nullptr};
 
-    void operator()(const svc::Frame &frame) const noexcept
+    void operator()(const svc::Frame &frame) const
     {
         if (frame.header.req_id == target_id && done && status) {
             *status = static_cast<svc::Status>(frame.header.status_code);
+            if (reply_payload) {
+                *reply_payload = frame.payload;
+            }
             *done = true;
         }
     }
@@ -40,20 +45,20 @@ struct EventNoop {
     }
 };
 
-SingleCallOutcome SendAndAwaitReply(svc::ServiceClientConnection &conn, std::uint32_t method_id,
+SingleCallOutcome SendAndAwaitReply(svc::ServiceClientConnection &conn, svc::ServiceId service_id,
+                                    std::uint32_t method_id,
                                     const std::vector<std::uint8_t> &payload, int timeout_ms,
-                                    svc::Status &out_status)
+                                    svc::Status &out_status, std::vector<std::uint8_t> *out_reply)
 {
-    const std::uint64_t req_id =
-        conn.SendCall(proto::broker::kServiceId, method_id, payload,
-                      static_cast<std::uint8_t>(svc::FrameFlags::JsonDto), -1);
+    const std::uint64_t req_id = conn.SendCall(
+        service_id, method_id, payload, static_cast<std::uint8_t>(svc::FrameFlags::JsonDto), -1);
     if (req_id == 0U) {
         return SingleCallOutcome::TransportBroken;
     }
 
     bool done = false;
     svc::Status status = svc::Status::Unavailable;
-    conn.SetHandlers(ReplyCollector{req_id, &done, &status}, EventNoop{});
+    conn.SetHandlers(ReplyCollector{req_id, &done, &status, out_reply}, EventNoop{});
 
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
     bool transport_ok = true;
@@ -153,11 +158,14 @@ bool PrismdAuthorityClient::EnsureServiceRegistered()
     return service_registered_;
 }
 
-bool PrismdAuthorityClient::CallSync(std::uint32_t method_id,
+bool PrismdAuthorityClient::CallSync(svc::ServiceId service_id, std::uint32_t method_id,
                                      const std::vector<std::uint8_t> &payload, int timeout_ms,
-                                     svc::Status &out_status)
+                                     svc::Status &out_status, std::vector<std::uint8_t> *out_reply)
 {
     out_status = svc::Status::Unavailable;
+    if (out_reply) {
+        out_reply->clear();
+    }
     const bool reused_existing = conn_.Connected();
     if (!EnsureConnected()) {
         return false;
@@ -165,7 +173,7 @@ bool PrismdAuthorityClient::CallSync(std::uint32_t method_id,
     RegisterLauncherService();
 
     SingleCallOutcome outcome =
-        SendAndAwaitReply(conn_, method_id, payload, timeout_ms, out_status);
+        SendAndAwaitReply(conn_, service_id, method_id, payload, timeout_ms, out_status, out_reply);
     if (outcome == SingleCallOutcome::TransportBroken) {
         conn_.Disconnect();
         service_registered_ = false;
@@ -173,7 +181,8 @@ bool PrismdAuthorityClient::CallSync(std::uint32_t method_id,
         // Reconnect once only when the failed call reused a previously open socket.
         if (reused_existing && EnsureConnected()) {
             RegisterLauncherService();
-            outcome = SendAndAwaitReply(conn_, method_id, payload, timeout_ms, out_status);
+            outcome = SendAndAwaitReply(conn_, service_id, method_id, payload, timeout_ms,
+                                        out_status, out_reply);
             if (outcome == SingleCallOutcome::TransportBroken) {
                 conn_.Disconnect();
                 service_registered_ = false;
@@ -198,7 +207,8 @@ bool PrismdAuthorityClient::RegisterWorker(pid_t pid, const std::string &app_id,
 
     svc::Status status = svc::Status::Unavailable;
     const bool ok =
-        CallSync(static_cast<std::uint32_t>(proto::broker::Method::RegisterWorkerIdentity),
+        CallSync(proto::broker::kServiceId,
+                 static_cast<std::uint32_t>(proto::broker::Method::RegisterWorkerIdentity),
                  proto::EncodeDto(req), kRegisterTimeoutMs, status);
     if (!ok || status != svc::Status::Ok) {
         std::cerr << "launcher authority registration skipped/failed pid=" << pid
@@ -217,8 +227,36 @@ void PrismdAuthorityClient::RevokeWorker(pid_t pid)
 
     proto::broker::RevokeWorker req{static_cast<std::uint32_t>(pid)};
     svc::Status status = svc::Status::Unavailable;
-    (void)CallSync(static_cast<std::uint32_t>(proto::broker::Method::RevokeWorkerIdentity),
+    (void)CallSync(proto::broker::kServiceId,
+                   static_cast<std::uint32_t>(proto::broker::Method::RevokeWorkerIdentity),
                    proto::EncodeDto(req), kRevokeTimeoutMs, status);
+}
+
+bool PrismdAuthorityClient::GetPreset(std::string_view preset_id,
+                                      proto::presets::WorkspacePreset &out_preset)
+{
+    out_preset = {};
+    if (preset_id.empty()) {
+        return false;
+    }
+
+    proto::presets::Get req{std::string(preset_id)};
+    svc::Status status = svc::Status::Unavailable;
+    std::vector<std::uint8_t> reply_bytes;
+    const bool ok = CallSync(proto::presets::kServiceId, proto::presets::Get::kMethodId,
+                             proto::EncodeDto(req), kGetPresetTimeoutMs, status, &reply_bytes);
+    if (!ok || status != svc::Status::Ok) {
+        std::cerr << "launcher presets.get failed id=" << preset_id
+                  << " status=" << static_cast<std::uint32_t>(status) << std::endl;
+        return false;
+    }
+
+    proto::presets::GetReply reply;
+    if (!proto::DecodeDto(reply_bytes, reply) || !reply.found) {
+        return false;
+    }
+    out_preset = std::move(reply.preset);
+    return true;
 }
 
 void PrismdAuthorityClient::HandleCall(const svc::ProviderCallContext &ctx)

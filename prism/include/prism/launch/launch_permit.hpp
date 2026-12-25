@@ -3,6 +3,7 @@
 #include "prism/contracts/layer_surface.hpp"
 #include <array>
 #include <cstdint>
+#include <string>
 
 namespace prism::launch {
 using LaunchToken = std::array<std::uint8_t, 32>;
@@ -18,6 +19,8 @@ struct LaunchPermit {
     std::uint32_t wm_capabilities{};
     LaunchToken token{};
     std::uint64_t expires_ns{}; // Compositor's monotonic clock.
+    std::uint32_t target_slot_id{};
+    std::string target_workspace;
 
     constexpr bool HasWmCapability(contracts::WmCapabilityFlags flag) const noexcept
     {

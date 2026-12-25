@@ -30,7 +30,11 @@ void AppendNode(TreeSnapshot &snapshot, const std::shared_ptr<TreeNode> &node,
         item.children.push_back(child->GetNodeId());
     }
 
-    if (const auto container = std::dynamic_pointer_cast<ContainerNode>(node)) {
+    if (const auto view = std::dynamic_pointer_cast<ViewNode>(node);
+        view && view->IsPlaceholder()) {
+        item.placeholder = true;
+        item.placeholder_app_id = view->PlaceholderAppId();
+    } else if (const auto container = std::dynamic_pointer_cast<ContainerNode>(node)) {
         item.layout = container->GetLayoutMode();
         if (const auto active = container->GetActiveChild()) {
             item.active_child = active->GetNodeId();
@@ -72,9 +76,10 @@ std::shared_ptr<const TreeSnapshot> TreeEngine::CaptureSnapshot() const
         snapshot->focused_node = focused->GetNodeId();
     }
     for (const auto &workspace : workspaces_) {
-        snapshot->workspaces.push_back(
-            {workspace->GetNodeId(), workspace->GetRootContainer()->GetNodeId(),
-             workspace->GetName(), workspace->IsActive(), workspace->GetPreset()});
+        snapshot->workspaces.push_back({workspace->GetNodeId(),
+                                        workspace->GetRootContainer()->GetNodeId(),
+                                        workspace->GetName(), workspace->IsActive(),
+                                        workspace->GetPreset(), workspace->GetPresetId()});
         AppendNode(*snapshot, workspace, workspace->GetNodeId());
     }
 

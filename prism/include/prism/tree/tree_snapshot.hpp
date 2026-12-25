@@ -16,6 +16,8 @@ struct TreeNodeSnapshot {
     core::Rect bounds{};
     double width_fraction{0};
     double height_fraction{0};
+    bool placeholder{false};
+    std::string placeholder_app_id;
     std::vector<std::uint64_t> children;
 };
 
@@ -25,6 +27,7 @@ struct TreeWorkspaceSnapshot {
     std::string name;
     bool active{false};
     WorkspacePreset preset{WorkspacePreset::AutoBsp};
+    std::string preset_id;
 };
 
 struct TreeBoundarySnapshot {

@@ -290,6 +290,25 @@ std::string TreeNode::ToJson(bool is_focused) const
     return nlohmann::json(ToMessage(is_focused)).dump();
 }
 
+std::shared_ptr<ViewNode> ViewNode::CreatePlaceholder(std::uint32_t slot_id, std::string app_id,
+                                                      std::uint64_t expires_ns)
+{
+    auto node = std::make_shared<ViewNode>(nullptr);
+    node->placeholder_slot_id_ = slot_id;
+    node->placeholder_app_id_ = std::move(app_id);
+    node->placeholder_expires_ns_ = expires_ns;
+    return node;
+}
+
+void ViewNode::BindWindow(std::shared_ptr<wm::Window> win)
+{
+    window_ = std::move(win);
+    placeholder_slot_id_ = 0U;
+    placeholder_app_id_.clear();
+    placeholder_expires_ns_ = 0U;
+    MarkTopologyChanged();
+}
+
 ipc::TreeNodeMessage ViewNode::ToMessage(bool is_focused) const
 {
     ipc::TreeNodeMessage message;
@@ -300,7 +319,7 @@ ipc::TreeNodeMessage ViewNode::ToMessage(bool is_focused) const
     message.fraction = ipc::FractionMessage{GetWidthFraction(), GetHeightFraction()};
     const auto target = window_ && window_->IsNative() ? window_->GetBounds() : GetBounds();
     message.name = window_ ? window_->GetTitle() : "";
-    message.app_id = window_ ? window_->GetAppId() : "";
+    message.app_id = window_ ? window_->GetAppId() : placeholder_app_id_;
     message.focused = window_ && window_->IsFocused();
     message.native = window_ && window_->IsNative();
     message.pid = window_ ? window_->GetPid() : 0;

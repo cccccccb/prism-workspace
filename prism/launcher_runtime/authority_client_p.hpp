@@ -1,6 +1,7 @@
 #pragma once
 
 #include "prism/launch/package.hpp"
+#include "prism/protocols/presets.hpp"
 #include "prism/svc/service_provider.hpp"
 #include "prism/svc/transport.hpp"
 
@@ -35,14 +36,16 @@ public:
     bool RegisterWorker(pid_t pid, const std::string &app_id,
                         const std::vector<std::string> &granted_capabilities);
     void RevokeWorker(pid_t pid);
+    bool GetPreset(std::string_view preset_id, proto::presets::WorkspacePreset &out_preset);
 
     void HandleCall(const svc::ProviderCallContext &ctx) override;
 
 private:
     bool EnsureConnected();
     void RegisterLauncherService();
-    bool CallSync(std::uint32_t method_id, const std::vector<std::uint8_t> &payload, int timeout_ms,
-                  svc::Status &out_status);
+    bool CallSync(svc::ServiceId service_id, std::uint32_t method_id,
+                  const std::vector<std::uint8_t> &payload, int timeout_ms, svc::Status &out_status,
+                  std::vector<std::uint8_t> *out_reply = nullptr);
 
     svc::ServiceClientConnection conn_;
     svc::ServiceProviderHost provider_host_;

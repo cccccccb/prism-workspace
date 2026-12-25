@@ -9,6 +9,7 @@
 #include "prism/wm/window.hpp"
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace prism::wm {
@@ -26,7 +27,9 @@ public:
                                          LayerType layer = LayerType::App);
     // Real Wayland clients require a management record, never a SHM IPC host.
     std::shared_ptr<Window> ManageNativeWindow(const std::string &app_id, const std::string &title,
-                                               int pid, std::uint64_t instance);
+                                               int pid, std::uint64_t instance,
+                                               std::string_view target_workspace = {},
+                                               std::uint32_t target_slot_id = 0U);
     void SynchronizeFocus();
 
     // Swap layout strategy dynamically (Strategy Pattern)

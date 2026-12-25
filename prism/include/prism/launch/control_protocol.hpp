@@ -24,7 +24,8 @@ enum class ControlType : std::uint16_t {
     LayoutControl,
     LayoutControlResult,
     WorkspaceCommand,
-    Revoked
+    Revoked,
+    ApplyPresetTopology
 };
 
 struct ControlMessage {
@@ -38,6 +39,7 @@ struct ControlMessage {
     contracts::LayoutControlRequest control_request;
     contracts::LayoutControlResult control_result;
     contracts::WorkspaceCommand workspace_command;
+    contracts::ApplyPresetTopology preset_topology;
 };
 
 // Owned immutable cache for one authenticated WM connection. Reset on disconnect.

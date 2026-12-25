@@ -1,6 +1,7 @@
 #include "prism/contracts/layout_control.hpp"
 #include <bit>
 #include <cmath>
+#include <set>
 #include <stdexcept>
 
 namespace prism::contracts {
@@ -26,6 +27,17 @@ struct Writer {
     {
         U(std::bit_cast<std::uint64_t>(point.x), 8);
         U(std::bit_cast<std::uint64_t>(point.y), 8);
+    }
+
+    void Number(double value)
+    {
+        U(std::bit_cast<std::uint64_t>(value), 8);
+    }
+
+    void Text(const std::string &text)
+    {
+        U(text.size(), 2);
+        bytes.insert(bytes.end(), text.begin(), text.end());
     }
 };
 
@@ -53,6 +65,20 @@ struct Reader {
         const auto value = U(1);
         Require(value <= 1);
         return value;
+    }
+
+    double Number()
+    {
+        return std::bit_cast<double>(U(8));
+    }
+
+    std::string Text(std::size_t max_len)
+    {
+        const auto len = static_cast<std::size_t>(U(2));
+        Require(len <= max_len && len <= bytes.size() - at);
+        std::string result(reinterpret_cast<const char *>(bytes.data() + at), len);
+        at += len;
+        return result;
     }
 };
 
@@ -97,6 +123,29 @@ LayoutControlTarget ReadTarget(Reader &reader)
 {
     return {reader.U(8), reader.U(8), reader.U(8), reader.U(8),
             reader.U(8), reader.U(8), reader.U(8)};
+}
+
+void ValidateTopologySubtree(const std::vector<PresetTopologyNode> &nodes, std::uint32_t index,
+                             std::vector<bool> &visited, std::set<std::uint32_t> &slot_ids)
+{
+    Require(index < nodes.size() && !visited[index]);
+    visited[index] = true;
+
+    const auto &node = nodes[index];
+    if (node.is_split) {
+        Require(node.axis == LayoutArrangement::Horizontal ||
+                node.axis == LayoutArrangement::Vertical);
+        Require(std::isfinite(node.ratio) && node.ratio >= 0.15 && node.ratio <= 0.85);
+        Require(node.first_child < nodes.size() && node.second_child < nodes.size() &&
+                node.first_child != node.second_child);
+        Require(node.slot_id == 0 && node.app_id.empty());
+        ValidateTopologySubtree(nodes, node.first_child, visited, slot_ids);
+        ValidateTopologySubtree(nodes, node.second_child, visited, slot_ids);
+    } else {
+        Require(node.slot_id != 0 && slot_ids.insert(node.slot_id).second);
+        Require(!node.app_id.empty() && node.app_id.size() <= 128);
+        Require(node.first_child == 0 && node.second_child == 0);
+    }
 }
 } // namespace
 
@@ -284,15 +333,19 @@ void ValidateWorkspaceCommand(const WorkspaceCommand &command)
 {
     const auto op = static_cast<unsigned>(command.op);
     Require(op >= static_cast<unsigned>(WorkspaceCommandOp::ToggleOverview) &&
-            op <= static_cast<unsigned>(WorkspaceCommandOp::FocusNode));
+            op <= static_cast<unsigned>(WorkspaceCommandOp::SetWorkspacePresetId));
     Require(command.workspace_name.size() <= 128);
+    Require(command.preset_id.size() <= 64);
     if (command.op == WorkspaceCommandOp::SwitchWorkspace ||
-        command.op == WorkspaceCommandOp::RemoveWorkspace) {
+        command.op == WorkspaceCommandOp::RemoveWorkspace ||
+        command.op == WorkspaceCommandOp::SetWorkspacePresetId) {
         Require(!command.workspace_name.empty());
     } else if (command.op == WorkspaceCommandOp::SwitchRelative) {
         Require(command.delta == -1 || command.delta == 1);
     } else if (command.op == WorkspaceCommandOp::FocusNode) {
         Require(command.node_id != 0);
+    } else if (command.op == WorkspaceCommandOp::ApplyPreset) {
+        Require(!command.preset_id.empty());
     }
 }
 
@@ -304,27 +357,96 @@ std::vector<std::uint8_t> EncodeWorkspaceCommand(const WorkspaceCommand &command
     writer.U(static_cast<unsigned>(command.op), 1);
     writer.U(static_cast<std::uint32_t>(command.delta), 4);
     writer.U(command.node_id, 8);
-    writer.U(command.workspace_name.size(), 2);
-    writer.bytes.insert(writer.bytes.end(), command.workspace_name.begin(),
-                        command.workspace_name.end());
+    writer.Text(command.workspace_name);
+    writer.Text(command.preset_id);
     Require(writer.bytes.size() <= kMaxWorkspaceCommandPayload);
     return std::move(writer.bytes);
 }
 
 WorkspaceCommand DecodeWorkspaceCommand(std::span<const std::uint8_t> bytes)
 {
-    Require(bytes.size() >= 17 && bytes.size() <= kMaxWorkspaceCommandPayload);
+    Require(bytes.size() >= kMinWorkspaceCommandPayload &&
+            bytes.size() <= kMaxWorkspaceCommandPayload);
     Reader reader{bytes};
     Require(reader.U(2) == kLayoutControlVersion);
     WorkspaceCommand command;
     command.op = static_cast<WorkspaceCommandOp>(reader.U(1));
     command.delta = static_cast<std::int32_t>(reader.U(4));
     command.node_id = reader.U(8);
-    const auto name_len = static_cast<std::size_t>(reader.U(2));
-    Require(name_len <= 128 && name_len == bytes.size() - reader.at);
-    command.workspace_name.assign(reinterpret_cast<const char *>(bytes.data() + reader.at),
-                                  name_len);
+    command.workspace_name = reader.Text(128);
+    command.preset_id = reader.Text(64);
+    Require(reader.at == bytes.size());
     ValidateWorkspaceCommand(command);
     return command;
+}
+
+void ValidateApplyPresetTopology(const ApplyPresetTopology &topology)
+{
+    Require(!topology.workspace_name.empty() && topology.workspace_name.size() <= 128);
+    Require(!topology.preset_id.empty() && topology.preset_id.size() <= 64);
+    Require(topology.expires_ns != 0);
+    Require(!topology.nodes.empty() && topology.nodes.size() <= kMaxPresetTopologyNodes);
+
+    std::vector<bool> visited(topology.nodes.size(), false);
+    std::set<std::uint32_t> slot_ids;
+    ValidateTopologySubtree(topology.nodes, 0, visited, slot_ids);
+    for (const bool seen : visited) {
+        Require(seen);
+    }
+    Require(!slot_ids.empty());
+}
+
+std::vector<std::uint8_t> EncodeApplyPresetTopology(const ApplyPresetTopology &topology)
+{
+    ValidateApplyPresetTopology(topology);
+
+    Writer writer;
+    writer.U(kLayoutControlVersion, 2);
+    writer.Text(topology.workspace_name);
+    writer.Text(topology.preset_id);
+    writer.U(topology.expires_ns, 8);
+    writer.U(topology.nodes.size(), 2);
+    for (const auto &node : topology.nodes) {
+        writer.U(node.is_split, 1);
+        writer.U(static_cast<unsigned>(node.axis), 1);
+        writer.Number(node.ratio);
+        writer.U(node.first_child, 4);
+        writer.U(node.second_child, 4);
+        writer.U(node.slot_id, 4);
+        writer.Text(node.app_id);
+    }
+
+    Require(writer.bytes.size() <= kMaxApplyPresetTopologyPayload);
+    return std::move(writer.bytes);
+}
+
+ApplyPresetTopology DecodeApplyPresetTopology(std::span<const std::uint8_t> bytes)
+{
+    Require(bytes.size() >= 16 && bytes.size() <= kMaxApplyPresetTopologyPayload);
+    Reader reader{bytes};
+    Require(reader.U(2) == kLayoutControlVersion);
+
+    ApplyPresetTopology topology;
+    topology.workspace_name = reader.Text(128);
+    topology.preset_id = reader.Text(64);
+    topology.expires_ns = reader.U(8);
+    const auto count = static_cast<std::size_t>(reader.U(2));
+    Require(count >= 1 && count <= kMaxPresetTopologyNodes);
+    topology.nodes.reserve(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        PresetTopologyNode node;
+        node.is_split = reader.Flag();
+        node.axis = static_cast<LayoutArrangement>(reader.U(1));
+        node.ratio = reader.Number();
+        node.first_child = static_cast<std::uint32_t>(reader.U(4));
+        node.second_child = static_cast<std::uint32_t>(reader.U(4));
+        node.slot_id = static_cast<std::uint32_t>(reader.U(4));
+        node.app_id = reader.Text(128);
+        topology.nodes.push_back(std::move(node));
+    }
+
+    Require(reader.at == bytes.size());
+    ValidateApplyPresetTopology(topology);
+    return topology;
 }
 } // namespace prism::contracts

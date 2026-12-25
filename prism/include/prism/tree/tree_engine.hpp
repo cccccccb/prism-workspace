@@ -1,11 +1,13 @@
 #pragma once
 
+#include "prism/contracts/layout_control.hpp"
 #include "prism/tree/tree_constraints.hpp"
 #include "prism/tree/tree_layout_config.hpp"
 #include "prism/tree/tree_snapshot.hpp"
 #include "prism/tree/tree_workspace.hpp"
 #include <functional>
 #include <optional>
+#include <string_view>
 #include <unordered_map>
 
 namespace prism::tree {
@@ -56,6 +58,15 @@ public:
     bool FlipContainerAxis(std::uint64_t boundary_or_container_id);
     bool SetBoundaryRatio(std::uint64_t boundary_id, double ratio, const TreeLayoutConfig &config);
     bool EqualizeWorkspace();
+
+    // Declarative Preset Topology & Slot Placeholders
+    bool ApplyDeclarativeTopology(const contracts::ApplyPresetTopology &topology);
+    std::shared_ptr<ViewNode> BindWindowToSlot(std::shared_ptr<wm::Window> win,
+                                               std::string_view target_workspace,
+                                               std::uint32_t target_slot_id);
+    bool ReleasePlaceholder(std::string_view workspace_name, std::uint32_t slot_id);
+    bool CleanupExpiredPlaceholders(std::uint64_t now_ns);
+    bool SetWorkspacePresetId(std::string_view workspace_name, std::string preset_id);
 
     // Focus & Navigation
     void SetFocus(std::shared_ptr<TreeNode> node);

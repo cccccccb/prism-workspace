@@ -19,6 +19,10 @@ void Service::Impl::SendControl(launch::ControlType type, const Job &job, std::u
     p.instance = job.instance;
     p.pid = job.state.Pid();
     p.wm_capabilities = job.wm_capabilities;
+    if (type == launch::ControlType::Grant || type == launch::ControlType::Revoke) {
+        p.target_workspace = job.target_workspace;
+        p.target_slot_id = job.target_slot_id;
+    }
     if (type == launch::ControlType::Grant) {
         launch::RandomBytes(p.token);
         p.expires_ns = Now() + 5000000000ULL;

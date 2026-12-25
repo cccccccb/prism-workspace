@@ -162,16 +162,44 @@ public:
     {
     }
 
+    static std::shared_ptr<ViewNode> CreatePlaceholder(std::uint32_t slot_id, std::string app_id,
+                                                       std::uint64_t expires_ns);
+
     std::shared_ptr<wm::Window> GetWindow() const override
     {
         return window_;
     }
+
+    bool IsPlaceholder() const noexcept
+    {
+        return !window_ && placeholder_slot_id_ != 0U;
+    }
+
+    std::uint32_t PlaceholderSlotId() const noexcept
+    {
+        return placeholder_slot_id_;
+    }
+
+    const std::string &PlaceholderAppId() const noexcept
+    {
+        return placeholder_app_id_;
+    }
+
+    std::uint64_t PlaceholderExpiresNs() const noexcept
+    {
+        return placeholder_expires_ns_;
+    }
+
+    void BindWindow(std::shared_ptr<wm::Window> win);
 
     ipc::TreeNodeMessage ToMessage(bool is_focused = false) const override;
     std::string ToJson(bool is_focused = false) const override;
 
 private:
     std::shared_ptr<wm::Window> window_;
+    std::uint32_t placeholder_slot_id_{0U};
+    std::string placeholder_app_id_;
+    std::uint64_t placeholder_expires_ns_{0U};
 };
 
 } // namespace prism::tree

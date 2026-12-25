@@ -352,7 +352,9 @@ bool Compositor::SwapFocusDirection(tree::Direction dir)
 
 std::shared_ptr<Window> Compositor::ManageNativeWindow(const std::string &app_id,
                                                        const std::string &title, int pid,
-                                                       std::uint64_t instance)
+                                                       std::uint64_t instance,
+                                                       std::string_view target_workspace,
+                                                       std::uint32_t target_slot_id)
 {
     auto win = std::make_shared<Window>(app_id, title, core::Rect{}, nullptr);
     win->SetNative(true);
@@ -362,7 +364,10 @@ std::shared_ptr<Window> Compositor::ManageNativeWindow(const std::string &app_id
         windows_.pop_back();
         return nullptr;
     }
-    if (!tree_engine_.InsertWindowAuto(win)) {
+    const auto node = (!target_workspace.empty() || target_slot_id != 0U)
+                          ? tree_engine_.BindWindowToSlot(win, target_workspace, target_slot_id)
+                          : tree_engine_.InsertWindowAuto(win);
+    if (!node) {
         layer_manager_.UnregisterWindow(win);
         windows_.pop_back();
         return nullptr;

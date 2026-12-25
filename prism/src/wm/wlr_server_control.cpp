@@ -55,6 +55,24 @@ void WlrServer::PumpControl()
                 HandleLayoutControl(m);
             } else if (m.type == launch::ControlType::WorkspaceCommand) {
                 HandleWorkspaceCommand(m);
+            } else if (m.type == launch::ControlType::ApplyPresetTopology) {
+                if (compositor_ &&
+                    compositor_->GetTreeEngine().ApplyDeclarativeTopology(m.preset_topology)) {
+                    if (overview_active_ || overview_exiting_) {
+                        overview_active_ = false;
+                        overview_exiting_ = false;
+                        overview_stage_bounds_ = {};
+                        ClearOverviewGeometries();
+                    }
+                    ArrangeXdgViews();
+                    SynchronizeXdgFocus();
+                    PRISM_LOG_INFO("WLR-CONTROL",
+                                   "Applied declarative preset topology '%s' on workspace '%s' "
+                                   "(%zu nodes)",
+                                   m.preset_topology.preset_id.c_str(),
+                                   m.preset_topology.workspace_name.c_str(),
+                                   m.preset_topology.nodes.size());
+                }
             } else if (m.type == launch::ControlType::LayoutSubscribe) {
                 layout_subscribed_ = m.layout_subscribe;
                 layout_sent_revision_ = 0;
@@ -96,8 +114,14 @@ void WlrServer::PumpControl()
                 }
                 control_->Queue(launch::EncodeControl(m));
             } else if (m.type == launch::ControlType::Revoke) {
+                std::string revoked_ws = p.target_workspace;
+                std::uint32_t revoked_slot = p.target_slot_id;
                 auto r = registrations_.find(p.pid);
                 if (r != registrations_.end() && r->second->permit.instance == p.instance) {
+                    if (revoked_slot == 0U) {
+                        revoked_slot = r->second->permit.target_slot_id;
+                        revoked_ws = r->second->permit.target_workspace;
+                    }
                     const bool had_layout_control = r->second->permit.HasWmCapability(
                         contracts::WmCapabilityFlags::LayoutControl);
                     layout_controls_.Revoke(p.instance);
@@ -125,6 +149,11 @@ void WlrServer::PumpControl()
                 }
                 if (client) {
                     wl_client_destroy(client);
+                }
+                if (compositor_ && revoked_slot != 0U &&
+                    compositor_->GetTreeEngine().ReleasePlaceholder(revoked_ws, revoked_slot)) {
+                    ArrangeXdgViews();
+                    SynchronizeXdgFocus();
                 }
                 launch::ControlMessage ack;
                 ack.type = launch::ControlType::Revoked;

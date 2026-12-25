@@ -498,6 +498,15 @@ void WlrServer::HandleWorkspaceCommand(const launch::ControlMessage &message)
         }
         return;
     }
+    case contracts::WorkspaceCommandOp::ApplyPreset:
+        // Orchestrated by prism-launcher via ControlType::ApplyPresetTopology.
+        return;
+    case contracts::WorkspaceCommandOp::SetWorkspacePresetId:
+        if (compositor_->GetTreeEngine().SetWorkspacePresetId(cmd.workspace_name, cmd.preset_id)) {
+            InvalidateLayoutSnapshot();
+            PublishLayoutSnapshot();
+        }
+        return;
     }
 }
 

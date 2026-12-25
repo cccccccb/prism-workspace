@@ -440,6 +440,11 @@ void WlrServer::RunEventLoopIteration(int timeout_ms)
     PumpControl();
     wl_display_flush_clients(wl_display_);
     UpdateGroupRecovery();
+    if (compositor_ &&
+        compositor_->GetTreeEngine().CleanupExpiredPlaceholders(launch::MonotonicNs())) {
+        ArrangeXdgViews();
+        SynchronizeXdgFocus();
+    }
     PublishLayoutSnapshot();
 }
 

@@ -45,6 +45,7 @@ struct LayoutWorkspace {
     LayoutGroupMode mode{LayoutGroupMode::Normal};
     std::uint64_t mode_revision{1};
     LayoutWorkspacePreset preset{LayoutWorkspacePreset::AutoBsp};
+    std::string preset_id;
     bool operator==(const LayoutWorkspace &) const = default;
 };
 
@@ -68,6 +69,7 @@ struct LayoutNode {
     bool visible{};
     bool fullscreen{};
     bool has_committed{};
+    bool placeholder{};
     bool operator==(const LayoutNode &) const = default;
 };
 

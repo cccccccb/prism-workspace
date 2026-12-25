@@ -175,6 +175,7 @@ void ValidateLayoutSnapshot(const LayoutSnapshot &snapshot)
                 workspace.mode == LayoutGroupMode::Immersive);
         Require(static_cast<unsigned>(workspace.preset) <=
                 static_cast<unsigned>(LayoutWorkspacePreset::Grid));
+        Require(workspace.preset_id.empty() || Text(workspace.preset_id));
         Require(!workspace.output || outputs.contains(workspace.output));
         if (workspace.active) {
             Require(!active_workspace && workspace.output == primary_output);
@@ -202,9 +203,13 @@ void ValidateLayoutSnapshot(const LayoutSnapshot &snapshot)
             Require(node.children.empty() && node.layout == LayoutArrangement::None);
             Require(node.app_id.empty() || Text(node.app_id));
             Require(node.title.empty() || Text(node.title));
+            if (node.placeholder) {
+                Require(!node.instance.value && !node.focused && !node.visible &&
+                        !node.fullscreen && !node.has_committed);
+            }
         } else {
             Require(!node.instance.value && node.app_id.empty() && node.title.empty() &&
-                    !node.fullscreen && !node.has_committed);
+                    !node.fullscreen && !node.has_committed && !node.placeholder);
         }
         if (!node.has_committed) {
             Require(node.committed_bounds == LogicalRect{});

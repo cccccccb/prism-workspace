@@ -209,7 +209,10 @@ void Service::Impl::RetireJob(Job &job)
 
 std::uint64_t Service::Impl::EnqueueLaunchJob(LaunchRequest source, Owner owner,
                                               std::uint64_t activation_target,
-                                              std::uint32_t wm_capabilities, bool hidden)
+                                              std::uint32_t wm_capabilities, bool hidden,
+                                              std::string target_workspace,
+                                              std::uint32_t target_slot_id,
+                                              std::string target_preset_id)
 {
     const auto id = next_job++;
     Require(id != 0U, "Instance ID space exhausted");
@@ -219,6 +222,9 @@ std::uint64_t Service::Impl::EnqueueLaunchJob(LaunchRequest source, Owner owner,
     job->alias = activation_target;
     job->wm_capabilities = wm_capabilities;
     job->hidden = hidden;
+    job->target_workspace = std::move(target_workspace);
+    job->target_preset_id = std::move(target_preset_id);
+    job->target_slot_id = target_slot_id;
     Event(*job, LaunchMilestone::Accepted);
     jobs.emplace(id, std::move(job));
     return id;

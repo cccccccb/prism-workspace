@@ -63,16 +63,20 @@ bool TreeEngine::SwitchWorkspace(const std::string &name)
 
     // Restore focus
     if (auto prev_focused = active_workspace_->focused_inactive_child.lock();
-        prev_focused && prev_focused->GetWorkspace() == active_workspace_) {
+        prev_focused && prev_focused->GetWorkspace() == active_workspace_ &&
+        (!prev_focused->IsView() || prev_focused->GetWindow() != nullptr)) {
         SetFocus(prev_focused);
     } else {
         std::vector<std::shared_ptr<TreeNode>> views;
         active_workspace_->CollectViews(views);
-        if (!views.empty()) {
-            SetFocus(views[0]);
-        } else {
-            SetFocus(nullptr);
+        std::shared_ptr<TreeNode> first_bound;
+        for (const auto &v : views) {
+            if (v->GetWindow()) {
+                first_bound = v;
+                break;
+            }
         }
+        SetFocus(first_bound);
     }
 
     return true;
@@ -314,16 +318,22 @@ bool TreeEngine::RemoveWindow(const std::shared_ptr<wm::Window> &win)
     if (auto con = std::dynamic_pointer_cast<ContainerNode>(parent)) {
         con->NormalizeFractions();
     }
+    if (workspace && workspace->GetViewCount() == 0U) {
+        workspace->SetPresetId({});
+    }
 
     // Restore focus
     if (was_focused && active_workspace_) {
         std::vector<std::shared_ptr<TreeNode>> remaining_views;
         active_workspace_->CollectViews(remaining_views);
-        if (!remaining_views.empty()) {
-            SetFocus(remaining_views.back());
-        } else {
-            SetFocus(nullptr);
+        std::shared_ptr<TreeNode> next_focus;
+        for (auto it = remaining_views.rbegin(); it != remaining_views.rend(); ++it) {
+            if ((*it)->GetWindow()) {
+                next_focus = *it;
+                break;
+            }
         }
+        SetFocus(next_focus);
     }
 
     return true;
@@ -384,7 +394,7 @@ bool TreeEngine::SwapFocusDirection(Direction dir)
     float min_dist = std::numeric_limits<float>::max();
 
     for (const auto &v : all_views) {
-        if (v == current_node) {
+        if (v == current_node || !v->GetWindow()) {
             continue;
         }
 
@@ -464,6 +474,9 @@ bool TreeEngine::SetLayoutMode(std::shared_ptr<TreeNode> target, LayoutMode mode
 
 void TreeEngine::SetFocus(std::shared_ptr<TreeNode> node)
 {
+    if (node && node->IsView() && !node->GetWindow()) {
+        node.reset();
+    }
     if (node && node->GetWorkspace() != active_workspace_) {
         return;
     }
@@ -591,7 +604,7 @@ bool TreeEngine::MoveFocus(Direction dir)
     float min_dist = std::numeric_limits<float>::max();
 
     for (const auto &v : all_views) {
-        if (v == current_node) {
+        if (v == current_node || !v->GetWindow()) {
             continue;
         }
 

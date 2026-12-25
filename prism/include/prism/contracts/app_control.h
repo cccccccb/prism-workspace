@@ -67,6 +67,8 @@ typedef struct PrismLayoutWorkspaceV1 {
     uint32_t active, mode; /* PrismLayoutGroupModeV1. */
     uint64_t mode_revision;
     uint32_t preset; /* PrismLayoutPresetV1. */
+    const char *preset_id;
+    size_t preset_id_size;
 } PrismLayoutWorkspaceV1;
 
 enum PrismLayoutNodeKindV1 { PRISM_LAYOUT_NODE_CONTAINER_V1 = 0, PRISM_LAYOUT_NODE_VIEW_V1 = 1 };
@@ -87,7 +89,7 @@ typedef struct PrismLayoutNodeV1 {
     size_t app_id_size;
     const char *title;
     size_t title_size;
-    uint32_t focused, visible, fullscreen, has_committed;
+    uint32_t focused, visible, fullscreen, has_committed, placeholder;
 } PrismLayoutNodeV1;
 
 typedef struct PrismLayoutBoundaryV1 {
@@ -162,7 +164,9 @@ enum PrismWorkspaceCommandOpV1 {
     PRISM_WORKSPACE_SWITCH_RELATIVE_V1 = 5,
     PRISM_WORKSPACE_CREATE_V1 = 6,
     PRISM_WORKSPACE_REMOVE_V1 = 7,
-    PRISM_WORKSPACE_FOCUS_NODE_V1 = 8
+    PRISM_WORKSPACE_FOCUS_NODE_V1 = 8,
+    PRISM_WORKSPACE_APPLY_PRESET_V1 = 9,
+    PRISM_WORKSPACE_SET_PRESET_ID_V1 = 10
 };
 
 typedef struct PrismWorkspaceCommandV1 {
@@ -172,6 +176,8 @@ typedef struct PrismWorkspaceCommandV1 {
     uint64_t node_id;
     const char *workspace_name;
     size_t workspace_name_size;
+    const char *preset_id;
+    size_t preset_id_size;
 } PrismWorkspaceCommandV1;
 
 enum PrismLayoutErrorV1 {
