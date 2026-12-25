@@ -372,7 +372,17 @@ const wm::Window *TreeEngine::FindWindowByNodeId(std::uint64_t node_id) const no
 
 std::shared_ptr<ViewNode> TreeEngine::InsertWindowAuto(std::shared_ptr<wm::Window> win)
 {
-    if (!win || !active_workspace_ || !HasNodeCapacity(1)) {
+    if (!win || !active_workspace_) {
+        return nullptr;
+    }
+
+    if (auto empty_slot = FindFirstInteractivePlaceholder(active_workspace_)) {
+        empty_slot->BindWindow(std::move(win));
+        SetFocus(empty_slot);
+        return empty_slot;
+    }
+
+    if (!HasNodeCapacity(1)) {
         return nullptr;
     }
 

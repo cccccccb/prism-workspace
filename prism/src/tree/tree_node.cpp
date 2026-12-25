@@ -29,6 +29,11 @@ TreeNode::TreeNode(NodeType t) : type(t), node_id_(AllocateTreeIdentity())
 {
 }
 
+TreeNode::TreeNode(NodeType t, std::uint64_t explicit_node_id)
+    : type(t), node_id_(explicit_node_id ? explicit_node_id : AllocateTreeIdentity())
+{
+}
+
 void TreeNode::MarkTopologyChanged()
 {
     if (revisions_) {
@@ -297,6 +302,16 @@ std::shared_ptr<ViewNode> ViewNode::CreatePlaceholder(std::uint32_t slot_id, std
     node->placeholder_slot_id_ = slot_id;
     node->placeholder_app_id_ = std::move(app_id);
     node->placeholder_expires_ns_ = expires_ns;
+    node->interactive_placeholder_ = false;
+    return node;
+}
+
+std::shared_ptr<ViewNode> ViewNode::CreateInteractivePlaceholder(std::uint32_t slot_id)
+{
+    auto node = std::make_shared<ViewNode>(nullptr);
+    node->placeholder_slot_id_ = slot_id;
+    node->placeholder_expires_ns_ = 0U;
+    node->interactive_placeholder_ = true;
     return node;
 }
 
@@ -306,6 +321,7 @@ void ViewNode::BindWindow(std::shared_ptr<wm::Window> win)
     placeholder_slot_id_ = 0U;
     placeholder_app_id_.clear();
     placeholder_expires_ns_ = 0U;
+    interactive_placeholder_ = false;
     MarkTopologyChanged();
 }
 

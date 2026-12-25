@@ -60,6 +60,8 @@ struct LayoutNode {
     LogicalRect target_bounds;
     // Client-committed geometry observed by the WM, not output presentation.
     LogicalRect committed_bounds;
+    // Compositor SSD header geometry in screen logical coordinates (empty if none).
+    LogicalRect header_bounds;
     double width_fraction{};
     double height_fraction{};
     InstanceId instance;
@@ -70,7 +72,25 @@ struct LayoutNode {
     bool fullscreen{};
     bool has_committed{};
     bool placeholder{};
+    bool interactive_placeholder{};
+    std::uint32_t placeholder_slot_id{};
     bool operator==(const LayoutNode &) const = default;
+};
+
+struct LayoutMinimizedView {
+    std::uint64_t node_id{};
+    std::uint64_t workspace{};
+    InstanceId instance;
+    std::string app_id;
+    std::string title;
+    bool operator==(const LayoutMinimizedView &) const = default;
+};
+
+struct LayoutPopoverTarget {
+    std::uint64_t node_id{};
+    LogicalRect anchor_bounds;
+    bool open{};
+    bool operator==(const LayoutPopoverTarget &) const = default;
 };
 
 struct LayoutBoundary {
@@ -98,11 +118,15 @@ struct LayoutSnapshot {
     std::vector<LayoutWorkspace> workspaces;
     std::vector<LayoutNode> nodes;
     std::vector<LayoutBoundary> boundaries;
+    std::vector<LayoutMinimizedView> minimized_views;
     std::uint64_t ai_target_node_id{};
     bool ai_active{};
     std::string ai_activity_label;
     bool overview_active{};
     LogicalRect overview_stage_bounds;
+    LayoutPopoverTarget layout_popover;
+    bool fullscreen_bar_visible{};
+    std::uint64_t fullscreen_node_id{};
     bool operator==(const LayoutSnapshot &) const = default;
 };
 

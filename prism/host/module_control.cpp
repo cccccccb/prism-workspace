@@ -46,6 +46,7 @@ public:
                              Rect(node.tile_bounds),
                              Rect(node.target_bounds),
                              Rect(node.committed_bounds),
+                             Rect(node.header_bounds),
                              node.width_fraction,
                              node.height_fraction,
                              node.instance.value,
@@ -57,13 +58,22 @@ public:
                              node.visible,
                              node.fullscreen,
                              node.has_committed,
-                             node.placeholder});
+                             node.placeholder,
+                             node.interactive_placeholder ? 1U : 0U,
+                             node.placeholder_slot_id});
         }
         boundaries.reserve(snapshot.boundaries.size());
         for (const auto &boundary : snapshot.boundaries) {
             boundaries.push_back({boundary.id, boundary.parent, boundary.first, boundary.second,
                                   boundary.workspace, static_cast<std::uint32_t>(boundary.axis),
                                   Rect(boundary.bounds), boundary.visible, boundary.resizable});
+        }
+        minimized_views.reserve(snapshot.minimized_views.size());
+        for (const auto &min_view : snapshot.minimized_views) {
+            minimized_views.push_back({min_view.node_id, min_view.workspace,
+                                       min_view.instance.value, min_view.app_id.data(),
+                                       min_view.app_id.size(), min_view.title.data(),
+                                       min_view.title.size()});
         }
 
         state = {sizeof(state),
@@ -88,7 +98,13 @@ public:
                  snapshot.ai_activity_label.data(),
                  snapshot.ai_activity_label.size(),
                  snapshot.overview_active ? 1U : 0U,
-                 Rect(snapshot.overview_stage_bounds)};
+                 Rect(snapshot.overview_stage_bounds),
+                 minimized_views.data(),
+                 minimized_views.size(),
+                 {snapshot.layout_popover.node_id, Rect(snapshot.layout_popover.anchor_bounds),
+                  snapshot.layout_popover.open ? 1U : 0U},
+                 snapshot.fullscreen_bar_visible ? 1U : 0U,
+                 snapshot.fullscreen_node_id};
     }
 
     PrismLayoutStateV1 state{};
@@ -98,6 +114,7 @@ private:
     std::vector<PrismLayoutWorkspaceV1> workspaces;
     std::vector<PrismLayoutNodeV1> nodes;
     std::vector<PrismLayoutBoundaryV1> boundaries;
+    std::vector<PrismLayoutMinimizedViewV1> minimized_views;
 };
 } // namespace
 
@@ -183,6 +200,8 @@ int32_t ModuleSession::SubmitWorkspaceCommand(void *context,
         if (command->preset_id && command->preset_id_size > 0) {
             req.preset_id.assign(command->preset_id, command->preset_id_size);
         }
+        req.anchor_rect = {command->anchor_rect.x, command->anchor_rect.y,
+                           command->anchor_rect.width, command->anchor_rect.height};
         contracts::ValidateWorkspaceCommand(req);
         return self.workspace_command_sink_(req) ? 0 : -1;
     } catch (...) {

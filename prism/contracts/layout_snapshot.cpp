@@ -153,6 +153,7 @@ void WriteNode(Writer &writer, const LayoutNode &node)
     writer.Rect(node.tile_bounds);
     writer.Rect(node.target_bounds);
     writer.Rect(node.committed_bounds);
+    writer.Rect(node.header_bounds);
     writer.Number(node.width_fraction);
     writer.Number(node.height_fraction);
     writer.U(node.instance.value, 8);
@@ -163,6 +164,8 @@ void WriteNode(Writer &writer, const LayoutNode &node)
     writer.U(node.fullscreen, 1);
     writer.U(node.has_committed, 1);
     writer.U(node.placeholder, 1);
+    writer.U(node.interactive_placeholder, 1);
+    writer.U(node.placeholder_slot_id, 4);
 }
 
 LayoutNode ReadNode(Reader &reader, std::size_t &total_children)
@@ -181,6 +184,7 @@ LayoutNode ReadNode(Reader &reader, std::size_t &total_children)
     node.tile_bounds = reader.Rect();
     node.target_bounds = reader.Rect();
     node.committed_bounds = reader.Rect();
+    node.header_bounds = reader.Rect();
     node.width_fraction = reader.Number();
     node.height_fraction = reader.Number();
     node.instance = {reader.U(8)};
@@ -191,7 +195,29 @@ LayoutNode ReadNode(Reader &reader, std::size_t &total_children)
     node.fullscreen = reader.Flag();
     node.has_committed = reader.Flag();
     node.placeholder = reader.Flag();
+    node.interactive_placeholder = reader.Flag();
+    node.placeholder_slot_id = static_cast<std::uint32_t>(reader.U(4));
     return node;
+}
+
+void WriteMinimizedView(Writer &writer, const LayoutMinimizedView &view)
+{
+    writer.U(view.node_id, 8);
+    writer.U(view.workspace, 8);
+    writer.U(view.instance.value, 8);
+    writer.Text(view.app_id);
+    writer.Text(view.title);
+}
+
+LayoutMinimizedView ReadMinimizedView(Reader &reader)
+{
+    LayoutMinimizedView view;
+    view.node_id = reader.U(8);
+    view.workspace = reader.U(8);
+    view.instance = {reader.U(8)};
+    view.app_id = reader.Text();
+    view.title = reader.Text();
+    return view;
 }
 
 void WriteBoundary(Writer &writer, const LayoutBoundary &boundary)
@@ -256,6 +282,15 @@ std::vector<std::uint8_t> EncodeLayoutSnapshot(const LayoutSnapshot &snapshot)
     writer.Text(snapshot.ai_activity_label);
     writer.U(snapshot.overview_active, 1);
     writer.Rect(snapshot.overview_stage_bounds);
+    writer.U(snapshot.minimized_views.size(), 2);
+    for (const auto &min_view : snapshot.minimized_views) {
+        WriteMinimizedView(writer, min_view);
+    }
+    writer.U(snapshot.layout_popover.node_id, 8);
+    writer.Rect(snapshot.layout_popover.anchor_bounds);
+    writer.U(snapshot.layout_popover.open, 1);
+    writer.U(snapshot.fullscreen_bar_visible, 1);
+    writer.U(snapshot.fullscreen_node_id, 8);
 
     Require(writer.bytes.size() <= kMaxLayoutSnapshotPayload);
     return std::move(writer.bytes);
@@ -297,6 +332,15 @@ LayoutSnapshot DecodeLayoutSnapshot(std::span<const std::uint8_t> bytes)
     snapshot.ai_activity_label = reader.Text();
     snapshot.overview_active = reader.Flag();
     snapshot.overview_stage_bounds = reader.Rect();
+    const auto minimized_count = reader.Count(kMaxLayoutNodes);
+    for (std::size_t i = 0; i < minimized_count; ++i) {
+        snapshot.minimized_views.push_back(ReadMinimizedView(reader));
+    }
+    snapshot.layout_popover.node_id = reader.U(8);
+    snapshot.layout_popover.anchor_bounds = reader.Rect();
+    snapshot.layout_popover.open = reader.Flag();
+    snapshot.fullscreen_bar_visible = reader.Flag();
+    snapshot.fullscreen_node_id = reader.U(8);
     Require(reader.at == bytes.size());
     ValidateLayoutSnapshot(snapshot);
     return snapshot;

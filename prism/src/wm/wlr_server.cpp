@@ -1,3 +1,4 @@
+#include "prism/contracts/layout_template_loader.hpp"
 #include "wlr_offscreen_allocator.hpp"
 #include "wlr_server_internal.hpp"
 #include "wlr_shortcuts.hpp"
@@ -38,6 +39,9 @@ bool WlrServer::Initialize(const std::string &socket_name)
 
     PRISM_LOG_INFO("WLR-SERVER",
                    "Initializing Wayland & wlroots Compositor Engine (Sway architecture)...");
+    layout_templates_ = contracts::LoadDefaultLayoutTemplateCatalog();
+    PRISM_LOG_INFO("WLR-SERVER", "Loaded %zu BSP layout templates",
+                   layout_templates_.templates.size());
 
     // Enable linear buffer compatibility on Intel ADL-N / i915 DRM planes
     setenv("WLR_DRM_NO_MODIFIERS", "1", 0);

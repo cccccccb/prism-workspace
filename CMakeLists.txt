@@ -152,6 +152,9 @@ install(DIRECTORY resources/svc/hardware.d/
 install(DIRECTORY resources/svc/presets.d/
     DESTINATION ${CMAKE_INSTALL_DATADIR}/prism/svc/presets.d
 )
+install(DIRECTORY resources/wm/
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/prism/wm
+)
 install(DIRECTORY prism/src/wm/shaders/
     DESTINATION ${CMAKE_INSTALL_DATADIR}/prism/shaders
 )

@@ -187,6 +187,8 @@ struct Service::Impl {
     void RequestLayoutControl(Worker &worker, const LayoutControlRequest &request);
     void RequestWorkspaceCommand(Worker &worker, const WorkspaceCommand &command);
     void ApplyWorkspacePreset(const Job &caller_job, std::string_view preset_id);
+    void LaunchAppIntoSlot(std::string_view workspace_name, std::uint32_t slot_id,
+                           std::string_view app_id);
     void ReceiveLayoutControl(const launch::ControlMessage &message);
     void RevokeWorkerLayout(Worker &worker);
     void DisconnectLayout();

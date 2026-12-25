@@ -131,6 +131,8 @@ void AppendNodes(contracts::LayoutSnapshot &result, const tree::TreeSnapshot &sn
         node.height_fraction = source.height_fraction;
         node.visible = source.workspace == snapshot.active_workspace && output_enabled;
         node.placeholder = source.placeholder;
+        node.interactive_placeholder = source.interactive_placeholder;
+        node.placeholder_slot_id = source.placeholder_slot_id;
         if (source.placeholder) {
             if (!source.placeholder_app_id.empty()) {
                 node.app_id = contracts::LayoutDisplayName(source.placeholder_app_id);
@@ -192,6 +194,23 @@ void AppendNodes(contracts::LayoutSnapshot &result, const tree::TreeSnapshot &sn
                            result.nodes.at(indices.at(source.before)).visible &&
                            result.nodes.at(indices.at(source.after)).visible;
         result.boundaries.push_back(std::move(boundary));
+    }
+
+    result.minimized_views.reserve(snapshot.minimized_views.size());
+    for (const auto &min_src : snapshot.minimized_views) {
+        contracts::LayoutMinimizedView entry;
+        entry.node_id = min_src.node_id;
+        entry.workspace = min_src.workspace;
+        if (const auto win = engine.FindMinimizedWindow(min_src.node_id)) {
+            entry.instance = {win->GetInstance()};
+            if (!win->GetAppId().empty()) {
+                entry.app_id = contracts::LayoutDisplayName(win->GetAppId());
+            }
+            if (!win->GetTitle().empty()) {
+                entry.title = contracts::LayoutDisplayName(win->GetTitle());
+            }
+        }
+        result.minimized_views.push_back(std::move(entry));
     }
 }
 } // namespace
@@ -285,6 +304,9 @@ std::shared_ptr<const contracts::LayoutSnapshot> WlrServer::GetLayoutSnapshot()
     next.ai_activity_label = next.ai_active ? ai_activity_label_ : std::string{};
     next.overview_active = overview_active_;
     next.overview_stage_bounds = overview_stage_bounds_;
+    next.layout_popover = layout_popover_;
+    next.fullscreen_bar_visible = fullscreen_bar_visible_;
+    next.fullscreen_node_id = fullscreen_node_id_;
 
     const auto &old_tree = layout_tree_snapshot_;
     bool topology = !old_tree || old_tree->topology_revision != tree->topology_revision;

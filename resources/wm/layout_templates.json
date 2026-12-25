@@ -1,0 +1,98 @@
+{
+  "templates": [
+    {
+      "id": "split_50_50",
+      "name": "50 / 50",
+      "slots": 2,
+      "nodes": [
+        { "is_split": true, "axis": "horizontal", "ratio": 0.5, "first": 1, "second": 2 },
+        { "is_split": false, "slot_index": 0 },
+        { "is_split": false, "slot_index": 1 }
+      ]
+    },
+    {
+      "id": "split_65_35",
+      "name": "65 / 35",
+      "slots": 2,
+      "nodes": [
+        { "is_split": true, "axis": "horizontal", "ratio": 0.65, "first": 1, "second": 2 },
+        { "is_split": false, "slot_index": 0 },
+        { "is_split": false, "slot_index": 1 }
+      ]
+    },
+    {
+      "id": "stack_50_50",
+      "name": "Top / Bottom",
+      "slots": 2,
+      "nodes": [
+        { "is_split": true, "axis": "vertical", "ratio": 0.5, "first": 1, "second": 2 },
+        { "is_split": false, "slot_index": 0 },
+        { "is_split": false, "slot_index": 1 }
+      ]
+    },
+    {
+      "id": "master_stack_3",
+      "name": "Master + 2",
+      "slots": 3,
+      "nodes": [
+        { "is_split": true, "axis": "horizontal", "ratio": 0.58, "first": 1, "second": 2 },
+        { "is_split": false, "slot_index": 0 },
+        { "is_split": true, "axis": "vertical", "ratio": 0.5, "first": 3, "second": 4 },
+        { "is_split": false, "slot_index": 1 },
+        { "is_split": false, "slot_index": 2 }
+      ]
+    },
+    {
+      "id": "columns_3",
+      "name": "3 Columns",
+      "slots": 3,
+      "nodes": [
+        { "is_split": true, "axis": "horizontal", "ratio": 0.3333, "first": 1, "second": 2 },
+        { "is_split": false, "slot_index": 0 },
+        { "is_split": true, "axis": "horizontal", "ratio": 0.5, "first": 3, "second": 4 },
+        { "is_split": false, "slot_index": 1 },
+        { "is_split": false, "slot_index": 2 }
+      ]
+    },
+    {
+      "id": "focus_center_3",
+      "name": "25 / 50 / 25",
+      "slots": 3,
+      "nodes": [
+        { "is_split": true, "axis": "horizontal", "ratio": 0.25, "first": 1, "second": 2 },
+        { "is_split": false, "slot_index": 0 },
+        { "is_split": true, "axis": "horizontal", "ratio": 0.6667, "first": 3, "second": 4 },
+        { "is_split": false, "slot_index": 1 },
+        { "is_split": false, "slot_index": 2 }
+      ]
+    },
+    {
+      "id": "grid_2x2",
+      "name": "2 x 2 Grid",
+      "slots": 4,
+      "nodes": [
+        { "is_split": true, "axis": "horizontal", "ratio": 0.5, "first": 1, "second": 2 },
+        { "is_split": true, "axis": "vertical", "ratio": 0.5, "first": 3, "second": 4 },
+        { "is_split": true, "axis": "vertical", "ratio": 0.5, "first": 5, "second": 6 },
+        { "is_split": false, "slot_index": 0 },
+        { "is_split": false, "slot_index": 2 },
+        { "is_split": false, "slot_index": 1 },
+        { "is_split": false, "slot_index": 3 }
+      ]
+    },
+    {
+      "id": "master_stack_4",
+      "name": "Master + 3",
+      "slots": 4,
+      "nodes": [
+        { "is_split": true, "axis": "horizontal", "ratio": 0.55, "first": 1, "second": 2 },
+        { "is_split": false, "slot_index": 0 },
+        { "is_split": true, "axis": "vertical", "ratio": 0.3333, "first": 3, "second": 4 },
+        { "is_split": false, "slot_index": 1 },
+        { "is_split": true, "axis": "vertical", "ratio": 0.5, "first": 5, "second": 6 },
+        { "is_split": false, "slot_index": 2 },
+        { "is_split": false, "slot_index": 3 }
+      ]
+    }
+  ]
+}

@@ -284,6 +284,7 @@ void handle_xdg_unmap(struct wl_listener *listener, void *);
 void handle_xdg_destroy(struct wl_listener *listener, void *);
 void handle_xdg_maximize(struct wl_listener *listener, void *);
 void handle_xdg_fullscreen(struct wl_listener *listener, void *);
+void handle_xdg_minimize(struct wl_listener *listener, void *);
 void handle_keyboard_key(struct wl_listener *listener, void *data);
 void handle_keyboard_modifiers(struct wl_listener *listener, void *);
 void handle_keyboard_keymap(struct wl_listener *listener, void *);

@@ -501,6 +501,10 @@ void WlrServer::HandleWorkspaceCommand(const launch::ControlMessage &message)
         return;
     case contracts::WorkspaceCommandOp::FocusNode: {
         const Window *win = compositor_->GetTreeEngine().FindWindowByNodeId(cmd.node_id);
+        if (!win && compositor_->GetTreeEngine().FindMinimizedWindow(cmd.node_id)) {
+            (void)RestoreMinimizedNode(cmd.node_id, 0U);
+            return;
+        }
         if (win) {
             for (const auto &view : xdg_views_) {
                 if (view && view->managed.get() == win && view->mapped) {
@@ -522,6 +526,19 @@ void WlrServer::HandleWorkspaceCommand(const launch::ControlMessage &message)
             InvalidateLayoutSnapshot();
             PublishLayoutSnapshot();
         }
+        return;
+    case contracts::WorkspaceCommandOp::MinimizeNode:
+    case contracts::WorkspaceCommandOp::RestoreNode:
+    case contracts::WorkspaceCommandOp::ToggleFullscreenNode:
+    case contracts::WorkspaceCommandOp::CloseNode:
+    case contracts::WorkspaceCommandOp::ApplyTemplateSlot:
+    case contracts::WorkspaceCommandOp::FlipAxis:
+    case contracts::WorkspaceCommandOp::EqualizeWorkspace:
+    case contracts::WorkspaceCommandOp::DismissPlaceholder:
+    case contracts::WorkspaceCommandOp::DismissLayoutPopover:
+    case contracts::WorkspaceCommandOp::SetWindowAnchor:
+    case contracts::WorkspaceCommandOp::LaunchIntoSlot:
+        HandleWindowWorkspaceCommand(cmd);
         return;
     }
 }

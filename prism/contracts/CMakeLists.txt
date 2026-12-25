@@ -68,5 +68,16 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR AND BUILD_TESTING)
 endif()
 
 add_library(prism_layout_contract STATIC layout_snapshot.cpp layout_snapshot_validation.cpp
-    layout_display_name.cpp layout_control.cpp)
+    layout_display_name.cpp layout_control.cpp layout_template.cpp)
 target_link_libraries(prism_layout_contract PUBLIC prism_contracts)
+
+if(TARGET nlohmann_json::nlohmann_json)
+    include(GNUInstallDirs)
+    add_library(prism_layout_templates STATIC layout_template_loader.cpp)
+    target_link_libraries(prism_layout_templates
+        PUBLIC prism_layout_contract
+        PRIVATE nlohmann_json::nlohmann_json)
+    target_compile_definitions(prism_layout_templates PRIVATE
+        PRISM_INSTALL_WM_DATA_DIR="${CMAKE_INSTALL_FULL_DATADIR}/prism/wm"
+        PRISM_SOURCE_WM_DATA_DIR="${CMAKE_SOURCE_DIR}/resources/wm")
+endif()

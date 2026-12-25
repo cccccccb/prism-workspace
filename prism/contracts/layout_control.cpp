@@ -333,19 +333,33 @@ void ValidateWorkspaceCommand(const WorkspaceCommand &command)
 {
     const auto op = static_cast<unsigned>(command.op);
     Require(op >= static_cast<unsigned>(WorkspaceCommandOp::ToggleOverview) &&
-            op <= static_cast<unsigned>(WorkspaceCommandOp::SetWorkspacePresetId));
+            op <= static_cast<unsigned>(WorkspaceCommandOp::LaunchIntoSlot));
     Require(command.workspace_name.size() <= 128);
     Require(command.preset_id.size() <= 64);
+    Require(std::isfinite(command.anchor_rect.x) && std::isfinite(command.anchor_rect.y) &&
+            std::isfinite(command.anchor_rect.width) && std::isfinite(command.anchor_rect.height) &&
+            command.anchor_rect.width >= 0.0 && command.anchor_rect.height >= 0.0);
     if (command.op == WorkspaceCommandOp::SwitchWorkspace ||
         command.op == WorkspaceCommandOp::RemoveWorkspace ||
         command.op == WorkspaceCommandOp::SetWorkspacePresetId) {
         Require(!command.workspace_name.empty());
     } else if (command.op == WorkspaceCommandOp::SwitchRelative) {
         Require(command.delta == -1 || command.delta == 1);
-    } else if (command.op == WorkspaceCommandOp::FocusNode) {
+    } else if (command.op == WorkspaceCommandOp::FocusNode ||
+               command.op == WorkspaceCommandOp::MinimizeNode ||
+               command.op == WorkspaceCommandOp::RestoreNode ||
+               command.op == WorkspaceCommandOp::ToggleFullscreenNode ||
+               command.op == WorkspaceCommandOp::CloseNode ||
+               command.op == WorkspaceCommandOp::SetWindowAnchor) {
         Require(command.node_id != 0);
     } else if (command.op == WorkspaceCommandOp::ApplyPreset) {
         Require(!command.preset_id.empty());
+    } else if (command.op == WorkspaceCommandOp::ApplyTemplateSlot) {
+        Require(command.node_id != 0 && !command.preset_id.empty() && command.delta >= 0);
+    } else if (command.op == WorkspaceCommandOp::DismissPlaceholder) {
+        Require(command.delta > 0);
+    } else if (command.op == WorkspaceCommandOp::LaunchIntoSlot) {
+        Require(command.delta > 0 && !command.preset_id.empty());
     }
 }
 
@@ -359,6 +373,10 @@ std::vector<std::uint8_t> EncodeWorkspaceCommand(const WorkspaceCommand &command
     writer.U(command.node_id, 8);
     writer.Text(command.workspace_name);
     writer.Text(command.preset_id);
+    writer.Number(command.anchor_rect.x);
+    writer.Number(command.anchor_rect.y);
+    writer.Number(command.anchor_rect.width);
+    writer.Number(command.anchor_rect.height);
     Require(writer.bytes.size() <= kMaxWorkspaceCommandPayload);
     return std::move(writer.bytes);
 }
@@ -375,6 +393,10 @@ WorkspaceCommand DecodeWorkspaceCommand(std::span<const std::uint8_t> bytes)
     command.node_id = reader.U(8);
     command.workspace_name = reader.Text(128);
     command.preset_id = reader.Text(64);
+    command.anchor_rect.x = reader.Number();
+    command.anchor_rect.y = reader.Number();
+    command.anchor_rect.width = reader.Number();
+    command.anchor_rect.height = reader.Number();
     Require(reader.at == bytes.size());
     ValidateWorkspaceCommand(command);
     return command;

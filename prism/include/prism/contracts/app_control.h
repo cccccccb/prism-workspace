@@ -82,7 +82,7 @@ typedef struct PrismLayoutNodeV1 {
     uint32_t arrangement; /* None, Horizontal, Vertical, Tabbed, Stacked. */
     const uint64_t *children;
     size_t children_size;
-    PrismLogicalRectV1 tile_bounds, target_bounds, committed_bounds;
+    PrismLogicalRectV1 tile_bounds, target_bounds, committed_bounds, header_bounds;
     double width_fraction, height_fraction;
     uint64_t instance_id;
     const char *app_id;
@@ -90,7 +90,25 @@ typedef struct PrismLayoutNodeV1 {
     const char *title;
     size_t title_size;
     uint32_t focused, visible, fullscreen, has_committed, placeholder;
+    uint32_t interactive_placeholder;
+    uint32_t placeholder_slot_id;
 } PrismLayoutNodeV1;
+
+typedef struct PrismLayoutMinimizedViewV1 {
+    uint64_t node_id;
+    uint64_t workspace;
+    uint64_t instance_id;
+    const char *app_id;
+    size_t app_id_size;
+    const char *title;
+    size_t title_size;
+} PrismLayoutMinimizedViewV1;
+
+typedef struct PrismLayoutPopoverTargetV1 {
+    uint64_t node_id;
+    PrismLogicalRectV1 anchor_bounds;
+    uint32_t open;
+} PrismLayoutPopoverTargetV1;
 
 typedef struct PrismLayoutBoundaryV1 {
     uint64_t id, parent, first, second, workspace;
@@ -119,6 +137,11 @@ typedef struct PrismLayoutStateV1 {
     size_t ai_activity_label_size;
     uint32_t overview_active;
     PrismLogicalRectV1 overview_stage_bounds;
+    const PrismLayoutMinimizedViewV1 *minimized_views;
+    size_t minimized_views_size;
+    PrismLayoutPopoverTargetV1 layout_popover;
+    uint32_t fullscreen_bar_visible;
+    uint64_t fullscreen_node_id;
 } PrismLayoutStateV1;
 
 enum PrismLayoutOperationV1 { PRISM_LAYOUT_GROUP_GESTURE_V1 = 0 };
@@ -166,7 +189,18 @@ enum PrismWorkspaceCommandOpV1 {
     PRISM_WORKSPACE_REMOVE_V1 = 7,
     PRISM_WORKSPACE_FOCUS_NODE_V1 = 8,
     PRISM_WORKSPACE_APPLY_PRESET_V1 = 9,
-    PRISM_WORKSPACE_SET_PRESET_ID_V1 = 10
+    PRISM_WORKSPACE_SET_PRESET_ID_V1 = 10,
+    PRISM_WORKSPACE_MINIMIZE_NODE_V1 = 11,
+    PRISM_WORKSPACE_RESTORE_NODE_V1 = 12,
+    PRISM_WORKSPACE_TOGGLE_FULLSCREEN_NODE_V1 = 13,
+    PRISM_WORKSPACE_CLOSE_NODE_V1 = 14,
+    PRISM_WORKSPACE_APPLY_TEMPLATE_SLOT_V1 = 15,
+    PRISM_WORKSPACE_FLIP_AXIS_V1 = 16,
+    PRISM_WORKSPACE_EQUALIZE_V1 = 17,
+    PRISM_WORKSPACE_DISMISS_PLACEHOLDER_V1 = 18,
+    PRISM_WORKSPACE_DISMISS_LAYOUT_POPOVER_V1 = 19,
+    PRISM_WORKSPACE_SET_WINDOW_ANCHOR_V1 = 20,
+    PRISM_WORKSPACE_LAUNCH_INTO_SLOT_V1 = 21
 };
 
 typedef struct PrismWorkspaceCommandV1 {
@@ -178,6 +212,7 @@ typedef struct PrismWorkspaceCommandV1 {
     size_t workspace_name_size;
     const char *preset_id;
     size_t preset_id_size;
+    PrismLogicalRectV1 anchor_rect;
 } PrismWorkspaceCommandV1;
 
 enum PrismLayoutErrorV1 {

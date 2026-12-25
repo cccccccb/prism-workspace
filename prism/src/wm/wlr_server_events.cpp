@@ -4,7 +4,7 @@ namespace prism::wm {
 WlrXdgView::WlrXdgView()
 {
     for (auto *listener : {&map, &commit, &unmap, &destroy, &request_maximize, &request_fullscreen,
-                           &set_title, &set_app_id, &set_parent}) {
+                           &request_minimize, &set_title, &set_app_id, &set_parent}) {
         wl_list_init(&listener->link);
     }
 }
@@ -12,7 +12,7 @@ WlrXdgView::WlrXdgView()
 WlrXdgView::~WlrXdgView()
 {
     for (auto *listener : {&map, &commit, &unmap, &destroy, &request_maximize, &request_fullscreen,
-                           &set_title, &set_app_id, &set_parent}) {
+                           &request_minimize, &set_title, &set_app_id, &set_parent}) {
         wl_list_remove(&listener->link);
     }
 }
@@ -111,6 +111,12 @@ void handle_xdg_fullscreen(struct wl_listener *listener, void *)
 {
     auto *view = WlContainerOf<WlrXdgView>(listener, offsetof(WlrXdgView, request_fullscreen));
     view->server->HandleXdgMaximize(view);
+}
+
+void handle_xdg_minimize(struct wl_listener *listener, void *)
+{
+    auto *view = WlContainerOf<WlrXdgView>(listener, offsetof(WlrXdgView, request_minimize));
+    view->server->HandleXdgMinimize(view);
 }
 
 void handle_keyboard_key(struct wl_listener *listener, void *data)

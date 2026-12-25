@@ -103,11 +103,13 @@ void WlrServer::HandleNewXdgToplevel(struct wlr_xdg_toplevel *toplevel)
     view->destroy.notify = handle_xdg_destroy;
     view->request_maximize.notify = handle_xdg_maximize;
     view->request_fullscreen.notify = handle_xdg_fullscreen;
+    view->request_minimize.notify = handle_xdg_minimize;
     wl_signal_add(&toplevel->base->surface->events.map, &view->map);
     wl_signal_add(&toplevel->base->surface->events.unmap, &view->unmap);
     wl_signal_add(&toplevel->events.destroy, &view->destroy);
     wl_signal_add(&toplevel->events.request_maximize, &view->request_maximize);
     wl_signal_add(&toplevel->events.request_fullscreen, &view->request_fullscreen);
+    wl_signal_add(&toplevel->events.request_minimize, &view->request_minimize);
     view->commit.notify = handle_xdg_commit;
     wl_signal_add(&toplevel->base->surface->events.commit, &view->commit);
     view->set_title.notify = handle_xdg_set_title;
@@ -205,11 +207,13 @@ void WlrServer::HandleXdgUnmap(WlrXdgView *view)
     }
     view->mapped = false;
     view->visible = false;
+    view->minimized = false;
     if (!view->dialog) {
         NotifyView(view, launch::ControlType::Unmapped);
     }
     wlr_scene_node_set_enabled(&view->scene_tree->node, false);
     if (view->managed && compositor_) {
+        CleanupViewWindowState(view);
         compositor_->DestroyWindow(view->managed);
         view->managed.reset();
     }
@@ -245,6 +249,7 @@ void WlrServer::HandleXdgDestroy(WlrXdgView *view)
         }
     }
     if (view->managed && compositor_) {
+        CleanupViewWindowState(view);
         compositor_->DestroyWindow(view->managed);
         view->managed.reset();
     }
@@ -340,10 +345,9 @@ void WlrServer::HandleXdgMaximize(WlrXdgView *view)
         wlr_xdg_toplevel_set_fullscreen(view->toplevel, false);
         return;
     }
-    view->maximized = view->toplevel->requested.maximized;
-    wlr_xdg_toplevel_set_maximized(view->toplevel, view->maximized);
-    // Maximization keeps the existing tile: tiled clients cannot overlap their
-    // neighbours. Explicit fullscreen is a separate, reversible workspace mode.
+    view->maximized = false;
+    wlr_xdg_toplevel_set_maximized(view->toplevel, false);
+    // Prism BSP tiling has no floating maximize mode; only explicit fullscreen is supported.
     SetXdgFullscreen(view, view->toplevel->requested.fullscreen);
 }
 
@@ -398,8 +402,9 @@ void WlrServer::ArrangeXdgViews()
         if (view->managed) {
             auto node = engine.FindViewForWindow(view->managed);
             const bool in_workspace = node && node->GetWorkspace() == active;
-            view->visible = view->mapped && in_workspace && VisibleInLayout(node) &&
-                            (!fullscreen || fullscreen == view.get());
+            view->minimized = engine.IsWindowMinimized(view->managed);
+            view->visible = view->mapped && !view->minimized && in_workspace &&
+                            VisibleInLayout(node) && (!fullscreen || fullscreen == view.get());
             if (fullscreen == view.get()) {
                 bounds = output;
             } else if (node) {

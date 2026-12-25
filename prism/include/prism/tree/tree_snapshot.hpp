@@ -17,8 +17,15 @@ struct TreeNodeSnapshot {
     double width_fraction{0};
     double height_fraction{0};
     bool placeholder{false};
+    bool interactive_placeholder{false};
+    std::uint32_t placeholder_slot_id{0U};
     std::string placeholder_app_id;
     std::vector<std::uint64_t> children;
+};
+
+struct TreeMinimizedSnapshot {
+    std::uint64_t node_id{0};
+    std::uint64_t workspace{0};
 };
 
 struct TreeWorkspaceSnapshot {
@@ -49,6 +56,7 @@ struct TreeSnapshot {
     std::vector<TreeWorkspaceSnapshot> workspaces;
     std::vector<TreeNodeSnapshot> nodes;
     std::vector<TreeBoundarySnapshot> boundaries;
+    std::vector<TreeMinimizedSnapshot> minimized_views;
 };
 
 } // namespace prism::tree

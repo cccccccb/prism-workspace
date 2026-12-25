@@ -197,6 +197,7 @@ void ValidateLayoutSnapshot(const LayoutSnapshot &snapshot)
         Rect(node.tile_bounds);
         Rect(node.target_bounds);
         Rect(node.committed_bounds);
+        Rect(node.header_bounds);
         Number(node.width_fraction, 0, 1000000);
         Number(node.height_fraction, 0, 1000000);
         if (node.kind == LayoutNodeKind::View) {
@@ -206,10 +207,13 @@ void ValidateLayoutSnapshot(const LayoutSnapshot &snapshot)
             if (node.placeholder) {
                 Require(!node.instance.value && !node.focused && !node.visible &&
                         !node.fullscreen && !node.has_committed);
+            } else {
+                Require(!node.interactive_placeholder && node.placeholder_slot_id == 0U);
             }
         } else {
             Require(!node.instance.value && node.app_id.empty() && node.title.empty() &&
-                    !node.fullscreen && !node.has_committed && !node.placeholder);
+                    !node.fullscreen && !node.has_committed && !node.placeholder &&
+                    !node.interactive_placeholder && node.placeholder_slot_id == 0U);
         }
         if (!node.has_committed) {
             Require(node.committed_bounds == LogicalRect{});
@@ -222,6 +226,20 @@ void ValidateLayoutSnapshot(const LayoutSnapshot &snapshot)
         }
     }
     Require(snapshot.active_instance == (focused ? focused->instance : InstanceId{}));
+
+    Require(snapshot.minimized_views.size() <= kMaxLayoutNodes);
+    std::set<std::uint64_t> minimized_ids;
+    for (const auto &min_view : snapshot.minimized_views) {
+        Require(min_view.node_id && !nodes.contains(min_view.node_id) &&
+                minimized_ids.insert(min_view.node_id).second);
+        Require(workspaces.contains(min_view.workspace));
+        Require(min_view.app_id.empty() || Text(min_view.app_id));
+        Require(min_view.title.empty() || Text(min_view.title));
+    }
+    Rect(snapshot.layout_popover.anchor_bounds);
+    if (snapshot.layout_popover.open) {
+        Require(snapshot.layout_popover.node_id != 0U);
+    }
 
     ValidateGraph(snapshot, nodes, workspaces);
     ValidateBoundaries(snapshot, nodes);

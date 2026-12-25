@@ -1,6 +1,7 @@
 #pragma once
 
 #include "prism/contracts/layout_control.hpp"
+#include "prism/contracts/layout_template.hpp"
 #include "prism/tree/tree_constraints.hpp"
 #include "prism/tree/tree_layout_config.hpp"
 #include "prism/tree/tree_snapshot.hpp"
@@ -44,8 +45,20 @@ public:
     std::shared_ptr<ContainerNode> GroupTabbed(std::shared_ptr<TreeNode> target,
                                                std::shared_ptr<wm::Window> new_win);
 
-    // Window Removal
+    // Window Removal & Minimize Lifecycle
     bool RemoveWindow(const std::shared_ptr<wm::Window> &win);
+    bool MinimizeWindow(const std::shared_ptr<wm::Window> &win);
+    std::shared_ptr<ViewNode> RestoreWindow(std::uint64_t node_id,
+                                            std::uint32_t target_slot_id = 0U);
+    std::shared_ptr<wm::Window> FindMinimizedWindow(std::uint64_t node_id) const;
+    std::uint64_t FindNodeIdForWindow(const std::shared_ptr<wm::Window> &win) const;
+    bool IsWindowMinimized(const std::shared_ptr<wm::Window> &win) const;
+
+    // Data-Driven BSP Layout Templates & Interactive Empty Slots
+    bool ApplyLayoutTemplate(std::uint64_t source_node_id, const contracts::LayoutTemplate &tmpl,
+                             std::uint32_t target_slot_index);
+    std::shared_ptr<ViewNode>
+    FindFirstInteractivePlaceholder(const std::shared_ptr<WorkspaceNode> &ws) const;
 
     // Tree Manipulation Operators
     bool SwapNodes(std::shared_ptr<TreeNode> a, std::shared_ptr<TreeNode> b);
@@ -113,6 +126,7 @@ private:
     std::weak_ptr<TreeNode> focused_node_;
 
     int next_workspace_id_{1};
+    std::uint32_t next_interactive_slot_id_{1000U};
     std::shared_ptr<TreeRevisionState> revisions_{std::make_shared<TreeRevisionState>()};
     mutable std::shared_ptr<const TreeSnapshot> snapshot_;
 };

@@ -33,6 +33,8 @@ void AppendNode(TreeSnapshot &snapshot, const std::shared_ptr<TreeNode> &node,
     if (const auto view = std::dynamic_pointer_cast<ViewNode>(node);
         view && view->IsPlaceholder()) {
         item.placeholder = true;
+        item.interactive_placeholder = view->IsInteractivePlaceholder();
+        item.placeholder_slot_id = view->PlaceholderSlotId();
         item.placeholder_app_id = view->PlaceholderAppId();
     } else if (const auto container = std::dynamic_pointer_cast<ContainerNode>(node)) {
         item.layout = container->GetLayoutMode();
@@ -80,6 +82,9 @@ std::shared_ptr<const TreeSnapshot> TreeEngine::CaptureSnapshot() const
                                         workspace->GetRootContainer()->GetNodeId(),
                                         workspace->GetName(), workspace->IsActive(),
                                         workspace->GetPreset(), workspace->GetPresetId()});
+        for (const auto &entry : workspace->GetMinimizedViews()) {
+            snapshot->minimized_views.push_back({entry.node_id, workspace->GetNodeId()});
+        }
         AppendNode(*snapshot, workspace, workspace->GetNodeId());
     }
 

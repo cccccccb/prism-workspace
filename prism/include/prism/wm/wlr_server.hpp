@@ -1,6 +1,7 @@
 #pragma once
 #include "prism/wm/render_policy.hpp"
 
+#include "prism/contracts/layout_template.hpp"
 #include "prism/core/noncopyable.hpp"
 #include "prism/core/types.hpp"
 #include "prism/decoration/tiling_drag_manager.hpp"
@@ -265,6 +266,17 @@ public:
     void HandleXdgUnmap(WlrXdgView *view);
     void HandleXdgDestroy(WlrXdgView *view);
     void HandleXdgMaximize(WlrXdgView *view);
+    void HandleXdgMinimize(WlrXdgView *view);
+    void MinimizeXdgView(WlrXdgView *view);
+    bool RestoreMinimizedNode(std::uint64_t node_id, std::uint32_t target_slot_id = 0U);
+    bool ApplyLayoutTemplateCommand(std::uint64_t node_id, std::string_view template_id,
+                                    std::uint32_t slot_index);
+    void SetLayoutPopover(std::uint64_t node_id, contracts::LogicalRect anchor, bool open);
+    void DismissLayoutPopover();
+    void SetWindowDockAnchor(std::uint64_t node_id, contracts::LogicalRect anchor);
+    void CleanupViewWindowState(WlrXdgView *view);
+    WlrXdgView *FindViewByNodeId(std::uint64_t node_id) const;
+    void HandleWindowWorkspaceCommand(const contracts::WorkspaceCommand &cmd);
     void HandleXdgParentChanged(WlrXdgView *view);
     void HandleKeyboardKey(WlrKeyboardBinding *binding, void *event);
     void HandleKeyboardModifiers(WlrKeyboardBinding *binding);
@@ -653,6 +665,11 @@ private:
     bool overview_active_{};
     bool overview_exiting_{};
     contracts::LogicalRect overview_stage_bounds_{};
+    contracts::LayoutTemplateCatalog layout_templates_;
+    contracts::LayoutPopoverTarget layout_popover_{};
+    bool fullscreen_bar_visible_{};
+    std::uint64_t fullscreen_node_id_{};
+    std::map<std::uint64_t, contracts::LogicalRect> dock_anchors_;
 
     struct GroupState {
         std::uint64_t output{}, revision{1};

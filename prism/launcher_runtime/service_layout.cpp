@@ -127,6 +127,11 @@ void Service::Impl::RequestWorkspaceCommand(Worker &worker, const WorkspaceComma
         ApplyWorkspacePreset(*job, command.preset_id);
         return;
     }
+    if (command.op == WorkspaceCommandOp::LaunchIntoSlot) {
+        LaunchAppIntoSlot(command.workspace_name, static_cast<std::uint32_t>(command.delta),
+                          command.preset_id);
+        return;
+    }
 
     launch::ControlMessage message;
     message.type = launch::ControlType::WorkspaceCommand;

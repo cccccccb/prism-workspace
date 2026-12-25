@@ -115,7 +115,7 @@ bool TreeEngine::RemoveWorkspace(const std::string &name)
 
     std::vector<std::shared_ptr<TreeNode>> views;
     (*it)->CollectViews(views);
-    if (!views.empty()) {
+    if (!views.empty() || (*it)->GetMinimizedCount() > 0U) {
         return false;
     }
 
@@ -287,6 +287,21 @@ bool TreeEngine::RemoveWindow(const std::shared_ptr<wm::Window> &win)
 {
     auto view = FindViewForWindow(win);
     if (!view) {
+        for (const auto &ws : workspaces_) {
+            auto &mins = ws->minimized_views_;
+            const auto it = std::find_if(mins.begin(), mins.end(), [&win](const MinimizedEntry &e) {
+                return e.window == win;
+            });
+            if (it != mins.end()) {
+                mins.erase(it);
+                if (ws->GetViewCount() == 0U && ws->GetMinimizedCount() == 0U) {
+                    ws->SetPresetId({});
+                }
+                ++revisions_->topology;
+                ++revisions_->layout;
+                return true;
+            }
+        }
         return false;
     }
 
@@ -318,7 +333,7 @@ bool TreeEngine::RemoveWindow(const std::shared_ptr<wm::Window> &win)
     if (auto con = std::dynamic_pointer_cast<ContainerNode>(parent)) {
         con->NormalizeFractions();
     }
-    if (workspace && workspace->GetViewCount() == 0U) {
+    if (workspace && workspace->GetViewCount() == 0U && workspace->GetMinimizedCount() == 0U) {
         workspace->SetPresetId({});
     }
 

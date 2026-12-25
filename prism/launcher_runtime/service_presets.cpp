@@ -301,4 +301,45 @@ void Service::Impl::ApplyWorkspacePreset(const Job &caller_job, std::string_view
     }
 }
 
+void Service::Impl::LaunchAppIntoSlot(std::string_view workspace_name, std::uint32_t slot_id,
+                                      std::string_view app_id)
+{
+    if (shutting_down || slot_id == 0U || app_id.empty()) {
+        return;
+    }
+    if (private_apps.contains(std::string(app_id))) {
+        return;
+    }
+
+    std::string target_ws(workspace_name);
+    if (target_ws.empty()) {
+        if (const auto snapshot = layout_snapshot.Current()) {
+            for (const auto &ws : snapshot->workspaces) {
+                if (ws.active) {
+                    target_ws = ws.name;
+                    break;
+                }
+            }
+        }
+    }
+    if (target_ws.empty()) {
+        return;
+    }
+
+    try {
+        const auto package = launch::LoadRegisteredPackage(config.apps_root, app_id);
+        if (package.manifest.hidden) {
+            return;
+        }
+        const auto granted_caps = FilterCapabilitiesForPackage(package);
+        const std::uint32_t wm_caps = ResolveWmCapabilities(granted_caps);
+        LaunchRequest launch_req{{}, std::string(app_id), LaunchMode::NewInstance};
+        (void)EnqueueLaunchJob(std::move(launch_req), Owner{}, 0U, wm_caps, false, target_ws,
+                               slot_id, {});
+    } catch (const std::exception &err) {
+        std::cerr << "launcher launch_into_slot skipped app=" << app_id << " detail=" << err.what()
+                  << std::endl;
+    }
+}
+
 } // namespace prism::launcher

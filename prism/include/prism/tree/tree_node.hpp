@@ -47,6 +47,7 @@ std::uint64_t AllocateTreeIdentity();
 class TreeNode : public std::enable_shared_from_this<TreeNode> {
 public:
     explicit TreeNode(NodeType t);
+    TreeNode(NodeType t, std::uint64_t explicit_node_id);
     virtual ~TreeNode() = default;
     TreeNode(const TreeNode &) = delete;
     TreeNode &operator=(const TreeNode &) = delete;
@@ -162,8 +163,14 @@ public:
     {
     }
 
+    ViewNode(std::shared_ptr<wm::Window> win, std::uint64_t preserved_node_id)
+        : TreeNode(NodeType::View, preserved_node_id), window_(std::move(win))
+    {
+    }
+
     static std::shared_ptr<ViewNode> CreatePlaceholder(std::uint32_t slot_id, std::string app_id,
                                                        std::uint64_t expires_ns);
+    static std::shared_ptr<ViewNode> CreateInteractivePlaceholder(std::uint32_t slot_id);
 
     std::shared_ptr<wm::Window> GetWindow() const override
     {
@@ -173,6 +180,11 @@ public:
     bool IsPlaceholder() const noexcept
     {
         return !window_ && placeholder_slot_id_ != 0U;
+    }
+
+    bool IsInteractivePlaceholder() const noexcept
+    {
+        return IsPlaceholder() && interactive_placeholder_;
     }
 
     std::uint32_t PlaceholderSlotId() const noexcept
@@ -200,6 +212,7 @@ private:
     std::uint32_t placeholder_slot_id_{0U};
     std::string placeholder_app_id_;
     std::uint64_t placeholder_expires_ns_{0U};
+    bool interactive_placeholder_{false};
 };
 
 } // namespace prism::tree

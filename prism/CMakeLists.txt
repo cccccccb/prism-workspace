@@ -52,6 +52,7 @@ add_library(prism_core
     src/wm/wlr_server_resize.cpp
     src/wm/wlr_server_group.cpp
     src/wm/wlr_server_overview.cpp
+    src/wm/wlr_server_window_ops.cpp
     src/wm/wlr_server_workspace_motion.cpp
     src/wm/wlr_shortcuts.cpp
     src/wm/wlr_server_group_input.cpp
@@ -78,6 +79,8 @@ add_library(prism_core
     src/tree/tree_engine.cpp
     src/tree/tree_presets.cpp
     src/tree/tree_topology.cpp
+    src/tree/tree_minimize.cpp
+    src/tree/tree_layout_templates.cpp
     src/tree/tree_constraints.cpp
     src/tree/tree_boundary.cpp
     src/tree/tree_snapshot.cpp
@@ -132,6 +135,7 @@ target_include_directories(prism_core PUBLIC
 )
 target_link_libraries(prism_core PUBLIC
     prism_contracts
+    prism_layout_templates
     prism_surface_effect_contract
     prism_animation_core
     prism_surface_protocol
