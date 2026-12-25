@@ -343,6 +343,11 @@ void WlrServer::HandleCursorMotion(uint32_t time_msec, double dx, double dy,
     wlr_cursor_move(cursor_, device, dx, dy);
     moving_cursor_ = false;
     UpdateGroupRecovery();
+    UpdateFullscreenEdgeReveal(cursor_->x, cursor_->y);
+    if (window_decorations_ && window_decorations_->IsDragging()) {
+        window_decorations_->UpdateDragMotion(cursor_->x, cursor_->y, theme_snapshot_.get());
+        return;
+    }
     UpdateXdgPointerFocus(time_msec);
     if (compositor_) {
         compositor_->OnPointerMotion(static_cast<float>(cursor_->x), static_cast<float>(cursor_->y),
@@ -369,6 +374,11 @@ void WlrServer::HandleCursorMotionAbsolute(uint32_t time_msec, double x, double 
     wlr_cursor_warp_absolute(cursor_, device, x, y);
     moving_cursor_ = false;
     UpdateGroupRecovery();
+    UpdateFullscreenEdgeReveal(cursor_->x, cursor_->y);
+    if (window_decorations_ && window_decorations_->IsDragging()) {
+        window_decorations_->UpdateDragMotion(cursor_->x, cursor_->y, theme_snapshot_.get());
+        return;
+    }
     UpdateXdgPointerFocus(time_msec);
     if (compositor_) {
         compositor_->OnPointerMotion(static_cast<float>(cursor_->x),
@@ -390,11 +400,22 @@ void WlrServer::HandleCursorButton(uint32_t time_msec, uint32_t button, uint32_t
         recovery_buttons_.insert({device, button});
         return;
     }
+    if (window_decorations_ && window_decorations_->IsDragging() && state == WLR_BUTTON_RELEASED) {
+        if (window_decorations_->HandlePointerRelease(button)) {
+            UpdateXdgPointerFocus(time_msec);
+            return;
+        }
+    }
     UpdateGroupRecovery();
     auto *hit = UpdateXdgPointerFocus(time_msec);
     if (state == WLR_BUTTON_PRESSED && !seat_->pointer_state.button_count &&
         !wlr_seat_pointer_has_grab(seat_)) {
-        auto *modal = hit ? ActiveModalDialog(hit) : nullptr;
+        auto *deco_owner =
+            (!hit && window_decorations_ && seat_->pointer_state.focused_surface)
+                ? window_decorations_->OwnerViewForSurface(seat_->pointer_state.focused_surface)
+                : nullptr;
+        auto *modal_check_owner = hit ? hit : deco_owner;
+        auto *modal = modal_check_owner ? ActiveModalDialog(modal_check_owner) : nullptr;
         if (modal && modal->visible) {
             // The parent's controls stay blocked, but its modal owns activation.
             // Keep the entire chord system-owned so its Up cannot leak elsewhere.
@@ -408,7 +429,11 @@ void WlrServer::HandleCursorButton(uint32_t time_msec, uint32_t button, uint32_t
     if (state == WLR_BUTTON_PRESSED) {
         auto *clicked_surface = seat_->pointer_state.focused_surface;
         auto *owner = clicked_surface ? XdgOwner(clicked_surface) : nullptr;
-        auto *layer = (!owner && clicked_surface) ? FindLayerSurface(clicked_surface) : nullptr;
+        auto *deco_owner = (!owner && clicked_surface && window_decorations_)
+                               ? window_decorations_->OwnerViewForSurface(clicked_surface)
+                               : nullptr;
+        auto *layer = (!owner && !deco_owner && clicked_surface) ? FindLayerSurface(clicked_surface)
+                                                                 : nullptr;
         auto *popup = clicked_surface ? FindXdgPopup(clicked_surface) : nullptr;
         wlr_surface *owner_surface = popup                           ? popup->OwnerSurface()
                                      : layer && layer->layer_surface ? layer->layer_surface->surface
@@ -416,8 +441,14 @@ void WlrServer::HandleCursorButton(uint32_t time_msec, uint32_t button, uint32_t
                                          ? owner->toplevel->base->surface
                                          : nullptr;
         DismissOtherPopups(owner_surface);
+        if (layout_popover_.open && !deco_owner &&
+            (!layer || layer->current_layer != ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY)) {
+            DismissLayoutPopover();
+        }
         if (owner) {
             FocusXdgView(owner);
+        } else if (deco_owner) {
+            FocusXdgView(deco_owner);
         } else if (layer && layer->layer_surface &&
                    layer->layer_surface->current.keyboard_interactive ==
                        ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_ON_DEMAND) {
@@ -633,7 +664,10 @@ WlrXdgView *WlrServer::UpdateXdgPointerFocus(uint32_t time_msec)
         }
     }
     auto *owner = XdgOwner(surface);
-    if (surface && !DialogInputAllowed(owner)) {
+    auto *deco_owner = (!owner && surface && window_decorations_)
+                           ? window_decorations_->OwnerViewForSurface(surface)
+                           : nullptr;
+    if (surface && !DialogInputAllowed(owner ? owner : deco_owner)) {
         surface = nullptr;
     }
     if (surface) {

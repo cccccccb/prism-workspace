@@ -95,7 +95,8 @@ std::uint64_t FocusedNode(const contracts::LayoutSnapshot &snapshot)
 }
 
 void AppendNodes(contracts::LayoutSnapshot &result, const tree::TreeSnapshot &snapshot,
-                 tree::TreeEngine &engine, const Window *focused, bool output_enabled)
+                 tree::TreeEngine &engine, const Window *focused, bool output_enabled,
+                 int chrome_header_height)
 {
     std::unordered_map<std::uint64_t, const Window *> windows;
     std::vector<std::shared_ptr<tree::TreeNode>> views;
@@ -157,6 +158,12 @@ void AppendNodes(contracts::LayoutSnapshot &result, const tree::TreeSnapshot &sn
             node.committed_bounds = node.has_committed ? committed : contracts::LogicalRect{};
             node.visible = node.visible && window.IsVisible();
             node.fullscreen = window.IsFullscreen();
+            if (node.visible && !node.fullscreen && chrome_header_height > 0 &&
+                node.target_bounds.height > static_cast<double>(chrome_header_height) + 24.0) {
+                node.header_bounds = {node.target_bounds.x, node.target_bounds.y,
+                                      node.target_bounds.width,
+                                      static_cast<double>(chrome_header_height)};
+            }
             node.focused = node.visible && &window == focused;
             if (node.focused) {
                 result.active_instance = node.instance;
@@ -289,7 +296,8 @@ std::shared_ptr<const contracts::LayoutSnapshot> WlrServer::GetLayoutSnapshot()
                                          : contracts::LayoutDisplayName(workspace.preset_id)});
     }
     AppendNodes(next, *tree, engine, focused_xdg_view_ ? focused_xdg_view_->managed.get() : nullptr,
-                !outputs_.empty() && outputs_.front()->wlr_output->enabled);
+                !outputs_.empty() && outputs_.front()->wlr_output->enabled,
+                WindowDecorationManager::HeaderHeightForTheme(theme_snapshot_.get()));
 
     for (auto &boundary : next.boundaries) {
         const auto range = engine.GetBoundaryRange(boundary.id, CurrentTreeLayout());

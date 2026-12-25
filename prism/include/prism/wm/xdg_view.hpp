@@ -32,6 +32,7 @@ struct WlrXdgView {
     WlrServer *server{};
     wlr_xdg_toplevel *toplevel{};
     wlr_scene_tree *scene_tree{};
+    wlr_scene_tree *xdg_tree{};
     wl_listener map{}, commit{}, unmap{}, destroy{}, request_maximize{}, request_fullscreen{},
         request_minimize{};
     wl_listener set_title{}, set_app_id{}, set_parent{};

@@ -127,9 +127,38 @@ std::span<const Region> ResolveTargetRegions(const WlrXdgView *view,
 {
     scratch.clear();
     std::span<const Region> regions = committed;
+    const double header_offset =
+        (view && view->header_height > 0) ? static_cast<double>(view->header_height) : 0.0;
+    double lifted_frame_blur = 0.0;
+
+    if (header_offset > 0.0 && !regions.empty()) {
+        scratch.reserve(regions.size() + 1U);
+        const double client_h = std::max(1.0, static_cast<double>(view->height) - header_offset);
+        for (auto region : regions) {
+            if (!region.contour && region.blur_radius > 0.0 && std::abs(region.bounds.x) < 1.5 &&
+                std::abs(region.bounds.y) < 1.5 &&
+                std::abs(region.bounds.width - static_cast<double>(view->width)) < 2.5 &&
+                std::abs(region.bounds.height - client_h) < 2.5) {
+                lifted_frame_blur = std::max(lifted_frame_blur, region.blur_radius);
+                continue;
+            }
+            if (region.contour) {
+                for (auto &point : region.contour->points) {
+                    point.y += header_offset;
+                }
+                region.bounds = contracts::ContourBounds(*region.contour);
+            } else {
+                region.bounds.y += header_offset;
+            }
+            scratch.push_back(std::move(region));
+        }
+        regions = scratch;
+    }
 
     if (view && view->presentation) {
-        scratch.assign(regions.begin(), regions.end());
+        if (scratch.empty()) {
+            scratch.assign(regions.begin(), regions.end());
+        }
         const auto &source = view->presentation->source;
         const double scale_x = bounds.width / source.width;
         const double scale_y = bounds.height / source.height;
@@ -152,9 +181,12 @@ std::span<const Region> ResolveTargetRegions(const WlrXdgView *view,
 
     if (style.enabled) {
         bool has_frame = false;
-        for (const auto &region : regions) {
-            if (IsFrameRegion(region, style, bounds)) {
+        for (std::size_t i = 0; i < regions.size(); ++i) {
+            if (IsFrameRegion(regions[i], style, bounds)) {
                 has_frame = true;
+                if (lifted_frame_blur > 0.0 && !scratch.empty()) {
+                    scratch[i].blur_radius = std::max(scratch[i].blur_radius, lifted_frame_blur);
+                }
                 break;
             }
         }
@@ -162,7 +194,8 @@ std::span<const Region> ResolveTargetRegions(const WlrXdgView *view,
             if (scratch.empty()) {
                 scratch.assign(regions.begin(), regions.end());
             }
-            scratch.insert(scratch.begin(), {{0, 0, bounds.width, bounds.height}, style.radius, 0});
+            scratch.insert(scratch.begin(),
+                           {{0, 0, bounds.width, bounds.height}, style.radius, lifted_frame_blur});
             regions = scratch;
         }
     }

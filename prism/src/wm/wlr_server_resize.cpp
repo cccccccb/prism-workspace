@@ -4,13 +4,15 @@ namespace prism::wm {
 
 void WlrServer::SubmitXdgSize(WlrXdgView *view)
 {
+    const int target_w = std::max(1, view->width);
+    const int target_h = std::max(1, view->height - view->header_height);
     if (view->size_configure ||
-        (view->configured_width == view->width && view->configured_height == view->height)) {
+        (view->configured_width == target_w && view->configured_height == target_h)) {
         return;
     }
-    view->size_configure = wlr_xdg_toplevel_set_size(view->toplevel, view->width, view->height);
-    view->configured_width = view->width;
-    view->configured_height = view->height;
+    view->size_configure = wlr_xdg_toplevel_set_size(view->toplevel, target_w, target_h);
+    view->configured_width = target_w;
+    view->configured_height = target_h;
 }
 
 void WlrServer::HandleXdgCommit(WlrXdgView *view)

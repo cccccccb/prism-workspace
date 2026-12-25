@@ -27,6 +27,9 @@ static void handle_xdg_set_app_id(wl_listener *listener, void *)
                                       item->toplevel->title ? item->toplevel->title : "", item->pid,
                                       item->instance);
     }
+    if (item->server) {
+        item->server->InvalidateLayoutSnapshot();
+    }
 }
 
 static void handle_xdg_set_title(wl_listener *listener, void *)
@@ -36,6 +39,9 @@ static void handle_xdg_set_title(wl_listener *listener, void *)
         item->managed->UpdateIdentity(item->toplevel->app_id ? item->toplevel->app_id : "",
                                       item->toplevel->title ? item->toplevel->title : "", item->pid,
                                       item->instance);
+    }
+    if (item->server) {
+        item->server->InvalidateLayoutSnapshot();
     }
 }
 
@@ -92,10 +98,17 @@ void WlrServer::HandleNewXdgToplevel(struct wlr_xdg_toplevel *toplevel)
     view->pid = peer;
     view->x = 0;
     view->y = 0;
-    view->scene_tree = wlr_scene_xdg_surface_create(windows_tree_, toplevel->base);
+    view->scene_tree = wlr_scene_tree_create(windows_tree_);
     if (!view->scene_tree) {
         return;
     }
+    view->xdg_tree = wlr_scene_xdg_surface_create(view->scene_tree, toplevel->base);
+    if (!view->xdg_tree) {
+        wlr_scene_node_destroy(&view->scene_tree->node);
+        view->scene_tree = nullptr;
+        return;
+    }
+    wlr_scene_node_set_position(&view->xdg_tree->node, 0, 0);
     wlr_scene_node_set_position(&view->scene_tree->node, view->x, view->y);
     wlr_scene_node_set_enabled(&view->scene_tree->node, false);
     view->map.notify = handle_xdg_map;
@@ -217,6 +230,9 @@ void WlrServer::HandleXdgUnmap(WlrXdgView *view)
         compositor_->DestroyWindow(view->managed);
         view->managed.reset();
     }
+    if (window_decorations_) {
+        window_decorations_->DetachView(view);
+    }
     if (focused_xdg_view_ == view) {
         focused_xdg_view_ = nullptr;
         wlr_seat_keyboard_notify_clear_focus(seat_);
@@ -234,6 +250,9 @@ void WlrServer::HandleXdgDestroy(WlrXdgView *view)
     DropWorkspaceViewTransition(view);
     CloseXdgDialogs(view);
     CloseXdgPopups(view);
+    if (window_decorations_) {
+        window_decorations_->DetachView(view);
+    }
     if (group_geometry_ && group_geometry_->ForView(view)) {
         group_geometry_.reset();
     }
@@ -256,6 +275,11 @@ void WlrServer::HandleXdgDestroy(WlrXdgView *view)
     if (focused_xdg_view_ == view) {
         focused_xdg_view_ = nullptr;
         wlr_seat_keyboard_notify_clear_focus(seat_);
+    }
+    if (view->scene_tree) {
+        wlr_scene_node_destroy(&view->scene_tree->node);
+        view->scene_tree = nullptr;
+        view->xdg_tree = nullptr;
     }
     auto it = std::find_if(xdg_views_.begin(), xdg_views_.end(),
                            [view](const auto &item) { return item.get() == view; });
@@ -287,10 +311,12 @@ void WlrServer::SetXdgFullscreen(WlrXdgView *view, bool enabled)
     }
     wlr_box committed{};
     wlr_xdg_surface_get_geometry(view->toplevel->base, &committed);
-    const auto from = motion ? motion->Submitted()
-                             : contracts::LogicalRect{double(view->x), double(view->y),
-                                                      double(std::max(1, committed.width)),
-                                                      double(std::max(1, committed.height))};
+    const auto from =
+        motion
+            ? motion->Submitted()
+            : contracts::LogicalRect{double(view->x), double(view->y),
+                                     double(std::max(1, committed.width)),
+                                     double(std::max(1, committed.height + view->header_height))};
     const auto from_style =
         motion ? motion->Decoration()
                : ResolveDecoration(theme_snapshot_.get(), view == focused_xdg_view_,
@@ -394,8 +420,20 @@ void WlrServer::ArrangeXdgViews()
         wlr_output_layout_get_box(output_layout_, item->wlr_output, &box);
         wlr_scene_output_set_position(item->scene_output, box.x, box.y);
     }
+    const int chrome_header_h =
+        WindowDecorationManager::HeaderHeightForTheme(theme_snapshot_.get());
+    if (!fullscreen && (fullscreen_bar_visible_ || fullscreen_node_id_ != 0U)) {
+        fullscreen_bar_visible_ = false;
+        fullscreen_node_id_ = 0U;
+    } else if (fullscreen && fullscreen->managed) {
+        fullscreen_node_id_ = engine.FindNodeIdForWindow(fullscreen->managed);
+    }
     for (auto &view : xdg_views_) {
         if (view->dialog) {
+            view->header_height = 0;
+            if (view->xdg_tree) {
+                wlr_scene_node_set_position(&view->xdg_tree->node, 0, 0);
+            }
             continue;
         }
         core::Rect bounds{};
@@ -429,11 +467,20 @@ void WlrServer::ArrangeXdgViews()
         const int y = static_cast<int>(std::round(bounds.y));
         const int w = std::max(1, static_cast<int>(std::round(bounds.width)));
         const int h = std::max(1, static_cast<int>(std::round(bounds.height)));
-        if (view->x != x || view->y != y || view->width != w || view->height != h) {
+        const int next_header_h =
+            (view->fullscreen || h <= chrome_header_h + 24) ? 0 : chrome_header_h;
+        if (view->x != x || view->y != y || view->width != w || view->height != h ||
+            view->header_height != next_header_h) {
             CloseXdgPopups(view.get());
         }
         view->x = x;
         view->y = y;
+        const bool size_or_header_changed =
+            (view->width != w || view->height != h || view->header_height != next_header_h);
+        view->header_height = next_header_h;
+        if (view->xdg_tree) {
+            wlr_scene_node_set_position(&view->xdg_tree->node, 0, view->header_height);
+        }
         // Target geometry reports the actual integer XDG configure and
         // scene position. The separate tree tile can retain fractional bounds.
         view->managed->SetBounds({float(x), float(y), float(w), float(h)});
@@ -441,7 +488,7 @@ void WlrServer::ArrangeXdgViews()
         // Pure topology swaps can move a view without asking the client to
         // resize or commit. Keep the committed size and displayed origin current.
         UpdateCommittedGeometry(view.get());
-        if (view->width != w || view->height != h) {
+        if (size_or_header_changed) {
             view->width = w;
             view->height = h;
             SubmitXdgSize(view.get());
@@ -453,6 +500,7 @@ void WlrServer::ArrangeXdgViews()
             wlr_xdg_toplevel_set_tiled(view->toplevel, edges);
         }
     }
+    SyncAllWindowDecorations();
     ArrangeXdgDialogs();
     if (group_geometry_ && !group_geometry_->ValidTarget()) {
         group_geometry_.reset();

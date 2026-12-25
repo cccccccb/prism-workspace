@@ -53,6 +53,7 @@ add_library(prism_core
     src/wm/wlr_server_group.cpp
     src/wm/wlr_server_overview.cpp
     src/wm/wlr_server_window_ops.cpp
+    src/wm/wlr_window_decoration.cpp
     src/wm/wlr_server_workspace_motion.cpp
     src/wm/wlr_shortcuts.cpp
     src/wm/wlr_server_group_input.cpp
@@ -151,6 +152,7 @@ target_link_libraries(prism_core PUBLIC
     ${PIXMAN_LIBRARIES}
     ${XKBCOMMON_LIBRARIES}
 )
+include(GNUInstallDirs)
 target_compile_definitions(prism_core PRIVATE
     PRISM_INSTALL_SHADER_DIR="${CMAKE_INSTALL_FULL_DATADIR}/prism/shaders"
     PRISM_SOURCE_SHADER_DIR="${CMAKE_CURRENT_SOURCE_DIR}/src/wm/shaders"

@@ -17,6 +17,7 @@
 #include "wlr_server_popup_p.hpp"
 #include "wlr_surface_geometry.hpp"
 #include "wlr_surface_projection.hpp"
+#include "wlr_window_decoration.hpp"
 
 extern "C" {
 #include <drm_fourcc.h>
@@ -52,6 +53,7 @@ extern "C" {
 #include <wlr/types/wlr_virtual_keyboard_v1.h>
 #include <wlr/types/wlr_virtual_pointer_v1.h>
 #include <wlr/types/wlr_xcursor_manager.h>
+#include <wlr/types/wlr_xdg_decoration_v1.h>
 #include <wlr/types/wlr_xdg_foreign_registry.h>
 #include <wlr/types/wlr_xdg_foreign_v2.h>
 #include <wlr/types/wlr_xdg_output_v1.h>
@@ -263,8 +265,10 @@ inline void UpdateCommittedGeometry(WlrXdgView *view)
     wlr_xdg_surface_get_geometry(view->toplevel->base, &geometry);
     // wlr_scene_xdg_surface already compensates for the local geometry origin,
     // so the view position is the global origin of this effective rectangle.
+    const float committed_h =
+        geometry.height > 0 ? static_cast<float>(geometry.height + view->header_height) : 0.0f;
     const core::Rect next{static_cast<float>(view->x), static_cast<float>(view->y),
-                          static_cast<float>(geometry.width), static_cast<float>(geometry.height)};
+                          static_cast<float>(geometry.width), committed_h};
     if (view->managed->GetCommittedBounds() != next) {
         view->managed->SetCommittedBounds(next);
         view->server->InvalidateLayoutSnapshot();
@@ -279,6 +283,7 @@ void handle_output_damage(wl_listener *listener, void *);
 void handle_server_new_surface(wl_listener *listener, void *data);
 void handle_output_destroy(struct wl_listener *listener, void *data);
 void handle_server_new_xdg_surface(struct wl_listener *listener, void *data);
+void handle_server_new_toplevel_decoration(struct wl_listener *listener, void *data);
 void handle_xdg_map(struct wl_listener *listener, void *);
 void handle_xdg_unmap(struct wl_listener *listener, void *);
 void handle_xdg_destroy(struct wl_listener *listener, void *);

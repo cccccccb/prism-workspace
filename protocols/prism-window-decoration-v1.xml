@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="prism_window_decoration_v1">
+  <copyright>Copyright 2026 Prism contributors. MIT license.</copyright>
+  <interface name="prism_window_decoration_manager_v1" version="1">
+    <description summary="compositor-mounted external window decoration surfaces">
+      Allows a privileged OS decoration service (such as prism-chrome, rendered
+      with Lumen DSL, Skia, prism.fonts, and the icon theme service) to bind
+      standard wl_surfaces directly into each managed window's compositor scene
+      tree. The compositor kernel performs zero UI drawing, font loading, or
+      icon decoding.
+    </description>
+    <enum name="error">
+      <entry name="unauthorized" value="0" summary="client lacks decoration privilege"/>
+      <entry name="already_bound" value="1" summary="surface or window already bound"/>
+      <entry name="invalid_surface" value="2" summary="surface has a conflicting role"/>
+    </enum>
+    <request name="destroy" type="destructor"/>
+    <request name="bind_decoration">
+      <description summary="attach a wl_surface as a managed window's SSD header">
+        Mounts surface inside the target window's scene tree at (0, 0) so
+        Z-order, Overview zoom, drag, and GPU shader projections remain
+        frame-atomic.
+      </description>
+      <arg name="id" type="new_id" interface="prism_window_decoration_v1"/>
+      <arg name="surface" type="object" interface="wl_surface"/>
+      <arg name="node_id_hi" type="uint"/>
+      <arg name="node_id_lo" type="uint"/>
+    </request>
+  </interface>
+  <interface name="prism_window_decoration_v1" version="1">
+    <request name="destroy" type="destructor"/>
+    <request name="start_move">
+      <description summary="hand off pointer drag to compositor BSP drag-to-split">
+        Initiates interactive compositor drag-to-swap / drag-to-split for the
+        bound window using the Wayland pointer press serial.
+      </description>
+      <arg name="serial" type="uint"/>
+    </request>
+    <event name="configure">
+      <description summary="logical decoration surface dimensions">
+        Reports the target window width, reserved SSD header height, and
+        bottom corner-skirt height in logical pixels.
+      </description>
+      <arg name="width" type="int"/>
+      <arg name="header_height" type="int"/>
+      <arg name="corner_skirt" type="int"/>
+    </event>
+    <event name="closed">
+      <description summary="bound window no longer accepts decoration">
+        Emitted when the target window unmaps, closes, or is destroyed.
+      </description>
+    </event>
+  </interface>
+</protocol>

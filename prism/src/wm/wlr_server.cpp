@@ -22,6 +22,7 @@ WlrServer::WlrServer(std::shared_ptr<Compositor> compositor, WlrServerConfig con
     wl_list_init(&signals_.new_virtual_pointer.link);
     wl_list_init(&signals_.new_xdg_toplevel.link);
     wl_list_init(&signals_.new_xdg_popup.link);
+    wl_list_init(&signals_.new_toplevel_decoration.link);
     wl_list_init(&signals_.new_layer_surface.link);
 }
 
@@ -135,6 +136,20 @@ bool WlrServer::Initialize(const std::string &socket_name)
         PRISM_LOG_INFO("WLR-SERVER",
                        "Wayland XDG-Shell v3 active: Native application windows supported");
     }
+    xdg_decoration_manager_ = wlr_xdg_decoration_manager_v1_create(wl_display_);
+    if (xdg_decoration_manager_) {
+        signals_.new_toplevel_decoration.notify = handle_server_new_toplevel_decoration;
+        wl_signal_add(&xdg_decoration_manager_->events.new_toplevel_decoration,
+                      &signals_.new_toplevel_decoration);
+        PRISM_LOG_INFO("WLR-SERVER", "Wayland xdg-decoration-unstable-v1 active (SSD default)");
+    }
+    window_decorations_ = std::make_unique<WindowDecorationManager>(this);
+    if (!window_decorations_->Ready()) {
+        PRISM_LOG_ERROR("WLR-SERVER", "Failed to create prism-window-decoration-v1 manager");
+        return false;
+    }
+    PRISM_LOG_INFO("WLR-SERVER",
+                   "Wayland prism-window-decoration-v1 active (external Lumen/Skia SSD)");
     layer_shell_ = wlr_layer_shell_v1_create(wl_display_, 4);
     if (!layer_shell_) {
         PRISM_LOG_ERROR("WLR-SERVER", "Failed to create wlr-layer-shell-v1 protocol");
@@ -339,8 +354,11 @@ void WlrServer::Stop()
     wl_list_init(&signals_.new_xdg_toplevel.link);
     wl_list_remove(&signals_.new_xdg_popup.link);
     wl_list_init(&signals_.new_xdg_popup.link);
+    wl_list_remove(&signals_.new_toplevel_decoration.link);
+    wl_list_init(&signals_.new_toplevel_decoration.link);
     wl_list_remove(&signals_.new_layer_surface.link);
     wl_list_init(&signals_.new_layer_surface.link);
+    window_decorations_.reset();
     surface_effects_.reset();
 
     focused_xdg_view_ = nullptr;
@@ -416,7 +434,8 @@ void WlrServer::Stop()
 bool WlrServer::FilterGlobal(const wl_client *client, const wl_global *global, void *data)
 {
     const auto *server = static_cast<const WlrServer *>(data);
-    if (server->layer_shell_ && global == server->layer_shell_->global) {
+    if ((server->layer_shell_ && global == server->layer_shell_->global) ||
+        (server->window_decorations_ && global == server->window_decorations_->Global())) {
         return server->HasLayerSurfacePrivilege(client);
     }
     const bool privileged =

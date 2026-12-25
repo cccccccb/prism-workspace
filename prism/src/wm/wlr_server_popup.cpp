@@ -36,7 +36,10 @@ wlr_scene_tree *WlrXdgPopup::OwnerTree() const noexcept
     if (layer_owner && layer_owner->scene_layer) {
         return layer_owner->scene_layer->tree;
     }
-    return owner ? owner->scene_tree : nullptr;
+    if (!owner) {
+        return nullptr;
+    }
+    return owner->xdg_tree ? owner->xdg_tree : owner->scene_tree;
 }
 
 bool WlrXdgPopup::OwnerMapped() const noexcept
@@ -145,10 +148,12 @@ void WlrServer::HandleNewXdgPopup(wlr_xdg_popup *native)
     auto *parent_popup = FindXdgPopup(native->parent);
     auto *owner = parent_popup ? parent_popup->owner : XdgOwner(native->parent);
     auto *layer_owner = parent_popup ? parent_popup->layer_owner : FindLayerSurface(native->parent);
-    auto *parent = parent_popup ? parent_popup->tree
-                                : (layer_owner && layer_owner->scene_layer
-                                       ? layer_owner->scene_layer->tree
-                                       : (owner ? owner->scene_tree : nullptr));
+    auto *parent =
+        parent_popup
+            ? parent_popup->tree
+            : (layer_owner && layer_owner->scene_layer
+                   ? layer_owner->scene_layer->tree
+                   : (owner ? (owner->xdg_tree ? owner->xdg_tree : owner->scene_tree) : nullptr));
     if (xdg_popups_.size() >= PopupLimit) {
         wl_client_post_implementation_error(SurfaceClient(native->base->surface),
                                             "Popup capacity exceeded");

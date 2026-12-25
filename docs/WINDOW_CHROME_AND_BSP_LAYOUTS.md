@@ -12,16 +12,18 @@ Project Prism treats window chrome, tiling topology, and window lifecycle as **O
 1. **Zero App Boilerplate & Universal Wayland Compatibility**:
    - Native Lumen apps (`prism_notepad`, `demo_settings`, `demo_player`) and third-party XDG Wayland clients receive uniform window controls automatically via server-side decoration (`xdg-decoration-unstable-v1`).
    - Apps never implement close/minimize/fullscreen buttons or BSP layout popovers inside `.prism` files.
-2. **Strict Separation Between Atomic Frame Chrome and Rich Overlay UI**:
-   - **`prism-wm` (Compositor & `TreeEngine`)**:
-     - Authoritative owner of window lifecycle (`Normal`, `Minimized`, `Fullscreen`), BSP tree topology, interactive `SlotPlaceholder` nodes, and Dock Icon Anchor rects (`node_id -> LogicalRect`).
-     - Renders **only** the minimal per-window `28px` integrated SSD header bar (`WindowChrome` module) inside each `WlrXdgView`'s unified `scene_tree` alongside `xdg_tree`.
-     - Guarantees **100% atomic Z-order** (dialogs properly occlude chrome), **zero cross-process frame drift** during 60fps resize/drag/Overview, and **seamless full-window capture** by `SurfaceProjection` for next-phase macOS-curve + custom GLSL shader transitions.
-     - All chrome dimensions, spacing, colors, and hover timing are loaded from `ThemeSnapshot` (`theme.prism` / `motion.prism`) — zero hardcoded style literals in compositor code.
-   - **`prism-chrome` (Independent Lumen Shell Overlay on `plane: "overlay"`)**:
-     - Transparent full-output `overlay` layer surface (`exclusive_zone: -1`, `keyboard_interactivity: "none"`) with automatic `wl_surface_set_input_region` click-through (`0` input rects and `0` blur cost when idle).
-     - Renders rich interactive shell UI strictly outside the compositor:
-       1. **BSP Layout Switcher Popover** anchored directly under the hovered/clicked `[⊞]` chrome orb, populated from external data-driven `resources/wm/layout_templates.json`, with per-slot hover highlight, live desktop ghost preview, and quick `Flip Axis` / `Equalize` controls.
+2. **Strict Separation Between Compositor Kernel and Lumen/Skia Decoration Service (Scheme A)**:
+   - **`prism-wm` (Pure Compositor Kernel & `TreeEngine` — ZERO UI drawing, ZERO font/icon loading)**:
+     - Authoritative owner of window lifecycle (`Normal`, `Minimized`, `Fullscreen`), BSP tree topology, interactive `SlotPlaceholder` nodes, `xdg-decoration-unstable-v1` (`SERVER_SIDE` default), and Dock Icon Anchor rects (`node_id -> LogicalRect`).
+     - Reserves `window_header_height` (`28px`, from `ThemeSnapshot`) at the top of each non-fullscreen, non-dialog tiled window (`view->xdg_tree` placed at `(0, 28)` inside `view->scene_tree`), and merges `SurfaceEffects` into a single unified Dual-Kawase backdrop blur covering the entire tile.
+     - Exposes a privileged Wayland extension **`prism_window_decoration_v1`** (gated in `FilterGlobal` to clients holding `wm.layer_surface`) allowing the external decoration service to mount standard `wl_surface`s directly inside each `WlrXdgView`'s `scene_tree` at `(0, 0)`.
+     - Guarantees **100% atomic Z-order** (dialogs properly occlude chrome), **zero cross-process frame drift** during 60fps drag/Overview/workspace-slide, **native Wayland pointer delivery**, and **single-texture GPU capture** by `SurfaceProjection` for next-phase macOS-curve + custom GLSL shader transitions.
+     - Handles `prism_window_decoration_v1.start_move(serial)` to execute native BSP Drag-to-Swap / Drag-to-Split with `overlay_tree_` live drop-zone previews.
+   - **`prism-chrome` (Independent Lumen + Skia OS Decoration & Overlay Service)**:
+     - Authored 100% in **Lumen `.prism` DSL**, rendered by **Skia**, styled by `theme.prism` / `motion.prism`, using **`prism.fonts`** for full CJK/font-family fallback, **`IconRegistry`** for standard theme icons, and Prism's **property-driven animation system** for hover/leave transitions and future extensions!
+     - Mounts one lightweight `W × 28px` Skia-rendered `wl_surface` per visible tiled window via `prism_window_decoration_v1` (serving both Prism Lumen apps AND arbitrary third-party Wayland apps, and remaining 60fps responsive even if an app freezes).
+     - Also owns a transparent click-through `plane: "overlay"` surface (`0` input rects and `0` blur cost when idle) rendering:
+       1. **BSP Layout Switcher Popover** opened directly in-process with 0ms latency under the hovered/clicked `[⊞]` orb, populated from external data-driven `resources/wm/layout_templates.json`, with per-slot hover highlight, live desktop ghost preview, and quick `Flip Axis` / `Equalize` controls.
        2. **Fullscreen Top-Edge Control Strip** revealed when the pointer touches the top screen edge (`y <= 2px`) in fullscreen mode, enabling pure mouse-only fullscreen exit and close.
    - **`prism-desktop` (Background Canvas on `plane: "background"`)**:
      - Renders **Interactive Empty-Slot Snap Assist Cards** at the exact `tile_bounds` of `InteractiveEmpty` `SlotPlaceholder` nodes on the active workspace (physically sitting behind tiled windows with direct click-through when unoccupied).
@@ -130,11 +132,12 @@ When the user clicks slot `slot_index` of `template_id` from source window `sour
   - Add `resources/wm/layout_templates.json` and shared `prism/contracts/layout_template.{hpp,cpp}`.
   - Extend `LayoutNode`, `LayoutSnapshot`, `WorkspaceCommandOp`, `PrismLayoutNodeV1`, `PrismLayoutStateV1`, `PrismWorkspaceCommandV1`, binary codecs, and launcher forwarding.
   - Implement `TreeEngine` minimize/restore with anchors, `InteractiveEmpty` placeholders, and `ApplyLayoutTemplate`.
-- **Stage C2 — `prism-wm` SSD `WindowChrome` & `xdg-decoration-unstable-v1`**:
-  - Build `prism/src/wm/wlr_window_chrome.{hpp,cpp}` and `wlr_window_chrome_render.cpp` (FreeType2 + libpng + anti-aliased optical gem orbs with `140ms` hover/leave glyph reveal).
-  - Wire `wlr_xdg_decoration_manager_v1`, `view->scene_tree` wrapper + `view->xdg_tree` offset, unified `SurfaceEffects` full-tile blur, chrome hit-testing, hover-delayed popover open (`280ms`), header drag-to-swap/split, minimize/restore/fullscreen/close commands, and fullscreen top-edge reveal.
-- **Stage C3 — `prism-chrome` Overlay App & `prism-desktop` Interactive Empty Slots**:
-  - Create independent `prism-chrome` Lumen overlay module (BSP Layout Switcher Popover with 2×4 interactive slot preview + desktop ghost frame + Flip/Equalize, and Fullscreen top-edge exit/close strip) and add `resources/sessions/autostart.d/40-chrome.json`.
+- **Stage C2 — Pure `prism-wm` Decoration Mounting Protocol (`prism_window_decoration_v1`), `xdg-decoration-unstable-v1` & BSP Drag-to-Split**:
+  - Define `protocols/prism-window-decoration-v1.xml` and implement `WindowDecorationManager` in `prism-wm` (zero FreeType, zero libpng, zero pixel rendering inside compositor!).
+  - Wire `wlr_xdg_decoration_manager_v1`, `view->scene_tree` wrapper + `view->xdg_tree` `(0, header_height)` offset, `wlr_scene_subsurface_tree` external decoration mounting, unified `SurfaceEffects` full-tile blur, `start_move` native BSP drag-to-split, and fullscreen top-edge reveal.
+- **Stage C3 — `prism-chrome` Lumen/Skia Decoration & Overlay App + `prism-desktop` Interactive Empty Slots**:
+  - Add Wayland decoration surface support in `prism/platform/wayland_client` + `prism/host` so `prism-chrome` renders per-window `window_header.prism` headers (Skia + `prism.fonts` + `IconRegistry` + Lumen property-driven macOS optical gem hover/leave animations) AND the `overlay` BSP Layout Switcher Popover + Fullscreen Top-Edge Control Strip.
+  - Register `resources/sessions/autostart.d/40-chrome.json`.
   - Extend `prism-desktop` to render `InteractiveEmpty` Snap Assist cards (restore minimized or launch installed app into slot, or dismiss `×`) and preserve minimized-only workspaces in Overview.
 - **Stage C4 — `prism-dock` Minimize/Restore Loop, Icon Anchors & Live GPU Verification**:
   - Update `prism-dock` Mid-Right capsule for minimized window visual state, click-to-minimize / click-to-restore toggle, and screen-space icon anchor reporting.

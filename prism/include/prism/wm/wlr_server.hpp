@@ -43,6 +43,8 @@ struct wlr_xdg_shell;
 struct wlr_xdg_surface;
 struct wlr_xdg_toplevel;
 struct wlr_xdg_popup;
+struct wlr_xdg_decoration_manager_v1;
+struct wlr_xdg_toplevel_decoration_v1;
 struct wlr_layer_shell_v1;
 struct wlr_layer_surface_v1;
 struct wlr_scene_layer_surface_v1;
@@ -75,6 +77,7 @@ struct wlr_session;
 namespace prism::wm {
 
 class WlrShortcuts;
+class WindowDecorationManager;
 
 struct OutputModeInfo {
     int width{0};
@@ -151,6 +154,7 @@ struct WlrServerSignals {
     struct wl_listener new_virtual_pointer;
     struct wl_listener new_xdg_toplevel;
     struct wl_listener new_xdg_popup;
+    struct wl_listener new_toplevel_decoration;
     struct wl_listener new_layer_surface;
     struct wl_listener new_surface;
     struct wl_listener cursor_motion;
@@ -277,6 +281,12 @@ public:
     void CleanupViewWindowState(WlrXdgView *view);
     WlrXdgView *FindViewByNodeId(std::uint64_t node_id) const;
     void HandleWindowWorkspaceCommand(const contracts::WorkspaceCommand &cmd);
+    void HandleNewToplevelDecoration(struct wlr_xdg_toplevel_decoration_v1 *decoration);
+    WlrXdgView *FindChromeDragTarget(const WlrXdgView *source, double gx, double gy) const;
+    void CommitChromeDrag(WlrXdgView *source, WlrXdgView *target, tree::BlueprintDropZone zone);
+    void UpdateFullscreenEdgeReveal(double gx, double gy);
+    void SyncAllWindowDecorations();
+    wlr_scene_tree *ChromeOverlayParentTree() const noexcept;
     void HandleXdgParentChanged(WlrXdgView *view);
     void HandleKeyboardKey(WlrKeyboardBinding *binding, void *event);
     void HandleKeyboardModifiers(WlrKeyboardBinding *binding);
@@ -378,6 +388,7 @@ private:
     void ArrangeXdgViews();
     void SynchronizeXdgFocus();
     friend class XdgDialogManager;
+    friend class WindowDecorationManager;
     WlrXdgView *FindXdgViewByToplevel(const wlr_xdg_toplevel *toplevel) const;
     bool ValidateDialogParent(const WlrXdgView *view, const WlrXdgView *parent) const;
     wlr_box DialogWorkArea(wlr_output *target) const;
@@ -453,6 +464,7 @@ private:
     struct wlr_virtual_pointer_manager_v1 *virtual_pointer_manager_{nullptr};
     struct wlr_data_control_manager_v1 *data_control_manager_{nullptr};
     struct wlr_xdg_shell *xdg_shell_{nullptr};
+    struct wlr_xdg_decoration_manager_v1 *xdg_decoration_manager_{nullptr};
     struct wlr_layer_shell_v1 *layer_shell_{nullptr};
     struct wlr_xdg_foreign_registry *foreign_registry_{nullptr};
     struct wlr_xdg_foreign_v2 *foreign_v2_{nullptr};
@@ -658,6 +670,7 @@ private:
     std::uint64_t ai_activity_expires_ns_{0};
     std::string ai_activity_label_;
     std::unique_ptr<WlrShortcuts> shortcuts_;
+    std::unique_ptr<WindowDecorationManager> window_decorations_;
     std::vector<std::unique_ptr<SurfaceGeometry>> surface_geometries_;
     std::vector<std::unique_ptr<SurfaceGeometry>> overview_geometries_;
     std::unique_ptr<GroupSurfaceGeometry> group_geometry_;

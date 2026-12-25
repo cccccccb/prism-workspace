@@ -274,4 +274,156 @@ void WlrServer::HandleWindowWorkspaceCommand(const contracts::WorkspaceCommand &
     }
 }
 
+namespace {
+
+struct ToplevelDecorationBinding {
+    WlrServer *server{nullptr};
+    wlr_xdg_toplevel_decoration_v1 *decoration{nullptr};
+    wl_listener request_mode{};
+    wl_listener commit{};
+    wl_listener destroy{};
+
+    static void ApplyMode(ToplevelDecorationBinding *self)
+    {
+        if (!self || !self->decoration || !self->decoration->toplevel ||
+            !self->decoration->toplevel->base || !self->decoration->toplevel->base->initialized) {
+            return;
+        }
+        const bool is_dialog = self->decoration->toplevel->parent != nullptr;
+        const auto mode = is_dialog ? WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE
+                                    : WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE;
+        wlr_xdg_toplevel_decoration_v1_set_mode(self->decoration, mode);
+    }
+
+    static void OnRequestMode(wl_listener *listener, void *)
+    {
+        auto *self = WlContainerOf<ToplevelDecorationBinding>(
+            listener, offsetof(ToplevelDecorationBinding, request_mode));
+        ApplyMode(self);
+    }
+
+    static void OnCommit(wl_listener *listener, void *)
+    {
+        auto *self = WlContainerOf<ToplevelDecorationBinding>(
+            listener, offsetof(ToplevelDecorationBinding, commit));
+        if (self->decoration && self->decoration->toplevel && self->decoration->toplevel->base &&
+            self->decoration->toplevel->base->initial_commit) {
+            ApplyMode(self);
+            wl_list_remove(&self->commit.link);
+            wl_list_init(&self->commit.link);
+        }
+    }
+
+    static void OnDestroy(wl_listener *listener, void *)
+    {
+        auto *self = WlContainerOf<ToplevelDecorationBinding>(
+            listener, offsetof(ToplevelDecorationBinding, destroy));
+        wl_list_remove(&self->request_mode.link);
+        wl_list_remove(&self->commit.link);
+        wl_list_remove(&self->destroy.link);
+        delete self;
+    }
+};
+
+} // namespace
+
+void WlrServer::HandleNewToplevelDecoration(wlr_xdg_toplevel_decoration_v1 *decoration)
+{
+    if (!decoration || !decoration->toplevel) {
+        return;
+    }
+
+    auto *binding = new ToplevelDecorationBinding();
+    binding->server = this;
+    binding->decoration = decoration;
+    binding->request_mode.notify = ToplevelDecorationBinding::OnRequestMode;
+    binding->commit.notify = ToplevelDecorationBinding::OnCommit;
+    binding->destroy.notify = ToplevelDecorationBinding::OnDestroy;
+    wl_list_init(&binding->commit.link);
+    wl_signal_add(&decoration->events.request_mode, &binding->request_mode);
+    wl_signal_add(&decoration->events.destroy, &binding->destroy);
+
+    if (decoration->toplevel->base && decoration->toplevel->base->initialized) {
+        ToplevelDecorationBinding::ApplyMode(binding);
+    } else if (decoration->toplevel->base && decoration->toplevel->base->surface) {
+        wl_signal_add(&decoration->toplevel->base->surface->events.commit, &binding->commit);
+    }
+}
+
+WlrXdgView *WlrServer::FindChromeDragTarget(const WlrXdgView *source, double gx, double gy) const
+{
+    for (const auto &view : xdg_views_) {
+        if (!view || view.get() == source || !view->mapped || !view->visible || view->dialog ||
+            view->fullscreen) {
+            continue;
+        }
+        if (gx >= view->x && gx < view->x + view->width && gy >= view->y &&
+            gy < view->y + view->height) {
+            return view.get();
+        }
+    }
+    return nullptr;
+}
+
+void WlrServer::CommitChromeDrag(WlrXdgView *source, WlrXdgView *target,
+                                 tree::BlueprintDropZone zone)
+{
+    if (!source || !target || !source->managed || !target->managed || !compositor_) {
+        return;
+    }
+    auto &engine = compositor_->GetTreeEngine();
+    const std::uint64_t src_id = engine.FindNodeIdForWindow(source->managed);
+    const std::uint64_t tgt_id = engine.FindNodeIdForWindow(target->managed);
+    if (src_id == 0U || tgt_id == 0U || src_id == tgt_id) {
+        return;
+    }
+    if (engine.MoveNodeRelative(src_id, tgt_id, zone)) {
+        ArrangeXdgViews();
+        SynchronizeXdgFocus();
+        InvalidateLayoutSnapshot();
+        PublishLayoutSnapshot();
+    }
+}
+
+void WlrServer::UpdateFullscreenEdgeReveal(double, double gy)
+{
+    if (fullscreen_node_id_ == 0U) {
+        if (fullscreen_bar_visible_) {
+            fullscreen_bar_visible_ = false;
+            InvalidateLayoutSnapshot();
+            PublishLayoutSnapshot();
+        }
+        return;
+    }
+
+    const auto output = PrimaryLogicalBounds();
+    const double rel_y = gy - static_cast<double>(output.y);
+    if (!fullscreen_bar_visible_ && rel_y <= 2.0) {
+        fullscreen_bar_visible_ = true;
+        InvalidateLayoutSnapshot();
+        PublishLayoutSnapshot();
+    } else if (fullscreen_bar_visible_ && rel_y > 58.0) {
+        fullscreen_bar_visible_ = false;
+        InvalidateLayoutSnapshot();
+        PublishLayoutSnapshot();
+    }
+}
+
+void WlrServer::SyncAllWindowDecorations()
+{
+    if (!window_decorations_) {
+        return;
+    }
+    for (auto &view : xdg_views_) {
+        if (view) {
+            window_decorations_->SyncView(view.get(), theme_snapshot_.get());
+        }
+    }
+}
+
+wlr_scene_tree *WlrServer::ChromeOverlayParentTree() const noexcept
+{
+    return overlay_tree_ ? overlay_tree_ : chrome_tree_;
+}
+
 } // namespace prism::wm

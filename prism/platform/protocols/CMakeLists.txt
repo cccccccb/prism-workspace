@@ -48,3 +48,15 @@ add_custom_command(OUTPUT "${PRISM_LAYER_SHELL_CLIENT_HEADER}" "${PRISM_LAYER_SH
     COMMAND "${WAYLAND_SCANNER}" private-code "${PRISM_LAYER_SHELL_XML}" "${PRISM_LAYER_SHELL_CODE}"
     DEPENDS "${PRISM_LAYER_SHELL_XML}" VERBATIM)
 target_sources(prism_surface_protocol PRIVATE "${PRISM_LAYER_SHELL_CLIENT_HEADER}" "${PRISM_LAYER_SHELL_CODE}")
+
+set(PRISM_WIN_DECO_XML "${CMAKE_SOURCE_DIR}/protocols/prism-window-decoration-v1.xml")
+set(PRISM_WIN_DECO_HEADERS
+    "${CMAKE_CURRENT_BINARY_DIR}/prism-window-decoration-v1-client.h"
+    "${CMAKE_CURRENT_BINARY_DIR}/prism-window-decoration-v1-server.h")
+set(PRISM_WIN_DECO_CODE "${CMAKE_CURRENT_BINARY_DIR}/prism-window-decoration-v1.c")
+add_custom_command(OUTPUT ${PRISM_WIN_DECO_HEADERS} "${PRISM_WIN_DECO_CODE}"
+    COMMAND "${WAYLAND_SCANNER}" client-header "${PRISM_WIN_DECO_XML}" "${CMAKE_CURRENT_BINARY_DIR}/prism-window-decoration-v1-client.h"
+    COMMAND "${WAYLAND_SCANNER}" server-header "${PRISM_WIN_DECO_XML}" "${CMAKE_CURRENT_BINARY_DIR}/prism-window-decoration-v1-server.h"
+    COMMAND "${WAYLAND_SCANNER}" private-code "${PRISM_WIN_DECO_XML}" "${PRISM_WIN_DECO_CODE}"
+    DEPENDS "${PRISM_WIN_DECO_XML}" VERBATIM)
+target_sources(prism_surface_protocol PRIVATE ${PRISM_WIN_DECO_HEADERS} "${PRISM_WIN_DECO_CODE}")

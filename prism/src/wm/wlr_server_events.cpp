@@ -83,6 +83,13 @@ void handle_server_new_xdg_surface(struct wl_listener *listener, void *data)
     sig->server->HandleNewXdgToplevel(static_cast<struct wlr_xdg_toplevel *>(data));
 }
 
+void handle_server_new_toplevel_decoration(wl_listener *listener, void *data)
+{
+    auto *sig = WlContainerOf<WlrServerSignals>(
+        listener, offsetof(WlrServerSignals, new_toplevel_decoration));
+    sig->server->HandleNewToplevelDecoration(static_cast<wlr_xdg_toplevel_decoration_v1 *>(data));
+}
+
 void handle_xdg_map(struct wl_listener *listener, void *)
 {
     auto *view = WlContainerOf<WlrXdgView>(listener, offsetof(WlrXdgView, map));

@@ -9,7 +9,7 @@ contracts::LogicalRect Source(WlrXdgView *view)
     wlr_box box{};
     wlr_xdg_surface_get_geometry(view->toplevel->base, &box);
     return {double(box.x), double(box.y), double(std::max(1, box.width)),
-            double(std::max(1, box.height))};
+            double(std::max(1, box.height + view->header_height))};
 }
 
 contracts::ThemeDecoration VisibleStyle(contracts::ThemeDecoration style)
@@ -309,7 +309,11 @@ wlr_surface *SurfaceGeometry::Hit(double x, double y, double &sx, double &sy) co
     }
     const auto local =
         animation::GeometryTimeline::ToSurface(submitted_, submitted_source_, {x, y});
-    return wlr_surface_surface_at(view_->toplevel->base->surface, local.x, local.y, &sx, &sy);
+    const double client_y = local.y - static_cast<double>(view_->header_height);
+    if (client_y < 0.0) {
+        return nullptr;
+    }
+    return wlr_surface_surface_at(view_->toplevel->base->surface, local.x, client_y, &sx, &sy);
 }
 
 bool SurfaceGeometry::Position(wlr_surface *surface, double x, double y, double &sx,
@@ -323,7 +327,7 @@ bool SurfaceGeometry::Position(wlr_surface *surface, double x, double y, double 
     const auto local =
         animation::GeometryTimeline::ToSurface(submitted_, submitted_source_, {x, y});
     sx = local.x - offset.x;
-    sy = local.y - offset.y;
+    sy = local.y - static_cast<double>(view_->header_height) - offset.y;
     return true;
 }
 } // namespace prism::wm

@@ -102,6 +102,10 @@ void WlrServer::SetOverview(bool active)
 
     if (active) {
         CloseXdgPopups();
+        DismissLayoutPopover();
+        if (window_decorations_) {
+            window_decorations_->CancelDrag();
+        }
         ClearWorkspaceTransitions();
         group_geometry_.reset();
         ClearSurfaceGeometries();
