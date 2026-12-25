@@ -49,9 +49,12 @@ SceneRegionShape Scene::RegionShape(const Node &node, const SceneRegionPlacement
         !node.Content().contour) {
         throw std::logic_error("Contour regions require prepared visible geometry");
     }
-    Shape result{
-        contracts::NormalizeRoundedRegion({node.layout.bounds, node.Content().style.radius}),
-        node.Content().contour};
+    auto bounds = node.layout.bounds;
+    if (animation_state_ && !node.Content().contour_source && !node.Content().contour_recipe) {
+        animation_state_->ApplyFlipToRegionShape(*this, node, bounds);
+    }
+    Shape result{contracts::NormalizeRoundedRegion({bounds, node.Content().style.radius}),
+                 node.Content().contour};
     if (!placement) {
         return result;
     }

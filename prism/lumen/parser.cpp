@@ -523,6 +523,8 @@ std::vector<PropArg> LumenParser::ParsePropArgs(TokenKind closing_token)
                 arg.special = SpecialArgKind::Preset;
             } else if (named_simple && CheckKeyword(Keyword::Key)) {
                 arg.special = SpecialArgKind::Key;
+            } else if (named_simple && CheckKeyword(Keyword::SharedKey)) {
+                arg.special = SpecialArgKind::SharedKey;
             } else if (named_simple && CheckKeyword(Keyword::Ref)) {
                 arg.special = SpecialArgKind::Ref;
             }

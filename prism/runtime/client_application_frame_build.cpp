@@ -215,7 +215,9 @@ void ClientFrameCoordinator::SettleOpportunity(ClientApplication::Impl &app,
                                               opportunity.configure_count, opportunity.id, frame});
 
     if (app.HasActiveAnimations()) {
-        if (!frame) {
+        if (!app.animation_worker_active) {
+            app.SyncAnimationSampling();
+        } else if (!frame) {
             app.animation_deadline_ns = app.NextAnimationDeadlineNs(settled.animation_sample_now);
         }
     } else {

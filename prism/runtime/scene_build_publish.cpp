@@ -194,6 +194,14 @@ FrameBuildPublication FrameBuildPublisher::Publish()
     }
 
     ApplySnapshotGeometry(*work);
+    if (scene_.animation_state_) {
+        scene_.animation_state_->CommitPreparedFlips(scene_, work->prepared_flips,
+                                                     work->layout_changed, scene_.AnimationNowNs());
+    }
+    if (work->flip_composite_dirty) {
+        scene_.input_dirty_ = true;
+        scene_.Invalidate(Dirty::Composite);
+    }
     for (auto &update : work->text_updates) {
         scene_.ApplyTextVisualUpdate(std::move(update));
     }

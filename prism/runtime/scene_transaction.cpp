@@ -297,8 +297,11 @@ bool Scene::CommitRegions(PreparedRegionTransaction &prepared, const BindingValu
             removed[i] = Find(plan.removed[i]);
         }
 
-        // Capture exit ghosts before removing retired node records or tracks.
+        // Capture exit ghosts and layout FLIP origins before retiring nodes.
         CaptureRegionExitGhosts(removed);
+        if (animation_state_) {
+            animation_state_->CaptureRegionFlipOrigins(*this, removed, changed, AnimationNowNs());
+        }
         // Retired node descriptors must be read before their record slots can
         // be reused by the incoming generation. All page allocation is done.
         DropAnimationsForNodes(removed);
@@ -366,7 +369,12 @@ bool Scene::CommitRegions(PreparedRegionTransaction &prepared, const BindingValu
         prepared.state_ = RegionPreparationState::Consumed;
         input_dirty_ = true;
         ++transaction_revision_;
-        Invalidate(Dirty::Paint | Dirty::Composite);
+        const Dirty region_dirty =
+            (animation_state_ && (!animation_state_->pending_shared_flips.empty() ||
+                                  !animation_state_->pending_keyed_flips.empty()))
+                ? (Dirty::Layout | Dirty::Paint | Dirty::Composite)
+                : (Dirty::Paint | Dirty::Composite);
+        Invalidate(region_dirty);
         Success(diagnostic);
         return true;
     } catch (const std::exception &error) {

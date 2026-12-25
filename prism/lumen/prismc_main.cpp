@@ -122,6 +122,8 @@ static void PrintSummaryLine(const prism::ir::CompiledPackageIR &ir,
               << ", cache_boundaries=" << summary.cache_boundary_count << ")\n"
               << "  semantics=" << summary.semantic_node_count << " assets=" << summary.asset_count
               << " behaviors=" << summary.reactive_behavior_count
+              << " flips=" << summary.layout_flip_count
+              << " shared_keys=" << summary.shared_key_count
               << " pir_bytes=" << summary.encoded_bytes
               << " string_pool=" << summary.string_pool_bytes << "\n";
 }

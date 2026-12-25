@@ -82,9 +82,11 @@ const RenderNode *FindPreviousNode(const RenderTree *previous, contracts::NodeId
 
 bool CanReuseRenderNode(const RenderNode &old, const SnapshotNode &source, bool visible) noexcept
 {
-    return old.source_revision == source.revision && SameBounds(old.bounds, source.bounds) &&
+    const auto bounds = source.flip_bounds_override.value_or(source.bounds);
+    const bool scope = source.presentation_scope_override.value_or(source.kind == Kind::Visual);
+    return old.source_revision == source.revision && SameBounds(old.bounds, bounds) &&
            old.children == source.children && old.visible == visible &&
-           old.presentation == source.presentation &&
+           old.presentation_scope == scope && old.presentation == source.presentation &&
            old.backdrop_blur == source.style.backdrop_blur &&
            SameContour(old.contour, source.contour);
 }
@@ -100,9 +102,10 @@ bool SameRenderShell(const RenderNode &a, const RenderNode &b) noexcept
 RenderNode InitRenderNodeHeader(const SnapshotNode &source, const RenderNode *old, bool visible,
                                 double radius)
 {
+    const auto bounds = source.flip_bounds_override.value_or(source.bounds);
     RenderNode node;
     node.id = source.id;
-    node.bounds = source.bounds;
+    node.bounds = bounds;
     node.contour = source.contour;
     node.visible = visible;
     node.floating = IsFloatingKind(source.kind);
@@ -114,10 +117,11 @@ RenderNode InitRenderNodeHeader(const SnapshotNode &source, const RenderNode *ol
     node.presentation_scope =
         source.presentation_scope_override.value_or(source.kind == Kind::Visual);
     node.backdrop_blur = source.style.backdrop_blur;
-    if (source.cache_boundary && source.style.backdrop_blur <= 0.0 && visible &&
-        ui::MetaOf(source.kind).cache_policy != ui::CachePolicy::NoCache &&
-        source.bounds.width > 0.0 && source.bounds.height > 0.0) {
-        node.cache_local_ink = source.bounds;
+    if (source.cache_boundary && !source.flip_bounds_override &&
+        source.style.backdrop_blur <= 0.0 && visible &&
+        ui::MetaOf(source.kind).cache_policy != ui::CachePolicy::NoCache && bounds.width > 0.0 &&
+        bounds.height > 0.0) {
+        node.cache_local_ink = bounds;
     }
     node.presentation = source.presentation;
     node.children = source.children;

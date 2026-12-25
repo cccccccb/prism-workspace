@@ -64,6 +64,7 @@ struct SnapshotNode {
     contracts::LogicalSize intrinsic_size{};
     bool image_ready{false};
     contracts::LogicalRect bounds{};
+    std::optional<contracts::LogicalRect> flip_bounds_override;
     std::shared_ptr<const contracts::Contour> contour_source;
     std::shared_ptr<const contracts::Contour> contour;
     std::optional<contracts::PanelContourSpec> contour_spec;

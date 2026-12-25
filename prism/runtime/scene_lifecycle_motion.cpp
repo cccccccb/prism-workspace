@@ -181,10 +181,7 @@ void Scene::AnimationState::ExitGhost::Channel::UpdateDeadline(std::uint64_t now
     if (!active) {
         return;
     }
-    const auto end = timeline.CompletionDeadlineNs();
-    const auto fallback = scene_detail::AddSaturated(now, scene_detail::kFallbackSampleNs);
-    const auto candidate = end ? std::min(*end, fallback) : fallback;
-    next = std::min(next, candidate);
+    scene_detail::AccumulateDeadline(timeline, now, next);
 }
 
 bool Scene::AnimationState::ExitGhost::Advance(std::uint64_t now, bool &changed)
@@ -443,17 +440,24 @@ void Scene::AdoptTransitionsFrom(Scene &previous)
     const bool has_prev_ghosts =
         previous.animation_state_ && (!previous.animation_state_->exit_ghosts.empty() ||
                                       !previous.animation_state_->text_transitions.empty() ||
+                                      !previous.animation_state_->flip_tracks.empty() ||
                                       !previous.animation_state_->reactive_behaviors.empty());
     if (!has_motion_nodes_ && !previous.has_motion_nodes_ && !has_prev_ghosts) {
         return;
     }
 
     const auto now = animation_state_->clock.NowNs();
+    animation_state_->CaptureFlipOrigins(previous, now);
+
+    std::unordered_set<std::uint64_t> prev_shared_keys;
     std::unordered_map<std::uint64_t, const Node *> prev_nodes;
     std::unordered_map<std::uint64_t, std::uint32_t> prev_occ;
     for (const Node *node : previous.nodes_) {
         if (!node || !previous.IsVisible(*node)) {
             continue;
+        }
+        if (const std::uint64_t sk = node->Content().descriptor->shared_key; sk != 0U) {
+            prev_shared_keys.insert(sk);
         }
         const std::uint64_t raw_key = AnimationState::LifecycleIdentity(*node);
         if (raw_key != 0U) {
@@ -471,11 +475,16 @@ void Scene::AdoptTransitionsFrom(Scene &previous)
         previous.animation_state_->exit_ghosts.clear();
     }
 
+    std::unordered_set<std::uint64_t> transferred_shared_keys;
     std::unordered_map<std::uint64_t, Node *> next_nodes;
     std::unordered_map<std::uint64_t, std::uint32_t> next_occ;
     for (const Node *raw : nodes_) {
         if (!raw || !IsVisible(*raw)) {
             continue;
+        }
+        if (const std::uint64_t sk = raw->Content().descriptor->shared_key;
+            sk != 0U && prev_shared_keys.contains(sk)) {
+            transferred_shared_keys.insert(sk);
         }
         const std::uint64_t raw_key = AnimationState::LifecycleIdentity(*raw);
         if (raw_key != 0U) {
@@ -564,6 +573,10 @@ void Scene::AdoptTransitionsFrom(Scene &previous)
             continue;
         }
 
+        if (AnimationState::HasSharedKeyInSet(*this, *node, transferred_shared_keys)) {
+            continue;
+        }
+
         const AnimationState::ExitGhost *interrupted = nullptr;
         const auto ghost_it = prev_ghosts.find(key);
         if (ghost_it != prev_ghosts.end()) {
@@ -587,7 +600,8 @@ void Scene::AdoptTransitionsFrom(Scene &previous)
                 animation_state_->exit_ghosts.size() >= kMaxExitGhosts) {
                 continue;
             }
-            if (AnimationState::HasExitingAncestor(previous, *prev_node, &next_nodes, nullptr)) {
+            if (AnimationState::HasSharedKeyInSet(previous, *prev_node, transferred_shared_keys) ||
+                AnimationState::HasExitingAncestor(previous, *prev_node, &next_nodes, nullptr)) {
                 continue;
             }
             if (auto ghost = AnimationState::CreateExitGhost(

@@ -323,6 +323,7 @@ void IrLowerer::RegisterPreset(std::uint32_t module_id, const PresetDecl &decl)
 
     ir::LifecyclePoseDesc enter_pose{};
     ir::LifecyclePoseDesc exit_pose{};
+    ir::StringSlice layout_motion{};
 
     const std::uint32_t base_prop_start = static_cast<std::uint32_t>(ir_.preset_props.size());
     if (!decl.base_preset.empty()) {
@@ -334,6 +335,7 @@ void IrLowerer::RegisterPreset(std::uint32_t module_id, const PresetDecl &decl)
         for (std::uint32_t i = 0; i < base.base_props.count; ++i) {
             ir_.preset_props.push_back(ir_.preset_props[base.base_props.offset + i]);
         }
+        layout_motion = base.layout_motion;
         enter_pose = base.enter_pose;
         exit_pose = base.exit_pose;
     }
@@ -387,6 +389,10 @@ void IrLowerer::RegisterPreset(std::uint32_t module_id, const PresetDecl &decl)
         }
         const auto motion_slice = InternString(motion.motion_name);
         for (const auto &prop_name : motion.properties) {
+            if (prop_name == kLayoutMotionTarget) {
+                layout_motion = motion_slice;
+                continue;
+            }
             std::vector<ir::PropId> targets;
             ExpandPropShorthand(prop_name, targets);
             if (targets.empty()) {
@@ -447,6 +453,7 @@ void IrLowerer::RegisterPreset(std::uint32_t module_id, const PresetDecl &decl)
                            {base_prop_start, base_prop_count},
                            {state_start, state_count},
                            {trans_start, trans_count},
+                           layout_motion,
                            focus_ring,
                            enter_pose,
                            exit_pose});

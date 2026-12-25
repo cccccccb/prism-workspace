@@ -386,7 +386,7 @@ ExprPtr LumenParser::ParsePrimary()
         {TokenKind::Identifier, &LumenParser::ParseIdentPrimary},
     }};
 
-    static constexpr std::array<std::pair<Keyword, PrimaryHandler>, 16> kKeywordHandlers = {{
+    static constexpr std::array<std::pair<Keyword, PrimaryHandler>, 17> kKeywordHandlers = {{
         {Keyword::True, &LumenParser::ParseBoolPrimary},
         {Keyword::False, &LumenParser::ParseBoolPrimary},
         {Keyword::Asset, &LumenParser::ParseAssetPrimary},
@@ -400,6 +400,7 @@ ExprPtr LumenParser::ParsePrimary()
         {Keyword::Index, &LumenParser::ParseIdentPrimary},
         {Keyword::Count, &LumenParser::ParseIdentPrimary},
         {Keyword::Key, &LumenParser::ParseIdentPrimary},
+        {Keyword::SharedKey, &LumenParser::ParseIdentPrimary},
         {Keyword::Theme, &LumenParser::ParseIdentPrimary},
         {Keyword::Enter, &LumenParser::ParseIdentPrimary},
         {Keyword::Exit, &LumenParser::ParseIdentPrimary},

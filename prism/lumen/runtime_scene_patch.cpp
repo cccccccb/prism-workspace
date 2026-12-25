@@ -362,6 +362,9 @@ LumenSession::EvaluateScenePatches(const BatchDelta &delta) const
             if (node.kind == ir::ControlKind::KeyedList) {
                 ok = EmitKeyedListPatches(ctx, patch_index_.list_bindings, node.control_flow_index);
             } else if (it->binding_index == ir::kInvalidIndex &&
+                       node.shared_key_expr != ir::kInvalidIndex) {
+                ok = false;
+            } else if (it->binding_index == ir::kInvalidIndex &&
                        node.key_expr != ir::kInvalidIndex) {
                 ok = EmitRemountPatch(ctx, it->template_node);
             } else {

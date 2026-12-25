@@ -114,7 +114,7 @@ bool Scene::HasActiveAnimations() const noexcept
 {
     return animation_state_ &&
            (!animation_state_->tracks.empty() || !animation_state_->text_transitions.empty() ||
-            !animation_state_->exit_ghosts.empty() ||
+            !animation_state_->exit_ghosts.empty() || !animation_state_->flip_tracks.empty() ||
             animation_state_->HasRunningReactiveBehaviors());
 }
 
@@ -332,12 +332,25 @@ bool Scene::AdvanceAnimations(std::uint64_t now)
             ++it;
         }
     }
+    bool flip_composite_changed = false;
+    if (animation_state_->AdvanceFlipTracks(*this, now, flip_composite_changed)) {
+        changed = true;
+    }
     if (animation_state_->AdvanceReactiveBehaviors(*this, now, layout_changed)) {
         changed = true;
     }
     if (layout_changed) {
+        if (animation_state_->pending_shared_flips.empty() &&
+            animation_state_->pending_keyed_flips.empty()) {
+            animation_state_->suppress_next_flip = true;
+        }
         input_dirty_ = true;
         Invalidate(Dirty::Layout | Dirty::Paint | Dirty::Composite);
+        RecordAnimationSample(now);
+        changed = true;
+    } else if (flip_composite_changed) {
+        input_dirty_ = true;
+        Invalidate(Dirty::Paint | Dirty::Composite);
         RecordAnimationSample(now);
         changed = true;
     } else if (changed) {
@@ -356,21 +369,16 @@ std::optional<std::uint64_t> Scene::NextAnimationDeadlineNs(std::uint64_t now) c
     std::uint64_t next = std::numeric_limits<std::uint64_t>::max();
     for (const auto &[key, owned] : animation_state_->tracks) {
         (void)key;
-        const auto end = owned->progress.CompletionDeadlineNs();
-        const auto fallback = scene_detail::AddSaturated(now, scene_detail::kFallbackSampleNs);
-        const auto candidate = end ? std::min(*end, fallback) : fallback;
-        next = std::min(next, candidate);
+        scene_detail::AccumulateDeadline(owned->progress, now, next);
     }
     for (const auto &[key, owned] : animation_state_->text_transitions) {
         (void)key;
-        const auto end = owned->progress.CompletionDeadlineNs();
-        const auto fallback = scene_detail::AddSaturated(now, scene_detail::kFallbackSampleNs);
-        const auto candidate = end ? std::min(*end, fallback) : fallback;
-        next = std::min(next, candidate);
+        scene_detail::AccumulateDeadline(owned->progress, now, next);
     }
     for (const auto &ghost : animation_state_->exit_ghosts) {
         ghost->UpdateDeadline(now, next);
     }
+    animation_state_->UpdateFlipDeadlines(now, next);
     animation_state_->UpdateReactiveDeadlines(now, next);
     return next == std::numeric_limits<std::uint64_t>::max()
                ? std::optional<std::uint64_t>(scene_detail::AddSaturated(now, kMinimumWakeNs))
@@ -433,6 +441,10 @@ void Scene::CancelAnimations() noexcept
     }
     animation_state_->text_transitions.clear();
     bool layout_changed = animation_state_->ClearReactiveBehaviors(*this);
+    const bool flip_composite = animation_state_->ClearFlipTracks(*this);
+    if (flip_composite) {
+        changed = true;
+    }
     for (const auto &[key, owned] : animation_state_->tracks) {
         (void)key;
         Node *node = EditNode(owned->node);
@@ -448,6 +460,10 @@ void Scene::CancelAnimations() noexcept
     if (layout_changed) {
         input_dirty_ = true;
         Invalidate(Dirty::Layout | Dirty::Paint | Dirty::Composite);
+        RecordAnimationSample(animation_state_->clock.NowNs());
+    } else if (flip_composite) {
+        input_dirty_ = true;
+        Invalidate(Dirty::Paint | Dirty::Composite);
         RecordAnimationSample(animation_state_->clock.NowNs());
     } else if (changed) {
         Invalidate(Dirty::Paint);
@@ -487,6 +503,7 @@ void Scene::CancelHiddenAnimations() noexcept
             ++it;
         }
     }
+    animation_state_->CancelHiddenFlipTracks(*this);
 }
 
 void Scene::ReconcileCommittedAnimations(
@@ -556,6 +573,10 @@ void Scene::DropAnimationsForNodes(const std::vector<const Node *> &nodes) noexc
             tit != animation_state_->text_transitions.end() && tit->second->node == node->id) {
             animation_state_->text_transitions.erase(tit);
         }
+    }
+    if (animation_state_->DropFlipNodes(*this, nodes)) {
+        input_dirty_ = true;
+        Invalidate(Dirty::Composite);
     }
     if (animation_state_->DropReactiveNodes(*this, nodes)) {
         input_dirty_ = true;

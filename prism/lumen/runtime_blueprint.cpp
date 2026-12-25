@@ -375,6 +375,9 @@ public:
         if (node.key_expr != ir::kInvalidIndex) {
             bp.remount_key = detail::HashKeyValue(EvaluateExpr(ctx, node.key_expr));
         }
+        if (node.shared_key_expr != ir::kInvalidIndex) {
+            bp.shared_key = detail::HashKeyValue(EvaluateExpr(ctx, node.shared_key_expr));
+        }
 
         for (std::uint32_t i = 0; i < node.dynamic_bindings.count; ++i) {
             const auto &dyn = ir_.dyn_bindings[node.dynamic_bindings.offset + i];
@@ -391,6 +394,9 @@ public:
             if (const auto mapped = MapPropId(tr.prop)) {
                 AddTransition(bp, *mapped, std::string(ir_.String(tr.motion_name)));
             }
+        }
+        if (node.layout_motion.length > 0U) {
+            bp.layout_motion = std::string(ir_.String(node.layout_motion));
         }
 
         if (bp.kind == runtime::Kind::Visual) {
@@ -469,6 +475,9 @@ private:
             if (const auto mapped = MapPropId(tr.prop)) {
                 AddTransition(bp, *mapped, std::string(ir_.String(tr.motion_name)));
             }
+        }
+        if (preset.layout_motion.length > 0U) {
+            bp.layout_motion = std::string(ir_.String(preset.layout_motion));
         }
 
         if (bp.kind == runtime::Kind::Visual) {

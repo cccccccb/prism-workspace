@@ -28,6 +28,7 @@ private:
     std::size_t RunFloating(std::size_t, std::chrono::steady_clock::time_point);
     std::size_t RunInputGeometry(std::size_t, std::chrono::steady_clock::time_point);
     std::size_t RunPresentation(std::size_t, std::chrono::steady_clock::time_point);
+    std::size_t RunFlip(std::size_t, std::chrono::steady_clock::time_point);
     std::size_t RunText(std::size_t, std::chrono::steady_clock::time_point);
     std::size_t RunScrollOffsets(std::size_t, std::chrono::steady_clock::time_point);
     std::size_t RunScroll(std::size_t, std::chrono::steady_clock::time_point);

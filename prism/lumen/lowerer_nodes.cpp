@@ -241,6 +241,21 @@ std::uint32_t IrLowerer::LowerElement(const ElementNode &elem, compiler::SourceS
             continue;
         }
 
+        if (arg.special == SpecialArgKind::SharedKey) {
+            const BoundExpr bound = CompileExpr(*arg.value, scope);
+            if (bound.type != ir::ValueType::String && bound.type != ir::ValueType::Number &&
+                bound.type != ir::ValueType::Bool) {
+                Error(scope.module_id, arg.span,
+                      "'sharedKey' expression must evaluate to string, number, or bool");
+            }
+            ir_.nodes[node_id].shared_key_expr = MaterializeBoundExpr(bound);
+            for (const std::uint32_t slot_id : bound.touched_slots) {
+                pending_deps_.push_back(
+                    {slot_id, node_id, ir::kInvalidIndex, ir::ImpactFlags::FullLayout});
+            }
+            continue;
+        }
+
         if (arg.special == SpecialArgKind::Ref) {
             if (!scope.loop_var.empty()) {
                 Error(scope.module_id, arg.span,
@@ -336,6 +351,10 @@ std::uint32_t IrLowerer::LowerElement(const ElementNode &elem, compiler::SourceS
             }
             const auto motion_slice = InternString(motion.motion_name);
             for (const auto &pname : motion.properties) {
+                if (pname == kLayoutMotionTarget) {
+                    ir_.nodes[node_id].layout_motion = motion_slice;
+                    continue;
+                }
                 std::vector<ir::PropId> pids;
                 ExpandPropShorthand(pname, pids);
                 if (pids.empty()) {

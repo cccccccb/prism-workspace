@@ -71,16 +71,27 @@ std::size_t FrameBuildWorkflow::Advance(std::size_t budget,
                                         std::chrono::steady_clock::time_point deadline)
 {
     static constexpr std::array<PhaseHandler, static_cast<std::size_t>(Phase::Done)> kHandlers = {
-        &FrameBuildWorkflow::RunStart,         &FrameBuildWorkflow::RunCapture,
-        &FrameBuildWorkflow::RunLayoutStart,   &FrameBuildWorkflow::RunLayout,
-        &FrameBuildWorkflow::RunContours,      &FrameBuildWorkflow::RunAttachedContours,
-        &FrameBuildWorkflow::RunFloating,      &FrameBuildWorkflow::RunInputGeometry,
-        &FrameBuildWorkflow::RunPresentation,  &FrameBuildWorkflow::RunText,
-        &FrameBuildWorkflow::RunScrollOffsets, &FrameBuildWorkflow::RunScroll,
-        &FrameBuildWorkflow::RunSlider,        &FrameBuildWorkflow::RunInputSnapshot,
-        &FrameBuildWorkflow::RunPopupSurface,  &FrameBuildWorkflow::RunRootInputSnapshot,
-        &FrameBuildWorkflow::RunRenderStart,   &FrameBuildWorkflow::RunRender,
-        &FrameBuildWorkflow::RunPaintStart,    &FrameBuildWorkflow::RunPaint,
+        &FrameBuildWorkflow::RunStart,
+        &FrameBuildWorkflow::RunCapture,
+        &FrameBuildWorkflow::RunLayoutStart,
+        &FrameBuildWorkflow::RunLayout,
+        &FrameBuildWorkflow::RunContours,
+        &FrameBuildWorkflow::RunAttachedContours,
+        &FrameBuildWorkflow::RunFloating,
+        &FrameBuildWorkflow::RunInputGeometry,
+        &FrameBuildWorkflow::RunPresentation,
+        &FrameBuildWorkflow::RunFlip,
+        &FrameBuildWorkflow::RunText,
+        &FrameBuildWorkflow::RunScrollOffsets,
+        &FrameBuildWorkflow::RunScroll,
+        &FrameBuildWorkflow::RunSlider,
+        &FrameBuildWorkflow::RunInputSnapshot,
+        &FrameBuildWorkflow::RunPopupSurface,
+        &FrameBuildWorkflow::RunRootInputSnapshot,
+        &FrameBuildWorkflow::RunRenderStart,
+        &FrameBuildWorkflow::RunRender,
+        &FrameBuildWorkflow::RunPaintStart,
+        &FrameBuildWorkflow::RunPaint,
     };
 
     std::size_t completed{};
@@ -284,7 +295,7 @@ std::size_t FrameBuildWorkflow::RunInputGeometry(std::size_t, std::chrono::stead
         work_.projected_states = evaluator.Evaluate();
         work_.Next(Phase::Presentation);
     } else {
-        work_.Next(Phase::Text);
+        work_.Next(Phase::Flip);
     }
     return 1;
 }
@@ -309,8 +320,18 @@ std::size_t FrameBuildWorkflow::RunPresentation(std::size_t, std::chrono::steady
             scene_.ApplyProjectedPresentation(*node, owner_state, item);
         }
     } else {
-        work_.Next(Phase::Text);
+        work_.Next(Phase::Flip);
     }
+    return 1;
+}
+
+std::size_t FrameBuildWorkflow::RunFlip(std::size_t, std::chrono::steady_clock::time_point)
+{
+    if (scene_.animation_state_) {
+        scene_.animation_state_->PrepareFlips(scene_, work_.snapshot, work_.layout_changed,
+                                              work_.prepared_flips, work_.flip_composite_dirty);
+    }
+    work_.Next(Phase::Text);
     return 1;
 }
 

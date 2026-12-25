@@ -254,6 +254,7 @@ struct PresetDesc {
     IndexRange base_props{};
     IndexRange state_overrides{};
     IndexRange transitions{};
+    StringSlice layout_motion{};
     FocusRingDesc focus_ring{};
     LifecyclePoseDesc enter_pose{};
     LifecyclePoseDesc exit_pose{};
@@ -366,9 +367,11 @@ struct TemplateNode {
     std::uint32_t chunk_id{kInvalidIndex};
     std::uint32_t control_flow_index{kInvalidIndex};
     std::uint32_t key_expr{kInvalidIndex};
+    std::uint32_t shared_key_expr{kInvalidIndex};
     IndexRange static_props{};
     IndexRange dynamic_bindings{};
     IndexRange transitions{};
+    StringSlice layout_motion{};
     LifecyclePoseDesc enter_pose{};
     LifecyclePoseDesc exit_pose{};
     IndexRange behaviors{};
@@ -475,6 +478,8 @@ struct IRSummary {
     std::size_t semantic_node_count{0};
     std::size_t asset_count{0};
     std::size_t reactive_behavior_count{0};
+    std::size_t layout_flip_count{0};
+    std::size_t shared_key_count{0};
 };
 
 std::vector<std::uint8_t> EncodePackageIR(const CompiledPackageIR &ir);

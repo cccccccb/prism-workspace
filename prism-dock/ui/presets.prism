@@ -39,6 +39,9 @@ pub preset DockAppSquircle {
 
     on pressed { scale: 0.92 translateY: 1.5 }
 
+    enter { opacity: 0, scale: 0.72, motion: "popup.open" }
+    exit  { opacity: 0, scale: 0.72, motion: "popup.close" }
+
     motion (scale, translateY): "control.feedback"
 }
 

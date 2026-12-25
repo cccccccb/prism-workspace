@@ -267,6 +267,9 @@ bool Scene::SetPropertyAt(contracts::NodeId id, DslProperty property, PropertyVa
         hit_geometry_dirty_ = true;
     }
     if (!animated) {
+        if (Has(affected, Dirty::Layout) && animation_state_) {
+            animation_state_->suppress_next_flip = false;
+        }
         ++node->revision;
         Invalidate(affected |
                    ((input_shape && affected == Dirty::None) || property == DslProperty::Action
@@ -285,6 +288,9 @@ bool Scene::SetViewport(contracts::LogicalSize size)
         viewport_ = size;
         ReconcileOwnerModal();
         CancelHiddenAnimations();
+        if (animation_state_) {
+            animation_state_->OnViewportResized(*this);
+        }
         ++transaction_revision_;
         input_dirty_ = true;
         Invalidate(Dirty::Layout | Dirty::Paint | Dirty::Composite);

@@ -100,6 +100,7 @@ enum class Keyword : std::uint8_t {
     In,
     Where,
     Key,
+    SharedKey,
     Set,
     Toggle,
     True,
@@ -117,6 +118,7 @@ enum class SpecialArgKind : std::uint8_t {
     None = 0,
     Preset,
     Key,
+    SharedKey,
     Ref,
 };
 

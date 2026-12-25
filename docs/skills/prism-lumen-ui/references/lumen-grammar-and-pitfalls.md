@@ -62,7 +62,7 @@ use ./ui/toolbar as Toolbar
 ```
 - 路径必须相对当前文件（`./...`），**禁止 `..` 逃逸包根目录**，禁止循环依赖。
 - `component` **不能直接读全局 `state.*`**，只能用参数传入；`view` 可以直接读 `state.*` 和 `actions.*`。
-- **进出场姿态（`enter` / `exit`）与重挂 `key:`**：`preset` 与 `Visual` 支持 `enter { opacity: 0, translateY: 12, motion: "popup.open" }` / `exit { opacity: 0, scale: 0.96, motion: "popup.close" }`（仅允许纯视觉变换属性 + 可选 `motion`）；任意非 `Radio`/`Segment` 元素可传 `key: <expr>` 在值变化时触发旧节点 `exit` + 新节点 `enter`（`Visual` 不可包裹交互控件）。
+- **进出场姿态（`enter` / `exit`）、重挂 `key:` 与布局 FLIP（`motion (layout)` / `sharedKey:`）**：`preset` 与 `Visual` 支持 `enter { opacity: 0, translateY: 12, motion: "popup.open" }` / `exit { opacity: 0, scale: 0.96, motion: "popup.close" }`（仅允许纯视觉变换属性，且非空块必须显式声明 `motion:`）；任意非 `Radio`/`Segment` 元素可传 `key: <expr>` 触发重挂进出场；任意元素或 `preset` 可声明 `motion (layout): "group.geometry"` 在增删/重排时自动执行布局 FLIP 平滑让位，并可加 `sharedKey: <expr>` 实现跨列表/跨容器无缝迁移（`Visual` 不可包裹交互控件）。
 
 ### 2.2 区域拆分（`regions` + `Slot`）
 ```prism

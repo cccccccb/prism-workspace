@@ -363,6 +363,10 @@ bool Scene::ApplyNodePatches(std::span<const NodePatch> patches)
         }
     }
 
+    if (Has(affected, Dirty::Layout) && animation_state_) {
+        animation_state_->suppress_next_flip = false;
+    }
+
     applier.Finalize(now, affected, input_affected);
     return true;
 }

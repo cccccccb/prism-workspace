@@ -239,11 +239,14 @@ app PrismDesktop {
                 // Bottom Frosted-Glass Workspace Switcher Strip (floating 14px above Dock)
                 HStack(x: 0, y: state.strip_y, height: 62, justify: .center, align: .center) {
                     Card(fitWidth: true, height: 62) {
-                        Visual(preset: OverviewStripMotion) {}
+                        Visual(preset: OverviewStripMotion) {
+                            motion (layout): "group.geometry"
+                        }
                         HStack(fitWidth: true, height: 62, paddingX: 8, paddingY: 7,
                                align: .center, spacing: 8) {
                             for ws in state.overview_workspaces key ws.name {
                                 Card(width: 82, height: 48) {
+                                    motion (layout): "group.geometry"
                                     InteractionTarget(width: 82, height: 48,
                                                       action: actions.switch_workspace(ws.name),
                                                       a11y.role: .button, a11y.label: ws.name) {
@@ -323,6 +326,7 @@ app PrismDesktop {
                                               action: actions.create_workspace(),
                                               tooltip: "New Workspace",
                                               a11y.role: .button, a11y.label: "New Workspace") {
+                                motion (layout): "group.geometry"
                                 Visual(preset: DesktopStripAddBtnSurface) {
                                     Icon(.plus, width: 16, height: 16, foreground: @text)
                                 }

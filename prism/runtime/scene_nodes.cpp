@@ -85,8 +85,16 @@ Scene::Node *Scene::MakeShallowNode(Blueprint blueprint, std::size_t depth,
     }
     node->EditContent().kind = blueprint.kind;
     descriptor->source_key = blueprint.source_key;
+    descriptor->shared_key = blueprint.shared_key;
     descriptor->enter_pose = blueprint.enter_pose;
     descriptor->exit_pose = blueprint.exit_pose;
+    if (!blueprint.layout_motion.empty()) {
+        if (!contracts::ValidMotionName(blueprint.layout_motion) || !theme_ ||
+            !contracts::FindMotion(theme_->motion, blueprint.layout_motion)) {
+            throw std::invalid_argument("Unknown layout motion: " + blueprint.layout_motion);
+        }
+        descriptor->layout_motion = blueprint.layout_motion;
+    }
     for (const auto &behavior : blueprint.behaviors) {
         std::string error;
         if (!ValidateReactiveBehavior(behavior, &error)) {
@@ -340,7 +348,8 @@ Scene::Node *Scene::MakeShallowNode(Blueprint blueprint, std::size_t depth,
     node->runtime.remount_key = blueprint.remount_key;
     PrepareNodeStates(*node);
     const std::uint64_t source_key = descriptor->source_key;
-    if (!descriptor->transitions.empty() || !descriptor->enter_pose.Empty() ||
+    if (!descriptor->transitions.empty() || !descriptor->layout_motion.empty() ||
+        descriptor->shared_key != 0U || !descriptor->enter_pose.Empty() ||
         !descriptor->exit_pose.Empty() || !descriptor->behaviors.empty()) {
         has_motion_nodes_ = true;
     }
@@ -365,6 +374,7 @@ Blueprint Scene::CurrentBlueprint(const Node &node) const
     result.cache_boundary = node.Content().cache_boundary;
     result.bindings = node.Content().descriptor->bindings;
     result.transitions = node.Content().descriptor->transitions;
+    result.layout_motion = node.Content().descriptor->layout_motion;
     result.state_rules = node.Content().descriptor->state_rules;
     result.enter_pose = node.Content().descriptor->enter_pose;
     result.exit_pose = node.Content().descriptor->exit_pose;
@@ -374,6 +384,7 @@ Blueprint Scene::CurrentBlueprint(const Node &node) const
     result.allowed_properties = node.Content().descriptor->allowed_properties;
     result.source_key = node.Content().descriptor->source_key;
     result.remount_key = node.runtime.remount_key;
+    result.shared_key = node.Content().descriptor->shared_key;
     result.property_contract = node.Content().descriptor->property_contract;
     result.model_contract = node.Content().descriptor->model_contract;
     result.component_trace = node.Content().descriptor->component_trace;

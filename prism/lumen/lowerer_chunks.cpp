@@ -160,7 +160,11 @@ void IrLowerer::ComputeNodePurityAndFlags()
             }
         }
 
-        if (node.dynamic_bindings.count > 0 || node.behaviors.count > 0 ||
+        const bool has_layout_motion = node.layout_motion.length > 0U ||
+                                       (node.preset_id != ir::kInvalidIndex &&
+                                        ir_.presets[node.preset_id].layout_motion.length > 0U);
+        if (node.dynamic_bindings.count > 0 || node.behaviors.count > 0 || has_layout_motion ||
+            node.shared_key_expr != ir::kInvalidIndex ||
             node.kind == ir::ControlKind::Conditional || node.kind == ir::ControlKind::KeyedList ||
             node.kind == ir::ControlKind::TextArea || node.kind == ir::ControlKind::TextField ||
             node.kind == ir::ControlKind::VideoSurface) {

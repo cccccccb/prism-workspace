@@ -42,6 +42,7 @@ struct Blueprint {
     std::vector<ThemeRef> theme_refs;
     std::vector<GradientTemplateRef> gradient_templates;
     std::vector<TransitionSpec> transitions;
+    std::string layout_motion;
     std::vector<StateRule> state_rules;
     LifecyclePose enter_pose;
     LifecyclePose exit_pose;
@@ -51,6 +52,7 @@ struct Blueprint {
     PropertyMask allowed_properties{PropertyMask::All()};
     std::uint64_t source_key{0};
     std::uint64_t remount_key{0};
+    std::uint64_t shared_key{0};
     std::vector<Blueprint> children;
     std::shared_ptr<const NodePropertyContract> property_contract;
     std::shared_ptr<const ComponentModelContract> model_contract;

@@ -17,6 +17,8 @@
 
 namespace prism::lumen {
 
+inline constexpr std::string_view kLayoutMotionTarget = "layout";
+
 struct BoundExpr {
     bool is_static{false};
     ir::ValueType type{ir::ValueType::Void};

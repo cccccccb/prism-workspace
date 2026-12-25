@@ -10,7 +10,7 @@ namespace prism::lumen {
 
 namespace {
 
-constexpr std::array<std::pair<std::string_view, Keyword>, 48> kKeywords = {{
+constexpr std::array<std::pair<std::string_view, Keyword>, 49> kKeywords = {{
     {"use", Keyword::Use},
     {"as", Keyword::As},
     {"pub", Keyword::Pub},
@@ -53,6 +53,7 @@ constexpr std::array<std::pair<std::string_view, Keyword>, 48> kKeywords = {{
     {"in", Keyword::In},
     {"where", Keyword::Where},
     {"key", Keyword::Key},
+    {"sharedKey", Keyword::SharedKey},
     {"set", Keyword::Set},
     {"toggle", Keyword::Toggle},
     {"true", Keyword::True},

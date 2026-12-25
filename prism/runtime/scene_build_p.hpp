@@ -49,6 +49,21 @@ struct Scene::PreparedTextVisualUpdate {
     bool clear_reveal{};
 };
 
+struct PreparedFlipStart {
+    contracts::NodeId node;
+    contracts::LogicalRect target_bounds{};
+    double dx{0.0};
+    double dy{0.0};
+    double dw{0.0};
+    double dh{0.0};
+    double vx{0.0};
+    double vy{0.0};
+    double vw{0.0};
+    double vh{0.0};
+    bool box_morph{false};
+    bool has_backdrop{false};
+};
+
 struct Scene::BuildPreparation {
     enum class Phase {
         Start,
@@ -60,6 +75,7 @@ struct Scene::BuildPreparation {
         Floating,
         InputGeometry,
         Presentation,
+        Flip,
         Text,
         ScrollOffsets,
         Scroll,
@@ -95,6 +111,8 @@ struct Scene::BuildPreparation {
     std::optional<PopupSurfaceIdentity> rejected_popup_identity;
     std::string popup_diagnostic;
     std::vector<std::pair<contracts::NodeId, InteractionState>> projected_states;
+    std::vector<PreparedFlipStart> prepared_flips;
+    bool flip_composite_dirty{false};
     std::vector<PreparedTextVisualUpdate> text_updates;
     std::unique_ptr<InputSnapshotWork> input;
     std::unique_ptr<RootInputSnapshotWork> root_input;

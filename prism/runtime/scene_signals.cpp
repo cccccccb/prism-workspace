@@ -292,13 +292,11 @@ bool Scene::AnimationState::HasRunningReactiveBehaviors() const noexcept
 void Scene::AnimationState::UpdateReactiveDeadlines(std::uint64_t now,
                                                     std::uint64_t &next) const noexcept
 {
-    const auto fallback = scene_detail::AddSaturated(now, scene_detail::kFallbackSampleNs);
     for (const auto &[key, rt] : reactive_behaviors) {
         (void)key;
         for (const auto &ch : rt->channels) {
             if (ch.timeline.State() == animation::MotionState::Running) {
-                const auto end = ch.timeline.CompletionDeadlineNs();
-                next = std::min(next, end ? std::min(*end, fallback) : fallback);
+                scene_detail::AccumulateDeadline(ch.timeline, now, next);
             }
         }
     }

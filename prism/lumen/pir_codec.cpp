@@ -52,6 +52,7 @@ static void WritePresetDesc(BinaryWriter &out, const PresetDesc &p)
     out.WriteRange(p.base_props);
     out.WriteRange(p.state_overrides);
     out.WriteRange(p.transitions);
+    out.WriteSlice(p.layout_motion);
     out.WriteU8(p.focus_ring.enabled ? 1U : 0U);
     out.WriteF64(p.focus_ring.corner_radius);
     out.WriteF64(p.focus_ring.border_width);
@@ -68,6 +69,7 @@ static PresetDesc ReadPresetDesc(BinaryReader &in)
     p.base_props = in.ReadRange();
     p.state_overrides = in.ReadRange();
     p.transitions = in.ReadRange();
+    p.layout_motion = in.ReadSlice();
     p.focus_ring.enabled = in.ReadU8() != 0U;
     p.focus_ring.corner_radius = in.ReadF64();
     p.focus_ring.border_width = in.ReadF64();
@@ -88,9 +90,11 @@ static void WriteTemplateNode(BinaryWriter &out, const TemplateNode &n)
     out.WriteU32(n.chunk_id);
     out.WriteU32(n.control_flow_index);
     out.WriteU32(n.key_expr);
+    out.WriteU32(n.shared_key_expr);
     out.WriteRange(n.static_props);
     out.WriteRange(n.dynamic_bindings);
     out.WriteRange(n.transitions);
+    out.WriteSlice(n.layout_motion);
     WriteLifecyclePose(out, n.enter_pose);
     WriteLifecyclePose(out, n.exit_pose);
     out.WriteRange(n.behaviors);
@@ -111,9 +115,11 @@ static TemplateNode ReadTemplateNode(BinaryReader &in)
     n.chunk_id = in.ReadU32();
     n.control_flow_index = in.ReadU32();
     n.key_expr = in.ReadU32();
+    n.shared_key_expr = in.ReadU32();
     n.static_props = in.ReadRange();
     n.dynamic_bindings = in.ReadRange();
     n.transitions = in.ReadRange();
+    n.layout_motion = in.ReadSlice();
     n.enter_pose = ReadLifecyclePose(in);
     n.exit_pose = ReadLifecyclePose(in);
     n.behaviors = in.ReadRange();
@@ -456,6 +462,18 @@ IRSummary SummarizePackageIR(const CompiledPackageIR &ir)
     s.semantic_node_count = ir.semantic_nodes.size();
     s.asset_count = ir.assets.size();
     s.reactive_behavior_count = ir.reactive_behaviors.size();
+
+    for (const auto &node : ir.nodes) {
+        const bool has_layout_motion = node.layout_motion.length > 0U ||
+                                       (node.preset_id < ir.presets.size() &&
+                                        ir.presets[node.preset_id].layout_motion.length > 0U);
+        if (has_layout_motion) {
+            ++s.layout_flip_count;
+        }
+        if (node.shared_key_expr != kInvalidIndex) {
+            ++s.shared_key_count;
+        }
+    }
 
     for (const auto &chunk : ir.chunks) {
         if (chunk.cache_hint == CacheEligibility::StaticChunk) {

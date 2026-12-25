@@ -21,10 +21,12 @@
 #include <stdexcept>
 #include <type_traits>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
 namespace prism::runtime {
+struct PreparedFlipStart;
 struct TextTransitionData;
 
 // Authored metadata is frozen when a node is constructed. Region candidates
@@ -32,12 +34,14 @@ struct TextTransitionData;
 struct NodeDescriptor {
     std::vector<PropertyBinding> bindings;
     std::vector<TransitionSpec> transitions;
+    std::string layout_motion;
     std::vector<StateRule> state_rules;
     LifecyclePose enter_pose;
     LifecyclePose exit_pose;
     std::vector<ReactiveBehaviorSpec> behaviors;
     PropertyMask allowed_properties{PropertyMask::All()};
     std::uint64_t source_key{0};
+    std::uint64_t shared_key{0};
     std::shared_ptr<const NodePropertyContract> property_contract;
     std::shared_ptr<const ComponentModelContract> model_contract;
     std::shared_ptr<const ComponentTrace> component_trace;
@@ -593,6 +597,75 @@ struct Scene::AnimationState {
     void RebuildReactiveOverridesMap();
     void DrainWatchEvents(std::vector<EventBinding> &out) noexcept;
 
+    struct FlipOrigin {
+        contracts::LogicalRect visual_rect{};
+        double vx{0.0};
+        double vy{0.0};
+        double vw{0.0};
+        double vh{0.0};
+    };
+
+    struct FlipTrack {
+        FlipTrack(const animation::AnimationClock &clock, contracts::NodeId node_id)
+            : node(node_id), tx(clock), ty(clock), tw(clock), th(clock)
+        {
+        }
+
+        contracts::NodeId node;
+        contracts::LogicalRect target_bounds{};
+        bool box_morph{false};
+        bool has_backdrop{false};
+        double dx{0.0};
+        double dy{0.0};
+        double dw{0.0};
+        double dh{0.0};
+        double vx{0.0};
+        double vy{0.0};
+        double vw{0.0};
+        double vh{0.0};
+        animation::ScalarTimeline tx;
+        animation::ScalarTimeline ty;
+        animation::ScalarTimeline tw;
+        animation::ScalarTimeline th;
+
+        bool Running() const noexcept;
+        bool Advance(std::uint64_t now, bool &out_changed);
+        void UpdateDeadline(std::uint64_t now, std::uint64_t &next) const noexcept;
+        void SampleLive(std::uint64_t now, double &out_dx, double &out_dy, double &out_dw,
+                        double &out_dh, double &out_vx, double &out_vy, double &out_vw,
+                        double &out_vh) noexcept;
+    };
+
+    static bool SubtreeHasBackdrop(const Scene &scene, const Node &node) noexcept;
+    static bool ReadFlipTrackState(const Node &target, AnimationState *live_anim,
+                                   const AnimationState *const_anim, std::uint64_t now, double &dx,
+                                   double &dy, double &dw, double &dh, double &vx, double &vy,
+                                   double &vw, double &vh, bool &is_morph) noexcept;
+    static FlipOrigin ComputeWorldVisualOrigin(const Scene &scene, const Node &node,
+                                               AnimationState *live_anim,
+                                               const AnimationState *const_anim,
+                                               std::uint64_t now) noexcept;
+    void RecordRegionFlipNode(const Scene &source, const Node *node, std::uint64_t now,
+                              std::unordered_map<std::uint64_t, std::uint32_t> &key_occ);
+    void CaptureFlipOrigins(const Scene &source, std::uint64_t now);
+    void CaptureRegionFlipOrigins(const Scene &source, const std::vector<const Node *> &removed,
+                                  const std::vector<std::pair<Node *, Node *>> &pairs,
+                                  std::uint64_t now);
+    void PrepareFlips(const Scene &scene, SceneSnapshot &snapshot, bool layout_changed,
+                      std::vector<PreparedFlipStart> &out, bool &out_composite) const;
+    void CommitPreparedFlips(Scene &scene, const std::vector<PreparedFlipStart> &prepared,
+                             bool layout_changed, std::uint64_t now);
+    bool AdvanceFlipTracks(Scene &scene, std::uint64_t now, bool &out_composite);
+    void UpdateFlipDeadlines(std::uint64_t now, std::uint64_t &next) const noexcept;
+    void ApplyFlipToRegionShape(const Scene &scene, const Node &node,
+                                contracts::LogicalRect &bounds) const noexcept;
+    bool ClearFlipTracks(Scene &scene) noexcept;
+    bool DropFlipNodes(Scene &scene, const std::vector<const Node *> &nodes) noexcept;
+    void CancelHiddenFlipTracks(const Scene &scene) noexcept;
+    void OnViewportResized(Scene &scene) noexcept;
+    static bool HasSharedKeyInSet(const Scene &scene, const Node &node,
+                                  const std::unordered_set<std::uint64_t> &keys) noexcept;
+
     const animation::AnimationClock &clock;
     std::map<Key, std::unique_ptr<Track>> tracks;
     std::map<std::uint32_t, std::unique_ptr<TextTransition>> text_transitions;
@@ -600,6 +673,10 @@ struct Scene::AnimationState {
     std::map<ReactiveKey, std::unique_ptr<ReactiveBehaviorRuntime>> reactive_behaviors;
     std::unordered_map<std::uint32_t, ReactiveNodeOverride> reactive_overrides;
     std::vector<EventBinding> pending_watch_events;
+    std::unordered_map<std::uint32_t, std::unique_ptr<FlipTrack>> flip_tracks;
+    std::unordered_map<std::uint64_t, FlipOrigin> pending_shared_flips;
+    std::unordered_map<std::uint64_t, FlipOrigin> pending_keyed_flips;
+    bool suppress_next_flip{false};
 };
 
 namespace scene_detail {
@@ -610,6 +687,15 @@ inline std::uint64_t AddSaturated(std::uint64_t start, std::uint64_t offset) noe
     return start > std::numeric_limits<std::uint64_t>::max() - offset
                ? std::numeric_limits<std::uint64_t>::max()
                : start + offset;
+}
+
+inline void AccumulateDeadline(const animation::ScalarTimeline &timeline, std::uint64_t now,
+                               std::uint64_t &next) noexcept
+{
+    const auto end = timeline.CompletionDeadlineNs();
+    const auto fallback = AddSaturated(now, kFallbackSampleNs);
+    const auto candidate = end ? std::min(*end, fallback) : fallback;
+    next = std::min(next, candidate);
 }
 
 inline double ClampScalarProperty(DslProperty property, double value) noexcept
