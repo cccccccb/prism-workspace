@@ -46,7 +46,6 @@ private:
     StateRuleAst ParseStateRule();
     FocusRingAst ParseFocusRing();
     LifecyclePoseAst ParseLifecyclePose(Keyword keyword);
-    MagnifyAst ParseMagnify();
     AttachAst ParseAttach();
     WatchAst ParseWatch();
     BehaviorHysteresisAst ParseBehaviorHysteresis();

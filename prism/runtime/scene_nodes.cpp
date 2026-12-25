@@ -87,7 +87,6 @@ Scene::Node *Scene::MakeShallowNode(Blueprint blueprint, std::size_t depth,
     descriptor->source_key = blueprint.source_key;
     descriptor->enter_pose = blueprint.enter_pose;
     descriptor->exit_pose = blueprint.exit_pose;
-    descriptor->magnify = blueprint.magnify;
     for (const auto &behavior : blueprint.behaviors) {
         std::string error;
         if (!ValidateReactiveBehavior(behavior, &error)) {
@@ -342,8 +341,7 @@ Scene::Node *Scene::MakeShallowNode(Blueprint blueprint, std::size_t depth,
     PrepareNodeStates(*node);
     const std::uint64_t source_key = descriptor->source_key;
     if (!descriptor->transitions.empty() || !descriptor->enter_pose.Empty() ||
-        !descriptor->exit_pose.Empty() || descriptor->magnify.Active() ||
-        !descriptor->behaviors.empty()) {
+        !descriptor->exit_pose.Empty() || !descriptor->behaviors.empty()) {
         has_motion_nodes_ = true;
     }
     Node *adopted = AdoptNode(std::move(node));
@@ -370,7 +368,6 @@ Blueprint Scene::CurrentBlueprint(const Node &node) const
     result.state_rules = node.Content().descriptor->state_rules;
     result.enter_pose = node.Content().descriptor->enter_pose;
     result.exit_pose = node.Content().descriptor->exit_pose;
-    result.magnify = node.Content().descriptor->magnify;
     result.behaviors = node.Content().descriptor->behaviors;
     result.events = node.Content().events;
     result.gesture = node.Content().gesture;

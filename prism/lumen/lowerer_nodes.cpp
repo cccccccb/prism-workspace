@@ -337,14 +337,6 @@ std::uint32_t IrLowerer::LowerElement(const ElementNode &elem, compiler::SourceS
         ir_.nodes[node_id].needs_presentation_scope = true;
     }
 
-    if (elem.magnify) {
-        if (ctrl->kind != ir::ControlKind::HStack && ctrl->kind != ir::ControlKind::VStack) {
-            Error(scope.module_id, elem.magnify->span,
-                  "magnify is only supported on HStack and VStack containers");
-        }
-        ir_.nodes[node_id].magnify = CompileMagnify(scope.module_id, *elem.magnify, scope);
-    }
-
     if (!elem.attaches.empty() || !elem.watches.empty()) {
         LowerAttachedBehaviors(node_id, elem, *ctrl, scope);
     }

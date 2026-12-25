@@ -353,7 +353,6 @@ InteractionResult Scene::DispatchInput(const contracts::WindowEvent &event,
     if (HandleTextInput(event, result, snapshot, submitted)) {
         if (animation_state_ && has_motion_nodes_) {
             const auto now = AnimationNowNs();
-            (void)animation_state_->SyncMagnifyPointers(*this, now);
             (void)animation_state_->SyncReactiveBehaviors(*this, now);
             animation_state_->DrainWatchEvents(result.watch_events);
         }
@@ -420,7 +419,6 @@ InteractionResult Scene::DispatchInput(const contracts::WindowEvent &event,
 
     if (animation_state_ && has_motion_nodes_) {
         const auto now = AnimationNowNs();
-        (void)animation_state_->SyncMagnifyPointers(*this, now);
         (void)animation_state_->SyncReactiveBehaviors(*this, now);
         animation_state_->DrainWatchEvents(result.watch_events);
     }

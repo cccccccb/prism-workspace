@@ -1,3 +1,5 @@
+use prism::motion::axis_wave { AxisWave }
+
 use ./presets {
     DockNavBtnSurface,
     DockAiPillSurface,
@@ -252,12 +254,8 @@ app PrismDock {
                      shadowY: @dock_shadow_y, shadowColor: @dockShadow) {
                     HStack(fitWidth: true, height: @dock_slot_height, align: .center,
                            spacing: @dock_spacing) {
-                        magnify {
-                            scale: 1.50
-                            lift: 10
-                            radius: 108
-                            motion: "control.magnify"
-                        }
+                        attach AxisWave(peakScale: 1.50, peakLift: 10, radius: 108,
+                                        motion: "control.magnify")
                         for entry in state.pinned_apps key entry.app_id {
                             InteractionTarget(width: @dock_icon_size, height: @dock_slot_height,
                                               align: .center, justify: .end,

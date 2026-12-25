@@ -6,7 +6,6 @@
 #include "prism/runtime/event_binding.hpp"
 #include "prism/runtime/gesture_spec.hpp"
 #include "prism/runtime/lifecycle_motion.hpp"
-#include "prism/runtime/magnify_spec.hpp"
 #include "prism/runtime/reactive_signal.hpp"
 #include <memory>
 #include <optional>
@@ -46,7 +45,6 @@ struct Blueprint {
     std::vector<StateRule> state_rules;
     LifecyclePose enter_pose;
     LifecyclePose exit_pose;
-    MagnifySpec magnify;
     std::vector<ReactiveBehaviorSpec> behaviors;
     EventBindings events;
     std::optional<GestureSpec> gesture;

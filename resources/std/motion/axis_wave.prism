@@ -1,0 +1,69 @@
+// Standard reactive motion library: continuous raised-cosine axis wave behaviors.
+// Pure declarative Lumen math driving layoutMainScale and presentation transforms
+// in Rest-Space coordinates (immune to layout-hit feedback oscillation).
+
+pub behavior AxisWave(
+    peakScale: number = 1.50,
+    peakLift: number = 10.0,
+    radius: number = 108.0,
+    motion: string = "control.magnify",
+) on HStack {
+    hysteresis {
+        crossNeg: peakLift + 24.0,
+        crossPos: 4.0,
+        main: 4.0,
+    }
+
+    channel engage: number = self.pointer.inside ? 1.0 : 0.0
+        using motion
+
+    channel focal: number = self.pointer.restAxis
+        using follow(motion, ratio: 0.30, damping: 0.96)
+        snapOnEnter: self.pointer.inside
+
+    for child in self.children where child.restMain > 4 && abs(engage) > 0.0005 {
+        let dist = abs(child.restCenter - focal)
+        let weight = dist < radius ? 0.5 * (1.0 + cos(PI * dist / radius)) : 0.0
+        let eLayout = clamp(engage, 0.0, 1.15)
+        let eVisual = clamp(engage, -0.06, 1.15)
+
+        child.layoutMainScale = max(1.0, 1.0 + (peakScale - 1.0) * weight * eLayout)
+        child.scale = max(0.92, 1.0 + (peakScale - 1.0) * weight * eVisual)
+        child.translateY = -peakLift * weight * eVisual
+        child.originX = 0.5
+        child.originY = 1.0
+    }
+}
+
+pub behavior VerticalAxisWave(
+    peakScale: number = 1.50,
+    peakLift: number = 10.0,
+    radius: number = 108.0,
+    motion: string = "control.magnify",
+) on VStack {
+    hysteresis {
+        crossNeg: peakLift + 24.0,
+        crossPos: 4.0,
+        main: 4.0,
+    }
+
+    channel engage: number = self.pointer.inside ? 1.0 : 0.0
+        using motion
+
+    channel focal: number = self.pointer.restAxis
+        using follow(motion, ratio: 0.30, damping: 0.96)
+        snapOnEnter: self.pointer.inside
+
+    for child in self.children where child.restMain > 4 && abs(engage) > 0.0005 {
+        let dist = abs(child.restCenter - focal)
+        let weight = dist < radius ? 0.5 * (1.0 + cos(PI * dist / radius)) : 0.0
+        let eLayout = clamp(engage, 0.0, 1.15)
+        let eVisual = clamp(engage, -0.06, 1.15)
+
+        child.layoutMainScale = max(1.0, 1.0 + (peakScale - 1.0) * weight * eLayout)
+        child.scale = max(0.92, 1.0 + (peakScale - 1.0) * weight * eVisual)
+        child.translateX = -peakLift * weight * eVisual
+        child.originX = 1.0
+        child.originY = 0.5
+    }
+}

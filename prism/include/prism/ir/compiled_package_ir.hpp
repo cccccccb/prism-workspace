@@ -198,14 +198,6 @@ struct LifecyclePoseDesc {
     }
 };
 
-struct MagnifyDesc {
-    bool enabled{false};
-    double scale{1.5};
-    double lift{0.0};
-    double radius{120.0};
-    StringSlice motion_name{};
-};
-
 struct ReactiveOpDesc {
     ui::ReactiveOpCode opcode{ui::ReactiveOpCode::PushConst};
     std::uint16_t arg_a{0};
@@ -379,7 +371,6 @@ struct TemplateNode {
     IndexRange transitions{};
     LifecyclePoseDesc enter_pose{};
     LifecyclePoseDesc exit_pose{};
-    MagnifyDesc magnify{};
     IndexRange behaviors{};
     StringSlice ref_name{};
     Purity purity{Purity::PureStatic};

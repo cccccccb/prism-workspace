@@ -404,16 +404,6 @@ public:
             }
         }
 
-        if (node.magnify.enabled) {
-            bp.magnify.enabled = true;
-            bp.magnify.scale = node.magnify.scale;
-            bp.magnify.lift = node.magnify.lift;
-            bp.magnify.radius = node.magnify.radius;
-            if (node.magnify.motion_name.length > 0U) {
-                bp.magnify.motion = std::string(ir_.String(node.magnify.motion_name));
-            }
-        }
-
         if (node.behaviors.count > 0U) {
             detail::MaterializeNodeBehaviors(ir_, node, bp, has_item_context_, item_list_index_,
                                              item_list_slot_, item_row_key_);

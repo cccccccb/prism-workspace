@@ -149,6 +149,9 @@ install(DIRECTORY resources/svc/trust.d/
 install(DIRECTORY prism/src/wm/shaders/
     DESTINATION ${CMAKE_INSTALL_DATADIR}/prism/shaders
 )
+install(DIRECTORY resources/std/
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/prism/std
+)
 
 # Install Systemd User Service
 install(FILES resources/systemd/prism-session.service

@@ -368,17 +368,6 @@ LifecyclePoseAst LumenParser::ParseLifecyclePose(Keyword keyword)
     return pose;
 }
 
-MagnifyAst LumenParser::ParseMagnify()
-{
-    const auto start = ExpectKeyword(Keyword::Magnify, "Expected 'magnify'").span.begin;
-    MagnifyAst mag;
-    Expect(TokenKind::OpenBrace, "Expected '{' after 'magnify'");
-    mag.properties = ParsePropArgs(TokenKind::CloseBrace);
-    Expect(TokenKind::CloseBrace, "Expected '}' after magnify properties");
-    mag.span = {origin_.id, start, Peek().span.begin};
-    return mag;
-}
-
 ComponentDecl LumenParser::ParseComponent(bool is_public, compiler::SourcePosition start)
 {
     ComponentDecl decl;
@@ -601,8 +590,6 @@ UiNodePtr LumenParser::ParseElementNode()
                 element.enter_pose = ParseLifecyclePose(Keyword::Enter);
             } else if (CheckKeyword(Keyword::Exit)) {
                 element.exit_pose = ParseLifecyclePose(Keyword::Exit);
-            } else if (CheckKeyword(Keyword::Magnify)) {
-                element.magnify = ParseMagnify();
             } else if (CheckKeyword(Keyword::Attach)) {
                 element.attaches.push_back(ParseAttach());
             } else if (CheckKeyword(Keyword::Watch)) {

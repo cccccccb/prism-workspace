@@ -79,7 +79,6 @@ enum class Keyword : std::uint8_t {
     FocusRing,
     Enter,
     Exit,
-    Magnify,
     Behavior,
     Channel,
     Using,
@@ -270,11 +269,6 @@ struct LifecyclePoseAst {
     compiler::SourceSpan span{};
 };
 
-struct MagnifyAst {
-    std::vector<PropArg> properties;
-    compiler::SourceSpan span{};
-};
-
 struct AttachAst {
     std::string behavior_name;
     std::vector<PropArg> args;
@@ -333,7 +327,6 @@ struct ElementNode {
     std::vector<MotionRule> motions;
     std::optional<LifecyclePoseAst> enter_pose;
     std::optional<LifecyclePoseAst> exit_pose;
-    std::optional<MagnifyAst> magnify;
     std::vector<AttachAst> attaches;
     std::vector<WatchAst> watches;
     std::vector<UiNodePtr> children;

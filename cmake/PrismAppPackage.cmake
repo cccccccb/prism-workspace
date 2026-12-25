@@ -36,12 +36,16 @@ function(prism_add_lumen_app)
         foreach(ui_file IN LISTS ARG_UI_FILES)
             list(APPEND ui_deps "${CMAKE_CURRENT_SOURCE_DIR}/${ui_file}")
         endforeach()
+        file(GLOB_RECURSE prism_std_files CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/resources/std/*.prism")
+        list(APPEND ui_deps ${prism_std_files})
 
         add_custom_command(
             OUTPUT "${contract_out}" "${pir_out}"
             COMMAND "${prismc_bin}" compile "${CMAKE_CURRENT_SOURCE_DIR}/${ARG_ENTRY_PRISM}"
+                    --std-root "${CMAKE_SOURCE_DIR}/resources/std"
                     -o "${pir_out}"
             COMMAND "${prismc_bin}" emit-cpp "${CMAKE_CURRENT_SOURCE_DIR}/${ARG_ENTRY_PRISM}"
+                    --std-root "${CMAKE_SOURCE_DIR}/resources/std"
                     -o "${contract_out}" --namespace "${ARG_CONTRACT_NAMESPACE}"
             DEPENDS ${ui_deps} "${prismc_bin}"
             COMMENT "Compiling Lumen UI and C++ contract for ${ARG_APP_ID}"

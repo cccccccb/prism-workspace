@@ -130,7 +130,7 @@ bool Scene::HasActiveAnimations() const noexcept
 {
     return animation_state_ &&
            (!animation_state_->tracks.empty() || !animation_state_->text_transitions.empty() ||
-            !animation_state_->exit_ghosts.empty() || animation_state_->HasRunningMagnifyWaves() ||
+            !animation_state_->exit_ghosts.empty() ||
             animation_state_->HasRunningReactiveBehaviors());
 }
 
@@ -348,10 +348,6 @@ bool Scene::AdvanceAnimations(std::uint64_t now)
             ++it;
         }
     }
-    if (animation_state_->AdvanceMagnifyWaves(*this, now)) {
-        layout_changed = true;
-        changed = true;
-    }
     if (animation_state_->AdvanceReactiveBehaviors(*this, now, layout_changed)) {
         changed = true;
     }
@@ -391,7 +387,6 @@ std::optional<std::uint64_t> Scene::NextAnimationDeadlineNs(std::uint64_t now) c
     for (const auto &ghost : animation_state_->exit_ghosts) {
         ghost->UpdateDeadline(now, next);
     }
-    animation_state_->UpdateMagnifyDeadlines(now, next);
     animation_state_->UpdateReactiveDeadlines(now, next);
     return next == std::numeric_limits<std::uint64_t>::max()
                ? std::optional<std::uint64_t>(scene_detail::AddSaturated(now, kMinimumWakeNs))
@@ -412,7 +407,7 @@ void Scene::ApplyPresentation(const Node &node, SnapshotNode &snapshot) const
 {
     snapshot.presentation = node.Content().presentation;
     snapshot.presentation_scope_override = node.Content().presentation_scope_override;
-    snapshot.axis_magnify_scale = 1.0;
+    snapshot.axis_layout_scale = 1.0;
 
     for (const auto &value : node.state_values) {
         ApplySnapshotProperty(snapshot, value.id, value.value);
@@ -434,7 +429,6 @@ void Scene::ApplyPresentation(const Node &node, SnapshotNode &snapshot) const
         it != animation_state_->text_transitions.end() && it->second->node == node.id) {
         snapshot.text_transition = {it->second->data, it->second->presented_progress};
     }
-    animation_state_->ApplyChildMagnify(node, snapshot);
     animation_state_->ApplyReactiveOverrides(node, snapshot);
 }
 
@@ -454,8 +448,7 @@ void Scene::CancelAnimations() noexcept
         }
     }
     animation_state_->text_transitions.clear();
-    bool layout_changed = animation_state_->ClearMagnifyWaves(*this);
-    layout_changed = animation_state_->ClearReactiveBehaviors(*this) || layout_changed;
+    bool layout_changed = animation_state_->ClearReactiveBehaviors(*this);
     for (const auto &[key, owned] : animation_state_->tracks) {
         (void)key;
         Node *node = EditNode(owned->node);
@@ -580,9 +573,7 @@ void Scene::DropAnimationsForNodes(const std::vector<const Node *> &nodes) noexc
             animation_state_->text_transitions.erase(tit);
         }
     }
-    const bool dropped_magnify = animation_state_->DropMagnifyNodes(*this, nodes);
-    const bool dropped_reactive = animation_state_->DropReactiveNodes(*this, nodes);
-    if (dropped_magnify || dropped_reactive) {
+    if (animation_state_->DropReactiveNodes(*this, nodes)) {
         input_dirty_ = true;
         Invalidate(Dirty::Layout | Dirty::Paint | Dirty::Composite);
     }

@@ -321,7 +321,7 @@ void Scene::AnimationState::ApplyReactiveOverrides(const Node &node,
 
     const auto &ov = found->second;
     if (ov.axis_layout_scale) {
-        snapshot.axis_magnify_scale *= *ov.axis_layout_scale;
+        snapshot.axis_layout_scale *= *ov.axis_layout_scale;
     }
     for (std::uint8_t i = 0; i < ov.prop_count; ++i) {
         const DslProperty prop = ov.props[i].first;

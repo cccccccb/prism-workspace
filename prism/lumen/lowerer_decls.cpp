@@ -310,57 +310,6 @@ ir::LifecyclePoseDesc IrLowerer::CompileLifecyclePose(std::uint32_t module_id,
     return out;
 }
 
-ir::MagnifyDesc IrLowerer::CompileMagnify(std::uint32_t module_id, const MagnifyAst &mag,
-                                          const EvalScope &scope)
-{
-    ir::MagnifyDesc out{};
-    out.enabled = true;
-
-    for (const auto &prop : mag.properties) {
-        if (prop.name == "motion") {
-            const BoundExpr val = CompileExpr(*prop.value, scope, ir::ValueType::String);
-            if (!val.is_static || val.static_value.kind != ir::ValueKind::String) {
-                Error(module_id, prop.span,
-                      "magnify 'motion' must be a compile-time string literal");
-            }
-            out.motion_name = {val.static_value.u32_a, val.static_value.u32_b};
-            continue;
-        }
-
-        const BoundExpr val = CompileExpr(*prop.value, scope, ir::ValueType::Number);
-        if (!val.is_static || val.static_value.kind != ir::ValueKind::Number ||
-            !std::isfinite(val.static_value.number_value)) {
-            Error(module_id, prop.span,
-                  "magnify '" + prop.name + "' must be a finite compile-time numeric constant");
-        }
-        const double num = val.static_value.number_value;
-        if (prop.name == "scale") {
-            if (num < 1.0 || num > 2.5) {
-                Error(module_id, prop.span, "magnify 'scale' must be within [1.0, 2.5]");
-            }
-            out.scale = num;
-        } else if (prop.name == "lift") {
-            if (num < -64.0 || num > 64.0) {
-                Error(module_id, prop.span, "magnify 'lift' must be within [-64.0, 64.0]");
-            }
-            out.lift = num;
-        } else if (prop.name == "radius") {
-            if (num < 16.0 || num > 512.0) {
-                Error(module_id, prop.span, "magnify 'radius' must be within [16.0, 512.0]");
-            }
-            out.radius = num;
-        } else {
-            Error(module_id, prop.span, "Unknown magnify property '" + prop.name + "'");
-        }
-    }
-
-    if (out.motion_name.length == 0U) {
-        Error(module_id, mag.span, "magnify requires an explicit 'motion' transition name");
-    }
-
-    return out;
-}
-
 void IrLowerer::RegisterPreset(std::uint32_t module_id, const PresetDecl &decl)
 {
     EvalScope scope;

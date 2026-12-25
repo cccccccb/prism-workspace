@@ -137,8 +137,6 @@ private:
                          const EvalScope &scope, std::vector<ir::PropAssign> &prop_pool,
                          const ir::LifecyclePoseDesc *base = nullptr,
                          const std::vector<ir::PropAssign> *base_pool = nullptr);
-    ir::MagnifyDesc CompileMagnify(std::uint32_t module_id, const MagnifyAst &mag,
-                                   const EvalScope &scope);
     void LowerApp(std::uint32_t module_id, const AppDecl &app);
     void LowerPreview(std::uint32_t module_id, const PreviewDecl &preview);
 

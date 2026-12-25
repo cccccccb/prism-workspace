@@ -264,7 +264,7 @@ void Scene::ApplyProjectedPresentation(const Node &node, const InteractionState 
 
     snapshot.presentation = node.Content().presentation;
     snapshot.presentation_scope_override = node.Content().presentation_scope_override;
-    snapshot.axis_magnify_scale = 1.0;
+    snapshot.axis_layout_scale = 1.0;
 
     bool visual_changed = false;
     for (const auto &target : node.state_values) {
@@ -312,7 +312,6 @@ void Scene::ApplyProjectedPresentation(const Node &node, const InteractionState 
                 ApplySnapshotProperty(snapshot, spec.property, found->second->presented);
             }
         }
-        animation_state_->ApplyChildMagnify(node, snapshot);
         animation_state_->ApplyReactiveOverrides(node, snapshot);
     }
 

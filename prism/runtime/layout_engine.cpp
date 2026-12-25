@@ -86,7 +86,7 @@ bool MeasureStep(SceneSnapshot &snapshot, std::deque<MeasureFrame> &stack, const
     }
 
     auto size = MeasureNode(snapshot, frame.id, shaper, frame.natural, frame.visible_count);
-    const double mag_scale = node.axis_magnify_scale;
+    const double axis_scale = node.axis_layout_scale;
     const bool child_reflows = node.has_width_dependent_text;
     const auto inset = node.style.inset * 2;
     stack.pop_back();
@@ -101,10 +101,10 @@ bool MeasureStep(SceneSnapshot &snapshot, std::deque<MeasureFrame> &stack, const
     const auto role = ui::MetaOf(parent_node.kind).layout_role;
     ++parent.visible_count;
     if (role == ui::LayoutRole::Row) {
-        parent.natural.width += size.width * mag_scale + inset;
+        parent.natural.width += size.width * axis_scale + inset;
         parent.natural.height = std::max(parent.natural.height, size.height + inset);
     } else if (role == ui::LayoutRole::Column) {
-        parent.natural.height += size.height * mag_scale + inset;
+        parent.natural.height += size.height * axis_scale + inset;
         parent.natural.width = std::max(parent.natural.width, size.width + inset);
     } else if (role == ui::LayoutRole::Grid) {
         parent.natural.height += size.height + inset;
