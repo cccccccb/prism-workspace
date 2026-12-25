@@ -1,22 +1,13 @@
 #include "dock_models.hpp"
 
-#include <nlohmann/json.hpp>
-
 #include <algorithm>
 #include <cctype>
-#include <fstream>
-#include <unordered_set>
+#include <cstddef>
 #include <utility>
 
 namespace prism::dock {
 
 namespace {
-
-struct DefaultPinsDto {
-    std::vector<std::string> pinned_apps;
-};
-
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(DefaultPinsDto, pinned_apps)
 
 std::string ToLower(std::string_view s)
 {
@@ -69,38 +60,6 @@ std::uint8_t DockCatalogModel::AccentKindFor(std::string_view accent) noexcept
     return 0;
 }
 
-void DockCatalogModel::LoadDefaultPins(const std::filesystem::path &pins_file)
-{
-    std::ifstream in(pins_file);
-    if (!in.is_open()) {
-        return;
-    }
-
-    const auto parsed = nlohmann::json::parse(in, nullptr, false);
-    if (parsed.is_discarded() || !parsed.is_object()) {
-        return;
-    }
-
-    try {
-        const auto dto = parsed.get<DefaultPinsDto>();
-        if (!dto.pinned_apps.empty()) {
-            SetPinnedApps(dto.pinned_apps);
-        }
-    } catch (...) {
-    }
-}
-
-void DockCatalogModel::SetPinnedApps(std::vector<std::string> app_ids)
-{
-    pinned_order_.clear();
-    std::unordered_set<std::string> seen;
-    for (auto &id : app_ids) {
-        if (!id.empty() && seen.insert(id).second) {
-            pinned_order_.push_back(std::move(id));
-        }
-    }
-}
-
 void DockCatalogModel::SetInstalledApps(const std::vector<proto::apps::InstalledApp> &apps)
 {
     installed_.clear();
@@ -137,17 +96,6 @@ void DockCatalogModel::SetLaunching(std::string_view app_id, bool launching)
     }
 }
 
-bool DockCatalogModel::TogglePin(std::string_view app_id)
-{
-    const auto it = std::find(pinned_order_.begin(), pinned_order_.end(), app_id);
-    if (it != pinned_order_.end()) {
-        pinned_order_.erase(it);
-        return false;
-    }
-    pinned_order_.emplace_back(app_id);
-    return true;
-}
-
 bool DockCatalogModel::IsRunning(std::string_view app_id) const
 {
     for (const auto &[id, running_app] : running_instances_) {
@@ -159,11 +107,6 @@ bool DockCatalogModel::IsRunning(std::string_view app_id) const
     return false;
 }
 
-bool DockCatalogModel::IsPinned(std::string_view app_id) const
-{
-    return std::find(pinned_order_.begin(), pinned_order_.end(), app_id) != pinned_order_.end();
-}
-
 ResolvedAppInfo DockCatalogModel::ResolveOne(std::string_view app_id) const
 {
     ResolvedAppInfo out;
@@ -171,7 +114,6 @@ ResolvedAppInfo DockCatalogModel::ResolveOne(std::string_view app_id) const
     out.name = std::string(app_id);
     out.icon = "layers";
     out.running = IsRunning(app_id);
-    out.pinned = IsPinned(app_id);
     if (const auto lit = launching_.find(out.app_id); lit != launching_.end()) {
         out.launching = lit->second;
     }
@@ -188,44 +130,12 @@ ResolvedAppInfo DockCatalogModel::ResolveOne(std::string_view app_id) const
     return out;
 }
 
-std::vector<ResolvedAppInfo> DockCatalogModel::BuildPinnedBar() const
+std::vector<ResolvedAppInfo> DockCatalogModel::BuildCatalogEntries() const
 {
     std::vector<ResolvedAppInfo> out;
-    out.reserve(pinned_order_.size());
-    for (const auto &app_id : pinned_order_) {
-        if (const auto it = installed_.find(app_id); it != installed_.end() && it->second.hidden) {
-            continue;
-        }
-        out.push_back(ResolveOne(app_id));
-    }
-    return out;
-}
-
-std::vector<ResolvedAppInfo> DockCatalogModel::BuildUnpinnedRunningBar() const
-{
-    std::vector<ResolvedAppInfo> out;
-    std::unordered_set<std::string> seen;
-    for (const auto &[instance_id, app_id] : running_instances_) {
-        (void)instance_id;
-        if (app_id.empty() || IsPinned(app_id) || !seen.insert(app_id).second) {
-            continue;
-        }
-        if (const auto it = installed_.find(app_id); it != installed_.end() && it->second.hidden) {
-            continue;
-        }
-        out.push_back(ResolveOne(app_id));
-    }
-    return out;
-}
-
-std::vector<ResolvedAppInfo> DockCatalogModel::FilterCatalog(std::string_view query) const
-{
-    std::vector<ResolvedAppInfo> out;
+    out.reserve(installed_.size());
     for (const auto &[app_id, app] : installed_) {
         if (app.hidden) {
-            continue;
-        }
-        if (!ContainsCaseInsensitive(app.name, query) && !ContainsCaseInsensitive(app_id, query)) {
             continue;
         }
         out.push_back(ResolveOne(app_id));
@@ -236,16 +146,72 @@ std::vector<ResolvedAppInfo> DockCatalogModel::FilterCatalog(std::string_view qu
     return out;
 }
 
-std::size_t DockCatalogModel::VisibleCatalogCount() const noexcept
+LayoutSyncDelta DockWorkspaceTracker::UpdateLayout(const PrismLayoutStateV1 &state)
 {
-    std::size_t count = 0U;
-    for (const auto &[id, app] : installed_) {
-        (void)id;
-        if (!app.hidden) {
-            ++count;
+    LayoutSyncDelta delta{};
+    const std::size_t min_size =
+        offsetof(PrismLayoutStateV1, overview_active) + sizeof(state.overview_active);
+    if (state.struct_size < min_size) {
+        return delta;
+    }
+
+    const bool next_overview = (state.overview_active != 0U);
+    if (next_overview != overview_active_) {
+        overview_active_ = next_overview;
+        delta.overview_changed = true;
+    }
+
+    std::uint64_t active_ws_id = 0U;
+    std::string next_active_preset_id;
+    std::unordered_set<std::string> next_open_presets;
+    for (std::size_t i = 0; i < state.workspaces_size; ++i) {
+        const auto &ws = state.workspaces[i];
+        std::string pid;
+        if (ws.preset_id && ws.preset_id_size > 0U) {
+            pid.assign(ws.preset_id, ws.preset_id_size);
+            next_open_presets.insert(pid);
+        }
+        if (ws.active != 0U) {
+            active_ws_id = ws.id;
+            next_active_preset_id = std::move(pid);
         }
     }
-    return count;
+
+    if (next_active_preset_id != active_preset_id_ || next_open_presets != open_preset_ids_) {
+        active_preset_id_ = std::move(next_active_preset_id);
+        open_preset_ids_ = std::move(next_open_presets);
+        delta.presets_changed = true;
+    }
+
+    std::vector<ActiveWindowInfo> next_windows;
+    if (active_ws_id != 0U && state.nodes) {
+        for (std::size_t i = 0; i < state.nodes_size; ++i) {
+            const auto &node = state.nodes[i];
+            if (node.kind != PRISM_LAYOUT_NODE_VIEW_V1 || node.workspace != active_ws_id ||
+                node.placeholder != 0U || !node.app_id || node.app_id_size == 0U) {
+                continue;
+            }
+            ActiveWindowInfo win{};
+            win.node_id = node.id;
+            win.app_id.assign(node.app_id, node.app_id_size);
+            if (node.title && node.title_size > 0U) {
+                win.title.assign(node.title, node.title_size);
+            }
+            win.focused = (node.focused != 0U);
+            next_windows.push_back(std::move(win));
+        }
+    }
+
+    if (next_windows != active_windows_) {
+        active_windows_ = std::move(next_windows);
+        delta.active_apps_changed = true;
+    }
+    return delta;
+}
+
+void DockWorkspaceTracker::SetPresets(std::vector<proto::presets::WorkspacePreset> presets)
+{
+    presets_ = std::move(presets);
 }
 
 void DockShellModel::ResetItems(const std::vector<proto::shell::ShellItem> &items)
@@ -308,7 +274,6 @@ MatrixPageSlice DockShellModel::BuildMatrixPage(std::size_t requested_page) cons
     const std::size_t begin = slice.page_index * kMatrixPageSize;
     const std::size_t end = std::min(all.size(), begin + kMatrixPageSize);
     const std::size_t page_len = end - begin;
-    // Distribute evenly across 2 rows (up to 4 columns per row).
     const std::size_t cols =
         std::min<std::size_t>(4U, std::max<std::size_t>(1U, (page_len + 1U) / 2U));
 

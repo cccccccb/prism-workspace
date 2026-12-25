@@ -16,6 +16,8 @@
     "settings.write",
     "system.settings.write",
     "apps.launch",
+    "dialog.show",
+    "dialog.system",
     "file_chooser.use",
     "fs.read",
     "fs.write",
@@ -31,7 +33,7 @@
     "plane": "background",
     "anchor": ["top", "bottom", "left", "right"],
     "exclusive_zone": -1,
-    "keyboard_interactivity": "none"
+    "keyboard_interactivity": "on_demand"
   },
   "window": {
     "width": 1280,

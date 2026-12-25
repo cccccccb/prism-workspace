@@ -45,6 +45,24 @@ pub preset DockAppSquircle {
     motion (scale, translateY): "control.feedback"
 }
 
+pub preset DockPresetTileSurface {
+    width: 44
+    height: 30
+    cornerRadius: 8
+    borderWidth: 1
+    borderColor: @appTileBorder
+    background: @controlTint
+    clip: true
+
+    on hovered { scale: 1.07 translateY: -2 borderColor: @infoBorder }
+    on pressed { scale: 0.94 translateY: 1 }
+
+    enter { opacity: 0, scale: 0.76, motion: "popup.open" }
+    exit  { opacity: 0, scale: 0.76, motion: "popup.close" }
+
+    motion (scale, translateY, borderColor, background, shadowBlur): "control.feedback"
+}
+
 pub preset DockRunningBar {
     width: @dock_indicator_width
     height: @dock_indicator_height

@@ -74,17 +74,20 @@ contracts::LogicalRect WlrServer::ComputeOverviewStageBounds() const
 
     const double work_w = std::max(1.0, static_cast<double>(work.width));
     const double work_h = std::max(1.0, static_cast<double>(work.height));
+    const double top_reserve = work_h >= 760.0 ? 64.0 : 50.0;
+    const double bottom_reserve = work_h >= 760.0 ? 228.0 : 212.0;
     const double avail_w = std::max(1.0, static_cast<double>(output.width) - 140.0);
-    const double avail_h = std::max(1.0, work_h - 86.0);
+    const double avail_h = std::max(120.0, work_h - top_reserve - bottom_reserve);
     const double fit_scale = std::min(avail_w / work_w, avail_h / work_h);
-    const double scale = std::clamp(std::min(0.66, fit_scale), 0.35, 0.72);
+    const double max_scale = work_h >= 760.0 ? 0.56 : 0.53;
+    const double scale = std::clamp(std::min(max_scale, fit_scale), 0.34, 0.58);
 
     const double stage_w = std::max(120.0, std::round(work_w * scale));
     const double stage_h = std::max(80.0, std::round(work_h * scale));
     const double stage_x = std::round(static_cast<double>(output.x) +
                                       (static_cast<double>(output.width) - stage_w) / 2.0);
     const double stage_y = std::round(static_cast<double>(output.y) + static_cast<double>(work.y) +
-                                      18.0 + std::max(0.0, (avail_h - stage_h) / 2.0));
+                                      top_reserve + std::max(0.0, (avail_h - stage_h) / 2.0));
     return {stage_x, stage_y, stage_w, stage_h};
 }
 

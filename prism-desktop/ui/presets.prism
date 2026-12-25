@@ -176,3 +176,111 @@ pub preset OverviewStripMotion {
     enter { opacity: 0, translateY: 18, scale: 0.96, motion: "group.geometry" }
     exit  { opacity: 0, translateY: 14, scale: 0.96, motion: "panel.visibility" }
 }
+
+pub preset OverviewSearchBarSurface {
+    height: 36
+    paddingX: 12
+    cornerRadius: 18
+    background: #131E2DE6
+    borderWidth: 1
+    borderColor: @border
+    shadowBlur: 18
+    shadowY: 5
+    shadowColor: @dockShadow
+
+    enter { opacity: 0, translateY: -10, scale: 0.96, motion: "group.geometry" }
+    exit  { opacity: 0, translateY: -8, scale: 0.96, motion: "panel.visibility" }
+}
+
+pub preset OverviewFilterPillSurface {
+    height: 24
+    paddingX: 10
+    cornerRadius: 12
+    borderWidth: 1
+    align: .center
+    justify: .center
+
+    on hovered { scale: 1.04 }
+    on pressed { scale: 0.95 }
+
+    motion (background, borderColor, scale): "control.feedback"
+}
+
+pub preset OverviewSaveBtnSurface {
+    height: 24
+    paddingX: 10
+    cornerRadius: 12
+    background: @accent
+    borderWidth: 1
+    borderColor: @infoBorder
+    align: .center
+    justify: .center
+
+    on hovered { scale: 1.05 }
+    on pressed { scale: 0.94 }
+
+    enter { opacity: 0, scale: 0.85, motion: "popup.open" }
+    exit  { opacity: 0, scale: 0.85, motion: "popup.close" }
+
+    motion (scale, background): "control.feedback"
+}
+
+pub preset OverviewPresetCardSurface {
+    width: 148
+    height: 86
+    cornerRadius: 12
+    borderWidth: 1
+    background: #162233C8
+    borderColor: @subtleBorder
+    clip: true
+
+    on hovered { background: #1F314AD8 borderColor: @infoBorder scale: 1.03 translateY: -2 }
+    on pressed { scale: 0.97 }
+
+    enter { opacity: 0, scale: 0.90, motion: "popup.open" }
+    exit  { opacity: 0, scale: 0.90, motion: "popup.close" }
+
+    motion (background, borderColor, scale, translateY, shadowBlur): "control.feedback"
+}
+
+pub preset OverviewMicroIconBtnSurface {
+    width: 18
+    height: 18
+    cornerRadius: 9
+    background: #0D1624C0
+    borderWidth: 1
+    borderColor: @subtleBorder
+    align: .center
+    justify: .center
+
+    on hovered { background: @accentSoft borderColor: @infoBorder scale: 1.1 }
+    on pressed { scale: 0.92 }
+
+    motion (background, borderColor, scale): "control.feedback"
+}
+
+pub preset OverviewPagerArrowSurface {
+    width: 22
+    height: 20
+    cornerRadius: 10
+    background: #1A2738B0
+    borderWidth: 1
+    borderColor: @subtleBorder
+    align: .center
+    justify: .center
+
+    on hovered { background: @hover borderColor: @infoBorder scale: 1.06 }
+    on pressed { scale: 0.92 }
+
+    motion (background, borderColor, scale, opacity): "control.feedback"
+}
+
+pub preset OverviewPagerDotSurface {
+    height: 5
+    cornerRadius: 2.5
+
+    on hovered { scaleY: 1.25 }
+    on pressed { scale: 0.9 }
+
+    motion (width, background, scaleY): "control.feedback"
+}

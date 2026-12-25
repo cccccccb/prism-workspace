@@ -7,6 +7,8 @@ prism_add_lumen_app(
     CONTRACT_HEADER dock_contract.hpp
     SOURCES
         src/dock_models.cpp
+        src/dock_module.cpp
+        src/dock_panel_host.cpp
         src/module.cpp
 )
 

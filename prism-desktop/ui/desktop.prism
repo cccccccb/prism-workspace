@@ -11,7 +11,14 @@ use ./presets {
     OverviewScrimMotion,
     OverviewStageFrameMotion,
     OverviewPillMotion,
-    OverviewStripMotion
+    OverviewStripMotion,
+    OverviewSearchBarSurface,
+    OverviewFilterPillSurface,
+    OverviewSaveBtnSurface,
+    OverviewPresetCardSurface,
+    OverviewMicroIconBtnSurface,
+    OverviewPagerArrowSurface,
+    OverviewPagerDotSurface
 }
 
 pub struct ActiveWallpaper {
@@ -25,31 +32,23 @@ pub struct WallpaperOption {
     selected: bool
 }
 
+pub struct MiniTile {
+    idx: number
+    x: number
+    y: number
+    w: number
+    h: number
+}
+
 pub struct OverviewWorkspaceCard {
     name: string
+    title: string
+    preset_id: string
     active: bool
     empty: bool
     removable: bool
-    has_t0: bool
-    t0_x: number
-    t0_y: number
-    t0_w: number
-    t0_h: number
-    has_t1: bool
-    t1_x: number
-    t1_y: number
-    t1_w: number
-    t1_h: number
-    has_t2: bool
-    t2_x: number
-    t2_y: number
-    t2_w: number
-    t2_h: number
-    has_t3: bool
-    t3_x: number
-    t3_y: number
-    t3_w: number
-    t3_h: number
+    can_save: bool
+    tiles: list<MiniTile>
 }
 
 pub struct OverviewPeekCard {
@@ -59,29 +58,67 @@ pub struct OverviewPeekCard {
     w: number
     h: number
     empty: bool
-    has_t0: bool
-    t0_x: number
-    t0_y: number
-    t0_w: number
-    t0_h: number
-    has_t1: bool
-    t1_x: number
-    t1_y: number
-    t1_w: number
-    t1_h: number
-    has_t2: bool
-    t2_x: number
-    t2_y: number
-    t2_w: number
-    t2_h: number
-    has_t3: bool
-    t3_x: number
-    t3_y: number
-    t3_w: number
-    t3_h: number
+    tiles: list<MiniTile>
+}
+
+pub struct PresetSlotBox {
+    idx: number
+    x: number
+    y: number
+    w: number
+    h: number
+}
+
+pub struct PresetBlueprintCard {
+    id: string
+    name: string
+    category: string
+    icon: string
+    pinned: bool
+    ai_recommended: bool
+    read_only: bool
+    is_open: bool
+    open_workspace: string
+    sort_rank: number
+    slots: list<PresetSlotBox>
+}
+
+pub model OverviewWorkspacesModel {
+    items: list<OverviewWorkspaceCard> key name
+}
+
+pub model OverviewPeeksModel {
+    items: list<OverviewPeekCard> key name
+}
+
+pub model WorkspacePresetsModel {
+    items: list<PresetBlueprintCard> key id
+
+    query pinned_only = items
+        where item.pinned
+
+    query ai_only = items
+        where item.ai_recommended
+
+    query filtered = items
+        where (state.preset_filter == "all"
+            || (state.preset_filter == "pinned" && item.pinned)
+            || (state.preset_filter == "ai" && item.ai_recommended))
+          && (state.preset_query == "" || contains_ci(item.name, state.preset_query))
+        order by item.sort_rank asc
+
+    pager overview_page = filtered
+        page state.preset_page
+        size 5
 }
 
 app PrismDesktop {
+    models {
+        workspaces: OverviewWorkspacesModel
+        peeks: OverviewPeeksModel
+        presets: WorkspacePresetsModel
+    }
+
     state {
         active_wallpaper: list<ActiveWallpaper> = []
         wallpapers: list<WallpaperOption> = []
@@ -91,21 +128,28 @@ app PrismDesktop {
 
         // Workspaces Zoom Overview state (live from prism-wm LayoutSnapshot)
         overview_active: bool = false
+        overview_workspace_name: string = "1"
         overview_workspace_label: string = "Workspace 1"
         overview_workspace_empty: bool = true
+        overview_workspace_can_save: bool = false
+        search_y: number = 56
         stage_x: number = 208
-        stage_y: number = 112
+        stage_y: number = 148
         stage_w: number = 864
         stage_h: number = 418
-        stage_pill_y: number = 101
-        strip_y: number = 572
+        stage_pill_y: number = 136
+        strip_y: number = 580
+        band_y: number = 640
         has_right_peek: bool = false
         right_ghost_x: number = 1104
-        right_ghost_y: number = 138
+        right_ghost_y: number = 172
         right_ghost_w: number = 220
         right_ghost_h: number = 366
-        peek_cards: list<OverviewPeekCard> = []
-        overview_workspaces: list<OverviewWorkspaceCard> = []
+
+        // Overview preset search, filter, and pagination state
+        preset_query: string = ""
+        preset_filter: string = "all"
+        preset_page: number = 0
     }
 
     actions {
@@ -119,6 +163,14 @@ app PrismDesktop {
         switch_workspace(name: string)
         create_workspace()
         remove_workspace(name: string)
+        save_workspace(name: string)
+        apply_preset(preset_id: string)
+        toggle_preset_pin(preset_id: string)
+        delete_preset(preset_id: string)
+        edit_preset_query(text: string)
+        set_preset_filter(filter: string)
+        set_preset_page(page: number)
+        preset_page_delta(delta: number)
     }
 
     layout {
@@ -141,7 +193,7 @@ app PrismDesktop {
                 }
             }
 
-            // 3. Workspaces Zoom Overview Backdrop, Spatial Stage, Peeks & Switcher Strip
+            // 3. Workspaces Zoom Overview Backdrop, Search, Spatial Stage, Peeks & Preset Band
             if (state.overview_active) {
                 // Dimmed scrim over wallpaper; clicking empty area exits Overview
                 InteractionTarget(action: actions.exit_overview(),
@@ -149,29 +201,76 @@ app PrismDesktop {
                     Visual(preset: OverviewScrimMotion) {}
                 }
 
-                // Left / Right Peeking Neighbor Workspace Cards
-                for peek in state.peek_cards key peek.name {
+                // 3a. Top Search & Category Filter Capsule (only when presets exist)
+                if (models.presets.count > 0) {
+                    HStack(x: 0, y: state.search_y, height: 36, justify: .center, align: .center) {
+                        Card(width: 448, height: 36) {
+                            Visual(preset: OverviewSearchBarSurface, width: 448, height: 36) {}
+                            HStack(width: 448, height: 36, paddingX: 12, align: .center,
+                                   spacing: 8) {
+                                Icon(.search, width: 14, height: 14, foreground: @mutedText)
+                                TextField(state.preset_query,
+                                          onEdit: actions.edit_preset_query(),
+                                          flex: 1, height: 24, paddingX: 2, paddingY: 2,
+                                          cornerRadius: 6, font: 12.5,
+                                          foreground: @text,
+                                          placeholder: "Search workspaces...",
+                                          a11y.label: "Search workspaces")
+
+                                InteractionTarget(fitWidth: true, height: 24,
+                                                  action: actions.set_preset_filter("all"),
+                                                  a11y.role: .button, a11y.label: "All") {
+                                    Visual(preset: OverviewFilterPillSurface,
+                                           background: state.preset_filter == "all" ? @accentSoft : @controlTint,
+                                           borderColor: state.preset_filter == "all" ? @infoBorder : @subtleBorder) {
+                                        Text("All", font: 11, fontWeight: .medium,
+                                             foreground: state.preset_filter == "all" ? @accent : @mutedText)
+                                    }
+                                }
+
+                                if (models.presets.pinned_only.count > 0 || state.preset_filter == "pinned") {
+                                    InteractionTarget(fitWidth: true, height: 24,
+                                                      action: actions.set_preset_filter("pinned"),
+                                                      a11y.role: .button, a11y.label: "Pinned") {
+                                        Visual(preset: OverviewFilterPillSurface,
+                                               background: state.preset_filter == "pinned" ? @accentSoft : @controlTint,
+                                               borderColor: state.preset_filter == "pinned" ? @infoBorder : @subtleBorder) {
+                                            Text("Pinned", font: 11, fontWeight: .medium,
+                                                 foreground: state.preset_filter == "pinned" ? @accent : @mutedText)
+                                        }
+                                    }
+                                }
+
+                                if (models.presets.ai_only.count > 0 || state.preset_filter == "ai") {
+                                    InteractionTarget(fitWidth: true, height: 24,
+                                                      action: actions.set_preset_filter("ai"),
+                                                      a11y.role: .button, a11y.label: "AI") {
+                                        Visual(preset: OverviewFilterPillSurface,
+                                               background: state.preset_filter == "ai" ? @aiPillSurface : @controlTint,
+                                               borderColor: state.preset_filter == "ai" ? @auroraCyan : @subtleBorder) {
+                                            HStack(fitWidth: true, height: 24, align: .center,
+                                                   spacing: 4) {
+                                                Icon("sparkle", width: 10, height: 10,
+                                                     foreground: state.preset_filter == "ai" ? @auroraCyan : @mutedText)
+                                                Text("AI", font: 11, fontWeight: .semibold,
+                                                     foreground: state.preset_filter == "ai" ? @auroraCyan : @mutedText)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 3b. Left / Right Peeking Neighbor Workspace Cards (nested MiniTile list)
+                for peek in models.peeks.items key peek.name {
                     InteractionTarget(x: peek.x, y: peek.y, width: peek.w, height: peek.h,
                                       action: actions.switch_workspace(peek.name),
                                       a11y.role: .button, a11y.label: peek.name) {
                         Visual(preset: DesktopPeekCardSurface, width: peek.w, height: peek.h) {
-                            if (peek.has_t0) {
-                                Card(x: peek.t0_x, y: peek.t0_y, width: peek.t0_w, height: peek.t0_h,
-                                     cornerRadius: 8, background: #7FB2F024,
-                                     borderWidth: 1, borderColor: #A8D0FF38) {}
-                            }
-                            if (peek.has_t1) {
-                                Card(x: peek.t1_x, y: peek.t1_y, width: peek.t1_w, height: peek.t1_h,
-                                     cornerRadius: 8, background: #7FB2F024,
-                                     borderWidth: 1, borderColor: #A8D0FF38) {}
-                            }
-                            if (peek.has_t2) {
-                                Card(x: peek.t2_x, y: peek.t2_y, width: peek.t2_w, height: peek.t2_h,
-                                     cornerRadius: 8, background: #7FB2F024,
-                                     borderWidth: 1, borderColor: #A8D0FF38) {}
-                            }
-                            if (peek.has_t3) {
-                                Card(x: peek.t3_x, y: peek.t3_y, width: peek.t3_w, height: peek.t3_h,
+                            for tile in peek.tiles key tile.idx {
+                                Card(x: tile.x, y: tile.y, width: tile.w, height: tile.h,
                                      cornerRadius: 8, background: #7FB2F024,
                                      borderWidth: 1, borderColor: #A8D0FF38) {}
                             }
@@ -199,7 +298,9 @@ app PrismDesktop {
                         Visual(preset: DesktopPeekCardSurface,
                                width: state.right_ghost_w, height: state.right_ghost_h,
                                background: #101A2858, borderColor: #C8DCF520) {
-                            Card(x: 68, y: 165, width: 36, height: 36, cornerRadius: 18,
+                            Card(x: (state.right_ghost_w - 36) / 2,
+                                 y: (state.right_ghost_h - 36) / 2,
+                                 width: 36, height: 36, cornerRadius: 18,
                                  background: #DCE6F418, borderWidth: 1, borderColor: #DCE6F42E,
                                  align: .center, justify: .center) {
                                 Icon(.plus, width: 18, height: 18, foreground: #DCE6F4A0)
@@ -208,7 +309,7 @@ app PrismDesktop {
                     }
                 }
 
-                // Centered Aurora Spatial Stage Frame (wraps live GPU-scaled Layer 1 BSP windows)
+                // 3c. Centered Aurora Spatial Stage Frame (wraps live GPU-scaled BSP windows)
                 InteractionTarget(x: state.stage_x, y: state.stage_y,
                                   width: state.stage_w, height: state.stage_h,
                                   action: actions.exit_overview(),
@@ -227,87 +328,99 @@ app PrismDesktop {
                     }
                 }
 
-                // Floating "Workspace N" Pill straddling top edge of the Aurora Stage Frame
-                HStack(x: 0, y: state.stage_pill_y, height: 22, justify: .center, align: .center) {
+                // Stage Header Overlay: Workspace label pill + contextual '+ Save' ONLY when unsaved & non-empty
+                HStack(x: state.stage_x + 14, y: state.stage_pill_y,
+                       width: state.stage_w - 28, height: 24,
+                       align: .center, justify: .spaceBetween) {
                     Visual(preset: OverviewPillMotion, key: state.overview_workspace_label,
-                           fitWidth: true, height: 22) {
-                        Text(state.overview_workspace_label, font: 11, fontWeight: .semibold,
+                           fitWidth: true, height: 24) {
+                        Text(state.overview_workspace_label, font: 11.5, fontWeight: .semibold,
                              foreground: @text)
+                    }
+
+                    if (state.overview_workspace_can_save) {
+                        InteractionTarget(fitWidth: true, height: 24,
+                                          action: actions.save_workspace(state.overview_workspace_name),
+                                          tooltip: "Save as Workspace Preset",
+                                          a11y.role: .button, a11y.label: "Save Workspace") {
+                            Visual(preset: OverviewSaveBtnSurface) {
+                                HStack(fitWidth: true, height: 24, align: .center, spacing: 4) {
+                                    Icon(.plus, width: 11, height: 11, foreground: #0C1522FF)
+                                    Text("Save", font: 11, fontWeight: .semibold,
+                                         foreground: #0C1522FF)
+                                }
+                            }
+                        }
                     }
                 }
 
-                // Bottom Frosted-Glass Workspace Switcher Strip (floating 14px above Dock)
-                HStack(x: 0, y: state.strip_y, height: 62, justify: .center, align: .center) {
-                    Card(fitWidth: true, height: 62) {
+                // 3d. Compact Open Workspace Switcher Strip
+                HStack(x: 0, y: state.strip_y, height: 50, justify: .center, align: .center) {
+                    Card(fitWidth: true, height: 50) {
                         Visual(preset: OverviewStripMotion) {
                             motion (layout): "group.geometry"
                         }
-                        HStack(fitWidth: true, height: 62, paddingX: 8, paddingY: 7,
-                               align: .center, spacing: 8) {
-                            for ws in state.overview_workspaces key ws.name {
-                                Card(width: 82, height: 48) {
+                        HStack(fitWidth: true, height: 50, paddingX: 7, paddingY: 5,
+                               align: .center, spacing: 7) {
+                            for ws in models.workspaces.items key ws.name {
+                                Card(width: 74, height: 40) {
                                     motion (layout): "group.geometry"
-                                    InteractionTarget(width: 82, height: 48,
+                                    InteractionTarget(width: 74, height: 40,
                                                       action: actions.switch_workspace(ws.name),
-                                                      a11y.role: .button, a11y.label: ws.name) {
+                                                      tooltip: ws.title,
+                                                      a11y.role: .button, a11y.label: ws.title) {
                                         Visual(preset: DesktopStripCardSurface,
+                                               width: 74, height: 40,
                                                background: ws.active ? #1C2F48DE : #162233A8,
                                                borderWidth: ws.active ? 1.5 : 1,
                                                borderColor: ws.active ? @accent : @subtleBorder) {
-                                            if (ws.has_t0) {
-                                                Card(x: ws.t0_x, y: ws.t0_y,
-                                                     width: ws.t0_w, height: ws.t0_h,
-                                                     cornerRadius: 3,
-                                                     background: ws.active ? #89BDF840 : #89BDF826,
-                                                     borderWidth: 1,
-                                                     borderColor: ws.active ? #A8D4FF80 : #A8D4FF44) {}
-                                            }
-                                            if (ws.has_t1) {
-                                                Card(x: ws.t1_x, y: ws.t1_y,
-                                                     width: ws.t1_w, height: ws.t1_h,
-                                                     cornerRadius: 3,
-                                                     background: ws.active ? #89BDF840 : #89BDF826,
-                                                     borderWidth: 1,
-                                                     borderColor: ws.active ? #A8D4FF80 : #A8D4FF44) {}
-                                            }
-                                            if (ws.has_t2) {
-                                                Card(x: ws.t2_x, y: ws.t2_y,
-                                                     width: ws.t2_w, height: ws.t2_h,
-                                                     cornerRadius: 3,
-                                                     background: ws.active ? #89BDF840 : #89BDF826,
-                                                     borderWidth: 1,
-                                                     borderColor: ws.active ? #A8D4FF80 : #A8D4FF44) {}
-                                            }
-                                            if (ws.has_t3) {
-                                                Card(x: ws.t3_x, y: ws.t3_y,
-                                                     width: ws.t3_w, height: ws.t3_h,
-                                                     cornerRadius: 3,
+                                            for tile in ws.tiles key tile.idx {
+                                                Card(x: tile.x, y: tile.y,
+                                                     width: tile.w, height: tile.h,
+                                                     cornerRadius: 2.5,
                                                      background: ws.active ? #89BDF840 : #89BDF826,
                                                      borderWidth: 1,
                                                      borderColor: ws.active ? #A8D4FF80 : #A8D4FF44) {}
                                             }
                                             if (ws.empty) {
-                                                Card(x: 38, y: 21, width: 6, height: 6,
+                                                Card(x: 34, y: 17, width: 6, height: 6,
                                                      cornerRadius: 3,
                                                      background: ws.active ? @accent : #DCE6F455) {}
                                             }
 
                                             // Bottom-right circular workspace index badge
-                                            Card(x: 62, y: 28, width: 16, height: 16,
-                                                 cornerRadius: 8,
+                                            Card(x: 55, y: 21, width: 15, height: 15,
+                                                 cornerRadius: 7.5,
                                                  background: ws.active ? @accent : #1E2C40E0,
                                                  borderWidth: 1,
                                                  borderColor: ws.active ? @accent : @subtleBorder,
                                                  align: .center, justify: .center) {
-                                                Text(ws.name, font: 9.5, fontWeight: .semibold,
+                                                Text(ws.name, font: 9, fontWeight: .semibold,
                                                      foreground: ws.active ? #0C1522FF : @mutedText)
+                                            }
+                                        }
+                                    }
+
+                                    // Contextual top-right save icon on unsaved non-empty cards
+                                    if (ws.can_save) {
+                                        InteractionTarget(x: 55, y: 2, width: 16, height: 16,
+                                                          action: actions.save_workspace(ws.name),
+                                                          tooltip: "Save preset",
+                                                          a11y.role: .button,
+                                                          a11y.label: "Save workspace") {
+                                            Visual(preset: DesktopStripCloseBtnSurface,
+                                                   width: 16, height: 16, cornerRadius: 8,
+                                                   background: @accentSoft,
+                                                   borderColor: @infoBorder) {
+                                                Icon(.save, width: 9, height: 9,
+                                                     foreground: @accent)
                                             }
                                         }
                                     }
 
                                     // Top-right close micro-button for empty non-sole workspaces
                                     if (ws.removable) {
-                                        InteractionTarget(x: 64, y: 3, width: 15, height: 15,
+                                        InteractionTarget(x: 56, y: 2, width: 15, height: 15,
                                                           action: actions.remove_workspace(ws.name),
                                                           tooltip: "Close workspace",
                                                           a11y.role: .button,
@@ -322,13 +435,186 @@ app PrismDesktop {
                             }
 
                             // '+' New Workspace button
-                            InteractionTarget(width: 38, height: 48,
+                            InteractionTarget(width: 34, height: 40,
                                               action: actions.create_workspace(),
                                               tooltip: "New Workspace",
                                               a11y.role: .button, a11y.label: "New Workspace") {
                                 motion (layout): "group.geometry"
-                                Visual(preset: DesktopStripAddBtnSurface) {
-                                    Icon(.plus, width: 16, height: 16, foreground: @text)
+                                Visual(preset: DesktopStripAddBtnSurface, width: 34, height: 40) {
+                                    Icon(.plus, width: 15, height: 15, foreground: @text)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 3e. Multi-Page Workspace Presets Blueprint Band (Lumen DataModel query + pager)
+                if (models.presets.count > 0) {
+                    HStack(x: 0, y: state.band_y, fitHeight: true, justify: .center, align: .center) {
+                        Card(fitWidth: true, fitHeight: true) {
+                            Visual(preset: OverviewStripMotion) {
+                                motion (layout): "group.geometry"
+                            }
+                            VStack(fitWidth: true, fitHeight: true, paddingX: 12, paddingY: 10,
+                                   align: .center, spacing: 8) {
+                                if (models.presets.filtered.empty) {
+                                    HStack(width: 240, height: 76, align: .center,
+                                           justify: .center, spacing: 8) {
+                                        Icon(.search, width: 16, height: 16,
+                                             foreground: @mutedText)
+                                        Text("No matches", font: 12, foreground: @mutedText)
+                                    }
+                                }
+
+                                if (!models.presets.filtered.empty) {
+                                    HStack(fitWidth: true, height: 86, align: .center,
+                                           spacing: 10) {
+                                        for card in models.presets.overview_page key card.id {
+                                            Card(width: 148, height: 86) {
+                                                motion (layout): "group.geometry"
+                                                InteractionTarget(width: 148, height: 86,
+                                                                  action: actions.apply_preset(card.id),
+                                                                  tooltip: card.name,
+                                                                  a11y.role: .button,
+                                                                  a11y.label: card.name) {
+                                                    Visual(preset: OverviewPresetCardSurface,
+                                                           background: card.ai_recommended ? #1A233CE0 : (card.is_open ? #1A2C44DC : #162233C8),
+                                                           borderWidth: (card.ai_recommended || card.is_open) ? 1.5 : 1,
+                                                           borderColor: card.ai_recommended ? @auroraCyan : (card.is_open ? @infoBorder : @subtleBorder),
+                                                           shadowBlur: card.ai_recommended ? 14 : 0,
+                                                           shadowStyle: .outer,
+                                                           shadowColor: @auroraBlue) {
+                                                        // Card title (offset right of micro icon slot)
+                                                        HStack(x: 28, y: 6, width: 92, height: 18,
+                                                               align: .center, spacing: 4) {
+                                                            Text(card.name, font: 11,
+                                                                 fontWeight: .semibold,
+                                                                 foreground: card.ai_recommended ? @auroraCyan : @text,
+                                                                 maxLines: 1, ellipsis: true)
+                                                        }
+
+                                                        // Open workspace index pill on top-right
+                                                        if (card.is_open) {
+                                                            Card(x: 124, y: 6, width: 17,
+                                                                 height: 17, cornerRadius: 5,
+                                                                 background: @accent,
+                                                                 align: .center,
+                                                                 justify: .center) {
+                                                                Text(card.open_workspace,
+                                                                     font: 9.5,
+                                                                     fontWeight: .bold,
+                                                                     foreground: #0C1522FF)
+                                                            }
+                                                        }
+
+                                                        // Mini BSP wireframe preview
+                                                        for slot_box in card.slots key slot_box.idx {
+                                                            Card(x: slot_box.x, y: slot_box.y,
+                                                                 width: slot_box.w,
+                                                                 height: slot_box.h,
+                                                                 cornerRadius: 4,
+                                                                 background: card.ai_recommended ? #7FB2F02E : #89BDF822,
+                                                                 borderWidth: 1,
+                                                                 borderColor: card.ai_recommended ? @aiPillBorder : #A8D4FF44) {}
+                                                        }
+                                                    }
+                                                }
+
+                                                // Top-left AI sparkle OR interactive Pin toggle
+                                                if (card.ai_recommended) {
+                                                    Card(x: 6, y: 6, width: 18, height: 18,
+                                                         cornerRadius: 9,
+                                                         background: @aiPillSurface,
+                                                         borderWidth: 1,
+                                                         borderColor: @auroraCyan,
+                                                         align: .center, justify: .center) {
+                                                        Icon("sparkle", width: 10, height: 10,
+                                                             foreground: @auroraCyan)
+                                                    }
+                                                }
+                                                if (!card.ai_recommended) {
+                                                    InteractionTarget(x: 6, y: 6, width: 18,
+                                                                      height: 18,
+                                                                      action: actions.toggle_preset_pin(card.id),
+                                                                      tooltip: card.pinned ? "Unpin from Dock" : "Pin to Dock",
+                                                                      a11y.role: .button,
+                                                                      a11y.label: card.pinned ? "Unpin preset" : "Pin preset") {
+                                                        Visual(preset: OverviewMicroIconBtnSurface,
+                                                               background: card.pinned ? @accentSoft : #0D162490,
+                                                               borderColor: card.pinned ? @infoBorder : @subtleBorder) {
+                                                            Icon(card.pinned ? .check : .layers,
+                                                                 width: 10, height: 10,
+                                                                 foreground: card.pinned ? @accent : @mutedText)
+                                                        }
+                                                    }
+                                                }
+
+                                                // Top-right delete micro-button on user-saved presets only
+                                                if (!card.read_only && !card.ai_recommended && !card.is_open) {
+                                                    InteractionTarget(x: 124, y: 6, width: 18,
+                                                                      height: 18,
+                                                                      action: actions.delete_preset(card.id),
+                                                                      tooltip: "Delete preset",
+                                                                      a11y.role: .button,
+                                                                      a11y.label: "Delete preset") {
+                                                        Visual(preset: OverviewMicroIconBtnSurface) {
+                                                            Icon("trash", width: 10, height: 10,
+                                                                 foreground: @mutedText)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Sleek Pager Row (<  --- . .  >) driven natively by overview_page.pages
+                                if (models.presets.overview_page.page_count > 1) {
+                                    HStack(fitWidth: true, height: 20, align: .center,
+                                           spacing: 8) {
+                                        InteractionTarget(width: 22, height: 20,
+                                                          action: actions.preset_page_delta(-1),
+                                                          tooltip: "Previous page",
+                                                          a11y.role: .button,
+                                                          a11y.label: "Previous preset page") {
+                                            Visual(preset: OverviewPagerArrowSurface,
+                                                   opacity: models.presets.overview_page.has_prev ? 1.0 : 0.35) {
+                                                Icon(.arrow_left, width: 10, height: 10,
+                                                     foreground: @text)
+                                            }
+                                        }
+
+                                        HStack(fitWidth: true, height: 20, align: .center,
+                                               spacing: 5) {
+                                            for dot in models.presets.overview_page.pages key dot.index {
+                                                InteractionTarget(width: dot.active ? 22 : 10,
+                                                                  height: 16,
+                                                                  align: .center,
+                                                                  justify: .center,
+                                                                  action: actions.set_preset_page(dot.index),
+                                                                  a11y.role: .button,
+                                                                  a11y.label: "Page") {
+                                                    Visual(preset: OverviewPagerDotSurface,
+                                                           width: dot.active ? 18 : 5,
+                                                           height: 5,
+                                                           cornerRadius: 2.5,
+                                                           background: dot.active ? @accent : @progressTrack) {}
+                                                }
+                                            }
+                                        }
+
+                                        InteractionTarget(width: 22, height: 20,
+                                                          action: actions.preset_page_delta(1),
+                                                          tooltip: "Next page",
+                                                          a11y.role: .button,
+                                                          a11y.label: "Next preset page") {
+                                            Visual(preset: OverviewPagerArrowSurface,
+                                                   opacity: models.presets.overview_page.has_next ? 1.0 : 0.35) {
+                                                Icon(.arrow_right, width: 10, height: 10,
+                                                     foreground: @text)
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

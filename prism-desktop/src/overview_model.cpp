@@ -3,22 +3,26 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <memory>
 #include <string_view>
+#include <unordered_map>
 
 namespace prism::desktop {
 
 namespace {
 
 constexpr double kStageBezel = 10.0;
-constexpr double kStripHeight = 62.0;
+constexpr double kStripHeight = 50.0;
+constexpr double kBandHeight = 134.0;
 constexpr double kDockReserve = 72.0;
-constexpr double kStripDockGap = 14.0;
 constexpr double kPeekGap = 28.0;
 constexpr double kPeekWidth = 220.0;
-constexpr double kCardInnerPadX = 6.0;
-constexpr double kCardInnerPadY = 6.0;
-constexpr double kCardInnerW = 70.0;
-constexpr double kCardInnerH = 36.0;
+constexpr double kCardInnerPadX = 5.0;
+constexpr double kCardInnerPadY = 5.0;
+constexpr double kCardInnerW = 64.0;
+constexpr double kCardInnerH = 30.0;
+constexpr std::size_t kMaxCapturedNodes = 23U;
+constexpr std::size_t kMaxCapturedDepth = 16U;
 
 struct NormalizedBox {
     double nx{0.0};
@@ -26,6 +30,153 @@ struct NormalizedBox {
     double nw{0.0};
     double nh{0.0};
 };
+
+struct BspDraft {
+    bool is_split{false};
+    proto::presets::SplitAxis axis{proto::presets::SplitAxis::Horizontal};
+    double ratio{0.5};
+    std::uint32_t slot_id{0U};
+    std::string app_id;
+    std::unique_ptr<BspDraft> first;
+    std::unique_ptr<BspDraft> second;
+};
+
+struct WeightedChild {
+    std::unique_ptr<BspDraft> draft;
+    double weight{1.0};
+};
+
+std::unique_ptr<BspDraft> FoldWeightedChildren(std::vector<WeightedChild> &items,
+                                               std::size_t offset, proto::presets::SplitAxis axis)
+{
+    const std::size_t remaining = items.size() - offset;
+    if (remaining == 0U) {
+        return nullptr;
+    }
+    if (remaining == 1U) {
+        return std::move(items[offset].draft);
+    }
+
+    double total_weight = 0.0;
+    for (std::size_t i = offset; i < items.size(); ++i) {
+        total_weight += std::max(0.01, items[i].weight);
+    }
+    const double first_weight = std::max(0.01, items[offset].weight);
+    const double ratio = std::clamp(first_weight / std::max(0.01, total_weight), 0.15, 0.85);
+
+    auto split = std::make_unique<BspDraft>();
+    split->is_split = true;
+    split->axis = axis;
+    split->ratio = ratio;
+    split->first = std::move(items[offset].draft);
+    split->second = FoldWeightedChildren(items, offset + 1U, axis);
+    return split;
+}
+
+std::unique_ptr<BspDraft>
+BuildWorkspaceDraft(std::uint64_t node_id,
+                    const std::unordered_map<std::uint64_t, const PrismLayoutNodeV1 *> &nodes,
+                    std::uint32_t &next_slot_id, std::size_t depth)
+{
+    if (depth > kMaxCapturedDepth || next_slot_id > 12U) {
+        return nullptr;
+    }
+
+    const auto it = nodes.find(node_id);
+    if (it == nodes.end() || !it->second) {
+        return nullptr;
+    }
+
+    const auto &node = *it->second;
+    if (node.kind == PRISM_LAYOUT_NODE_VIEW_V1) {
+        if (node.placeholder != 0U || !node.app_id || node.app_id_size == 0U) {
+            return nullptr;
+        }
+        auto leaf = std::make_unique<BspDraft>();
+        leaf->is_split = false;
+        leaf->slot_id = next_slot_id++;
+        leaf->app_id.assign(node.app_id, node.app_id_size);
+        return leaf;
+    }
+
+    if (!node.children || node.children_size == 0U) {
+        return nullptr;
+    }
+
+    const bool vertical = (node.arrangement == 2U);
+    const proto::presets::SplitAxis axis =
+        vertical ? proto::presets::SplitAxis::Vertical : proto::presets::SplitAxis::Horizontal;
+
+    std::vector<WeightedChild> children;
+    children.reserve(node.children_size);
+    for (std::size_t i = 0; i < node.children_size; ++i) {
+        const std::uint64_t cid = node.children[i];
+        auto child_draft = BuildWorkspaceDraft(cid, nodes, next_slot_id, depth + 1U);
+        if (!child_draft) {
+            continue;
+        }
+        double weight = 1.0;
+        if (const auto cit = nodes.find(cid); cit != nodes.end() && cit->second) {
+            const double frac =
+                vertical ? cit->second->height_fraction : cit->second->width_fraction;
+            if (std::isfinite(frac) && frac > 0.01) {
+                weight = frac;
+            }
+        }
+        children.push_back({std::move(child_draft), weight});
+    }
+
+    return FoldWeightedChildren(children, 0U, axis);
+}
+
+std::uint32_t FlattenDraft(const BspDraft &draft, std::vector<proto::presets::PresetNode> &out)
+{
+    const auto idx = static_cast<std::uint32_t>(out.size());
+    proto::presets::PresetNode node{};
+    node.kind = draft.is_split ? proto::presets::PresetNodeKind::Split
+                               : proto::presets::PresetNodeKind::Leaf;
+    node.axis = draft.axis;
+    node.ratio = draft.ratio;
+    node.slot_id = draft.slot_id;
+    node.app_id = draft.app_id;
+    out.push_back(std::move(node));
+
+    if (draft.is_split) {
+        const std::uint32_t first_idx = FlattenDraft(*draft.first, out);
+        const std::uint32_t second_idx = FlattenDraft(*draft.second, out);
+        out[idx].first_child = first_idx;
+        out[idx].second_child = second_idx;
+    }
+    return idx;
+}
+
+std::vector<proto::presets::PresetNode> CaptureWorkspaceNodes(const PrismLayoutStateV1 &state,
+                                                              const PrismLayoutWorkspaceV1 &ws)
+{
+    std::vector<proto::presets::PresetNode> result;
+    if (!state.nodes || state.nodes_size == 0U || ws.root == 0U) {
+        return result;
+    }
+
+    std::unordered_map<std::uint64_t, const PrismLayoutNodeV1 *> node_map;
+    for (std::size_t i = 0; i < state.nodes_size; ++i) {
+        if (state.nodes[i].workspace == ws.id) {
+            node_map.emplace(state.nodes[i].id, &state.nodes[i]);
+        }
+    }
+
+    std::uint32_t next_slot_id = 1U;
+    const auto draft = BuildWorkspaceDraft(ws.root, node_map, next_slot_id, 0U);
+    if (!draft) {
+        return result;
+    }
+
+    (void)FlattenDraft(*draft, result);
+    if (result.size() > kMaxCapturedNodes) {
+        result.clear();
+    }
+    return result;
+}
 
 std::vector<NormalizedBox> CollectWorkspaceBoxes(const PrismLayoutStateV1 &state,
                                                  std::uint64_t ws_id, double work_x, double work_y,
@@ -38,7 +189,7 @@ std::vector<NormalizedBox> CollectWorkspaceBoxes(const PrismLayoutStateV1 &state
 
     const double safe_w = std::max(1.0, work_w);
     const double safe_h = std::max(1.0, work_h);
-    for (std::size_t i = 0; i < state.nodes_size && out.size() < 4U; ++i) {
+    for (std::size_t i = 0; i < state.nodes_size && out.size() < 12U; ++i) {
         const auto &node = state.nodes[i];
         if (node.kind != PRISM_LAYOUT_NODE_VIEW_V1 || node.workspace != ws_id) {
             continue;
@@ -58,18 +209,19 @@ std::vector<NormalizedBox> CollectWorkspaceBoxes(const PrismLayoutStateV1 &state
     return out;
 }
 
-std::array<MiniTileRect, 4> ProjectBoxes(const std::vector<NormalizedBox> &boxes, double pad_x,
-                                         double pad_y, double inner_w, double inner_h,
-                                         double inset_gap)
+std::vector<MiniTileRect> ProjectBoxes(const std::vector<NormalizedBox> &boxes, double pad_x,
+                                       double pad_y, double inner_w, double inner_h,
+                                       double inset_gap)
 {
-    std::array<MiniTileRect, 4> tiles{};
-    for (std::size_t i = 0; i < boxes.size() && i < tiles.size(); ++i) {
-        const auto &b = boxes[i];
-        tiles[i].valid = true;
-        tiles[i].x = std::round(pad_x + b.nx * inner_w + inset_gap * 0.5);
-        tiles[i].y = std::round(pad_y + b.ny * inner_h + inset_gap * 0.5);
-        tiles[i].w = std::max(4.0, std::round(b.nw * inner_w - inset_gap));
-        tiles[i].h = std::max(4.0, std::round(b.nh * inner_h - inset_gap));
+    std::vector<MiniTileRect> tiles;
+    tiles.reserve(boxes.size());
+    for (const auto &b : boxes) {
+        MiniTileRect tile{};
+        tile.x = std::round(pad_x + b.nx * inner_w + inset_gap * 0.5);
+        tile.y = std::round(pad_y + b.ny * inner_h + inset_gap * 0.5);
+        tile.w = std::max(4.0, std::round(b.nw * inner_w - inset_gap));
+        tile.h = std::max(4.0, std::round(b.nh * inner_h - inset_gap));
+        tiles.push_back(tile);
     }
     return tiles;
 }
@@ -82,10 +234,9 @@ bool OverviewModel::Update(const PrismLayoutStateV1 &state)
         offsetof(PrismLayoutStateV1, overview_stage_bounds) + sizeof(state.overview_stage_bounds);
     const bool next_active = (state.struct_size >= overview_min) && (state.overview_active != 0U);
 
-    // Zero-allocation fast-path when Overview is inactive: compare active workspace identity
-    // directly via string_view without constructing OverviewSnapshotData or normalizing BSP tiles.
     if (!next_active) {
         std::string_view active_sv;
+        std::string_view active_preset_sv;
         std::string fallback_name;
         for (std::size_t i = 0; i < state.workspaces_size; ++i) {
             const auto &ws = state.workspaces[i];
@@ -96,20 +247,25 @@ bool OverviewModel::Update(const PrismLayoutStateV1 &state)
                     fallback_name = std::to_string(i + 1U);
                     active_sv = fallback_name;
                 }
+                if (ws.preset_id && ws.preset_id_size > 0U) {
+                    active_preset_sv = std::string_view(ws.preset_id, ws.preset_id_size);
+                }
                 break;
             }
         }
         if (active_sv.empty()) {
             active_sv = data_.active_workspace_name;
         }
-        if (!data_.active && active_sv == data_.active_workspace_name) {
+        if (!data_.active && active_sv == data_.active_workspace_name &&
+            active_preset_sv == data_.active_workspace_preset_id) {
             return false;
         }
 
+        captured_nodes_.clear();
         OverviewSnapshotData next{};
         next.active = false;
         next.active_workspace_name.assign(active_sv);
-        next.active_workspace_label = "Workspace " + next.active_workspace_name;
+        next.active_workspace_preset_id.assign(active_preset_sv);
         data_ = std::move(next);
         return true;
     }
@@ -125,7 +281,6 @@ bool OverviewModel::Update(const PrismLayoutStateV1 &state)
         out_h = state.outputs[0].bounds.height;
     }
 
-    // Standard usable area matching WM WorkArea (Topbar 44px, Dock 72px)
     const double work_x = 0.0;
     const double work_y = 44.0;
     const double work_w = out_w;
@@ -138,10 +293,12 @@ bool OverviewModel::Update(const PrismLayoutStateV1 &state)
         next.stage_frame_h = std::round(state.overview_stage_bounds.height + 2.0 * kStageBezel);
     }
 
-    next.stage_pill_y = std::max(48.0, next.stage_frame_y - 11.0);
+    next.search_y = out_h >= 900.0 ? 58.0 : 48.0;
+    next.stage_pill_y = std::max(next.search_y + 40.0, next.stage_frame_y - 12.0);
     const double stage_bottom = next.stage_frame_y + next.stage_frame_h;
-    const double ideal_strip_y = out_h - kDockReserve - kStripDockGap - kStripHeight;
-    next.strip_y = std::max(stage_bottom + 14.0, ideal_strip_y);
+    const double max_band_y = out_h - kDockReserve - 8.0 - kBandHeight;
+    next.strip_y = std::min(stage_bottom + 12.0, max_band_y - kStripHeight - 10.0);
+    next.band_y = std::min(next.strip_y + kStripHeight + 10.0, max_band_y);
 
     std::size_t active_idx = 0U;
     bool found_active = false;
@@ -150,28 +307,41 @@ bool OverviewModel::Update(const PrismLayoutStateV1 &state)
     next.workspaces.reserve(state.workspaces_size);
     std::vector<std::vector<NormalizedBox>> all_boxes;
     all_boxes.reserve(state.workspaces_size);
+    std::unordered_map<std::string, std::vector<proto::presets::PresetNode>> next_captured;
 
     for (std::size_t i = 0; i < state.workspaces_size; ++i) {
         const auto &ws = state.workspaces[i];
         std::string name = (ws.name && ws.name_size > 0U) ? std::string(ws.name, ws.name_size)
                                                           : std::to_string(i + 1U);
+        std::string preset_id = (ws.preset_id && ws.preset_id_size > 0U)
+                                    ? std::string(ws.preset_id, ws.preset_id_size)
+                                    : std::string{};
         auto boxes = CollectWorkspaceBoxes(state, ws.id, work_x, work_y, work_w, work_h);
+        auto captured = CaptureWorkspaceNodes(state, ws);
         const bool is_empty = boxes.empty();
         const bool is_active = (ws.active != 0U);
+        const bool can_save = !captured.empty() && preset_id.empty();
+
+        if (!captured.empty()) {
+            next_captured.emplace(name, std::move(captured));
+        }
 
         if (is_active) {
             active_idx = i;
             found_active = true;
             next.active_workspace_name = name;
-            next.active_workspace_label = "Workspace " + name;
+            next.active_workspace_preset_id = preset_id;
             next.active_workspace_empty = is_empty;
+            next.active_workspace_can_save = can_save;
         }
 
         OverviewWorkspaceData item{};
         item.name = std::move(name);
+        item.preset_id = std::move(preset_id);
         item.active = is_active;
         item.empty = is_empty;
         item.removable = is_empty && multiple_workspaces;
+        item.can_save = can_save;
         item.tiles =
             ProjectBoxes(boxes, kCardInnerPadX, kCardInnerPadY, kCardInnerW, kCardInnerH, 2.0);
         next.workspaces.push_back(std::move(item));
@@ -223,11 +393,22 @@ bool OverviewModel::Update(const PrismLayoutStateV1 &state)
             ProjectBoxes(all_boxes[ri], 12.0, 12.0, kPeekWidth - 24.0, peek_h - 24.0, 6.0);
     }
 
+    captured_nodes_ = std::move(next_captured);
     if (next == data_) {
         return false;
     }
     data_ = std::move(next);
     return true;
+}
+
+std::vector<proto::presets::PresetNode>
+OverviewModel::CapturedNodesForWorkspace(std::string_view workspace_name) const
+{
+    const auto it = captured_nodes_.find(std::string(workspace_name));
+    if (it == captured_nodes_.end()) {
+        return {};
+    }
+    return it->second;
 }
 
 } // namespace prism::desktop

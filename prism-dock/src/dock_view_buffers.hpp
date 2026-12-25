@@ -4,8 +4,10 @@
 #include "dock_models.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace prism::dock {
 
@@ -181,6 +183,87 @@ struct OwnedPanelRow {
         return out;
     }
 };
+
+struct OwnedActiveAppEntry {
+    std::uint64_t node_id{0};
+    std::string app_id;
+    std::string name;
+    std::string icon;
+    std::uint8_t accent_kind{0};
+    bool focused{false};
+
+    DockActiveAppEntry AsView() const noexcept
+    {
+        DockActiveAppEntry out{};
+        out.node_id = static_cast<double>(node_id);
+        out.app_id = app_id;
+        out.name = name;
+        out.icon = icon;
+        out.accent_kind = static_cast<double>(accent_kind);
+        out.focused = focused;
+        return out;
+    }
+};
+
+struct OwnedPresetEntry {
+    std::string id;
+    std::string name;
+    std::string icon;
+    bool pinned{false};
+    bool ai_recommended{false};
+    bool is_open{false};
+    bool is_active{false};
+    double sort_order{0.0};
+    std::vector<DockPresetSlot> slots;
+
+    DockPresetEntry AsView() const noexcept
+    {
+        DockPresetEntry out{};
+        out.id = id;
+        out.name = name;
+        out.icon = icon;
+        out.pinned = pinned;
+        out.ai_recommended = ai_recommended;
+        out.is_open = is_open;
+        out.is_active = is_active;
+        out.sort_order = sort_order;
+        out.slots = slots;
+        return out;
+    }
+};
+
+inline OwnedPresetEntry MakeOwnedPreset(const proto::presets::WorkspacePreset &preset, bool is_open,
+                                        bool is_active, std::size_t index)
+{
+    constexpr double kPadX = 4.0;
+    constexpr double kPadY = 4.0;
+    constexpr double kInnerW = 36.0;
+    constexpr double kInnerH = 22.0;
+    constexpr double kGap = 2.0;
+
+    OwnedPresetEntry out;
+    out.id = preset.id;
+    out.name = preset.name.empty() ? preset.id : preset.name;
+    out.icon = preset.icon.empty() ? "layout-bsp" : preset.icon;
+    out.pinned = preset.pinned;
+    out.ai_recommended = preset.ai_recommended;
+    out.is_open = is_open;
+    out.is_active = is_active;
+    out.sort_order = preset.pinned ? static_cast<double>(preset.pin_order)
+                                   : (10000.0 + static_cast<double>(index));
+    out.slots.reserve(preset.slots.size());
+    for (std::size_t i = 0; i < preset.slots.size(); ++i) {
+        const auto &src = preset.slots[i];
+        DockPresetSlot slot{};
+        slot.idx = static_cast<double>(i);
+        slot.x = std::round(kPadX + src.x * kInnerW + kGap * 0.5);
+        slot.y = std::round(kPadY + src.y * kInnerH + kGap * 0.5);
+        slot.w = std::max(4.0, std::round(src.w * kInnerW - kGap));
+        slot.h = std::max(4.0, std::round(src.h * kInnerH - kGap));
+        out.slots.push_back(slot);
+    }
+    return out;
+}
 
 inline OwnedAppEntry MakeOwnedApp(const ResolvedAppInfo &info)
 {

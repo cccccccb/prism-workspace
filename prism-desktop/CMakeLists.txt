@@ -6,6 +6,9 @@ prism_add_lumen_app(
     CONTRACT_NAMESPACE prism::desktop
     CONTRACT_HEADER desktop_contract.hpp
     SOURCES
+        src/desktop_module.cpp
+        src/desktop_presets.cpp
+        src/desktop_wallpaper.cpp
         src/overview_model.cpp
         src/module.cpp
 )

@@ -1,14 +1,16 @@
 #pragma once
 
+#include "prism/contracts/app_control.h"
 #include "prism/protocols/apps.hpp"
+#include "prism/protocols/presets.hpp"
 #include "prism/protocols/shell.hpp"
 
 #include <cstdint>
-#include <filesystem>
 #include <map>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace prism::dock {
@@ -23,6 +25,21 @@ struct ResolvedAppInfo {
     bool launching{false};
 };
 
+struct ActiveWindowInfo {
+    std::uint64_t node_id{0};
+    std::string app_id;
+    std::string title;
+    bool focused{false};
+
+    bool operator==(const ActiveWindowInfo &) const noexcept = default;
+};
+
+struct LayoutSyncDelta {
+    bool overview_changed{false};
+    bool presets_changed{false};
+    bool active_apps_changed{false};
+};
+
 struct AiActionSpec {
     std::string action_id;
     std::string icon;
@@ -33,38 +50,61 @@ struct AiActionSpec {
 
 class DockCatalogModel {
 public:
-    void LoadDefaultPins(const std::filesystem::path &pins_file);
-    void SetPinnedApps(std::vector<std::string> app_ids);
-
-    const std::vector<std::string> &PinnedApps() const noexcept
-    {
-        return pinned_order_;
-    }
-
     void SetInstalledApps(const std::vector<proto::apps::InstalledApp> &apps);
     void ClearRunningInstances();
     void UpsertRunningInstance(std::uint64_t instance_id, std::string app_id);
     void RemoveRunningInstance(std::uint64_t instance_id);
     void SetLaunching(std::string_view app_id, bool launching);
 
-    bool TogglePin(std::string_view app_id);
-
-    std::vector<ResolvedAppInfo> BuildPinnedBar() const;
-    std::vector<ResolvedAppInfo> BuildUnpinnedRunningBar() const;
-    std::vector<ResolvedAppInfo> FilterCatalog(std::string_view query) const;
-    std::size_t VisibleCatalogCount() const noexcept;
+    ResolvedAppInfo ResolveOne(std::string_view app_id) const;
+    std::vector<ResolvedAppInfo> BuildCatalogEntries() const;
 
     static std::uint8_t AccentKindFor(std::string_view accent) noexcept;
 
 private:
     bool IsRunning(std::string_view app_id) const;
-    bool IsPinned(std::string_view app_id) const;
-    ResolvedAppInfo ResolveOne(std::string_view app_id) const;
 
-    std::vector<std::string> pinned_order_;
     std::unordered_map<std::string, proto::apps::InstalledApp> installed_;
     std::map<std::uint64_t, std::string> running_instances_;
     std::unordered_map<std::string, bool> launching_;
+};
+
+class DockWorkspaceTracker {
+public:
+    LayoutSyncDelta UpdateLayout(const PrismLayoutStateV1 &state);
+    void SetPresets(std::vector<proto::presets::WorkspacePreset> presets);
+
+    bool OverviewActive() const noexcept
+    {
+        return overview_active_;
+    }
+
+    const std::vector<ActiveWindowInfo> &ActiveWindows() const noexcept
+    {
+        return active_windows_;
+    }
+
+    const std::vector<proto::presets::WorkspacePreset> &Presets() const noexcept
+    {
+        return presets_;
+    }
+
+    bool IsPresetOpen(const std::string &preset_id) const noexcept
+    {
+        return open_preset_ids_.contains(preset_id);
+    }
+
+    bool IsPresetActive(const std::string &preset_id) const noexcept
+    {
+        return !active_preset_id_.empty() && active_preset_id_ == preset_id;
+    }
+
+private:
+    bool overview_active_{false};
+    std::string active_preset_id_;
+    std::unordered_set<std::string> open_preset_ids_;
+    std::vector<ActiveWindowInfo> active_windows_;
+    std::vector<proto::presets::WorkspacePreset> presets_;
 };
 
 struct MatrixPageSlice {
