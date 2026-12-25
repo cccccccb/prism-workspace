@@ -130,6 +130,7 @@ private:
     static int32_t CommitStateBatch(void *) noexcept;
     static int32_t SetSlotScalar(void *, uint32_t local_slot, PrismValueV1) noexcept;
     static int32_t SetSlotList(void *, uint32_t local_slot, const PrismListSliceV1 *) noexcept;
+    static int32_t PatchSlotList(void *, uint32_t local_slot, const PrismListDeltaV1 *) noexcept;
     static uint64_t InvokeService(void *, const PrismServiceCallV1 *) noexcept;
     static int32_t CancelServiceCall(void *, uint64_t request_id) noexcept;
     static uint64_t SubscribeService(void *, uint32_t service_id, uint32_t topic_id,

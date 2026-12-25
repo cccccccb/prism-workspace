@@ -62,7 +62,8 @@ ModuleSession::ModuleSession(const std::filesystem::path &module, std::string ap
             TogglePopup,
             OpenPopupAt,
             ExportParentWindow,
-            SubmitWorkspaceCommand},
+            SubmitWorkspaceCommand,
+            PatchSlotList},
       limits_(limits), work_(std::make_unique<ModuleWorkState>()),
       service_(std::make_unique<ModuleServiceState>())
 {

@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <iomanip>
 #include <span>
@@ -204,16 +205,61 @@ static RuntimeValue EvalBuiltinSign(std::span<const RuntimeValue> args)
     return v > 0.0 ? 1.0 : (v < 0.0 ? -1.0 : 0.0);
 }
 
+static RuntimeValue EvalBuiltinContains(std::span<const RuntimeValue> args)
+{
+    const auto *haystack = std::get_if<std::string>(&args[0]);
+    const auto *needle = std::get_if<std::string>(&args[1]);
+    if (!haystack || !needle) {
+        return false;
+    }
+    return haystack->find(*needle) != std::string::npos;
+}
+
+static unsigned char AsciiLower(char ch) noexcept
+{
+    const auto u = static_cast<unsigned char>(ch);
+    return (u >= 'A' && u <= 'Z') ? static_cast<unsigned char>(u + ('a' - 'A')) : u;
+}
+
+static RuntimeValue EvalBuiltinContainsCi(std::span<const RuntimeValue> args)
+{
+    const auto *haystack = std::get_if<std::string>(&args[0]);
+    const auto *needle = std::get_if<std::string>(&args[1]);
+    if (!haystack || !needle) {
+        return false;
+    }
+    if (needle->empty()) {
+        return true;
+    }
+    if (needle->size() > haystack->size()) {
+        return false;
+    }
+    const std::size_t limit = haystack->size() - needle->size();
+    for (std::size_t i = 0; i <= limit; ++i) {
+        bool match = true;
+        for (std::size_t j = 0; j < needle->size(); ++j) {
+            if (AsciiLower((*haystack)[i + j]) != AsciiLower((*needle)[j])) {
+                match = false;
+                break;
+            }
+        }
+        if (match) {
+            return true;
+        }
+    }
+    return false;
+}
+
 using BuiltinEvaluator = RuntimeValue (*)(std::span<const RuntimeValue>);
 
 inline constexpr std::array<BuiltinEvaluator, static_cast<std::size_t>(ir::BuiltinFn::Count)>
     kBuiltinEvaluators = {
-        &EvalBuiltinMin,   &EvalBuiltinMax,    &EvalBuiltinClamp,      &EvalBuiltinAbs,
-        &EvalBuiltinRound, &EvalBuiltinFloor,  &EvalBuiltinCeil,       &EvalBuiltinLen,
-        &EvalBuiltinEmpty, &EvalBuiltinFormat, &EvalBuiltinAlpha,      &EvalBuiltinSin,
-        &EvalBuiltinCos,   &EvalBuiltinTan,    &EvalBuiltinSqrt,       &EvalBuiltinPow,
-        &EvalBuiltinExp,   &EvalBuiltinLerp,   &EvalBuiltinSmoothstep, &EvalBuiltinRemap,
-        &EvalBuiltinSign,
+        &EvalBuiltinMin,   &EvalBuiltinMax,      &EvalBuiltinClamp,      &EvalBuiltinAbs,
+        &EvalBuiltinRound, &EvalBuiltinFloor,    &EvalBuiltinCeil,       &EvalBuiltinLen,
+        &EvalBuiltinEmpty, &EvalBuiltinFormat,   &EvalBuiltinAlpha,      &EvalBuiltinSin,
+        &EvalBuiltinCos,   &EvalBuiltinTan,      &EvalBuiltinSqrt,       &EvalBuiltinPow,
+        &EvalBuiltinExp,   &EvalBuiltinLerp,     &EvalBuiltinSmoothstep, &EvalBuiltinRemap,
+        &EvalBuiltinSign,  &EvalBuiltinContains, &EvalBuiltinContainsCi,
 };
 
 class ExprVm {
@@ -301,23 +347,58 @@ private:
         Push(ctx_.state.Scalar(op.arg_a));
     }
 
+    const LoopEvalFrame *ResolveLoopFrame(std::uint32_t depth) const noexcept
+    {
+        if (!ctx_.loop_frames.empty()) {
+            if (depth >= ctx_.loop_frames.size()) {
+                return nullptr;
+            }
+            return &ctx_.loop_frames[ctx_.loop_frames.size() - 1U - depth];
+        }
+        return nullptr;
+    }
+
     void OpLoadItemField(const ir::ExprOp &op)
     {
-        if (!ctx_.item_row || op.arg_b >= ctx_.item_row->fields.size()) {
+        const StructRow *row = nullptr;
+        if (const auto *frame = ResolveLoopFrame(op.arg_a)) {
+            row = frame->row;
+        } else if (op.arg_a == 0U) {
+            row = ctx_.item_row;
+        }
+        if (!row || op.arg_b >= row->fields.size()) {
             Push(RuntimeValue{});
             return;
         }
-        Push(ctx_.item_row->fields[op.arg_b]);
+        Push(row->fields[op.arg_b]);
     }
 
-    void OpLoadLoopIndex(const ir::ExprOp &)
+    void OpLoadLoopIndex(const ir::ExprOp &op)
     {
-        Push(static_cast<double>(ctx_.row_index));
+        if (const auto *frame = ResolveLoopFrame(op.arg_a)) {
+            Push(static_cast<double>(frame->index));
+            return;
+        }
+        Push(op.arg_a == 0U ? static_cast<double>(ctx_.row_index) : 0.0);
     }
 
-    void OpLoadLoopCount(const ir::ExprOp &)
+    void OpLoadLoopCount(const ir::ExprOp &op)
     {
-        Push(static_cast<double>(ctx_.row_count));
+        if (const auto *frame = ResolveLoopFrame(op.arg_a)) {
+            Push(static_cast<double>(frame->count));
+            return;
+        }
+        Push(op.arg_a == 0U ? static_cast<double>(ctx_.row_count) : 0.0);
+    }
+
+    void OpLoadModelMetric(const ir::ExprOp &op)
+    {
+        if (!ctx_.models || op.arg_a >= static_cast<std::uint32_t>(ir::ModelMetricKind::Count)) {
+            Push(RuntimeValue{});
+            return;
+        }
+        Push(ctx_.models->EvaluateMetric(ctx_.ir, ctx_.state,
+                                         static_cast<ir::ModelMetricKind>(op.arg_a), op.arg_b));
     }
 
     void OpNot(const ir::ExprOp &)
@@ -469,7 +550,7 @@ private:
 
     void Dispatch(const ir::ExprOp &op)
     {
-        static constexpr std::array<OpHandler, 31> kHandlers = {
+        static constexpr std::array<OpHandler, 32> kHandlers = {
             &ExprVm::OpPushNumber,
             &ExprVm::OpPushBool,
             &ExprVm::OpPushString,
@@ -482,6 +563,7 @@ private:
             &ExprVm::OpLoadItemField,
             &ExprVm::OpLoadLoopIndex,
             &ExprVm::OpLoadLoopCount,
+            &ExprVm::OpLoadModelMetric,
             &ExprVm::OpNot,
             &ExprVm::OpNeg,
             &ExprVm::OpAnd,

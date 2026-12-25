@@ -29,15 +29,46 @@ struct BoundExpr {
     std::vector<std::uint32_t> touched_slots;
 };
 
+struct LoopScopeFrame {
+    std::string item_var;
+    std::string index_var;
+    std::string count_var;
+    std::uint32_t struct_layout{ir::kInvalidIndex};
+    std::vector<std::uint32_t> dep_slots;
+};
+
 struct EvalScope {
     std::uint32_t module_id{0};
     bool allow_global_state{true};
-    std::string loop_var;
-    std::string loop_index_var;
-    std::string loop_count_var;
-    std::uint32_t loop_struct_layout{ir::kInvalidIndex};
-    std::uint32_t loop_source_slot{ir::kInvalidIndex};
+    std::vector<LoopScopeFrame> loop_stack;
     std::unordered_map<std::string, BoundExpr> params;
+
+    bool HasLoopScalarVar(std::string_view name) const noexcept
+    {
+        for (const auto &frame : loop_stack) {
+            if ((!frame.index_var.empty() && frame.index_var == name) ||
+                (!frame.count_var.empty() && frame.count_var == name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+};
+
+struct ResolvedModelMetric {
+    ir::ModelMetricKind kind{ir::ModelMetricKind::ModelCount};
+    std::uint32_t target_index{ir::kInvalidIndex};
+    ir::ValueType value_type{ir::ValueType::Number};
+    std::vector<std::uint32_t> dep_slots;
+};
+
+struct ResolvedForSource {
+    ir::ListSourceKind kind{ir::ListSourceKind::SlotList};
+    std::uint32_t source_slot{ir::kInvalidIndex};
+    std::uint32_t source_index{ir::kInvalidIndex};
+    std::uint32_t nested_parent_depth{0};
+    std::uint32_t item_struct_layout{ir::kInvalidIndex};
+    std::vector<std::uint32_t> dep_slots;
 };
 
 struct SymbolRef {
@@ -112,6 +143,12 @@ public:
     void RegisterRefSlot(std::uint32_t ref_key_slot, std::uint32_t module_id, std::string ref_name,
                          compiler::SourceSpan span);
 
+    std::optional<ResolvedModelMetric> TryResolveModelMetric(const MemberExpr &member,
+                                                             const EvalScope &scope,
+                                                             compiler::SourceSpan span) const;
+    ResolvedForSource ResolveForLoopSource(const Expr &list_expr, const EvalScope &scope,
+                                           compiler::SourceSpan span);
+
 private:
     struct PendingDep {
         std::uint32_t slot_id{ir::kInvalidIndex};
@@ -154,6 +191,12 @@ private:
                                                  std::string_view name) const;
     const ViewDecl *ResolveRegionView(std::uint32_t app_module_id, const RegionDeclAst &region,
                                       std::uint32_t &out_view_module) const;
+    const ModelDecl *ResolveModelDecl(std::uint32_t app_module_id,
+                                      const AppModelBindingAst &binding,
+                                      std::uint32_t &out_model_module) const;
+    void LowerAppModels(std::uint32_t module_id, const AppDecl &app);
+    std::uint32_t EnsurePagerPageStruct();
+    void AppendModelDepRange(std::vector<std::uint32_t> &dst, ir::IndexRange range) const;
 
     std::uint32_t AllocateNode(ir::ControlKind kind, std::uint32_t parent);
     std::uint32_t LowerUiNode(const UiNode &node, std::uint32_t parent, const EvalScope &scope,
@@ -189,12 +232,15 @@ private:
     std::unordered_map<std::string, std::uint32_t> action_ids_;
     std::unordered_map<std::string, std::uint32_t> preset_ids_;
     std::unordered_map<std::string, std::uint32_t> region_ids_;
+    std::unordered_map<std::string, std::uint32_t> model_ids_;
     std::unordered_map<std::string, BoundExpr> const_values_;
+    std::uint32_t pager_page_struct_id_{ir::kInvalidIndex};
 
     struct ModuleSymbols {
         std::unordered_map<std::string, const ComponentDecl *> components;
         std::unordered_map<std::string, const BehaviorDecl *> behaviors;
         std::unordered_map<std::string, const ViewDecl *> views;
+        std::unordered_map<std::string, const ModelDecl *> models;
         std::unordered_map<std::string, std::uint32_t> presets;
         std::unordered_map<std::string, std::uint32_t> aliases;
         std::unordered_map<std::string, std::uint32_t> imported_symbol_module;

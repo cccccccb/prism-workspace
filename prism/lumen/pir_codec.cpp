@@ -284,6 +284,9 @@ std::vector<std::uint8_t> EncodePackageIR(const CompiledPackageIR &ir)
         out.WriteU32(k.key_expr);
         out.WriteU32(k.template_root);
         out.WriteU32(k.max_items);
+        out.WriteU8(static_cast<std::uint8_t>(k.source_kind));
+        out.WriteU32(k.source_index);
+        out.WriteU32(k.nested_parent_depth);
     });
     WriteVector(w, ir.slot_deps, [](BinaryWriter &out, const SlotDepEdge &e) {
         out.WriteU32(e.slot_id);
@@ -302,6 +305,7 @@ std::vector<std::uint8_t> EncodePackageIR(const CompiledPackageIR &ir)
         out.WriteU32(s.selected_expr);
     });
     detail::WriteReactiveSections(w, ir);
+    detail::WriteModelSections(w, ir);
 
     const auto payload_digest = lumen::Sha256Hasher::Hash(w.View());
     w.WriteBytes(payload_digest.bytes.data(), payload_digest.bytes.size());
@@ -423,8 +427,18 @@ CompiledPackageIR DecodePackageIR(std::span<const std::uint8_t> bytes)
         return ConditionalDesc{in.ReadU32(), in.ReadU32(), in.ReadRange(), in.ReadRange()};
     });
     ir.keyed_lists = ReadVector<KeyedListDesc>(r, kLimit, [](BinaryReader &in) {
-        return KeyedListDesc{in.ReadU32(), in.ReadU32(), in.ReadU32(), in.ReadU32(),
-                             in.ReadU32(), in.ReadU32(), in.ReadU32()};
+        KeyedListDesc k;
+        k.node_index = in.ReadU32();
+        k.source_slot = in.ReadU32();
+        k.item_struct_layout = in.ReadU32();
+        k.filter_expr = in.ReadU32();
+        k.key_expr = in.ReadU32();
+        k.template_root = in.ReadU32();
+        k.max_items = in.ReadU32();
+        k.source_kind = static_cast<ListSourceKind>(in.ReadU8());
+        k.source_index = in.ReadU32();
+        k.nested_parent_depth = in.ReadU32();
+        return k;
     });
     ir.slot_deps = ReadVector<SlotDepEdge>(r, kLimit, [](BinaryReader &in) {
         return SlotDepEdge{in.ReadU32(), in.ReadU32(), in.ReadU32(), in.ReadU32(),
@@ -437,6 +451,7 @@ CompiledPackageIR DecodePackageIR(std::span<const std::uint8_t> bytes)
                                 in.ReadU32(),   in.ReadU32()};
     });
     detail::ReadAndValidateReactiveSections(r, ir);
+    detail::ReadAndValidateModelSections(r, ir);
 
     if (r.Remaining() != 0U) {
         throw std::runtime_error("Unexpected trailing bytes in .pir payload");
@@ -462,6 +477,9 @@ IRSummary SummarizePackageIR(const CompiledPackageIR &ir)
     s.semantic_node_count = ir.semantic_nodes.size();
     s.asset_count = ir.assets.size();
     s.reactive_behavior_count = ir.reactive_behaviors.size();
+    s.model_count = ir.models.size();
+    s.model_query_count = ir.model_queries.size();
+    s.model_pager_count = ir.model_pagers.size();
 
     for (const auto &node : ir.nodes) {
         const bool has_layout_motion = node.layout_motion.length > 0U ||

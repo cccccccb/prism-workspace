@@ -117,6 +117,9 @@ struct IRReportDto {
     std::size_t reactive_behavior_count{0};
     std::size_t layout_flip_count{0};
     std::size_t shared_key_count{0};
+    std::size_t model_count{0};
+    std::size_t model_query_count{0};
+    std::size_t model_pager_count{0};
     std::vector<ChunkReportDto> chunks;
     std::vector<SemanticReportDto> semantics;
     std::vector<ReactiveBehaviorReportDto> reactive_behaviors;
@@ -201,6 +204,9 @@ static void to_json(nlohmann::json &j, const IRReportDto &r)
         {"reactive_behavior_count", r.reactive_behavior_count},
         {"layout_flip_count", r.layout_flip_count},
         {"shared_key_count", r.shared_key_count},
+        {"model_count", r.model_count},
+        {"model_query_count", r.model_query_count},
+        {"model_pager_count", r.model_pager_count},
         {"chunks", r.chunks},
         {"semantics", r.semantics},
         {"reactive_behaviors", r.reactive_behaviors},
@@ -285,6 +291,9 @@ std::string FormatIRReportJson(const ir::CompiledPackageIR &ir, const ir::IRSumm
     dto.reactive_behavior_count = summary.reactive_behavior_count;
     dto.layout_flip_count = summary.layout_flip_count;
     dto.shared_key_count = summary.shared_key_count;
+    dto.model_count = summary.model_count;
+    dto.model_query_count = summary.model_query_count;
+    dto.model_pager_count = summary.model_pager_count;
 
     dto.chunks.reserve(ir.chunks.size());
     for (std::uint32_t i = 0; i < ir.chunks.size(); ++i) {

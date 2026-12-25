@@ -10,7 +10,7 @@ namespace prism::lumen {
 
 namespace {
 
-constexpr std::array<std::pair<std::string_view, Keyword>, 49> kKeywords = {{
+constexpr std::array<std::pair<std::string_view, Keyword>, 59> kKeywords = {{
     {"use", Keyword::Use},
     {"as", Keyword::As},
     {"pub", Keyword::Pub},
@@ -60,6 +60,16 @@ constexpr std::array<std::pair<std::string_view, Keyword>, 49> kKeywords = {{
     {"false", Keyword::False},
     {"asset", Keyword::Asset},
     {"list", Keyword::List},
+    {"model", Keyword::Model},
+    {"models", Keyword::Models},
+    {"query", Keyword::Query},
+    {"pager", Keyword::Pager},
+    {"order", Keyword::Order},
+    {"by", Keyword::By},
+    {"asc", Keyword::Asc},
+    {"desc", Keyword::Desc},
+    {"page", Keyword::Page},
+    {"size", Keyword::Size},
 }};
 
 static bool IsIdentStart(char ch) noexcept

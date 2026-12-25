@@ -26,6 +26,7 @@ private:
     const Token &Expect(TokenKind kind, std::string_view message);
     const Token &ExpectKeyword(Keyword kw, std::string_view message);
     std::string ExpectIdentifierOrKeywordName(std::string_view message);
+    std::string ExpectBindableName(std::string_view message);
     [[noreturn]] void ErrorAt(const Token &token, std::string message) const;
 
     UseDecl ParseUse();
@@ -39,6 +40,10 @@ private:
     ComponentDecl ParseComponent(bool is_public, compiler::SourcePosition start);
     ViewDecl ParseView(bool is_public, compiler::SourcePosition start);
     BehaviorDecl ParseBehavior(bool is_public, compiler::SourcePosition start);
+    ModelDecl ParseModel(bool is_public, compiler::SourcePosition start);
+    ModelQueryAst ParseModelQuery();
+    ModelPagerAst ParseModelPager();
+    void ParseAppModels(std::vector<AppModelBindingAst> &out_models);
     AppDecl ParseApp(compiler::SourcePosition start);
     PreviewDecl ParsePreview(compiler::SourcePosition start);
 

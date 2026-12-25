@@ -236,8 +236,7 @@ private:
         }
 
         if (const auto *ident = std::get_if<IdentExpr>(&expr.data)) {
-            if ((!scope_.loop_index_var.empty() && ident->name == scope_.loop_index_var) ||
-                (!scope_.loop_count_var.empty() && ident->name == scope_.loop_count_var)) {
+            if (scope_.HasLoopScalarVar(ident->name)) {
                 return std::nullopt;
             }
             if (const auto pit = scope_.params.find(ident->name); pit != scope_.params.end()) {
@@ -400,19 +399,22 @@ private:
         }
 
         if (const auto *ident = std::get_if<IdentExpr>(&expr.data)) {
-            const bool is_loop_idx =
-                !scope_.loop_index_var.empty() && ident->name == scope_.loop_index_var;
-            const bool is_loop_cnt =
-                !scope_.loop_count_var.empty() && ident->name == scope_.loop_count_var;
-            if (is_loop_idx || is_loop_cnt) {
-                uses_item_field_ = true;
-                if (scope_.loop_source_slot != ir::kInvalidIndex) {
-                    RecordSlot(scope_.loop_source_slot);
+            for (std::size_t idx = scope_.loop_stack.size(); idx > 0U; --idx) {
+                const auto &frame = scope_.loop_stack[idx - 1U];
+                const bool is_loop_idx = !frame.index_var.empty() && ident->name == frame.index_var;
+                const bool is_loop_cnt = !frame.count_var.empty() && ident->name == frame.count_var;
+                if (is_loop_idx || is_loop_cnt) {
+                    uses_item_field_ = true;
+                    for (const std::uint32_t slot_id : frame.dep_slots) {
+                        RecordSlot(slot_id);
+                    }
+                    const std::uint32_t depth =
+                        static_cast<std::uint32_t>(scope_.loop_stack.size() - idx);
+                    const auto op =
+                        is_loop_idx ? ir::ExprOpCode::LoadLoopIndex : ir::ExprOpCode::LoadLoopCount;
+                    PushOp({op, depth, 0, 0.0}, 1);
+                    return ir::ValueType::Number;
                 }
-                const auto op =
-                    is_loop_idx ? ir::ExprOpCode::LoadLoopIndex : ir::ExprOpCode::LoadLoopCount;
-                PushOp({op, 0, 0, 0.0}, 1);
-                return ir::ValueType::Number;
             }
 
             if (const auto pit = scope_.params.find(ident->name); pit != scope_.params.end()) {
@@ -493,6 +495,16 @@ private:
 
     ir::ValueType EmitMember(const MemberExpr &member, compiler::SourceSpan span)
     {
+        if (const auto metric = lowerer_.TryResolveModelMetric(member, scope_, span)) {
+            for (const std::uint32_t slot_id : metric->dep_slots) {
+                RecordSlot(slot_id);
+            }
+            PushOp({ir::ExprOpCode::LoadModelMetric, static_cast<std::uint32_t>(metric->kind),
+                    metric->target_index, 0.0},
+                   1);
+            return metric->value_type;
+        }
+
         if (const auto *builtin = std::get_if<BuiltinRootExpr>(&member.object->data)) {
             if (builtin->root == BuiltinRoot::State) {
                 if (!scope_.allow_global_state) {
@@ -513,16 +525,26 @@ private:
         }
 
         if (const auto *ident = std::get_if<IdentExpr>(&member.object->data)) {
-            if (!scope_.loop_var.empty() && ident->name == scope_.loop_var) {
-                return EmitStructFieldAccess(scope_.loop_struct_layout, scope_.loop_source_slot,
-                                             member.member, span);
+            for (std::size_t idx = scope_.loop_stack.size(); idx > 0U; --idx) {
+                const auto &frame = scope_.loop_stack[idx - 1U];
+                if (!frame.item_var.empty() && ident->name == frame.item_var) {
+                    const std::uint32_t depth =
+                        static_cast<std::uint32_t>(scope_.loop_stack.size() - idx);
+                    return EmitStructFieldAccess(frame.struct_layout, depth, frame.dep_slots,
+                                                 member.member, span);
+                }
             }
 
             if (const auto pit = scope_.params.find(ident->name); pit != scope_.params.end()) {
                 if (pit->second.type == ir::ValueType::Struct) {
-                    return EmitStructFieldAccess(pit->second.static_value.u32_a,
-                                                 pit->second.static_value.u32_b, member.member,
-                                                 span);
+                    const std::uint32_t frame_idx = pit->second.static_value.u32_b;
+                    const std::uint32_t depth =
+                        frame_idx < scope_.loop_stack.size()
+                            ? static_cast<std::uint32_t>((scope_.loop_stack.size() - 1U) -
+                                                         frame_idx)
+                            : 0U;
+                    return EmitStructFieldAccess(pit->second.static_value.u32_a, depth,
+                                                 pit->second.touched_slots, member.member, span);
                 }
             }
         }
@@ -531,7 +553,8 @@ private:
                        "Cannot resolve member access '." + member.member + "'");
     }
 
-    ir::ValueType EmitStructFieldAccess(std::uint32_t layout_id, std::uint32_t source_slot,
+    ir::ValueType EmitStructFieldAccess(std::uint32_t layout_id, std::uint32_t scope_depth,
+                                        const std::vector<std::uint32_t> &dep_slots,
                                         std::string_view field_name, compiler::SourceSpan span)
     {
         if (layout_id >= lowerer_.Ir().struct_layouts.size()) {
@@ -543,10 +566,10 @@ private:
             const auto &field = lowerer_.Ir().struct_fields[layout.fields.offset + i];
             if (lowerer_.Ir().String(field.name) == field_name) {
                 uses_item_field_ = true;
-                if (source_slot != ir::kInvalidIndex) {
-                    RecordSlot(source_slot);
+                for (const std::uint32_t slot_id : dep_slots) {
+                    RecordSlot(slot_id);
                 }
-                PushOp({ir::ExprOpCode::LoadItemField, layout_id, i, 0.0}, 1);
+                PushOp({ir::ExprOpCode::LoadItemField, scope_depth, i, 0.0}, 1);
                 return field.type;
             }
         }

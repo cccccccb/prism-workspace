@@ -177,6 +177,8 @@ void IrLowerer::IndexModuleDeclarations()
                 syms.behaviors[beh->name] = beh;
             } else if (const auto *view = std::get_if<ViewDecl>(&decl)) {
                 syms.views[view->name] = view;
+            } else if (const auto *model = std::get_if<ModelDecl>(&decl)) {
+                syms.models[model->name] = model;
             }
         }
     }
@@ -488,6 +490,8 @@ void IrLowerer::LowerApp(std::uint32_t module_id, const AppDecl &app)
             {InternString(field.name), type, struct_layout, field.is_local, initial});
         slot_ids_.emplace(field.name, slot_id);
     }
+
+    LowerAppModels(module_id, app);
 
     for (const auto &action : app.actions) {
         if (action_ids_.contains(action.name)) {

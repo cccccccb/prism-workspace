@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace prism::runtime {
 
@@ -22,6 +23,13 @@ enum class EventTargetKind : std::uint8_t {
     LumenLocalMut,
 };
 
+struct EventRowRef {
+    std::uint32_t list_index{0};
+    std::int64_t row_key{0};
+
+    bool operator==(const EventRowRef &) const = default;
+};
+
 struct EventBinding {
     EventTargetKind kind{EventTargetKind::None};
     std::string action_name;
@@ -30,6 +38,7 @@ struct EventBinding {
     std::uint32_t list_index{0};
     std::uint32_t list_slot{0};
     std::int64_t row_key{0};
+    std::vector<EventRowRef> parent_rows;
 
     static EventBinding Named(std::string name)
     {
@@ -43,7 +52,8 @@ struct EventBinding {
 
     static EventBinding LumenAction(std::string name, std::uint32_t call_id, bool has_row = false,
                                     std::uint32_t list_index = 0, std::uint32_t list_slot = 0,
-                                    std::int64_t row_key = 0)
+                                    std::int64_t row_key = 0,
+                                    std::vector<EventRowRef> parent_rows = {})
     {
         EventBinding out;
         out.kind = EventTargetKind::LumenActionCall;
@@ -53,6 +63,7 @@ struct EventBinding {
         out.list_index = list_index;
         out.list_slot = list_slot;
         out.row_key = row_key;
+        out.parent_rows = std::move(parent_rows);
         return out;
     }
 

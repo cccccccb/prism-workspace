@@ -78,6 +78,38 @@ std::string LumenParser::ExpectIdentifierOrKeywordName(std::string_view message)
     ErrorAt(Peek(), std::string(message));
 }
 
+std::string LumenParser::ExpectBindableName(std::string_view message)
+{
+    if (Check(TokenKind::Identifier)) {
+        return Advance().text;
+    }
+    if (Check(TokenKind::Keyword)) {
+        switch (Peek().keyword) {
+        case Keyword::Model:
+        case Keyword::Query:
+        case Keyword::Pager:
+        case Keyword::Order:
+        case Keyword::By:
+        case Keyword::Asc:
+        case Keyword::Desc:
+        case Keyword::Page:
+        case Keyword::Size:
+        case Keyword::Index:
+        case Keyword::Count:
+        case Keyword::Key:
+        case Keyword::SharedKey:
+        case Keyword::Theme:
+        case Keyword::Motion:
+        case Keyword::Enter:
+        case Keyword::Exit:
+            return Advance().text;
+        default:
+            break;
+        }
+    }
+    ErrorAt(Peek(), std::string(message));
+}
+
 void LumenParser::ErrorAt(const Token &token, std::string message) const
 {
     throw compiler::CompilerError(origin_, token.span, std::move(message));
@@ -112,6 +144,8 @@ ModuleAst LumenParser::ParseModule()
             module.declarations.emplace_back(ParseView(is_public, start));
         } else if (MatchKeyword(Keyword::Behavior)) {
             module.declarations.emplace_back(ParseBehavior(is_public, start));
+        } else if (MatchKeyword(Keyword::Model)) {
+            module.declarations.emplace_back(ParseModel(is_public, start));
         } else if (MatchKeyword(Keyword::App)) {
             if (is_public) {
                 ErrorAt(Peek(), "'app' declaration does not take 'pub'");
@@ -404,7 +438,9 @@ AppDecl LumenParser::ParseApp(compiler::SourcePosition start)
     Expect(TokenKind::OpenBrace, "Expected '{' after app name");
 
     while (!Check(TokenKind::CloseBrace) && !Check(TokenKind::EndOfFile)) {
-        if (MatchKeyword(Keyword::State)) {
+        if (MatchKeyword(Keyword::Models)) {
+            ParseAppModels(decl.models);
+        } else if (MatchKeyword(Keyword::State)) {
             Expect(TokenKind::OpenBrace, "Expected '{' after 'state'");
             while (!Check(TokenKind::CloseBrace) && !Check(TokenKind::EndOfFile)) {
                 const auto fstart = Peek().span.begin;
@@ -640,15 +676,15 @@ UiNodePtr LumenParser::ParseForLoopNode()
     const auto start = ExpectKeyword(Keyword::For, "Expected 'for'").span.begin;
     ForLoopNode loop;
 
-    loop.item_name = Expect(TokenKind::Identifier, "Expected loop item name").text;
+    loop.item_name = ExpectBindableName("Expected loop item name");
     ExpectKeyword(Keyword::In, "Expected 'in' after loop variable");
     loop.list_expr = ParseExpr();
 
     if (MatchKeyword(Keyword::Index)) {
-        loop.index_name = Expect(TokenKind::Identifier, "Expected loop index variable name").text;
+        loop.index_name = ExpectBindableName("Expected loop index variable name");
     }
     if (MatchKeyword(Keyword::Count)) {
-        loop.count_name = Expect(TokenKind::Identifier, "Expected loop count variable name").text;
+        loop.count_name = ExpectBindableName("Expected loop count variable name");
     }
     if (MatchKeyword(Keyword::Where)) {
         loop.filter_expr = ParseExpr();

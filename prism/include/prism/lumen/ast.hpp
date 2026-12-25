@@ -107,11 +107,22 @@ enum class Keyword : std::uint8_t {
     False,
     Asset,
     List,
+    Model,
+    Models,
+    Query,
+    Pager,
+    Order,
+    By,
+    Asc,
+    Desc,
+    Page,
+    Size,
 };
 
 enum class BuiltinRoot : std::uint8_t {
     State = 0,
     Actions,
+    Models,
 };
 
 enum class SpecialArgKind : std::uint8_t {
@@ -440,8 +451,43 @@ struct RegionDeclAst {
     compiler::SourceSpan span{};
 };
 
+struct ModelQueryAst {
+    std::string name;
+    std::string source_name;
+    ExprPtr where_expr;
+    ExprPtr order_by_expr;
+    bool order_desc{false};
+    compiler::SourceSpan span{};
+};
+
+struct ModelPagerAst {
+    std::string name;
+    std::string source_name;
+    ExprPtr page_expr;
+    ExprPtr page_size_expr;
+    compiler::SourceSpan span{};
+};
+
+struct ModelDecl {
+    bool is_public{false};
+    std::string name;
+    TypeRef items_type;
+    std::string key_field;
+    std::vector<ModelQueryAst> queries;
+    std::vector<ModelPagerAst> pagers;
+    compiler::SourceSpan span{};
+};
+
+struct AppModelBindingAst {
+    std::string alias;
+    std::string target_module;
+    std::string model_name;
+    compiler::SourceSpan span{};
+};
+
 struct AppDecl {
     std::string name;
+    std::vector<AppModelBindingAst> models;
     std::vector<StateFieldAst> state_fields;
     std::vector<ActionDeclAst> actions;
     std::vector<RegionDeclAst> regions;
@@ -470,7 +516,7 @@ struct PreviewDecl {
 };
 
 using TopLevelDecl = std::variant<StructDecl, ConstDecl, PresetDecl, ComponentDecl, ViewDecl,
-                                  BehaviorDecl, AppDecl, PreviewDecl>;
+                                  BehaviorDecl, ModelDecl, AppDecl, PreviewDecl>;
 
 struct ModuleAst {
     compiler::SourceOrigin origin;

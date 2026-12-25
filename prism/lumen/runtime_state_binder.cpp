@@ -3,6 +3,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <unordered_set>
 
 namespace prism::lumen {
@@ -86,6 +87,110 @@ static bool ParseJsonScalar(const nlohmann::json &j, ir::ValueType type, Runtime
         return true;
     }
 
+    return false;
+}
+
+static bool ParseJsonList(const ir::CompiledPackageIR &ir, const nlohmann::json &arr,
+                          std::uint32_t struct_layout, std::string_view context_name,
+                          ListValue &out, std::string *diagnostic, int depth = 0)
+{
+    if (depth > 4 || !arr.is_array() || struct_layout >= ir.struct_layouts.size()) {
+        if (diagnostic) {
+            *diagnostic = "List '" + std::string(context_name) + "' requires a valid JSON array";
+        }
+        return false;
+    }
+
+    const auto &layout = ir.struct_layouts[struct_layout];
+    out.rows.clear();
+    out.rows.reserve(arr.size());
+    std::int64_t synthetic_key = 0;
+
+    for (const auto &row_json : arr) {
+        if (!row_json.is_object()) {
+            return false;
+        }
+        StructRow row;
+        row.key = synthetic_key++;
+        row.fields.resize(layout.fields.count);
+
+        for (std::uint32_t f = 0; f < layout.fields.count; ++f) {
+            const auto &fdesc = ir.struct_fields[layout.fields.offset + f];
+            const std::string fname(ir.String(fdesc.name));
+            const auto fit = row_json.find(fname);
+            if (fit == row_json.end()) {
+                continue;
+            }
+            if (fdesc.type == ir::ValueType::List) {
+                auto nested = std::make_shared<ListValue>();
+                if (!ParseJsonList(ir, *fit, fdesc.nested_struct, fname, *nested, diagnostic,
+                                   depth + 1)) {
+                    return false;
+                }
+                row.fields[f] = NestedListValue{std::move(nested)};
+                continue;
+            }
+            RuntimeValue val;
+            if (!ParseJsonScalar(*fit, fdesc.type, val)) {
+                if (diagnostic) {
+                    *diagnostic = "Field '" + fname + "' type mismatch in list '" +
+                                  std::string(context_name) + "'";
+                }
+                return false;
+            }
+
+            if (f == 0 && fdesc.type == ir::ValueType::Number) {
+                row.key = static_cast<std::int64_t>(std::get<double>(val));
+            } else if (f == 0 && fdesc.type == ir::ValueType::String) {
+                row.has_string_key = true;
+                row.string_key = std::get<std::string>(val);
+            }
+            row.fields[f] = std::move(val);
+        }
+        out.rows.push_back(std::move(row));
+    }
+    return true;
+}
+
+static void SyncRowKeyFromField(StructRow &row, std::uint32_t key_field_index)
+{
+    if (key_field_index == ir::kInvalidIndex || key_field_index >= row.fields.size()) {
+        return;
+    }
+    if (const auto *s = std::get_if<std::string>(&row.fields[key_field_index])) {
+        row.has_string_key = true;
+        row.string_key = *s;
+    } else if (const auto *n = std::get_if<double>(&row.fields[key_field_index])) {
+        row.has_string_key = false;
+        row.string_key.clear();
+        row.key = static_cast<std::int64_t>(std::llround(*n));
+    }
+}
+
+static bool RowMatchesDeltaKey(const StructRow &row, std::uint32_t key_field_index,
+                               bool has_string_key, std::string_view string_key,
+                               std::int64_t numeric_key) noexcept
+{
+    if (has_string_key) {
+        if (row.has_string_key && row.string_key == string_key) {
+            return true;
+        }
+        if (key_field_index != ir::kInvalidIndex && key_field_index < row.fields.size()) {
+            if (const auto *s = std::get_if<std::string>(&row.fields[key_field_index])) {
+                return *s == string_key;
+            }
+        }
+        return false;
+    }
+
+    if (!row.has_string_key && row.key == numeric_key) {
+        return true;
+    }
+    if (key_field_index != ir::kInvalidIndex && key_field_index < row.fields.size()) {
+        if (const auto *n = std::get_if<double>(&row.fields[key_field_index])) {
+            return static_cast<std::int64_t>(std::llround(*n)) == numeric_key;
+        }
+    }
     return false;
 }
 
@@ -230,6 +335,124 @@ bool StateStore::SetList(std::uint32_t ir_slot_id, ListValue value)
     return true;
 }
 
+bool StateStore::ApplyListDelta(std::uint32_t ir_slot_id, ListDelta delta,
+                                std::uint32_t key_field_index)
+{
+    if (ir_slot_id >= lists_.size() || slot_types_[ir_slot_id] != ir::ValueType::List) {
+        return false;
+    }
+
+    auto &rows = lists_[ir_slot_id].rows;
+    bool changed = false;
+
+    switch (delta.op) {
+    case ListDeltaOp::ReplaceAll: {
+        ListValue next;
+        next.rows = std::move(delta.rows);
+        for (auto &row : next.rows) {
+            SyncRowKeyFromField(row, key_field_index);
+        }
+        return SetList(ir_slot_id, std::move(next));
+    }
+    case ListDeltaOp::Clear: {
+        if (rows.empty()) {
+            return false;
+        }
+        rows.clear();
+        changed = true;
+        break;
+    }
+    case ListDeltaOp::Upsert: {
+        for (auto &incoming : delta.rows) {
+            SyncRowKeyFromField(incoming, key_field_index);
+            const bool use_str = incoming.has_string_key || delta.has_string_key;
+            const std::string_view key_str = incoming.has_string_key
+                                                 ? std::string_view(incoming.string_key)
+                                                 : std::string_view(delta.string_key);
+            const std::int64_t key_num = incoming.has_string_key ? 0 : incoming.key;
+
+            auto it = rows.end();
+            for (auto cur = rows.begin(); cur != rows.end(); ++cur) {
+                if (RowMatchesDeltaKey(*cur, key_field_index, use_str, key_str, key_num)) {
+                    it = cur;
+                    break;
+                }
+            }
+
+            if (it != rows.end()) {
+                if (*it != incoming) {
+                    *it = std::move(incoming);
+                    changed = true;
+                }
+            } else if (delta.target_index != ir::kInvalidIndex &&
+                       delta.target_index < rows.size()) {
+                rows.insert(rows.begin() + static_cast<std::ptrdiff_t>(delta.target_index),
+                            std::move(incoming));
+                changed = true;
+            } else {
+                rows.push_back(std::move(incoming));
+                changed = true;
+            }
+        }
+        break;
+    }
+    case ListDeltaOp::Remove: {
+        for (auto it = rows.begin(); it != rows.end();) {
+            if (RowMatchesDeltaKey(*it, key_field_index, delta.has_string_key, delta.string_key,
+                                   delta.key)) {
+                it = rows.erase(it);
+                changed = true;
+            } else {
+                ++it;
+            }
+        }
+        break;
+    }
+    case ListDeltaOp::Move: {
+        if (rows.size() < 2U) {
+            return false;
+        }
+        std::size_t found = rows.size();
+        for (std::size_t i = 0; i < rows.size(); ++i) {
+            if (RowMatchesDeltaKey(rows[i], key_field_index, delta.has_string_key, delta.string_key,
+                                   delta.key)) {
+                found = i;
+                break;
+            }
+        }
+        if (found >= rows.size()) {
+            return false;
+        }
+        const std::size_t dst = std::min<std::size_t>(delta.target_index, rows.size() - 1U);
+        if (found == dst) {
+            return false;
+        }
+        if (found < dst) {
+            std::rotate(rows.begin() + static_cast<std::ptrdiff_t>(found),
+                        rows.begin() + static_cast<std::ptrdiff_t>(found + 1U),
+                        rows.begin() + static_cast<std::ptrdiff_t>(dst + 1U));
+        } else {
+            std::rotate(rows.begin() + static_cast<std::ptrdiff_t>(dst),
+                        rows.begin() + static_cast<std::ptrdiff_t>(found),
+                        rows.begin() + static_cast<std::ptrdiff_t>(found + 1U));
+        }
+        changed = true;
+        break;
+    }
+    }
+
+    if (!changed) {
+        return false;
+    }
+
+    named_lists_[slot_names_[ir_slot_id]] = lists_[ir_slot_id];
+    RecordDirty(ir_slot_id);
+    if (batch_depth_ == 0) {
+        ++revision_;
+    }
+    return true;
+}
+
 bool StateStore::ApplyJsonPatch(const ir::CompiledPackageIR &ir, std::string_view json_text,
                                 std::string *diagnostic)
 {
@@ -250,51 +473,9 @@ bool StateStore::ApplyJsonPatch(const ir::CompiledPackageIR &ir, std::string_vie
         }
 
         if (ir.slots[i].type == ir::ValueType::List) {
-            if (!it->is_array() || ir.slots[i].struct_layout >= ir.struct_layouts.size()) {
-                if (diagnostic) {
-                    *diagnostic = "Slot '" + key + "' requires a JSON array";
-                }
-                return false;
-            }
-
-            const auto &layout = ir.struct_layouts[ir.slots[i].struct_layout];
             ListValue list;
-            list.rows.reserve(it->size());
-            std::int64_t synthetic_key = 0;
-
-            for (const auto &row_json : *it) {
-                if (!row_json.is_object()) {
-                    return false;
-                }
-                StructRow row;
-                row.key = synthetic_key++;
-                row.fields.resize(layout.fields.count);
-
-                for (std::uint32_t f = 0; f < layout.fields.count; ++f) {
-                    const auto &fdesc = ir.struct_fields[layout.fields.offset + f];
-                    const std::string fname(ir.String(fdesc.name));
-                    const auto fit = row_json.find(fname);
-                    if (fit == row_json.end()) {
-                        continue;
-                    }
-                    RuntimeValue val;
-                    if (!ParseJsonScalar(*fit, fdesc.type, val)) {
-                        if (diagnostic) {
-                            *diagnostic =
-                                "Field '" + fname + "' type mismatch in list '" + key + "'";
-                        }
-                        return false;
-                    }
-
-                    if (f == 0 && fdesc.type == ir::ValueType::Number) {
-                        row.key = static_cast<std::int64_t>(std::get<double>(val));
-                    } else if (f == 0 && fdesc.type == ir::ValueType::String) {
-                        row.has_string_key = true;
-                        row.string_key = std::get<std::string>(val);
-                    }
-                    row.fields[f] = std::move(val);
-                }
-                list.rows.push_back(std::move(row));
+            if (!ParseJsonList(ir, *it, ir.slots[i].struct_layout, key, list, diagnostic)) {
+                return false;
             }
             changed = SetList(i, std::move(list)) || changed;
             continue;

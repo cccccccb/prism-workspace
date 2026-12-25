@@ -9,7 +9,11 @@ namespace prism::sdk {
 
 namespace {
 
-static lumen::RuntimeValue FromCValue(const PrismValueV1 &value)
+constexpr int kMaxNestedListDepth = 4;
+
+static lumen::ListValue UnpackCList(const PrismListRowV1 *rows, std::size_t row_count, int depth);
+
+static lumen::RuntimeValue FromCValue(const PrismValueV1 &value, int depth = 0)
 {
     if (value.kind == PRISM_VALUE_STRING_V1) {
         return value.as.string.data ? std::string(value.as.string.data, value.as.string.size)
@@ -28,7 +32,33 @@ static lumen::RuntimeValue FromCValue(const PrismValueV1 &value)
         return value.as.rgba;
     }
 
+    if (value.kind == PRISM_VALUE_LIST_V1 && depth < kMaxNestedListDepth) {
+        auto nested = std::make_shared<lumen::ListValue>();
+        if (value.as.list && value.as.list->struct_size >= sizeof(PrismListSliceV1) &&
+            (value.as.list->row_count == 0U || value.as.list->rows != nullptr)) {
+            *nested = UnpackCList(value.as.list->rows, value.as.list->row_count, depth + 1);
+        }
+        return lumen::NestedListValue{std::move(nested)};
+    }
+
     return {};
+}
+
+static lumen::ListValue UnpackCList(const PrismListRowV1 *rows, std::size_t row_count, int depth)
+{
+    lumen::ListValue list;
+    list.rows.reserve(row_count);
+    for (std::size_t r = 0; r < row_count; ++r) {
+        const auto &src = rows[r];
+        lumen::StructRow row;
+        row.key = src.key;
+        row.fields.reserve(src.field_count);
+        for (std::size_t f = 0; f < src.field_count; ++f) {
+            row.fields.push_back(FromCValue(src.fields[f], depth));
+        }
+        list.rows.push_back(std::move(row));
+    }
+    return list;
 }
 
 class RuntimeValueToCConverter {
@@ -71,6 +101,11 @@ public:
     }
 
     PrismValueV1 operator()(lumen::GradientId) const noexcept
+    {
+        return {};
+    }
+
+    PrismValueV1 operator()(const lumen::NestedListValue &) const noexcept
     {
         return {};
     }
@@ -202,23 +237,40 @@ int32_t ModuleSession::SetSlotList(void *context, uint32_t local_slot,
 {
     auto *self = static_cast<ModuleSession *>(context);
     if (!self || !self->OnOwnerThread() || self->closed_ || !self->lumen_session_ || !slice ||
-        slice->struct_size < sizeof(PrismListSliceV1)) {
+        slice->struct_size < sizeof(PrismListSliceV1) || (slice->row_count > 0U && !slice->rows)) {
         return -1;
     }
     try {
-        lumen::ListValue list;
-        list.rows.reserve(slice->row_count);
-        for (std::size_t r = 0; r < slice->row_count; ++r) {
-            const auto &src = slice->rows[r];
-            lumen::StructRow row;
-            row.key = src.key;
-            row.fields.reserve(src.field_count);
-            for (std::size_t f = 0; f < src.field_count; ++f) {
-                row.fields.push_back(FromCValue(src.fields[f]));
-            }
-            list.rows.push_back(std::move(row));
+        self->lumen_session_->SetModuleList(local_slot,
+                                            UnpackCList(slice->rows, slice->row_count, 0));
+        return 0;
+    } catch (...) {
+        return -1;
+    }
+}
+
+int32_t ModuleSession::PatchSlotList(void *context, uint32_t local_slot,
+                                     const PrismListDeltaV1 *delta) noexcept
+{
+    auto *self = static_cast<ModuleSession *>(context);
+    if (!self || !self->OnOwnerThread() || self->closed_ || !self->lumen_session_ || !delta ||
+        delta->struct_size < sizeof(PrismListDeltaV1) || delta->op > PRISM_LIST_DELTA_CLEAR_V1 ||
+        (delta->row_count > 0U && !delta->rows)) {
+        return -1;
+    }
+    try {
+        lumen::ListDelta unpacked;
+        unpacked.op = static_cast<lumen::ListDeltaOp>(delta->op);
+        unpacked.key = delta->key;
+        unpacked.has_string_key = delta->has_string_key != 0U;
+        if (unpacked.has_string_key && delta->string_key.data && delta->string_key.size > 0U) {
+            unpacked.string_key.assign(delta->string_key.data, delta->string_key.size);
         }
-        self->lumen_session_->SetModuleList(local_slot, std::move(list));
+        unpacked.target_index = delta->target_index;
+        if (delta->row_count > 0U) {
+            unpacked.rows = UnpackCList(delta->rows, delta->row_count, 0).rows;
+        }
+        self->lumen_session_->PatchModuleList(local_slot, std::move(unpacked));
         return 0;
     } catch (...) {
         return -1;

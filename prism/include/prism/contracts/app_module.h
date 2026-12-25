@@ -25,11 +25,14 @@ typedef struct PrismStringViewV1 {
     size_t size;
 } PrismStringViewV1;
 
+struct PrismListSliceV1;
+
 enum PrismValueKindV1 {
     PRISM_VALUE_STRING_V1 = 1,
     PRISM_VALUE_NUMBER_V1 = 2,
     PRISM_VALUE_BOOL_V1 = 3,
-    PRISM_VALUE_COLOR_V1 = 4 /* straight-alpha 0xRRGGBBAA */
+    PRISM_VALUE_COLOR_V1 = 4, /* straight-alpha 0xRRGGBBAA */
+    PRISM_VALUE_LIST_V1 = 5   /* nested const PrismListSliceV1* */
 };
 
 typedef struct PrismValueV1 {
@@ -40,6 +43,7 @@ typedef struct PrismValueV1 {
         double number;
         uint32_t boolean;
         uint32_t rgba;
+        const struct PrismListSliceV1 *list;
     } as;
 } PrismValueV1;
 
@@ -132,6 +136,25 @@ typedef struct PrismListSliceV1 {
     size_t row_count;
 } PrismListSliceV1;
 
+enum PrismListDeltaOpV1 {
+    PRISM_LIST_DELTA_REPLACE_ALL_V1 = 0,
+    PRISM_LIST_DELTA_UPSERT_V1 = 1,
+    PRISM_LIST_DELTA_REMOVE_V1 = 2,
+    PRISM_LIST_DELTA_MOVE_V1 = 3,
+    PRISM_LIST_DELTA_CLEAR_V1 = 4
+};
+
+typedef struct PrismListDeltaV1 {
+    uint32_t struct_size;
+    uint32_t op;
+    int64_t key;
+    PrismStringViewV1 string_key;
+    uint32_t has_string_key;
+    uint32_t target_index;
+    const PrismListRowV1 *rows;
+    size_t row_count;
+} PrismListDeltaV1;
+
 typedef struct PrismHostApiV1 {
     uint32_t struct_size;
     uint32_t abi_version;
@@ -190,6 +213,8 @@ typedef struct PrismHostApiV1 {
     /* Optional tail: trusted shell workspace & overview command (Desktop/Dock/TopBar).
      * Zero means queued; ordinary applications are rejected by the launcher/WM. */
     int32_t (*workspace_command)(void *context, const PrismWorkspaceCommandV1 *command);
+    /* Optional tail: incremental DataModel / typed list delta patch (Upsert/Remove/Move/Clear). */
+    int32_t (*patch_slot_list)(void *context, uint32_t local_slot, const PrismListDeltaV1 *delta);
 } PrismHostApiV1;
 
 typedef struct PrismAppInitV1 {

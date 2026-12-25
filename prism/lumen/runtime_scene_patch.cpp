@@ -68,8 +68,9 @@ std::optional<runtime::NodePatch> BuildScenePatch(const ir::CompiledPackageIR &i
 }
 
 bool NodeIsMountedInConditionals(const ir::CompiledPackageIR &ir, const StateStore &state,
-                                 std::uint32_t node_id, const StructRow *item_row,
-                                 std::size_t row_index = 0, std::size_t row_count = 0)
+                                 const ModelProjectionCache *models, std::uint32_t node_id,
+                                 const StructRow *item_row, std::size_t row_index = 0,
+                                 std::size_t row_count = 0)
 {
     std::uint32_t child = node_id;
     std::uint32_t parent = ir.nodes[node_id].parent;
@@ -78,7 +79,7 @@ bool NodeIsMountedInConditionals(const ir::CompiledPackageIR &ir, const StateSto
         if (pnode.kind == ir::ControlKind::Conditional &&
             pnode.control_flow_index < ir.conditionals.size()) {
             const auto &cond = ir.conditionals[pnode.control_flow_index];
-            const ExprEvalContext ctx{ir, state, item_row, row_index, row_count};
+            const ExprEvalContext ctx{ir, state, item_row, row_index, row_count, {}, models};
             const bool taken = EvaluateBoolExpr(ctx, cond.condition_expr);
             const auto range = taken ? cond.then_children : cond.else_children;
             if (child < range.offset || child >= range.offset + range.count) {
@@ -93,15 +94,16 @@ bool NodeIsMountedInConditionals(const ir::CompiledPackageIR &ir, const StateSto
 
 std::vector<std::size_t> CollectVisibleListRows(const ir::CompiledPackageIR &ir,
                                                 const StateStore &state,
+                                                const ModelProjectionCache *models,
                                                 const ir::KeyedListDesc &list_desc)
 {
-    const auto &rows = state.List(list_desc.source_slot).rows;
+    const auto &rows = detail::ResolveListRows(ir, state, models, list_desc)->rows;
     const std::size_t limit = std::min<std::size_t>(rows.size(), list_desc.max_items);
     std::vector<std::size_t> visible;
     visible.reserve(limit);
     for (std::size_t i = 0; i < limit; ++i) {
         if (list_desc.filter_expr != ir::kInvalidIndex) {
-            const ExprEvalContext fctx{ir, state, &rows[i], i, limit};
+            const ExprEvalContext fctx{ir, state, &rows[i], i, limit, {}, models};
             if (!EvaluateBoolExpr(fctx, list_desc.filter_expr)) {
                 continue;
             }
@@ -112,26 +114,29 @@ std::vector<std::size_t> CollectVisibleListRows(const ir::CompiledPackageIR &ir,
 }
 
 bool AppendRowPatches(const ir::CompiledPackageIR &ir, const StateStore &state,
-                      std::uint32_t template_node, const ir::DynamicBinding &binding,
-                      runtime::DslProperty mapped, std::uint32_t list_idx,
-                      std::vector<runtime::NodePatch> &out)
+                      const ModelProjectionCache *models, std::uint32_t template_node,
+                      const ir::DynamicBinding &binding, runtime::DslProperty mapped,
+                      std::uint32_t list_idx, std::vector<runtime::NodePatch> &out)
 {
     const auto &list_desc = ir.keyed_lists[list_idx];
-    const auto &rows = state.List(list_desc.source_slot).rows;
-    const auto visible = CollectVisibleListRows(ir, state, list_desc);
+    if (list_desc.source_kind == ir::ListSourceKind::NestedField) {
+        return false;
+    }
+    const auto &rows = detail::ResolveListRows(ir, state, models, list_desc)->rows;
+    const auto visible = CollectVisibleListRows(ir, state, models, list_desc);
     const std::size_t vis_count = visible.size();
 
     for (std::size_t vi = 0; vi < vis_count; ++vi) {
         const std::size_t raw_idx = visible[vi];
         const StructRow &row = rows[raw_idx];
-        if (!NodeIsMountedInConditionals(ir, state, template_node, &row, vi, vis_count)) {
+        if (!NodeIsMountedInConditionals(ir, state, models, template_node, &row, vi, vis_count)) {
             continue;
         }
 
-        const ExprEvalContext ctx{ir, state, &row, vi, vis_count};
+        const ExprEvalContext ctx{ir, state, &row, vi, vis_count, {}, models};
         const RuntimeValue val = EvaluateExpr(ctx, binding.expr_index);
         const std::int64_t row_key =
-            detail::EvaluateRowKey(ir, state, list_desc, row, raw_idx, vi, vis_count);
+            detail::EvaluateRowKey(ir, state, models, list_desc, row, raw_idx, vi, vis_count);
         const std::uint64_t key =
             detail::MakeNodeSourceKey(template_node, true, list_desc.source_slot, row_key);
         auto patch = BuildScenePatch(ir, key, binding.prop, mapped, val);
@@ -146,6 +151,7 @@ bool AppendRowPatches(const ir::CompiledPackageIR &ir, const StateStore &state,
 struct PatchEvalContext {
     const ir::CompiledPackageIR &ir;
     const StateStore &state;
+    const ModelProjectionCache *models;
     const std::vector<std::uint32_t> &node_list_owner;
     std::vector<std::uint8_t> &visited_bindings;
     std::vector<std::uint8_t> &visited_remounts;
@@ -169,18 +175,22 @@ bool EmitRemountPatch(PatchEvalContext &ctx, std::uint32_t node_id)
         node_id < ctx.node_list_owner.size() ? ctx.node_list_owner[node_id] : ir::kInvalidIndex;
     if (list_idx != ir::kInvalidIndex) {
         const auto &list_desc = ctx.ir.keyed_lists[list_idx];
-        const auto &rows = ctx.state.List(list_desc.source_slot).rows;
-        const auto visible = CollectVisibleListRows(ctx.ir, ctx.state, list_desc);
+        if (list_desc.source_kind == ir::ListSourceKind::NestedField) {
+            return false;
+        }
+        const auto &rows = detail::ResolveListRows(ctx.ir, ctx.state, ctx.models, list_desc)->rows;
+        const auto visible = CollectVisibleListRows(ctx.ir, ctx.state, ctx.models, list_desc);
         const std::size_t vis_count = visible.size();
         for (std::size_t vi = 0; vi < vis_count; ++vi) {
             const std::size_t raw_idx = visible[vi];
             const StructRow &row = rows[raw_idx];
-            if (!NodeIsMountedInConditionals(ctx.ir, ctx.state, node_id, &row, vi, vis_count)) {
+            if (!NodeIsMountedInConditionals(ctx.ir, ctx.state, ctx.models, node_id, &row, vi,
+                                             vis_count)) {
                 continue;
             }
-            const ExprEvalContext eval_ctx{ctx.ir, ctx.state, &row, vi, vis_count};
-            const std::int64_t row_key =
-                detail::EvaluateRowKey(ctx.ir, ctx.state, list_desc, row, raw_idx, vi, vis_count);
+            const ExprEvalContext eval_ctx{ctx.ir, ctx.state, &row, vi, vis_count, {}, ctx.models};
+            const std::int64_t row_key = detail::EvaluateRowKey(
+                ctx.ir, ctx.state, ctx.models, list_desc, row, raw_idx, vi, vis_count);
             runtime::NodePatch patch;
             patch.source_key =
                 detail::MakeNodeSourceKey(node_id, true, list_desc.source_slot, row_key);
@@ -191,10 +201,10 @@ bool EmitRemountPatch(PatchEvalContext &ctx, std::uint32_t node_id)
         return true;
     }
 
-    if (!NodeIsMountedInConditionals(ctx.ir, ctx.state, node_id, nullptr)) {
+    if (!NodeIsMountedInConditionals(ctx.ir, ctx.state, ctx.models, node_id, nullptr)) {
         return true;
     }
-    const ExprEvalContext eval_ctx{ctx.ir, ctx.state, nullptr};
+    const ExprEvalContext eval_ctx{ctx.ir, ctx.state, nullptr, 0U, 0U, {}, ctx.models};
     runtime::NodePatch patch;
     patch.source_key = detail::MakeNodeSourceKey(node_id, false, 0, 0);
     patch.value =
@@ -226,14 +236,15 @@ bool EmitBindingPatch(PatchEvalContext &ctx, std::uint32_t binding_idx)
 
     const std::uint32_t list_idx = ctx.node_list_owner[node_id];
     if (list_idx != ir::kInvalidIndex) {
-        return AppendRowPatches(ctx.ir, ctx.state, node_id, binding, *mapped, list_idx, ctx.out);
+        return AppendRowPatches(ctx.ir, ctx.state, ctx.models, node_id, binding, *mapped, list_idx,
+                                ctx.out);
     }
 
-    if (!NodeIsMountedInConditionals(ctx.ir, ctx.state, node_id, nullptr)) {
+    if (!NodeIsMountedInConditionals(ctx.ir, ctx.state, ctx.models, node_id, nullptr)) {
         return true;
     }
 
-    const ExprEvalContext eval_ctx{ctx.ir, ctx.state, nullptr};
+    const ExprEvalContext eval_ctx{ctx.ir, ctx.state, nullptr, 0U, 0U, {}, ctx.models};
     const RuntimeValue val = EvaluateExpr(eval_ctx, binding.expr_index);
     const std::uint64_t key = detail::MakeNodeSourceKey(node_id, false, 0, 0);
     auto patch = BuildScenePatch(ctx.ir, key, binding.prop, *mapped, val);
@@ -248,7 +259,10 @@ bool EmitKeyedListPatches(PatchEvalContext &ctx,
                           const std::vector<std::vector<std::uint32_t>> &list_bindings,
                           std::uint32_t list_idx)
 {
-    if (list_idx >= list_bindings.size()) {
+    if (list_idx >= list_bindings.size() || list_idx >= ctx.ir.keyed_lists.size()) {
+        return false;
+    }
+    if (ctx.ir.keyed_lists[list_idx].source_kind == ir::ListSourceKind::NestedField) {
         return false;
     }
     for (const std::uint32_t binding_idx : list_bindings[list_idx]) {
@@ -266,6 +280,7 @@ void LumenSession::RebuildPatchIndex()
     patch_index_.node_list_owner.clear();
     patch_index_.list_bindings.clear();
     patch_index_.node_has_dynamic_subtree.clear();
+    patch_index_.list_has_nested_child_list.clear();
     if (!ir_) {
         return;
     }
@@ -274,6 +289,7 @@ void LumenSession::RebuildPatchIndex()
     patch_index_.node_list_owner.assign(node_count, ir::kInvalidIndex);
     patch_index_.list_bindings.resize(ir_->keyed_lists.size());
     patch_index_.node_has_dynamic_subtree.assign(node_count, 0U);
+    patch_index_.list_has_nested_child_list.assign(ir_->keyed_lists.size(), 0U);
 
     // Single O(N) pass: IR nodes are emitted in topological parent-before-child order,
     // with a bounded fallback walk if an out-of-order parent is ever encountered.
@@ -304,6 +320,13 @@ void LumenSession::RebuildPatchIndex()
 
     for (std::uint32_t i = 0; i < node_count; ++i) {
         const auto kind = ir_->nodes[i].kind;
+        if (kind == ir::ControlKind::KeyedList) {
+            const std::uint32_t owner_list = patch_index_.node_list_owner[i];
+            if (owner_list != ir::kInvalidIndex &&
+                owner_list < patch_index_.list_has_nested_child_list.size()) {
+                patch_index_.list_has_nested_child_list[owner_list] = 1U;
+            }
+        }
         if (kind != ir::ControlKind::Conditional && kind != ir::ControlKind::KeyedList) {
             continue;
         }
@@ -342,8 +365,13 @@ LumenSession::EvaluateScenePatches(const BatchDelta &delta) const
 
     std::vector<std::uint8_t> visited_bindings(ir_->dyn_bindings.size(), 0);
     std::vector<std::uint8_t> visited_remounts(ir_->nodes.size(), 0);
-    PatchEvalContext ctx{
-        *ir_, state_, patch_index_.node_list_owner, visited_bindings, visited_remounts, out};
+    PatchEvalContext ctx{*ir_,
+                         state_,
+                         &model_cache_,
+                         patch_index_.node_list_owner,
+                         visited_bindings,
+                         visited_remounts,
+                         out};
 
     for (const std::uint32_t slot_id : delta.dirty_slots) {
         const auto begin = std::lower_bound(

@@ -124,6 +124,11 @@ public:
     {
         return v.index;
     }
+
+    nlohmann::json operator()(const NestedListValue &v) const
+    {
+        return v.value ? v.value->rows.size() : 0U;
+    }
 };
 
 static nlohmann::json SerializeRuntimeValue(const RuntimeValue &value)
@@ -132,7 +137,8 @@ static nlohmann::json SerializeRuntimeValue(const RuntimeValue &value)
 }
 
 static nlohmann::json SerializeListRows(const ir::CompiledPackageIR &ir,
-                                        std::uint32_t struct_layout, const ListValue &list)
+                                        std::uint32_t struct_layout, const ListValue &list,
+                                        int depth = 0)
 {
     nlohmann::json rows = nlohmann::json::array();
     const std::size_t limit = std::min(list.rows.size(), kMaxPreviewRows);
@@ -151,7 +157,16 @@ static nlohmann::json SerializeListRows(const ir::CompiledPackageIR &ir,
                 break;
             }
 
-            const std::string fname(ir.String(ir.struct_fields[field_idx].name));
+            const auto &fdesc = ir.struct_fields[field_idx];
+            const std::string fname(ir.String(fdesc.name));
+            if (fdesc.type == ir::ValueType::List && depth < 4) {
+                if (const auto *nested = std::get_if<NestedListValue>(&row.fields[f]);
+                    nested && nested->value) {
+                    item[fname] =
+                        SerializeListRows(ir, fdesc.nested_struct, *nested->value, depth + 1);
+                    continue;
+                }
+            }
             item[fname] = SerializeRuntimeValue(row.fields[f]);
         }
 

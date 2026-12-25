@@ -365,8 +365,12 @@ ExprPtr LumenParser::ParseAssetPrimary()
 ExprPtr LumenParser::ParseBuiltinRootPrimary()
 {
     const Token tok = Advance();
-    const BuiltinRoot root =
-        tok.keyword == Keyword::State ? BuiltinRoot::State : BuiltinRoot::Actions;
+    BuiltinRoot root = BuiltinRoot::State;
+    if (tok.keyword == Keyword::Actions) {
+        root = BuiltinRoot::Actions;
+    } else if (tok.keyword == Keyword::Models) {
+        root = BuiltinRoot::Models;
+    }
     return MakeExpr(BuiltinRootExpr{root}, tok.span);
 }
 
@@ -386,12 +390,13 @@ ExprPtr LumenParser::ParsePrimary()
         {TokenKind::Identifier, &LumenParser::ParseIdentPrimary},
     }};
 
-    static constexpr std::array<std::pair<Keyword, PrimaryHandler>, 17> kKeywordHandlers = {{
+    static constexpr std::array<std::pair<Keyword, PrimaryHandler>, 27> kKeywordHandlers = {{
         {Keyword::True, &LumenParser::ParseBoolPrimary},
         {Keyword::False, &LumenParser::ParseBoolPrimary},
         {Keyword::Asset, &LumenParser::ParseAssetPrimary},
         {Keyword::State, &LumenParser::ParseBuiltinRootPrimary},
         {Keyword::Actions, &LumenParser::ParseBuiltinRootPrimary},
+        {Keyword::Models, &LumenParser::ParseBuiltinRootPrimary},
         {Keyword::Self, &LumenParser::ParseIdentPrimary},
         {Keyword::Parent, &LumenParser::ParseIdentPrimary},
         {Keyword::Child, &LumenParser::ParseIdentPrimary},
@@ -404,6 +409,15 @@ ExprPtr LumenParser::ParsePrimary()
         {Keyword::Theme, &LumenParser::ParseIdentPrimary},
         {Keyword::Enter, &LumenParser::ParseIdentPrimary},
         {Keyword::Exit, &LumenParser::ParseIdentPrimary},
+        {Keyword::Model, &LumenParser::ParseIdentPrimary},
+        {Keyword::Query, &LumenParser::ParseIdentPrimary},
+        {Keyword::Pager, &LumenParser::ParseIdentPrimary},
+        {Keyword::Order, &LumenParser::ParseIdentPrimary},
+        {Keyword::By, &LumenParser::ParseIdentPrimary},
+        {Keyword::Asc, &LumenParser::ParseIdentPrimary},
+        {Keyword::Desc, &LumenParser::ParseIdentPrimary},
+        {Keyword::Page, &LumenParser::ParseIdentPrimary},
+        {Keyword::Size, &LumenParser::ParseIdentPrimary},
     }};
 
     const Token &tok = Peek();

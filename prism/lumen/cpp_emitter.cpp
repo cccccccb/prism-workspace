@@ -97,8 +97,10 @@ private:
         out_ << "#include \"prism/app/message_bus.hpp\"\n";
         out_ << "#include \"prism/ir/compiled_package_ir.hpp\"\n\n";
         out_ << "#include <array>\n";
+        out_ << "#include <cmath>\n";
         out_ << "#include <cstddef>\n";
         out_ << "#include <cstdint>\n";
+        out_ << "#include <deque>\n";
         out_ << "#include <span>\n";
         out_ << "#include <string_view>\n";
         out_ << "#include <vector>\n\n";
@@ -120,9 +122,20 @@ private:
     {
         for (const auto &layout : ir_.struct_layouts) {
             const auto name = ir_.String(layout.name);
+            if (name.starts_with("__")) {
+                continue;
+            }
             out_ << "struct " << name << " {\n";
             for (std::uint32_t i = 0; i < layout.fields.count; ++i) {
                 const auto &field = ir_.struct_fields[layout.fields.offset + i];
+                if (field.type == ir::ValueType::List &&
+                    field.nested_struct < ir_.struct_layouts.size()) {
+                    const auto nested_name =
+                        ir_.String(ir_.struct_layouts[field.nested_struct].name);
+                    out_ << "    std::span<const " << nested_name << "> " << ir_.String(field.name)
+                         << "{};\n";
+                    continue;
+                }
                 out_ << "    " << CppScalarType(field.type) << " " << ir_.String(field.name)
                      << "{};\n";
             }
@@ -222,8 +235,17 @@ private:
             out_ << "    }\n\n";
         }
 
+        EmitModelHandles();
+
         out_ << "private:\n";
+        out_ << "    struct ListPackArena {\n";
+        out_ << "        std::deque<std::vector<PrismValueV1>> field_blocks;\n";
+        out_ << "        std::deque<std::vector<PrismListRowV1>> row_blocks;\n";
+        out_ << "        std::deque<PrismListSliceV1> slices;\n";
+        out_ << "    };\n\n";
+
         EmitValuePackers();
+        EmitStructListPackers();
         out_ << "    bool WriteScalar(LocalSlot slot, PrismValueV1 value) const noexcept\n";
         out_ << "    {\n";
         out_ << "        if (!host_ ||\n";
@@ -251,8 +273,187 @@ private:
                 "static_cast<std::uint32_t>(slot), &slice) == 0;\n";
         out_ << "    }\n\n";
 
+        out_
+            << "    bool PatchList(LocalSlot slot, const PrismListDeltaV1 &delta) const noexcept\n";
+        out_ << "    {\n";
+        out_ << "        if (!host_ ||\n";
+        out_ << "            host_->struct_size <\n";
+        out_ << "                offsetof(PrismHostApiV1, patch_slot_list) + "
+                "sizeof(host_->patch_slot_list) ||\n";
+        out_ << "            !host_->patch_slot_list) {\n";
+        out_ << "            return false;\n";
+        out_ << "        }\n";
+        out_ << "        return host_->patch_slot_list(host_->context, "
+                "static_cast<std::uint32_t>(slot), &delta) == 0;\n";
+        out_ << "    }\n\n";
+
         out_ << "    const PrismHostApiV1 *host_{nullptr};\n";
         out_ << "};\n\n";
+    }
+
+    void EmitModelHandles()
+    {
+        for (const auto &model : ir_.models) {
+            if (model.backing_slot_id >= ir_.slots.size() ||
+                model.item_struct_layout >= ir_.struct_layouts.size()) {
+                continue;
+            }
+            const auto &layout = ir_.struct_layouts[model.item_struct_layout];
+            const auto sname = ir_.String(layout.name);
+            const std::string alias_pascal = ToPascalCase(ir_.String(model.alias));
+            const std::string slot_pascal =
+                ToPascalCase(ir_.String(ir_.slots[model.backing_slot_id].name));
+            const auto &key_field = ir_.struct_fields[layout.fields.offset + model.key_field_index];
+            const auto key_field_name = ir_.String(key_field.name);
+            const bool str_key = key_field.type == ir::ValueType::String;
+            const std::string_view key_type = str_key ? "std::string_view" : "double";
+
+            out_ << "    class " << alias_pascal << "ModelHandle {\n";
+            out_ << "    public:\n";
+            out_ << "        explicit " << alias_pascal
+                 << "ModelHandle(const StateWriter *writer) noexcept : writer_(writer) {}\n\n";
+
+            out_ << "        bool ReplaceAll(std::span<const " << sname << "> items) const\n";
+            out_ << "        {\n";
+            out_ << "            ListPackArena arena;\n";
+            out_ << "            const PrismListSliceV1 *slice = StateWriter::Pack" << sname
+                 << "List(arena, items);\n";
+            out_ << "            PrismListDeltaV1 delta{};\n";
+            out_ << "            delta.struct_size = sizeof(PrismListDeltaV1);\n";
+            out_ << "            delta.op = PRISM_LIST_DELTA_REPLACE_ALL_V1;\n";
+            out_ << "            delta.target_index = 0xFFFFFFFFU;\n";
+            out_ << "            delta.rows = slice->rows;\n";
+            out_ << "            delta.row_count = slice->row_count;\n";
+            out_ << "            if (writer_->PatchList(LocalSlot::" << slot_pascal
+                 << ", delta)) {\n";
+            out_ << "                return true;\n";
+            out_ << "            }\n";
+            out_ << "            return writer_->WriteList(LocalSlot::" << slot_pascal
+                 << ", *slice);\n";
+            out_ << "        }\n\n";
+
+            out_ << "        bool Upsert(const " << sname
+                 << " &item, std::uint32_t insert_index = 0xFFFFFFFFU) const\n";
+            out_ << "        {\n";
+            out_ << "            const std::array<" << sname << ", 1> one{item};\n";
+            out_ << "            ListPackArena arena;\n";
+            out_ << "            const PrismListSliceV1 *slice = StateWriter::Pack" << sname
+                 << "List(arena, one);\n";
+            out_ << "            PrismListDeltaV1 delta{};\n";
+            out_ << "            delta.struct_size = sizeof(PrismListDeltaV1);\n";
+            out_ << "            delta.op = PRISM_LIST_DELTA_UPSERT_V1;\n";
+            if (str_key) {
+                out_ << "            delta.has_string_key = 1U;\n";
+                out_ << "            delta.string_key = {item." << key_field_name
+                     << ".data(), item." << key_field_name << ".size()};\n";
+            } else {
+                out_ << "            delta.key = static_cast<std::int64_t>(std::llround(item."
+                     << key_field_name << "));\n";
+            }
+            out_ << "            delta.target_index = insert_index;\n";
+            out_ << "            delta.rows = slice->rows;\n";
+            out_ << "            delta.row_count = slice->row_count;\n";
+            out_ << "            return writer_->PatchList(LocalSlot::" << slot_pascal
+                 << ", delta);\n";
+            out_ << "        }\n\n";
+
+            out_ << "        bool Remove(" << key_type << " key) const noexcept\n";
+            out_ << "        {\n";
+            out_ << "            PrismListDeltaV1 delta{};\n";
+            out_ << "            delta.struct_size = sizeof(PrismListDeltaV1);\n";
+            out_ << "            delta.op = PRISM_LIST_DELTA_REMOVE_V1;\n";
+            if (str_key) {
+                out_ << "            delta.has_string_key = 1U;\n";
+                out_ << "            delta.string_key = {key.data(), key.size()};\n";
+            } else {
+                out_ << "            delta.key = static_cast<std::int64_t>(std::llround(key));\n";
+            }
+            out_ << "            return writer_->PatchList(LocalSlot::" << slot_pascal
+                 << ", delta);\n";
+            out_ << "        }\n\n";
+
+            out_ << "        bool Move(" << key_type
+                 << " key, std::uint32_t to_index) const noexcept\n";
+            out_ << "        {\n";
+            out_ << "            PrismListDeltaV1 delta{};\n";
+            out_ << "            delta.struct_size = sizeof(PrismListDeltaV1);\n";
+            out_ << "            delta.op = PRISM_LIST_DELTA_MOVE_V1;\n";
+            if (str_key) {
+                out_ << "            delta.has_string_key = 1U;\n";
+                out_ << "            delta.string_key = {key.data(), key.size()};\n";
+            } else {
+                out_ << "            delta.key = static_cast<std::int64_t>(std::llround(key));\n";
+            }
+            out_ << "            delta.target_index = to_index;\n";
+            out_ << "            return writer_->PatchList(LocalSlot::" << slot_pascal
+                 << ", delta);\n";
+            out_ << "        }\n\n";
+
+            out_ << "        bool Clear() const noexcept\n";
+            out_ << "        {\n";
+            out_ << "            PrismListDeltaV1 delta{};\n";
+            out_ << "            delta.struct_size = sizeof(PrismListDeltaV1);\n";
+            out_ << "            delta.op = PRISM_LIST_DELTA_CLEAR_V1;\n";
+            out_ << "            return writer_->PatchList(LocalSlot::" << slot_pascal
+                 << ", delta);\n";
+            out_ << "        }\n\n";
+
+            out_ << "    private:\n";
+            out_ << "        const StateWriter *writer_{nullptr};\n";
+            out_ << "    };\n\n";
+
+            out_ << "    " << alias_pascal << "ModelHandle " << alias_pascal
+                 << "() const noexcept\n";
+            out_ << "    {\n";
+            out_ << "        return " << alias_pascal << "ModelHandle(this);\n";
+            out_ << "    }\n\n";
+        }
+    }
+
+    void EmitStructListPackers()
+    {
+        for (const auto &layout : ir_.struct_layouts) {
+            const auto sname = ir_.String(layout.name);
+            if (sname.starts_with("__")) {
+                continue;
+            }
+            out_ << "    static const PrismListSliceV1 *Pack" << sname
+                 << "List(ListPackArena &arena, std::span<const " << sname << "> items)\n";
+            out_ << "    {\n";
+            out_ << "        constexpr std::size_t kFields = " << layout.fields.count << "U;\n";
+            out_ << "        auto &fields = arena.field_blocks.emplace_back();\n";
+            out_ << "        fields.reserve(items.size() * kFields);\n";
+            out_ << "        auto &rows = arena.row_blocks.emplace_back();\n";
+            out_ << "        rows.reserve(items.size());\n";
+            out_ << "        for (std::size_t i = 0; i < items.size(); ++i) {\n";
+            out_ << "            const auto &item = items[i];\n";
+
+            for (std::uint32_t f = 0; f < layout.fields.count; ++f) {
+                const auto &field = ir_.struct_fields[layout.fields.offset + f];
+                if (field.type == ir::ValueType::List &&
+                    field.nested_struct < ir_.struct_layouts.size()) {
+                    const auto nested_name =
+                        ir_.String(ir_.struct_layouts[field.nested_struct].name);
+                    out_ << "            fields.push_back(PackNestedList(Pack" << nested_name
+                         << "List(arena, item." << ir_.String(field.name) << ")));\n";
+                } else {
+                    out_ << "            fields.push_back(" << ValuePackerName(field.type)
+                         << "(item." << ir_.String(field.name) << "));\n";
+                }
+            }
+
+            out_ << "            rows.push_back({static_cast<std::int64_t>(i), nullptr, "
+                    "kFields});\n";
+            out_ << "        }\n";
+            out_ << "        for (std::size_t i = 0; i < rows.size(); ++i) {\n";
+            out_ << "            rows[i].fields = fields.data() + (i * kFields);\n";
+            out_ << "        }\n";
+            out_ << "        auto &slice = arena.slices.emplace_back(\n";
+            out_ << "            PrismListSliceV1{sizeof(PrismListSliceV1), "
+                    "rows.empty() ? nullptr : rows.data(), rows.size()});\n";
+            out_ << "        return &slice;\n";
+            out_ << "    }\n\n";
+        }
     }
 
     void EmitListSetter(const std::string &pascal, const ir::StructLayoutDesc &layout)
@@ -260,28 +461,9 @@ private:
         const auto sname = ir_.String(layout.name);
         out_ << "    bool Set" << pascal << "(std::span<const " << sname << "> items) const\n";
         out_ << "    {\n";
-        out_ << "        constexpr std::size_t kFields = " << layout.fields.count << "U;\n";
-        out_ << "        std::vector<PrismValueV1> fields;\n";
-        out_ << "        fields.reserve(items.size() * kFields);\n";
-        out_ << "        std::vector<PrismListRowV1> rows;\n";
-        out_ << "        rows.reserve(items.size());\n";
-        out_ << "        for (std::size_t i = 0; i < items.size(); ++i) {\n";
-        out_ << "            const auto &item = items[i];\n";
-
-        for (std::uint32_t f = 0; f < layout.fields.count; ++f) {
-            const auto &field = ir_.struct_fields[layout.fields.offset + f];
-            out_ << "            fields.push_back(" << ValuePackerName(field.type) << "(item."
-                 << ir_.String(field.name) << "));\n";
-        }
-
-        out_ << "            rows.push_back({static_cast<std::int64_t>(i), nullptr, kFields});\n";
-        out_ << "        }\n";
-        out_ << "        for (std::size_t i = 0; i < rows.size(); ++i) {\n";
-        out_ << "            rows[i].fields = fields.data() + (i * kFields);\n";
-        out_ << "        }\n";
-        out_ << "        const PrismListSliceV1 slice{sizeof(PrismListSliceV1), rows.data(), "
-                "rows.size()};\n";
-        out_ << "        return WriteList(LocalSlot::" << pascal << ", slice);\n";
+        out_ << "        ListPackArena arena;\n";
+        out_ << "        const PrismListSliceV1 *slice = Pack" << sname << "List(arena, items);\n";
+        out_ << "        return WriteList(LocalSlot::" << pascal << ", *slice);\n";
         out_ << "    }\n\n";
     }
 
@@ -322,6 +504,14 @@ private:
         out_ << "    static PrismValueV1 PackInt64(std::int64_t v) noexcept\n";
         out_ << "    {\n";
         out_ << "        return PackNumber(static_cast<double>(v));\n";
+        out_ << "    }\n\n";
+
+        out_ << "    static PrismValueV1 PackNestedList(const PrismListSliceV1 *slice) noexcept\n";
+        out_ << "    {\n";
+        out_ << "        PrismValueV1 out{};\n";
+        out_ << "        out.kind = PRISM_VALUE_LIST_V1;\n";
+        out_ << "        out.as.list = slice;\n";
+        out_ << "        return out;\n";
         out_ << "    }\n\n";
     }
 

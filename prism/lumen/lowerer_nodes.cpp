@@ -2,6 +2,7 @@
 
 #include "prism/compiler/error.hpp"
 
+#include <algorithm>
 #include <variant>
 
 namespace prism::lumen {
@@ -257,7 +258,7 @@ std::uint32_t IrLowerer::LowerElement(const ElementNode &elem, compiler::SourceS
         }
 
         if (arg.special == SpecialArgKind::Ref) {
-            if (!scope.loop_var.empty()) {
+            if (!scope.loop_stack.empty()) {
                 Error(scope.module_id, arg.span,
                       "'ref' cannot be declared inside a keyed 'for' loop");
             }
@@ -462,6 +463,7 @@ std::uint32_t IrLowerer::LowerComponentInvocation(const ComponentDecl &comp,
     EvalScope child_scope;
     child_scope.module_id = comp_module;
     child_scope.allow_global_state = false;
+    child_scope.loop_stack.resize(caller_scope.loop_stack.size());
 
     for (const auto &param : comp.params) {
         std::uint32_t param_struct = ir::kInvalidIndex;
@@ -480,8 +482,29 @@ std::uint32_t IrLowerer::LowerComponentInvocation(const ComponentDecl &comp,
         if (supplied) {
             if (param_type == ir::ValueType::Struct) {
                 const auto *ident = std::get_if<IdentExpr>(&supplied->data);
-                if (!ident || ident->name != caller_scope.loop_var ||
-                    caller_scope.loop_struct_layout != param_struct) {
+                std::uint32_t matched_frame = ir::kInvalidIndex;
+                std::vector<std::uint32_t> matched_deps;
+                if (ident) {
+                    for (std::size_t idx = caller_scope.loop_stack.size(); idx > 0U; --idx) {
+                        const auto &frame = caller_scope.loop_stack[idx - 1U];
+                        if (!frame.item_var.empty() && frame.item_var == ident->name &&
+                            frame.struct_layout == param_struct) {
+                            matched_frame = static_cast<std::uint32_t>(idx - 1U);
+                            matched_deps = frame.dep_slots;
+                            break;
+                        }
+                    }
+                    if (matched_frame == ir::kInvalidIndex) {
+                        if (const auto pit = caller_scope.params.find(ident->name);
+                            pit != caller_scope.params.end() &&
+                            pit->second.type == ir::ValueType::Struct &&
+                            pit->second.static_value.u32_a == param_struct) {
+                            matched_frame = pit->second.static_value.u32_b;
+                            matched_deps = pit->second.touched_slots;
+                        }
+                    }
+                }
+                if (matched_frame == ir::kInvalidIndex) {
                     Error(caller_scope.module_id, supplied->span,
                           "Struct parameter '" + param.name + "' requires a matching struct item");
                 }
@@ -489,7 +512,8 @@ std::uint32_t IrLowerer::LowerComponentInvocation(const ComponentDecl &comp,
                 struct_ref.is_static = false;
                 struct_ref.type = ir::ValueType::Struct;
                 struct_ref.static_value.u32_a = param_struct;
-                struct_ref.static_value.u32_b = caller_scope.loop_source_slot;
+                struct_ref.static_value.u32_b = matched_frame;
+                struct_ref.touched_slots = std::move(matched_deps);
                 child_scope.params.emplace(param.name, std::move(struct_ref));
             } else {
                 child_scope.params.emplace(
@@ -562,28 +586,13 @@ std::uint32_t IrLowerer::LowerForLoop(const ForLoopNode &loop, compiler::SourceS
                                       std::uint32_t parent, const EvalScope &scope,
                                       std::size_t call_depth)
 {
-    const auto *member = std::get_if<MemberExpr>(&loop.list_expr->data);
-    const auto *root_builtin =
-        member ? std::get_if<BuiltinRootExpr>(&member->object->data) : nullptr;
-    if (!root_builtin || root_builtin->root != BuiltinRoot::State) {
-        Error(scope.module_id, span, "'for' loop source must be a state list ('state.<field>')");
-    }
-
-    const auto slot_it = slot_ids_.find(member->member);
-    if (slot_it == slot_ids_.end()) {
-        Error(scope.module_id, span, "Unknown state list '" + member->member + "'");
-    }
-
-    const std::uint32_t source_slot = slot_it->second;
-    const auto &slot_desc = ir_.slots[source_slot];
-    if (slot_desc.type != ir::ValueType::List || slot_desc.struct_layout == ir::kInvalidIndex) {
-        Error(scope.module_id, span, "State slot '" + member->member + "' is not a typed list");
-    }
+    const ResolvedForSource source = ResolveForLoopSource(*loop.list_expr, scope, span);
 
     const std::uint32_t node_id = AllocateNode(ir::ControlKind::KeyedList, parent);
     const std::uint32_t list_idx = static_cast<std::uint32_t>(ir_.keyed_lists.size());
-    ir_.keyed_lists.push_back({node_id, source_slot, slot_desc.struct_layout, ir::kInvalidIndex,
-                               ir::kInvalidIndex, ir::kInvalidIndex, 1024U});
+    ir_.keyed_lists.push_back({node_id, source.source_slot, source.item_struct_layout,
+                               ir::kInvalidIndex, ir::kInvalidIndex, ir::kInvalidIndex, 1024U,
+                               source.kind, source.source_index, source.nested_parent_depth});
     ir_.nodes[node_id].control_flow_index = list_idx;
 
     if ((!loop.index_name.empty() && loop.index_name == loop.item_name) ||
@@ -593,22 +602,31 @@ std::uint32_t IrLowerer::LowerForLoop(const ForLoopNode &loop, compiler::SourceS
     }
 
     EvalScope body_scope = scope;
-    body_scope.loop_var = loop.item_name;
-    body_scope.loop_index_var = loop.index_name;
-    body_scope.loop_count_var = loop.count_name;
-    body_scope.loop_struct_layout = slot_desc.struct_layout;
-    body_scope.loop_source_slot = source_slot;
+    body_scope.loop_stack.push_back({loop.item_name, loop.index_name, loop.count_name,
+                                     source.item_struct_layout, source.dep_slots});
+
+    std::vector<std::uint32_t> loop_deps = source.dep_slots;
 
     std::uint32_t filter_expr = ir::kInvalidIndex;
     if (loop.filter_expr) {
         const BoundExpr pred = CompileExpr(*loop.filter_expr, body_scope, ir::ValueType::Bool);
-        filter_expr = pred.expr_index;
+        filter_expr = MaterializeBoundExpr(pred);
+        for (const std::uint32_t slot_id : pred.touched_slots) {
+            if (std::find(loop_deps.begin(), loop_deps.end(), slot_id) == loop_deps.end()) {
+                loop_deps.push_back(slot_id);
+            }
+        }
     }
 
     const BoundExpr key = CompileExpr(*loop.key_expr, body_scope, std::nullopt);
     if (key.type != ir::ValueType::Number && key.type != ir::ValueType::String) {
         Error(scope.module_id, loop.key_expr->span,
               "Keyed 'for' loop key must be number or string");
+    }
+    for (const std::uint32_t slot_id : key.touched_slots) {
+        if (std::find(loop_deps.begin(), loop_deps.end(), slot_id) == loop_deps.end()) {
+            loop_deps.push_back(slot_id);
+        }
     }
     const std::uint32_t key_expr_index = MaterializeBoundExpr(key);
 
@@ -625,8 +643,10 @@ std::uint32_t IrLowerer::LowerForLoop(const ForLoopNode &loop, compiler::SourceS
     desc.key_expr = key_expr_index;
     desc.template_root = template_root;
 
-    pending_deps_.push_back({source_slot, node_id, list_idx,
-                             ir::ImpactFlags::FullLayout | ir::ImpactFlags::InputGeometry});
+    for (const std::uint32_t slot_id : loop_deps) {
+        pending_deps_.push_back({slot_id, node_id, list_idx,
+                                 ir::ImpactFlags::FullLayout | ir::ImpactFlags::InputGeometry});
+    }
 
     return node_id;
 }

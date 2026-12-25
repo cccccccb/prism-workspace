@@ -17,16 +17,19 @@ namespace {
 
 constexpr std::size_t kMaxHotReloadSourceBytes = 256U * 1024U;
 
-const lumen::StructRow *ResolveBindingRow(const lumen::LumenSession &session,
-                                          const runtime::EventBinding &binding) noexcept
+std::vector<lumen::LoopEvalFrame> ResolveBindingFrames(const lumen::LumenSession &session,
+                                                       const runtime::EventBinding &binding)
 {
     if (!binding.has_row) {
-        return nullptr;
+        return {};
     }
-    if (const auto *row = session.FindListRowForList(binding.list_index, binding.row_key)) {
-        return row;
+    std::vector<lumen::LoopRowLocator> parents;
+    parents.reserve(binding.parent_rows.size());
+    for (const auto &ref : binding.parent_rows) {
+        parents.push_back({ref.list_index, ref.row_key});
     }
-    return session.FindListRow(binding.list_slot, binding.row_key);
+    return session.ResolveEventLoopFrames(binding.list_index, binding.list_slot, binding.row_key,
+                                          parents);
 }
 
 class ControlValueConverter {
@@ -197,8 +200,9 @@ bool AppHostLumenController::HandleEvent(const runtime::EventBinding &binding,
     }
 
     if (binding.kind == runtime::EventTargetKind::LumenActionCall) {
-        const lumen::StructRow *row = ResolveBindingRow(session_, binding);
-        const auto event = session_.ResolveActionCall(binding.target_id, row, std::nullopt);
+        const auto frames = ResolveBindingFrames(session_, binding);
+        const auto event =
+            session_.ResolveActionCallWithFrames(binding.target_id, frames, std::nullopt);
         if (event && business) {
             business->DeliverTypedAction(*event);
         }
@@ -214,8 +218,9 @@ bool AppHostLumenController::HandleTextEdit(const runtime::TextEdit &edit, Modul
         return false;
     }
 
-    const lumen::StructRow *row = ResolveBindingRow(session_, edit.event);
-    const auto event = session_.ResolveActionCall(edit.event.target_id, row, edit.text);
+    const auto frames = ResolveBindingFrames(session_, edit.event);
+    const auto event =
+        session_.ResolveActionCallWithFrames(edit.event.target_id, frames, edit.text);
     if (event && business) {
         business->DeliverTypedAction(*event);
     }
@@ -233,9 +238,10 @@ bool AppHostLumenController::HandleControlValue(const runtime::ControlEdit &edit
         return false;
     }
 
-    const lumen::StructRow *row = ResolveBindingRow(session_, edit.binding);
+    const auto frames = ResolveBindingFrames(session_, edit.binding);
     const auto value = ToLumenValue(edit.event.value);
-    const auto event = session_.ResolveControlActionCall(edit.binding.target_id, value, row);
+    const auto event =
+        session_.ResolveControlActionCallWithFrames(edit.binding.target_id, value, frames);
     if (event && business) {
         business->DeliverTypedAction(*event);
     }

@@ -208,5 +208,7 @@ inline std::vector<T> ReadVector(BinaryReader &r, std::size_t max_count, ReadFn 
 
 void WriteReactiveSections(BinaryWriter &w, const CompiledPackageIR &ir);
 void ReadAndValidateReactiveSections(BinaryReader &r, CompiledPackageIR &ir);
+void WriteModelSections(BinaryWriter &w, const CompiledPackageIR &ir);
+void ReadAndValidateModelSections(BinaryReader &r, CompiledPackageIR &ir);
 
 } // namespace prism::ir::detail

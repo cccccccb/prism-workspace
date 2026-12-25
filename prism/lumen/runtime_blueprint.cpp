@@ -124,13 +124,18 @@ std::uint64_t HashKeyValue(const RuntimeValue &value) noexcept
 }
 
 std::int64_t EvaluateRowKey(const ir::CompiledPackageIR &ir, const StateStore &state,
-                            const ir::KeyedListDesc &list_desc, const StructRow &row,
-                            std::size_t fallback_index, std::size_t row_index,
-                            std::size_t row_count) noexcept
+                            const ModelProjectionCache *models, const ir::KeyedListDesc &list_desc,
+                            const StructRow &row, std::size_t fallback_index, std::size_t row_index,
+                            std::size_t row_count,
+                            std::span<const LoopEvalFrame> outer_frames) noexcept
 {
     if (list_desc.key_expr != ir::kInvalidIndex && list_desc.key_expr < ir.exprs.size()) {
         try {
-            const ExprEvalContext ctx{ir, state, &row, row_index, row_count};
+            std::vector<LoopEvalFrame> frames;
+            frames.reserve(outer_frames.size() + 1U);
+            frames.insert(frames.end(), outer_frames.begin(), outer_frames.end());
+            frames.push_back({&row, row_index, row_count});
+            const ExprEvalContext ctx{ir, state, &row, row_index, row_count, frames, models};
             const RuntimeValue evaluated = EvaluateExpr(ctx, list_desc.key_expr);
             if (const auto *num = std::get_if<double>(&evaluated)) {
                 return static_cast<std::int64_t>(std::llround(*num));
@@ -265,6 +270,10 @@ public:
         }
     }
 
+    void operator()(const NestedListValue &) const noexcept
+    {
+    }
+
     void operator()(const std::string &s) const
     {
         constexpr std::string_view kThemePrefix = PRISM_LUMEN_THEME_TOKEN_PREFIX;
@@ -342,8 +351,9 @@ static void MergeLifecyclePose(runtime::LifecyclePose &dst, const runtime::Lifec
 
 class BlueprintMaterializer {
 public:
-    BlueprintMaterializer(const ir::CompiledPackageIR &ir, const StateStore &state)
-        : ir_(ir), state_(state)
+    BlueprintMaterializer(const ir::CompiledPackageIR &ir, const StateStore &state,
+                          const ModelProjectionCache *models)
+        : ir_(ir), state_(state), models_(models)
     {
     }
 
@@ -352,8 +362,7 @@ public:
         const auto &node = ir_.nodes.at(node_id);
         runtime::Blueprint bp;
         bp.kind = ui::IsScenePrimitive(node.kind) ? node.kind : runtime::Kind::Card;
-        bp.source_key =
-            MakeNodeSourceKey(node_id, has_item_context_, item_list_slot_, item_row_key_);
+        bp.source_key = detail::MakeNestedNodeSourceKey(node_id, row_path_, item_list_slot_);
         bp.presentation_scope_override = node.needs_presentation_scope;
 
         if (node.chunk_id < ir_.chunks.size()) {
@@ -371,7 +380,8 @@ public:
             ApplyStaticProp(bp, ir_.static_props[node.static_props.offset + i]);
         }
 
-        const ExprEvalContext ctx{ir_, state_, item_row, item_row_index_, item_row_count_};
+        const ExprEvalContext ctx{ir_,          state_, item_row, item_row_index_, item_row_count_,
+                                  loop_frames_, models_};
         if (node.key_expr != ir::kInvalidIndex) {
             bp.remount_key = detail::HashKeyValue(EvaluateExpr(ctx, node.key_expr));
         }
@@ -560,9 +570,16 @@ private:
                     call.action_id < ir_.actions.size()
                         ? std::string(ir_.String(ir_.actions[call.action_id].name))
                         : std::string{};
+                std::vector<runtime::EventRowRef> parents;
+                if (row_path_.size() > 1U) {
+                    parents.reserve(row_path_.size() - 1U);
+                    for (std::size_t pi = 0; pi + 1U < row_path_.size(); ++pi) {
+                        parents.push_back({row_path_[pi].list_index, row_path_[pi].row_key});
+                    }
+                }
                 bp.events.Get(*slot) = runtime::EventBinding::LumenAction(
                     action_name, assign.value.u32_a, has_item_context_, item_list_index_,
-                    item_list_slot_, item_row_key_);
+                    item_list_slot_, item_row_key_, std::move(parents));
                 return;
             }
             if (assign.value.kind == ir::ValueKind::LocalMutation) {
@@ -640,7 +657,8 @@ private:
         if (child.kind == ir::ControlKind::Conditional &&
             child.control_flow_index < ir_.conditionals.size()) {
             const auto &cond = ir_.conditionals[child.control_flow_index];
-            const ExprEvalContext ctx{ir_, state_, item_row, item_row_index_, item_row_count_};
+            const ExprEvalContext ctx{
+                ir_, state_, item_row, item_row_index_, item_row_count_, loop_frames_, models_};
             const bool taken = EvaluateBoolExpr(ctx, cond.condition_expr);
             const auto range = taken ? cond.then_children : cond.else_children;
             for (std::uint32_t n = range.offset; n < range.offset + range.count; ++n) {
@@ -654,15 +672,20 @@ private:
         if (child.kind == ir::ControlKind::KeyedList &&
             child.control_flow_index < ir_.keyed_lists.size()) {
             const auto &list_desc = ir_.keyed_lists[child.control_flow_index];
-            const auto &rows = state_.List(list_desc.source_slot).rows;
+            const ListValue *resolved =
+                detail::ResolveListRows(ir_, state_, models_, list_desc, loop_frames_);
+            const auto &rows = resolved->rows;
             const std::size_t limit = std::min<std::size_t>(rows.size(), list_desc.max_items);
             std::vector<std::size_t> visible_indices;
             visible_indices.reserve(limit);
             for (std::size_t i = 0; i < limit; ++i) {
                 const StructRow &row = rows[i];
                 if (list_desc.filter_expr != ir::kInvalidIndex) {
-                    const ExprEvalContext ctx{ir_, state_, &row, i, limit};
-                    if (!EvaluateBoolExpr(ctx, list_desc.filter_expr)) {
+                    loop_frames_.push_back({&row, i, limit});
+                    const ExprEvalContext ctx{ir_, state_, &row, i, limit, loop_frames_, models_};
+                    const bool keep = EvaluateBoolExpr(ctx, list_desc.filter_expr);
+                    loop_frames_.pop_back();
+                    if (!keep) {
                         continue;
                     }
                 }
@@ -680,14 +703,19 @@ private:
                     const std::int64_t prev_key = item_row_key_;
                     const std::size_t prev_row_idx = item_row_index_;
                     const std::size_t prev_row_cnt = item_row_count_;
+                    const std::int64_t row_key = detail::EvaluateRowKey(
+                        ir_, state_, models_, list_desc, row, raw_idx, vi, vis_count, loop_frames_);
                     has_item_context_ = true;
                     item_list_index_ = child.control_flow_index;
                     item_list_slot_ = list_desc.source_slot;
                     item_row_index_ = vi;
                     item_row_count_ = vis_count;
-                    item_row_key_ =
-                        detail::EvaluateRowKey(ir_, state_, list_desc, row, raw_idx, vi, vis_count);
+                    item_row_key_ = row_key;
+                    loop_frames_.push_back({&row, vi, vis_count});
+                    row_path_.push_back({child.control_flow_index, row_key});
                     parent_bp.children.push_back(Materialize(list_desc.template_root, &row));
+                    row_path_.pop_back();
+                    loop_frames_.pop_back();
                     has_item_context_ = prev_has;
                     item_list_index_ = prev_list_idx;
                     item_list_slot_ = prev_slot;
@@ -704,6 +732,9 @@ private:
 
     const ir::CompiledPackageIR &ir_;
     const StateStore &state_;
+    const ModelProjectionCache *models_{nullptr};
+    std::vector<LoopEvalFrame> loop_frames_;
+    std::vector<LoopRowLocator> row_path_;
     bool has_item_context_{false};
     std::uint32_t item_list_index_{0};
     std::uint32_t item_list_slot_{0};
@@ -720,7 +751,7 @@ runtime::Blueprint LumenSession::BuildBlueprint() const
         return {};
     }
 
-    BlueprintMaterializer materializer(*ir_, state_);
+    BlueprintMaterializer materializer(*ir_, state_, &model_cache_);
     return materializer.Materialize(ir_->root_node, nullptr);
 }
 

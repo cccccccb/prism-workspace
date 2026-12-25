@@ -82,6 +82,60 @@ static void AppendUnique(std::vector<std::uint32_t> &vec, std::uint32_t val)
     }
 }
 
+static bool AppendResolvedLoopFrame(const ir::CompiledPackageIR &ir, const StateStore &state,
+                                    const ModelProjectionCache &models, std::uint32_t step_list_idx,
+                                    std::int64_t step_key, std::vector<LoopEvalFrame> &frames)
+{
+    if (step_list_idx >= ir.keyed_lists.size()) {
+        return false;
+    }
+    const auto &desc = ir.keyed_lists[step_list_idx];
+    const auto &rows = detail::ResolveListRows(ir, state, &models, desc, frames)->rows;
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        if (detail::EvaluateRowKey(ir, state, &models, desc, rows[i], i, i, rows.size(), frames) ==
+            step_key) {
+            frames.push_back({&rows[i], i, rows.size()});
+            return true;
+        }
+    }
+    return false;
+}
+
+static void ReconcileDirtyKeyedList(const ir::CompiledPackageIR &ir, const StateStore &state,
+                                    const ModelProjectionCache &models,
+                                    KeyedListReconciler &reconciler,
+                                    std::span<const std::uint8_t> list_has_nested_child,
+                                    std::uint32_t list_idx, std::vector<std::uint8_t> &checked,
+                                    BatchDelta &delta)
+{
+    if (list_idx >= ir.keyed_lists.size() || checked[list_idx] != 0U) {
+        return;
+    }
+    checked[list_idx] = 1U;
+    const auto &list_desc = ir.keyed_lists[list_idx];
+    if (list_desc.source_kind == ir::ListSourceKind::NestedField) {
+        delta.structure_changed = true;
+        return;
+    }
+
+    const auto &list_value = *detail::ResolveListRows(ir, state, &models, list_desc);
+    std::vector<std::int64_t> row_keys;
+    row_keys.reserve(list_value.rows.size());
+    for (std::size_t i = 0; i < list_value.rows.size(); ++i) {
+        row_keys.push_back(detail::EvaluateRowKey(ir, state, &models, list_desc, list_value.rows[i],
+                                                  i, i, list_value.rows.size()));
+    }
+
+    const auto diff = reconciler.Reconcile(list_idx, list_value, row_keys);
+    const bool has_nested_child =
+        list_idx < list_has_nested_child.size() && list_has_nested_child[list_idx] != 0U;
+    if (!diff.added_indices.empty() || !diff.removed_keys.empty() || diff.order_changed ||
+        list_desc.filter_expr != ir::kInvalidIndex ||
+        (has_nested_child && !diff.updated_indices.empty())) {
+        delta.structure_changed = true;
+    }
+}
+
 } // namespace
 
 void LumenSession::RegisterModuleSchema(std::vector<ContractSlotSpec> slots,
@@ -112,6 +166,7 @@ SlotBindResult LumenSession::InstallIR(std::shared_ptr<const ir::CompiledPackage
     } else {
         state_.InitializeForIR(*ir_);
     }
+    model_cache_.ResetForIR(ir_.get());
     reconciler_.Reset();
     RebuildPatchIndex();
     ++ir_generation_;
@@ -163,6 +218,26 @@ bool LumenSession::SetModuleList(std::uint32_t local_slot, ListValue value)
     return state_.SetList(ir_slot, std::move(value));
 }
 
+bool LumenSession::PatchModuleList(std::uint32_t local_slot, ListDelta delta)
+{
+    const std::uint32_t ir_slot = binder_.MapModuleSlot(local_slot);
+    if (ir_slot == ir::kInvalidIndex) {
+        return false;
+    }
+
+    std::uint32_t key_field_index = ir::kInvalidIndex;
+    if (ir_) {
+        for (const auto &model : ir_->models) {
+            if (model.backing_slot_id == ir_slot) {
+                key_field_index = model.key_field_index;
+                break;
+            }
+        }
+    }
+
+    return state_.ApplyListDelta(ir_slot, std::move(delta), key_field_index);
+}
+
 bool LumenSession::ApplyJsonStatePatch(std::string_view json_text, std::string *diagnostic)
 {
     if (!ir_) {
@@ -197,15 +272,16 @@ BatchDelta LumenSession::ApplyLocalMutation(std::uint32_t mutation_id)
         const bool next = !(std::holds_alternative<bool>(cur) && std::get<bool>(cur));
         state_.SetScalar(mut.slot_id, next);
     } else if (mut.value_expr != ir::kInvalidIndex) {
-        const ExprEvalContext ctx{*ir_, state_, nullptr};
+        const ExprEvalContext ctx{*ir_, state_, nullptr, 0U, 0U, {}, &model_cache_};
         state_.SetScalar(mut.slot_id, EvaluateExpr(ctx, mut.value_expr));
     }
     return CommitStateBatch();
 }
 
 std::optional<TypedActionEvent>
-LumenSession::ResolveActionCall(std::uint32_t action_call_id, const StructRow *item_row,
-                                std::optional<std::string_view> edit_text) const
+LumenSession::ResolveActionCallWithFrames(std::uint32_t action_call_id,
+                                          std::span<const LoopEvalFrame> frames,
+                                          std::optional<std::string_view> edit_text) const
 {
     if (!ir_ || action_call_id >= ir_->action_calls.size()) {
         return std::nullopt;
@@ -221,7 +297,11 @@ LumenSession::ResolveActionCall(std::uint32_t action_call_id, const StructRow *i
     event.module_action_index = binder_.MapIrAction(call.action_id);
     event.name = std::string(ir_->String(ir_->actions[call.action_id].name));
 
-    const ExprEvalContext ctx{*ir_, state_, item_row};
+    const StructRow *inner_row = frames.empty() ? nullptr : frames.back().row;
+    const std::size_t inner_idx = frames.empty() ? 0U : frames.back().index;
+    const std::size_t inner_cnt = frames.empty() ? 0U : frames.back().count;
+    const ExprEvalContext ctx{*ir_, state_, inner_row, inner_idx, inner_cnt, frames, &model_cache_};
+
     event.args.reserve(call.arg_exprs.count + (edit_text ? 1U : 0U));
     for (std::uint32_t i = 0; i < call.arg_exprs.count; ++i) {
         const std::uint32_t expr_id = ir_->action_arg_exprs[call.arg_exprs.offset + i];
@@ -232,6 +312,31 @@ LumenSession::ResolveActionCall(std::uint32_t action_call_id, const StructRow *i
         event.args.emplace_back(std::string(*edit_text));
     }
 
+    return event;
+}
+
+std::optional<TypedActionEvent>
+LumenSession::ResolveActionCall(std::uint32_t action_call_id, const StructRow *item_row,
+                                std::optional<std::string_view> edit_text) const
+{
+    if (item_row) {
+        const LoopEvalFrame frame{item_row, 0U, 0U};
+        return ResolveActionCallWithFrames(action_call_id, {&frame, 1U}, edit_text);
+    }
+    return ResolveActionCallWithFrames(action_call_id, {}, edit_text);
+}
+
+std::optional<TypedActionEvent>
+LumenSession::ResolveControlActionCallWithFrames(std::uint32_t action_call_id,
+                                                 const RuntimeValue &control_value,
+                                                 std::span<const LoopEvalFrame> frames) const
+{
+    auto event = ResolveActionCallWithFrames(action_call_id, frames, std::nullopt);
+    if (!event) {
+        return std::nullopt;
+    }
+
+    event->args.push_back(control_value);
     return event;
 }
 
@@ -257,17 +362,47 @@ const StructRow *LumenSession::FindListRowForList(std::uint32_t list_idx,
     }
 
     const auto &list_desc = ir_->keyed_lists[list_idx];
-    if (list_desc.source_slot >= ir_->slots.size()) {
+    if (list_desc.source_kind == ir::ListSourceKind::NestedField) {
         return nullptr;
     }
 
-    const auto &rows = state_.List(list_desc.source_slot).rows;
+    const auto &rows = detail::ResolveListRows(*ir_, state_, &model_cache_, list_desc)->rows;
     for (std::size_t i = 0; i < rows.size(); ++i) {
-        if (detail::EvaluateRowKey(*ir_, state_, list_desc, rows[i], i) == key) {
+        if (detail::EvaluateRowKey(*ir_, state_, &model_cache_, list_desc, rows[i], i, i,
+                                   rows.size()) == key) {
             return &rows[i];
         }
     }
     return nullptr;
+}
+
+std::vector<LoopEvalFrame>
+LumenSession::ResolveEventLoopFrames(std::uint32_t list_idx, std::uint32_t list_slot,
+                                     std::int64_t row_key,
+                                     std::span<const LoopRowLocator> parent_rows) const
+{
+    std::vector<LoopEvalFrame> frames;
+    if (!ir_) {
+        return frames;
+    }
+
+    frames.reserve(parent_rows.size() + 1U);
+    for (const auto &parent : parent_rows) {
+        if (!AppendResolvedLoopFrame(*ir_, state_, model_cache_, parent.list_index, parent.row_key,
+                                     frames)) {
+            frames.clear();
+            return frames;
+        }
+    }
+
+    if (!AppendResolvedLoopFrame(*ir_, state_, model_cache_, list_idx, row_key, frames) &&
+        parent_rows.empty()) {
+        if (const auto *fallback = FindListRow(list_slot, row_key)) {
+            frames.push_back({fallback, 0U, 0U});
+        }
+    }
+
+    return frames;
 }
 
 const StructRow *LumenSession::FindListRow(std::uint32_t slot_id, std::int64_t key) const noexcept
@@ -374,7 +509,7 @@ std::vector<NodePropPatch> LumenSession::EvaluateDirtyPatches(const BatchDelta &
         return patches;
     }
 
-    const ExprEvalContext ctx{*ir_, state_, nullptr};
+    const ExprEvalContext ctx{*ir_, state_, nullptr, 0U, 0U, {}, &model_cache_};
     std::unordered_set<std::uint64_t> seen_bindings;
 
     for (const std::uint32_t slot_id : delta.dirty_slots) {
@@ -418,24 +553,17 @@ BatchDelta LumenSession::ComputeDeltaForSlots(std::span<const std::uint32_t> dir
     }
 
     delta.dirty_slots.assign(dirty_slots.begin(), dirty_slots.end());
+    model_cache_.InvalidateForSlots(*ir_, dirty_slots, state_.Revision());
+
+    std::vector<std::uint8_t> checked_lists(ir_->keyed_lists.size(), 0U);
 
     for (const std::uint32_t slot_id : dirty_slots) {
         if (slot_id < ir_->slots.size() && ir_->slots[slot_id].type == ir::ValueType::List) {
-            const auto &list_value = state_.List(slot_id);
             for (std::uint32_t list_idx = 0; list_idx < ir_->keyed_lists.size(); ++list_idx) {
-                const auto &list_desc = ir_->keyed_lists[list_idx];
-                if (list_desc.source_slot == slot_id) {
-                    std::vector<std::int64_t> row_keys;
-                    row_keys.reserve(list_value.rows.size());
-                    for (std::size_t i = 0; i < list_value.rows.size(); ++i) {
-                        row_keys.push_back(
-                            detail::EvaluateRowKey(*ir_, state_, list_desc, list_value.rows[i], i));
-                    }
-                    const auto diff = reconciler_.Reconcile(list_idx, list_value, row_keys);
-                    if (!diff.added_indices.empty() || !diff.removed_keys.empty() ||
-                        diff.order_changed || list_desc.filter_expr != ir::kInvalidIndex) {
-                        delta.structure_changed = true;
-                    }
+                if (ir_->keyed_lists[list_idx].source_slot == slot_id) {
+                    ReconcileDirtyKeyedList(*ir_, state_, model_cache_, reconciler_,
+                                            patch_index_.list_has_nested_child_list, list_idx,
+                                            checked_lists, delta);
                 }
             }
         }
@@ -449,6 +577,11 @@ BatchDelta LumenSession::ComputeDeltaForSlots(std::span<const std::uint32_t> dir
             AppendUnique(delta.dirty_chunks, it->chunk_id);
             if (it->template_node < ir_->nodes.size()) {
                 const auto &tnode = ir_->nodes[it->template_node];
+                if (tnode.kind == ir::ControlKind::KeyedList) {
+                    ReconcileDirtyKeyedList(*ir_, state_, model_cache_, reconciler_,
+                                            patch_index_.list_has_nested_child_list,
+                                            tnode.control_flow_index, checked_lists, delta);
+                }
                 const bool dynamic_key_remount =
                     it->binding_index == ir::kInvalidIndex && tnode.key_expr != ir::kInvalidIndex &&
                     (it->template_node >= patch_index_.node_has_dynamic_subtree.size() ||
@@ -474,7 +607,7 @@ SemanticSnapshot LumenSession::CaptureSemanticSnapshot() const
     snap.state_revision = state_.Revision();
     snap.nodes.reserve(ir_->semantic_nodes.size());
 
-    const ExprEvalContext ctx{*ir_, state_, nullptr};
+    const ExprEvalContext ctx{*ir_, state_, nullptr, 0U, 0U, {}, &model_cache_};
     for (const auto &desc : ir_->semantic_nodes) {
         SemanticSnapshotNode out;
         out.template_node = desc.template_node;

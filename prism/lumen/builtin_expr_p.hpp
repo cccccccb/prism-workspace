@@ -167,6 +167,20 @@ inline constexpr std::array<BuiltinExprSpec, static_cast<std::size_t>(ir::Builti
          ir::ValueType::Number,
          {ir::ValueType::Number, ir::ValueType::Void, ir::ValueType::Void, ir::ValueType::Void,
           ir::ValueType::Void}},
+        {"contains",
+         ir::BuiltinFn::Contains,
+         2,
+         2,
+         ir::ValueType::Bool,
+         {ir::ValueType::String, ir::ValueType::String, ir::ValueType::Void, ir::ValueType::Void,
+          ir::ValueType::Void}},
+        {"contains_ci",
+         ir::BuiltinFn::ContainsCi,
+         2,
+         2,
+         ir::ValueType::Bool,
+         {ir::ValueType::String, ir::ValueType::String, ir::ValueType::Void, ir::ValueType::Void,
+          ir::ValueType::Void}},
     }};
 
 constexpr const BuiltinExprSpec *FindBuiltinExprSpec(std::string_view name) noexcept

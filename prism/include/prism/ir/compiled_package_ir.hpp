@@ -114,7 +114,33 @@ enum class BuiltinFn : std::uint16_t {
     Smoothstep,
     Remap,
     Sign,
+    Contains,
+    ContainsCi,
     Count,
+};
+
+enum class ModelMetricKind : std::uint8_t {
+    ModelCount = 0,
+    ModelEmpty = 1,
+    QueryCount = 2,
+    QueryEmpty = 3,
+    PagerCount = 4,
+    PagerTotalCount = 5,
+    PagerPage = 6,
+    PagerPageCount = 7,
+    PagerHasPrev = 8,
+    PagerHasNext = 9,
+    PagerEmpty = 10,
+    Count = 11,
+};
+
+enum class ListSourceKind : std::uint8_t {
+    SlotList = 0,
+    ModelItems = 1,
+    ModelQuery = 2,
+    ModelPagerItems = 3,
+    ModelPagerPages = 4,
+    NestedField = 5,
 };
 
 enum class ExprOpCode : std::uint8_t {
@@ -130,6 +156,7 @@ enum class ExprOpCode : std::uint8_t {
     LoadItemField,
     LoadLoopIndex,
     LoadLoopCount,
+    LoadModelMetric,
     Not,
     Neg,
     And,
@@ -348,6 +375,35 @@ struct ConditionalDesc {
     IndexRange else_children{};
 };
 
+struct ModelQueryDesc {
+    StringSlice name{};
+    std::uint32_t model_index{kInvalidIndex};
+    std::uint32_t source_query{kInvalidIndex};
+    std::uint32_t where_expr{kInvalidIndex};
+    std::uint32_t order_by_expr{kInvalidIndex};
+    bool order_desc{false};
+    IndexRange dep_slots{};
+};
+
+struct ModelPagerDesc {
+    StringSlice name{};
+    std::uint32_t model_index{kInvalidIndex};
+    std::uint32_t source_query{kInvalidIndex};
+    std::uint32_t page_expr{kInvalidIndex};
+    std::uint32_t page_size_expr{kInvalidIndex};
+    IndexRange dep_slots{};
+};
+
+struct ModelDesc {
+    StringSlice alias{};
+    StringSlice model_name{};
+    std::uint32_t backing_slot_id{kInvalidIndex};
+    std::uint32_t item_struct_layout{kInvalidIndex};
+    std::uint32_t key_field_index{kInvalidIndex};
+    IndexRange queries{};
+    IndexRange pagers{};
+};
+
 struct KeyedListDesc {
     std::uint32_t node_index{kInvalidIndex};
     std::uint32_t source_slot{kInvalidIndex};
@@ -356,6 +412,9 @@ struct KeyedListDesc {
     std::uint32_t key_expr{kInvalidIndex};
     std::uint32_t template_root{kInvalidIndex};
     std::uint32_t max_items{1024};
+    ListSourceKind source_kind{ListSourceKind::SlotList};
+    std::uint32_t source_index{kInvalidIndex};
+    std::uint32_t nested_parent_depth{0};
 };
 
 struct TemplateNode {
@@ -458,6 +517,11 @@ struct CompiledPackageIR {
     std::vector<ReactiveWatchDesc> reactive_watches;
     std::vector<ReactiveBehaviorDesc> reactive_behaviors;
 
+    std::vector<std::uint32_t> model_dep_slots;
+    std::vector<ModelQueryDesc> model_queries;
+    std::vector<ModelPagerDesc> model_pagers;
+    std::vector<ModelDesc> models;
+
     std::string_view String(StringSlice slice) const noexcept;
 };
 
@@ -480,6 +544,9 @@ struct IRSummary {
     std::size_t reactive_behavior_count{0};
     std::size_t layout_flip_count{0};
     std::size_t shared_key_count{0};
+    std::size_t model_count{0};
+    std::size_t model_query_count{0};
+    std::size_t model_pager_count{0};
 };
 
 std::vector<std::uint8_t> EncodePackageIR(const CompiledPackageIR &ir);

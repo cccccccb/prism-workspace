@@ -14,16 +14,19 @@ add_library(prism_lumen STATIC
     lexer.cpp
     parser.cpp
     parser_behavior.cpp
+    parser_model.cpp
     parser_expr.cpp
     module_loader.cpp
     expr_compiler.cpp
     reactive_expr_compiler.cpp
     lowerer_decls.cpp
     lowerer_behavior.cpp
+    lowerer_model.cpp
     lowerer_nodes.cpp
     lowerer_chunks.cpp
     pir_codec.cpp
     pir_codec_reactive.cpp
+    pir_codec_model.cpp
     cpp_emitter.cpp
     report_json.cpp
     compiler.cpp
@@ -43,6 +46,7 @@ set_target_properties(prismc PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY
 add_library(prism_lumen_runtime STATIC
     runtime_expr_vm.cpp
     runtime_state_binder.cpp
+    runtime_model_eval.cpp
     runtime_session.cpp
     runtime_blueprint.cpp
     runtime_blueprint_reactive.cpp
