@@ -75,6 +75,17 @@ template <typename T>
 concept HasOnServiceEvent =
     requires(T &obj, const PrismServiceEventV1 &e) { obj.OnServiceEvent(e); };
 
+template <typename T>
+concept HasOnDecorationAction =
+    requires(T &obj, std::uint64_t node_id, std::string_view action, std::uint32_t serial,
+             double local_x, double local_y, double local_w, double local_h) {
+        obj.OnDecorationAction(node_id, action, serial, local_x, local_y, local_w, local_h);
+    };
+
+template <typename T>
+concept HasOnDecorationClosed =
+    requires(T &obj, std::uint64_t node_id) { obj.OnDecorationClosed(node_id); };
+
 template <typename ModuleT, typename ContractT> class ModuleAdapter {
 public:
     static void RecoverIfSupported(ModuleT *instance) noexcept
@@ -371,6 +382,35 @@ public:
         }
     }
 
+    static void OnDecorationAction(void *raw, std::uint64_t node_id, PrismStringViewV1 action,
+                                   std::uint32_t serial, double local_x, double local_y,
+                                   double local_w, double local_h) noexcept
+    {
+        if constexpr (HasOnDecorationAction<ModuleT>) {
+            auto *self = static_cast<ModuleT *>(raw);
+            try {
+                const std::string_view name = (action.data && action.size > 0U)
+                                                  ? std::string_view(action.data, action.size)
+                                                  : std::string_view{};
+                self->OnDecorationAction(node_id, name, serial, local_x, local_y, local_w, local_h);
+            } catch (...) {
+                RecoverIfSupported(self);
+            }
+        }
+    }
+
+    static void OnDecorationClosed(void *raw, std::uint64_t node_id) noexcept
+    {
+        if constexpr (HasOnDecorationClosed<ModuleT>) {
+            auto *self = static_cast<ModuleT *>(raw);
+            try {
+                self->OnDecorationClosed(node_id);
+            } catch (...) {
+                RecoverIfSupported(self);
+            }
+        }
+    }
+
     static const PrismAppModuleV1 *Descriptor() noexcept
     {
         static const PrismAppModuleV1 kModule{
@@ -395,6 +435,8 @@ public:
             .on_typed_action = HasOnTypedAction<ModuleT> ? &OnTypedAction : nullptr,
             .on_service_reply = HasOnServiceReply<ModuleT> ? &OnServiceReply : nullptr,
             .on_service_event = HasOnServiceEvent<ModuleT> ? &OnServiceEvent : nullptr,
+            .on_decoration_action = HasOnDecorationAction<ModuleT> ? &OnDecorationAction : nullptr,
+            .on_decoration_closed = HasOnDecorationClosed<ModuleT> ? &OnDecorationClosed : nullptr,
         };
         return &kModule;
     }

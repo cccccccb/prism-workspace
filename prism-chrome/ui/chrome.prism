@@ -1,0 +1,187 @@
+use ./presets {
+    LayoutPopoverCardMotion,
+    LayoutSlotCellSurface,
+    LayoutFooterActionSurface,
+    GhostPreviewMotion,
+    FullscreenBarMotion,
+    FullscreenCloseBtnSurface
+}
+
+pub struct TemplateSlotCell {
+    slot_index: number
+    x: number
+    y: number
+    w: number
+    h: number
+}
+
+pub struct LayoutTemplateItem {
+    id: string
+    name: string
+    slots: list<TemplateSlotCell>
+}
+
+app PrismChromeOverlay {
+    state {
+        popover_open: bool = false
+        popover_x: number = 0
+        popover_y: number = 0
+        popover_w: number = 356
+        popover_h: number = 198
+        popover_title: string = ""
+        templates: list<LayoutTemplateItem> = []
+
+        ghost_visible: bool = false
+        ghost_x: number = 0
+        ghost_y: number = 0
+        ghost_w: number = 0
+        ghost_h: number = 0
+
+        fullscreen_bar_visible: bool = false
+        fullscreen_title: string = ""
+        fullscreen_icon: string = "layers"
+    }
+
+    actions {
+        dismiss_popover()
+        preview_slot(template_id: string, slot_index: number)
+        clear_preview()
+        apply_slot(template_id: string, slot_index: number)
+        flip_axis()
+        equalize()
+        exit_fullscreen()
+        close_fullscreen()
+    }
+
+    layout {
+        Card(background: @none, inputShape: .visible, a11y.role: .window,
+             a11y.label: "Prism Window Chrome Overlay") {
+            // 1. Live Desktop Ghost Slot Preview (non-interactive visual frame).
+            if (state.popover_open && state.ghost_visible) {
+                Visual(preset: GhostPreviewMotion, x: state.ghost_x, y: state.ghost_y,
+                       width: state.ghost_w, height: state.ghost_h) {}
+            }
+
+            // 2. BSP Layout Switcher Popover (2x4 data-driven matrix + Flip/Equalize).
+            if (state.popover_open) {
+                // Fullscreen light-dismiss layer behind popover card.
+                InteractionTarget(action: actions.dismiss_popover(), a11y.role: .button,
+                                  a11y.label: "Dismiss layout switcher") {
+                    Visual(background: #00000001) {}
+                }
+
+                Card(x: state.popover_x, y: state.popover_y, width: state.popover_w,
+                     height: state.popover_h) {
+                    Visual(preset: LayoutPopoverCardMotion, width: state.popover_w,
+                           height: state.popover_h) {}
+
+                    VStack(width: state.popover_w, height: state.popover_h, padding: 12,
+                           spacing: 10, align: .stretch) {
+                        HStack(height: 18, justify: .spaceBetween, align: .center, spacing: 8) {
+                            HStack(fitWidth: true, height: 18, spacing: 6, align: .center) {
+                                Icon(.grid, width: 12, height: 12, foreground: @accent)
+                                Text("Layout Snap", font: 11.5, fontFamily: @font_ui,
+                                     fontWeight: .semibold, foreground: @text)
+                            }
+                            Text(state.popover_title, flex: 1, font: 11, fontFamily: @font_ui,
+                                 foreground: @mutedText, textAlign: .end, maxLines: 1,
+                                 ellipsis: true)
+                        }
+
+                        Grid(columns: 4, spacing: 8, flex: 1) {
+                            for tmpl in state.templates key tmpl.id {
+                                Card(width: 76, height: 48, background: @surfaceWell,
+                                     cornerRadius: 7, borderWidth: 1,
+                                     borderColor: @surfaceWellBorder, clip: true) {
+                                    for slot in tmpl.slots key slot.slot_index {
+                                        InteractionTarget(x: slot.x, y: slot.y, width: slot.w,
+                                                          height: slot.h,
+                                                          action: actions.apply_slot(tmpl.id, slot.slot_index),
+                                                          onHover: actions.preview_slot(tmpl.id, slot.slot_index),
+                                                          onHoverLeave: actions.clear_preview(),
+                                                          a11y.role: .button,
+                                                          a11y.label: "${tmpl.name} slot ${slot.slot_index + 1}") {
+                                            Visual(preset: LayoutSlotCellSurface, width: slot.w,
+                                                   height: slot.h) {}
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        HStack(height: 28, spacing: 8, justify: .spaceBetween, align: .center) {
+                            InteractionTarget(flex: 1, height: 28, action: actions.flip_axis(),
+                                              a11y.role: .button, a11y.label: "Flip split axis") {
+                                Visual(preset: LayoutFooterActionSurface, flex: 1, height: 28) {
+                                    HStack(flex: 1, height: 18, justify: .center, align: .center,
+                                           spacing: 6) {
+                                        Icon("swap", width: 12, height: 12, foreground: @text)
+                                        Text("Flip Axis", font: 11.5, fontFamily: @font_ui,
+                                             fontWeight: .medium, foreground: @text)
+                                    }
+                                }
+                            }
+
+                            InteractionTarget(flex: 1, height: 28, action: actions.equalize(),
+                                              a11y.role: .button,
+                                              a11y.label: "Equalize workspace") {
+                                Visual(preset: LayoutFooterActionSurface, flex: 1, height: 28) {
+                                    HStack(flex: 1, height: 18, justify: .center, align: .center,
+                                           spacing: 6) {
+                                        Icon("layout-bsp", width: 12, height: 12,
+                                             foreground: @text)
+                                        Text("Equalize", font: 11.5, fontFamily: @font_ui,
+                                             fontWeight: .medium, foreground: @text)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3. Fullscreen Top-Edge Floating Glass Control Pill.
+            if (state.fullscreen_bar_visible) {
+                HStack(x: 0, y: 10, height: 38, justify: .center, align: .center) {
+                    Card(fitWidth: true, height: 38, minWidth: 260, maxWidth: 520) {
+                        Visual(preset: FullscreenBarMotion, fitWidth: true, height: 38) {}
+
+                        HStack(fitWidth: true, height: 38, paddingX: 12, spacing: 10,
+                               align: .center) {
+                            Icon(state.fullscreen_icon, width: 15, height: 15, foreground: @text)
+                            Text(state.fullscreen_title, flex: 1, font: 12.5, fontFamily: @font_ui,
+                                 fontWeight: .medium, foreground: @text, maxLines: 1,
+                                 ellipsis: true)
+
+                            InteractionTarget(fitWidth: true, height: 26,
+                                              action: actions.exit_fullscreen(),
+                                              a11y.role: .button, a11y.label: "Exit Fullscreen") {
+                                Visual(preset: LayoutFooterActionSurface, fitWidth: true,
+                                       height: 26) {
+                                    HStack(fitWidth: true, height: 16, align: .center, spacing: 5) {
+                                        Icon(.restore, width: 12, height: 12, foreground: @text)
+                                        Text("Exit Fullscreen", font: 11.5, fontFamily: @font_ui,
+                                             fontWeight: .medium, foreground: @text)
+                                    }
+                                }
+                            }
+
+                            InteractionTarget(fitWidth: true, height: 26,
+                                              action: actions.close_fullscreen(),
+                                              a11y.role: .button, a11y.label: "Close Window") {
+                                Visual(preset: FullscreenCloseBtnSurface, fitWidth: true,
+                                       height: 26) {
+                                    HStack(fitWidth: true, height: 16, align: .center, spacing: 4) {
+                                        Icon(.close, width: 12, height: 12, foreground: @text)
+                                        Text("Close", font: 11.5, fontFamily: @font_ui,
+                                             fontWeight: .medium, foreground: @text)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -98,6 +98,25 @@ bool ClientApplication::Impl::ProcessRenderEvents(bool deliver)
             opportunity = *ready;
             continue;
         }
+        if (const auto *deco_cfg = std::get_if<runtime::DecorationConfigureEvent>(&*event)) {
+            if (on_decoration_configure) {
+                on_decoration_configure(deco_cfg->node_id, deco_cfg->width, deco_cfg->header_height,
+                                        deco_cfg->corner_skirt);
+            }
+            continue;
+        }
+        if (const auto *deco_closed = std::get_if<runtime::DecorationClosedEvent>(&*event)) {
+            if (on_decoration_closed) {
+                on_decoration_closed(deco_closed->node_id);
+            }
+            continue;
+        }
+        if (const auto *deco_input = std::get_if<runtime::DecorationInputEvent>(&*event)) {
+            if (on_decoration_input) {
+                on_decoration_input(deco_input->node_id, deco_input->event);
+            }
+            continue;
+        }
 
         const auto sequence = OrderedInputSequence(*event);
         if (!scene || !sequence || sequence <= last_processed_window_sequence) {

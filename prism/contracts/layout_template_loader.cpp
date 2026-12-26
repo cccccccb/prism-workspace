@@ -69,6 +69,15 @@ std::vector<std::filesystem::path> CandidateTemplatePaths()
             remaining.remove_prefix(colon + 1U);
         }
     }
+    if (const char *asset_root = std::getenv("PRISM_ASSET_ROOT"); asset_root && *asset_root) {
+        paths.emplace_back(std::filesystem::path(asset_root) / "wm" / "layout_templates.json");
+    }
+    std::error_code exe_ec;
+    const auto self_exe = std::filesystem::canonical("/proc/self/exe", exe_ec);
+    if (!exe_ec && self_exe.has_parent_path() && self_exe.parent_path().has_parent_path()) {
+        paths.emplace_back(self_exe.parent_path().parent_path() / "share" / "prism" / "wm" /
+                           "layout_templates.json");
+    }
 #ifdef PRISM_INSTALL_WM_DATA_DIR
     paths.emplace_back(std::filesystem::path(PRISM_INSTALL_WM_DATA_DIR) / "layout_templates.json");
 #endif

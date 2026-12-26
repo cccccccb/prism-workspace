@@ -63,7 +63,11 @@ ModuleSession::ModuleSession(const std::filesystem::path &module, std::string ap
             OpenPopupAt,
             ExportParentWindow,
             SubmitWorkspaceCommand,
-            PatchSlotList},
+            PatchSlotList,
+            AttachDecoration,
+            DetachDecoration,
+            SetDecorationSlot,
+            StartDecorationMove},
       limits_(limits), work_(std::make_unique<ModuleWorkState>()),
       service_(std::make_unique<ModuleServiceState>())
 {

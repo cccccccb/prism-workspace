@@ -175,6 +175,7 @@ if(PRISM_ENABLE_GLES AND PRISM_SKIA_ROOT)
         client_application_resources.cpp
         client_application_render.cpp
         client_application_popup.cpp
+        client_application_decoration.cpp
         client_application_install.cpp
         client_application_install_commit.cpp
         client_application_upload.cpp
@@ -184,6 +185,7 @@ if(PRISM_ENABLE_GLES AND PRISM_SKIA_ROOT)
         client_render_owner_submit.cpp
         client_render_owner_popup.cpp
         client_render_owner_popup_submit.cpp
+        client_render_owner_decoration.cpp
         render_worker_lifecycle.cpp)
     target_include_directories(prism_client_app PUBLIC "${CMAKE_CURRENT_LIST_DIR}/../include")
     target_link_libraries(prism_client_app PUBLIC prism_client_scene prism_client_dsl prism_png_codec prism_text_shaper prism_skia_gles prism_wayland_egl)

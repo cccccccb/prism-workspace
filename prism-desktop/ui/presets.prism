@@ -284,3 +284,47 @@ pub preset OverviewPagerDotSurface {
 
     motion (width, background, scaleY): "control.feedback"
 }
+
+pub preset SnapAssistCardSurface {
+    background: @panelTint
+    cornerRadius: @window_radius
+    borderWidth: 1
+    borderColor: @border
+    shadowBlur: @panel_shadow_blur
+    shadowY: @panel_shadow_y
+    shadowColor: @shadow
+    backdropBlur: @blur_radius
+
+    enter { opacity: 0.0, scale: 0.96, motion: "popup.open" }
+    exit  { opacity: 0.0, scale: 0.96, motion: "popup.close" }
+}
+
+pub preset SnapAssistTileSurface {
+    background: @controlTint
+    cornerRadius: @control_radius
+    borderWidth: 1
+    borderColor: @subtleBorder
+    paddingX: 10
+    paddingY: 8
+
+    on hovered { background: @hover borderColor: @accent scale: 1.02 }
+    on pressed { background: @pressedSubtle scale: 0.97 }
+
+    motion (background, borderColor, scale): "control.feedback"
+}
+
+pub preset SnapAssistDismissSurface {
+    width: 24
+    height: 24
+    cornerRadius: 12
+    background: @controlTint
+    borderWidth: 1
+    borderColor: @subtleBorder
+    align: .center
+    justify: .center
+
+    on hovered { background: @controlDangerHover borderColor: @dangerBorder scale: 1.08 }
+    on pressed { background: @controlDangerPressed scale: 0.92 }
+
+    motion (background, borderColor, scale): "control.feedback"
+}

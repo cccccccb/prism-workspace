@@ -1,4 +1,5 @@
 #pragma once
+#include "app_host_decoration_p.hpp"
 #include "app_host_inspect_p.hpp"
 #include "app_host_lumen_p.hpp"
 #include "prism/host/event_wait.hpp"
@@ -71,6 +72,7 @@ struct AppHost::Impl {
     HostConfig config;
     std::unique_ptr<ClientApplication> frontend;
     std::unique_ptr<AppHostLumenController> lumen;
+    std::unique_ptr<AppHostDecorationController> decorations;
     std::unique_ptr<AppHostInspectServer> inspect_server;
     std::unique_ptr<ModuleSession> business;
     std::unique_ptr<ModuleSession> prepared_business;
@@ -129,6 +131,11 @@ struct AppHost::Impl {
     bool TogglePopup(std::string_view popup_for);
     bool OpenPopupAt(std::string_view popup_for, double x, double y);
     std::string ExportParentWindow() const;
+    bool AttachDecoration(std::uint64_t node_id);
+    bool DetachDecoration(std::uint64_t node_id);
+    bool SetDecorationSlot(std::uint64_t node_id, std::string_view slot_name,
+                           DecorationSlotValue value);
+    bool StartDecorationMove(std::uint64_t node_id, std::uint32_t serial);
     void HandleGesture(const contracts::GestureEvent &event);
     bool ApplySandbox(const launch::AppPackage &pkg, launch::SandboxPolicy granted_policy);
     void PrepareBusiness();

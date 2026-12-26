@@ -43,12 +43,14 @@ struct zxdg_importer_v2;
 struct zxdg_imported_v2;
 struct prism_surface_effect_manager_v1;
 struct prism_surface_effect_v1;
+struct prism_window_decoration_manager_v1;
 struct xkb_context;
 struct xkb_state;
 
 namespace prism::platform {
 class WaylandPopup;
 class WaylandDialog;
+class WaylandDecoration;
 
 enum class SubmitResult { None, State, Pixels, Failed, Deferred, AwaitFrame };
 
@@ -262,10 +264,13 @@ public:
 private:
     friend class WaylandPopup;
     friend class WaylandDialog;
+    friend class WaylandDecoration;
     void ClosePopups(bool notify = true) noexcept;
     void CloseDialogs(bool notify = true) noexcept;
+    void CloseDecorations(bool notify = true) noexcept;
     WaylandPopup *FindPopup(wl_surface *) const noexcept;
     WaylandDialog *FindDialog(wl_surface *) const noexcept;
+    WaylandDecoration *FindDecoration(wl_surface *) const noexcept;
     void EmitSurfaceInput(wl_surface *, contracts::WindowEvent);
     void FlushKeyboardFocus();
     void RunBeforeClose() noexcept;
@@ -412,6 +417,7 @@ private:
     wl_surface *surface_{nullptr};
     prism_surface_effect_manager_v1 *effect_manager_{};
     prism_surface_effect_v1 *surface_effect_{};
+    prism_window_decoration_manager_v1 *decoration_manager_{};
     bool backdrop_supported_{};
     bool contour_supported_{};
     bool popup_backdrop_supported_{};
@@ -424,6 +430,7 @@ private:
     std::optional<contracts::LayerSurfaceConfig> applied_layer_config_;
     std::vector<WaylandPopup *> popups_;
     std::vector<WaylandDialog *> dialogs_;
+    std::vector<WaylandDecoration *> decorations_;
     bool closing_{};
     bool destructing_{};
     wl_callback *frame_callback_{nullptr};

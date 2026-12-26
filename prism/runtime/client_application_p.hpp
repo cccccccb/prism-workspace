@@ -91,6 +91,7 @@ struct ClientApplication::Impl {
     }
 
     bool AcceptClose();
+    bool PushDecorationCommand(runtime::RenderCommand command) noexcept;
 
     ~Impl();
 
@@ -238,6 +239,9 @@ struct ClientApplication::Impl {
     std::function<void(const runtime::Activation &)> on_action;
     std::function<void(const runtime::EventBinding &)> on_hover;
     std::function<bool(const contracts::KeyEvent &)> on_key;
+    std::function<void(std::uint64_t, int, int, int)> on_decoration_configure;
+    std::function<void(std::uint64_t)> on_decoration_closed;
+    std::function<void(std::uint64_t, const contracts::WindowEvent &)> on_decoration_input;
     runtime::ControlValueDelivery control_delivery;
     std::function<void(const runtime::TextEdit &)> on_text_edit;
     std::function<void(const contracts::GestureEvent &)> on_gesture;

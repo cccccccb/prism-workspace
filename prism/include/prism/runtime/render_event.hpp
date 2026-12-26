@@ -65,18 +65,45 @@ struct FrameOpportunityEvent {
     std::uint64_t id{};
 };
 
+struct DecorationConfigureEvent {
+    std::uint64_t node_id{};
+    int width{};
+    int header_height{};
+    int corner_skirt{};
+};
+
+struct DecorationClosedEvent {
+    std::uint64_t node_id{};
+};
+
+struct DecorationInputEvent {
+    std::uint64_t node_id{};
+    contracts::WindowEvent event;
+};
+
 // One ordered reverse stream preserves configure/input, successful submission,
 // presentation, resource acknowledgments and status across both owners.
 using RenderEvent =
     std::variant<SequencedWindowEvent, SubmittedFrameEvent, platform::PixelPresentation,
                  ImageUploadedEvent, ImageReleasedEvent, RenderStatusEvent, FrameOpportunityEvent,
                  PopupConfigureEvent, PopupClosedEvent, PopupInputEvent, PopupSubmittedEvent,
-                 PopupPresentationEvent>;
+                 PopupPresentationEvent, DecorationConfigureEvent, DecorationClosedEvent,
+                 DecorationInputEvent>;
 
 // Only adjacent motions from the same UI, applied geometry and source can
 // merge. Touch also requires the same contact; Down/Up/Cancel/Frame are barriers.
 inline bool ReplacePointerMotionTail(const RenderEvent &older, const RenderEvent &newer) noexcept
 {
+    const auto *previous_deco = std::get_if<DecorationInputEvent>(&older);
+    const auto *current_deco = std::get_if<DecorationInputEvent>(&newer);
+    if (previous_deco || current_deco) {
+        if (!previous_deco || !current_deco || previous_deco->node_id != current_deco->node_id) {
+            return false;
+        }
+        const auto *previous = std::get_if<contracts::PointerMotionEvent>(&previous_deco->event);
+        const auto *current = std::get_if<contracts::PointerMotionEvent>(&current_deco->event);
+        return previous && current && previous->source == current->source;
+    }
     const auto *previous_popup = std::get_if<PopupInputEvent>(&older);
     const auto *current_popup = std::get_if<PopupInputEvent>(&newer);
     if (previous_popup || current_popup) {

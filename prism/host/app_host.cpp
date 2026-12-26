@@ -54,6 +54,10 @@ bool AppHost::PrepareFrontend()
     if (self.failed || self.bound_once || self.closed) {
         return false;
     }
+    if (self.decorations && self.frontend) {
+        self.decorations->DetachFrontend(*self.frontend);
+    }
+    self.decorations.reset();
     if (self.frontend) {
         return self.frontend->FrontendReady();
     }
@@ -135,6 +139,9 @@ bool AppHost::ApplyTheme(const contracts::ThemeSnapshot &theme, std::string *dia
             return false;
         }
         impl_->config.initial_theme.swap(prepared);
+        if (impl_->decorations) {
+            impl_->decorations->ApplyTheme(theme);
+        }
         if (impl_->window_open && impl_->frontend && impl_->package &&
             impl_->package->manifest.layer) {
             impl_->frontend->UpdateLayerSurface(
@@ -255,6 +262,12 @@ bool AppHost::Bind(const launch::AppPackage &package, bool deferred_presentation
             if (!self.lumen->LoadPackage(package, &diag)) {
                 return self.Fail(contracts::LaunchError::InvalidPackage, std::move(diag));
             }
+            if (package.manifest.lumen_ui->decoration_entry) {
+                self.decorations = std::make_unique<AppHostDecorationController>();
+                if (!self.decorations->LoadPackage(package, &diag)) {
+                    return self.Fail(contracts::LaunchError::InvalidPackage, std::move(diag));
+                }
+            }
 
             self.Event(contracts::LaunchMilestone::RuntimeReady);
 
@@ -282,6 +295,9 @@ bool AppHost::Bind(const launch::AppPackage &package, bool deferred_presentation
             }
 
             self.window_open = true;
+            if (self.decorations) {
+                self.decorations->AttachFrontend(*self.frontend, self.business.get());
+            }
             self.ui.master_prepared = true;
             self.ui.master_installed = true;
             self.master_install_started = true;
@@ -370,6 +386,9 @@ bool AppHost::Pump(int timeout, std::span<pollfd> wake_fds)
                 return self.Fail(contracts::LaunchError::RuntimeFailed, std::move(diag));
             }
         }
+        if (self.decorations && self.window_open) {
+            self.decorations->Pump(MonotonicNs());
+        }
         self.AdvanceCloseDecision();
         if (self.failed) {
             return false;
@@ -379,6 +398,9 @@ bool AppHost::Pump(int timeout, std::span<pollfd> wake_fds)
         int wait = self.business ? self.business->TimeoutMs(now, timeout) : timeout;
         if (self.inspect_server) {
             wait = self.inspect_server->TimeoutMs(now, wait);
+        }
+        if (self.decorations && self.window_open) {
+            wait = self.decorations->TimeoutMs(now, wait);
         }
         if (self.business_progress || self.frontend->UiInstallNeedsWork() ||
             self.RegionsNeedWork() || (self.lumen && self.lumen->HasPendingUpdate())) {
@@ -476,6 +498,9 @@ bool AppHost::Pump(int timeout, std::span<pollfd> wake_fds)
                 return self.Fail(contracts::LaunchError::RuntimeFailed, std::move(diag));
             }
         }
+        if (self.decorations && self.window_open && !self.failed && !self.closed) {
+            self.decorations->Pump(MonotonicNs());
+        }
         self.AdvanceCloseDecision();
         if (self.failed) {
             return false;
@@ -518,6 +543,10 @@ void AppHost::Close()
     self.closed = true;
     self.ui.cancelled = self.ui.master_load.owner && !self.ui.master_presented && !self.failed;
 
+    if (self.decorations && self.frontend) {
+        self.decorations->DetachFrontend(*self.frontend);
+    }
+    self.decorations.reset();
     if (self.frontend) {
         self.frontend->CancelUiLoad();
         self.frontend->OnUiSubmitted({});

@@ -84,12 +84,13 @@ inline constexpr std::array<const char *, 3> kPrismResourceEnvDirs = {{
     "PRISM_ICON_ROOT",
 }};
 
-inline constexpr std::array<const char *, 5> kPrismAssetSubdirs = {{
+inline constexpr std::array<const char *, 6> kPrismAssetSubdirs = {{
     "themes",
     "motions",
     "icons",
     "ui",
     "assets",
+    "wm",
 }};
 
 template <typename Fn> bool ForEachColonPath(const char *env_value, Fn &&fn)

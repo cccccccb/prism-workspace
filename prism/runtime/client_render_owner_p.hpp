@@ -2,6 +2,7 @@
 #include "client_child_surface_p.hpp"
 
 #include "client_render_surface_p.hpp"
+#include "prism/platform/wayland_decoration.hpp"
 #include "prism/platform/wayland_egl_context.hpp"
 #include "prism/platform/wayland_popup.hpp"
 #include "prism/platform/wayland_window.hpp"
@@ -96,6 +97,15 @@ private:
     void AdoptPopupCleanParent(const runtime::FramePacket &) noexcept;
     void RetirePopupImage(runtime::ImageVersion);
 
+    void AttachDecoration(const runtime::AttachDecorationCommand &command);
+    void DetachDecoration(const runtime::DetachDecorationCommand &command);
+    void SubmitDecorationFrame(const runtime::DecorationFrameCommand &command);
+    void StartDecorationMove(const runtime::StartDecorationMoveCommand &command);
+    void ReapClosedDecorations() noexcept;
+    void CloseDecorations() noexcept;
+    void QueueDecorationEvent(const platform::WaylandDecorationEvent &event) noexcept;
+    void QueueDecorationInput(const platform::WaylandDecorationInput &input) noexcept;
+
     ClientConfig config_;
     runtime::PollableQueue<runtime::RenderCommand> &commands_;
     runtime::PollableQueue<runtime::RenderEvent> &events_;
@@ -113,6 +123,7 @@ private:
     ClientRenderSurfaceState root_target_;
     ClientChildSurface popup_;
     ClientRenderSurfaceState popup_target_;
+    std::map<std::uint64_t, std::unique_ptr<platform::WaylandDecoration>> decorations_;
     runtime::UiLoadId popup_ui_{};
     std::shared_ptr<const runtime::PopupSurfaceRequest> popup_request_, blocked_popup_request_;
     std::shared_ptr<const runtime::PopupFramePacket> popup_frame_, popup_committed_frame_;

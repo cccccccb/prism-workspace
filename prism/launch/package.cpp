@@ -150,7 +150,7 @@ struct ManifestDocument {
 
 static LumenUiPackage ParseLumenUi(const Json &json)
 {
-    Keys(json, {"entry", "preview", "ir_cache"});
+    Keys(json, {"entry", "preview", "ir_cache", "decoration_entry", "decoration_ir_cache"});
     LumenUiPackage ui;
     ui.entry = Text(json, "entry");
     Require(Relative(ui.entry), "Lumen entry path must be relative");
@@ -162,6 +162,15 @@ static LumenUiPackage ParseLumenUi(const Json &json)
     if (json.contains("ir_cache")) {
         ui.ir_cache = Text(json, "ir_cache");
         Require(Relative(*ui.ir_cache), "Lumen ir_cache path must be relative");
+    }
+    if (json.contains("decoration_entry")) {
+        ui.decoration_entry = Text(json, "decoration_entry");
+        Require(Relative(*ui.decoration_entry), "Lumen decoration_entry path must be relative");
+    }
+    if (json.contains("decoration_ir_cache")) {
+        ui.decoration_ir_cache = Text(json, "decoration_ir_cache");
+        Require(Relative(*ui.decoration_ir_cache),
+                "Lumen decoration_ir_cache path must be relative");
     }
     return ui;
 }

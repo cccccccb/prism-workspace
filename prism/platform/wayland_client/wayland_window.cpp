@@ -1,5 +1,6 @@
 #include "presentation-time-client-protocol.h"
 #include "prism-surface-effects-client.h"
+#include "prism-window-decoration-v1-client.h"
 #include "prism/contracts/rounded_region.hpp"
 #include "wayland_window_p.hpp"
 #include "wlr-layer-shell-unstable-v1-client.h"
@@ -597,6 +598,7 @@ void WaylandWindow::Close()
             RunBeforeClose();
             ClosePopups(!destructing_);
             CloseDialogs(!destructing_);
+            CloseDecorations(!destructing_);
             closing_ = false;
         }
         return;
@@ -606,6 +608,7 @@ void WaylandWindow::Close()
     RunBeforeClose();
     ClosePopups(!destructing_);
     CloseDialogs(!destructing_);
+    CloseDecorations(!destructing_);
 
     ReleasePointer();
     ReleaseKeyboard();
@@ -634,8 +637,12 @@ void WaylandWindow::Close()
     if (effect_manager_) {
         prism_surface_effect_manager_v1_destroy(effect_manager_);
     }
+    if (decoration_manager_) {
+        prism_window_decoration_manager_v1_destroy(decoration_manager_);
+    }
     surface_effect_ = nullptr;
     effect_manager_ = nullptr;
+    decoration_manager_ = nullptr;
     backdrop_supported_ = false;
     contour_supported_ = false;
     popup_backdrop_supported_ = false;

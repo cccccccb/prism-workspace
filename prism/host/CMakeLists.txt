@@ -1,6 +1,6 @@
 add_library(prism_package_frontend STATIC package_frontend.cpp)
 target_link_libraries(prism_package_frontend PUBLIC prism_launch prism_frontend_task)
-add_library(prism_module_session STATIC module_session.cpp module_lumen.cpp module_service.cpp module_close.cpp module_work.cpp module_work_job.cpp
+add_library(prism_module_session STATIC module_session.cpp module_lumen.cpp module_decoration.cpp module_service.cpp module_close.cpp module_work.cpp module_work_job.cpp
     layout_control_bridge.cpp module_control.cpp module_control_value.cpp)
 target_link_libraries(prism_module_session PUBLIC prism_launch prism_lumen_runtime prism_svc prism_task_scheduler)
 if(TARGET prism_client_app)
@@ -14,6 +14,7 @@ if(TARGET prism_client_app)
         app_host_preview.cpp
         app_host_loading.cpp
         app_host_lumen.cpp
+        app_host_decoration.cpp
         app_host_inspect.cpp
         app_host_regions.cpp
         process_sandbox.cpp

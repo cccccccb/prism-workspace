@@ -260,6 +260,9 @@ void ClientApplication::Impl::FailFrontend()
     ui_metrics = {};
     ui_configure_count = 0;
     on_ui_submitted = {};
+    on_decoration_configure = {};
+    on_decoration_closed = {};
+    on_decoration_input = {};
     CloseRenderWorker();
     bridge->render_events.Close();
     bridge->render_commands.Close();
@@ -617,6 +620,9 @@ void ClientApplication::Close()
     impl_->animation_deadline_ns.reset();
     impl_->pending_animation_finish_sequence.reset();
     impl_->on_ui_submitted = {};
+    impl_->on_decoration_configure = {};
+    impl_->on_decoration_closed = {};
+    impl_->on_decoration_input = {};
 
     if (impl_->scene) {
         AddSceneStats(impl_->render_stats, impl_->scene->GetRenderStats());

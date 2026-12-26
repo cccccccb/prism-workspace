@@ -10,6 +10,7 @@ prism_add_lumen_app(
         src/desktop_presets.cpp
         src/desktop_wallpaper.cpp
         src/overview_model.cpp
+        src/snap_assist_model.cpp
         src/module.cpp
 )
 

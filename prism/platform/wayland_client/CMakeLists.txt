@@ -30,6 +30,7 @@ add_library(prism_wayland_client STATIC
     wayland_dialog_submit.cpp
     wayland_dialog_input.cpp
     wayland_dialog_effects.cpp
+    wayland_decoration.cpp
     wayland_window_input_target.cpp
     "${PRESENTATION_HEADER}"
     "${PRESENTATION_CODE}"

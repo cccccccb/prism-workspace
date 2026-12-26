@@ -121,6 +121,23 @@ bool ClientRenderOwner::DrainCommands()
             continue;
         }
 
+        if (const auto *attach = std::get_if<runtime::AttachDecorationCommand>(&*command)) {
+            AttachDecoration(*attach);
+            continue;
+        }
+        if (const auto *detach = std::get_if<runtime::DetachDecorationCommand>(&*command)) {
+            DetachDecoration(*detach);
+            continue;
+        }
+        if (const auto *deco_frame = std::get_if<runtime::DecorationFrameCommand>(&*command)) {
+            SubmitDecorationFrame(*deco_frame);
+            continue;
+        }
+        if (const auto *deco_move = std::get_if<runtime::StartDecorationMoveCommand>(&*command)) {
+            StartDecorationMove(*deco_move);
+            continue;
+        }
+
         if (!ReleaseImage(std::get<runtime::ReleaseImageCommand>(*command))) {
             return false;
         }

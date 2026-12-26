@@ -19,7 +19,7 @@ endfunction()
 
 function(prism_add_lumen_app)
     cmake_parse_arguments(ARG ""
-        "TARGET;APP_ID;MODULE_NAME;ENTRY_PRISM;PREVIEW_PRISM;CONTRACT_NAMESPACE;CONTRACT_HEADER"
+        "TARGET;APP_ID;MODULE_NAME;ENTRY_PRISM;PREVIEW_PRISM;DECORATION_PRISM;CONTRACT_NAMESPACE;CONTRACT_HEADER"
         "SOURCES;LIBS;UI_FILES;ASSETS"
         ${ARGN})
 
@@ -29,6 +29,7 @@ function(prism_add_lumen_app)
 
     set(contract_out "${gen_dir}/${ARG_CONTRACT_HEADER}")
     set(pir_out "${package}/app.pir")
+    set(decoration_pir_out "${package}/decoration.pir")
 
     prism_resolve_prismc(prismc_bin)
     if(prismc_bin)
@@ -51,7 +52,21 @@ function(prism_add_lumen_app)
             COMMENT "Compiling Lumen UI and C++ contract for ${ARG_APP_ID}"
             VERBATIM
         )
-        add_custom_target(${ARG_TARGET}_lumen_gen ALL DEPENDS "${contract_out}" "${pir_out}")
+        set(gen_outputs "${contract_out}" "${pir_out}")
+        if(ARG_DECORATION_PRISM)
+            list(APPEND ui_deps "${CMAKE_CURRENT_SOURCE_DIR}/${ARG_DECORATION_PRISM}")
+            add_custom_command(
+                OUTPUT "${decoration_pir_out}"
+                COMMAND "${prismc_bin}" compile "${CMAKE_CURRENT_SOURCE_DIR}/${ARG_DECORATION_PRISM}"
+                        --std-root "${CMAKE_SOURCE_DIR}/resources/std"
+                        -o "${decoration_pir_out}"
+                DEPENDS ${ui_deps} "${prismc_bin}"
+                COMMENT "Compiling Lumen decoration UI for ${ARG_APP_ID}"
+                VERBATIM
+            )
+            list(APPEND gen_outputs "${decoration_pir_out}")
+        endif()
+        add_custom_target(${ARG_TARGET}_lumen_gen ALL DEPENDS ${gen_outputs})
     else()
         message(FATAL_ERROR "prismc not found for ${ARG_APP_ID}; set -DPRISM_HOST_PRISMC=<path>")
     endif()
@@ -72,6 +87,9 @@ function(prism_add_lumen_app)
     configure_file("${CMAKE_CURRENT_SOURCE_DIR}/${ARG_ENTRY_PRISM}" "${package}/${ARG_ENTRY_PRISM}" COPYONLY)
     if(ARG_PREVIEW_PRISM)
         configure_file("${CMAKE_CURRENT_SOURCE_DIR}/${ARG_PREVIEW_PRISM}" "${package}/${ARG_PREVIEW_PRISM}" COPYONLY)
+    endif()
+    if(ARG_DECORATION_PRISM)
+        configure_file("${CMAKE_CURRENT_SOURCE_DIR}/${ARG_DECORATION_PRISM}" "${package}/${ARG_DECORATION_PRISM}" COPYONLY)
     endif()
 
     foreach(ui_file IN LISTS ARG_UI_FILES)
@@ -109,6 +127,9 @@ function(prism_add_lumen_app)
             DESTINATION "share/prism/apps/${ARG_APP_ID}")
     if(ARG_PREVIEW_PRISM)
         install(FILES "${ARG_PREVIEW_PRISM}" DESTINATION "share/prism/apps/${ARG_APP_ID}")
+    endif()
+    if(ARG_DECORATION_PRISM)
+        install(FILES "${decoration_pir_out}" DESTINATION "share/prism/apps/${ARG_APP_ID}")
     endif()
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/ui")
         install(DIRECTORY ui DESTINATION "share/prism/apps/${ARG_APP_ID}")

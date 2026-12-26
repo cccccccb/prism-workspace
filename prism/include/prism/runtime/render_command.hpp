@@ -1,5 +1,6 @@
 #pragma once
 
+#include "prism/contracts/display_list.hpp"
 #include "prism/contracts/font.hpp"
 #include "prism/contracts/layer_surface.hpp"
 #include "prism/runtime/frame_packet.hpp"
@@ -85,12 +86,34 @@ struct UpdateLayerSurfaceCommand {
     contracts::LayerSurfaceConfig config;
 };
 
+struct AttachDecorationCommand {
+    std::uint64_t node_id{};
+};
+
+struct DetachDecorationCommand {
+    std::uint64_t node_id{};
+};
+
+struct DecorationFrameCommand {
+    std::uint64_t node_id{};
+    int width{};
+    int height{};
+    int input_height{};
+    std::shared_ptr<const contracts::DisplayList> display_list;
+};
+
+struct StartDecorationMoveCommand {
+    std::uint64_t node_id{};
+    std::uint32_t serial{};
+};
+
 using RenderCommand =
     std::variant<InstallUiCommand, InvalidateFrameCommand, RequestRenderCommand,
                  UiEventsProcessedCommand, RegisterFontCommand, RegisterImageCommand,
                  ReleaseImageCommand, SetAnimationSamplingCommand, PrepareFrameCommand,
                  PreparedFrameCommand, RejectPopupCommand, AcceptCloseCommand,
-                 UpdateLayerSurfaceCommand>;
+                 UpdateLayerSurfaceCommand, AttachDecorationCommand, DetachDecorationCommand,
+                 DecorationFrameCommand, StartDecorationMoveCommand>;
 
 inline bool ReplacePreparedFrameTail(const RenderCommand &older,
                                      const RenderCommand &newer) noexcept

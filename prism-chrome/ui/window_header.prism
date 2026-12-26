@@ -1,0 +1,179 @@
+use ./presets {
+    ChromeOrbLayoutSurface,
+    ChromeOrbMinimizeSurface,
+    ChromeOrbFullscreenSurface,
+    ChromeOrbCloseSurface,
+    ChromeOrbGlyphReveal
+}
+
+app PrismWindowHeader {
+    state {
+        title: string = ""
+        icon: string = "layers"
+        focused: bool = false
+        popover_open: bool = false
+        layout_hovered: bool = false
+        local cluster_hovered: bool = false
+    }
+
+    actions {
+        start_drag()
+        layout_hover()
+        layout_leave()
+        layout_click()
+        minimize()
+        toggle_fullscreen()
+        close()
+    }
+
+    layout {
+        VStack(spacing: 0, align: .stretch, a11y.role: .toolbar, a11y.label: "Window Header") {
+            // 1. Top 28px integrated optical glass header with top-rounded corners and flat bottom seam.
+            VStack(height: @window_header_height, clip: true, spacing: 0, align: .stretch) {
+                Card(background: @windowTint, cornerRadius: @window_radius, height: 56, padding: 0,
+                     clip: true) {
+                    VStack(height: @window_header_height, spacing: 0, align: .stretch) {
+                        HStack(flex: 1, background: @windowHeaderTint,
+                               paddingX: @window_header_padding_x, spacing: 8, align: .center) {
+                            // Left zone: App icon + Window title + BSP drag handle.
+                            InteractionTarget(flex: 1, height: @window_header_height,
+                                              gestureAction: "start_drag", gestureThreshold: 6,
+                                              a11y.role: .toolbar, a11y.label: "Drag window") {
+                                HStack(flex: 1, height: @window_header_height, spacing: 7,
+                                       align: .center) {
+                                    Icon(state.icon, width: @window_header_icon_size,
+                                         height: @window_header_icon_size,
+                                         foreground: state.focused ? @text : @mutedText)
+                                    Text(state.title, flex: 1, font: @window_header_title_font,
+                                         fontFamily: @font_ui,
+                                         fontWeight: state.focused ? .medium : .regular,
+                                         foreground: state.focused ? @text : @mutedText,
+                                         maxLines: 1, ellipsis: true)
+                                }
+                            }
+
+                            // Right zone: [Layout] + group gap + [Minimize] [Fullscreen] [Close]
+                            HStack(fitWidth: true, height: @window_header_height,
+                                   spacing: 6, align: .center,
+                                   onHover: set state.cluster_hovered = true,
+                                   onHoverLeave: set state.cluster_hovered = false) {
+                                // BSP Layout Switcher orb (22px hit target -> 15px visual group gap)
+                                InteractionTarget(width: 22, height: @window_header_height,
+                                                  action: actions.layout_click(),
+                                                  onHover: actions.layout_hover(),
+                                                  onHoverLeave: actions.layout_leave(),
+                                                  a11y.role: .button, a11y.label: "Window layout") {
+                                    HStack(width: 22, height: @window_header_height,
+                                           justify: .center, align: .center) {
+                                        Visual(preset: ChromeOrbLayoutSurface,
+                                               width: @window_header_btn_size,
+                                               height: @window_header_btn_size,
+                                               background: (state.focused || state.popover_open || state.cluster_hovered || state.layout_hovered) ? @chromeOrbLayout : @chromeOrbInactive) {
+                                            Visual(preset: ChromeOrbGlyphReveal,
+                                                   width: @window_header_btn_size,
+                                                   height: @window_header_btn_size,
+                                                   opacity: (state.cluster_hovered || state.popover_open || state.layout_hovered) ? 1.0 : 0.0) {
+                                                HStack(width: @window_header_btn_size,
+                                                       height: @window_header_btn_size,
+                                                       justify: .center, align: .center) {
+                                                    Icon(.grid, width: 8, height: 8,
+                                                         foreground: @chromeOrbGlyph)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Window control orbs: contiguous 22px hit targets -> 9px visual gap between 13px orbs (NO Maximize)
+                                HStack(fitWidth: true, height: @window_header_height,
+                                       spacing: 0, align: .center) {
+                                    InteractionTarget(width: 22, height: @window_header_height,
+                                                      action: actions.minimize(),
+                                                      a11y.role: .button, a11y.label: "Minimize") {
+                                        HStack(width: 22, height: @window_header_height,
+                                               justify: .center, align: .center) {
+                                            Visual(preset: ChromeOrbMinimizeSurface,
+                                                   width: @window_header_btn_size,
+                                                   height: @window_header_btn_size,
+                                                   background: (state.focused || state.cluster_hovered || state.layout_hovered) ? @chromeOrbMinimize : @chromeOrbInactive) {
+                                                Visual(preset: ChromeOrbGlyphReveal,
+                                                       width: @window_header_btn_size,
+                                                       height: @window_header_btn_size,
+                                                       opacity: (state.cluster_hovered || state.layout_hovered) ? 1.0 : 0.0) {
+                                                    HStack(width: @window_header_btn_size,
+                                                           height: @window_header_btn_size,
+                                                           justify: .center, align: .center) {
+                                                        Icon(.minus, width: 8, height: 8,
+                                                             foreground: @chromeOrbGlyph)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    InteractionTarget(width: 22, height: @window_header_height,
+                                                      action: actions.toggle_fullscreen(),
+                                                      a11y.role: .button,
+                                                      a11y.label: "Fullscreen") {
+                                        HStack(width: 22, height: @window_header_height,
+                                               justify: .center, align: .center) {
+                                            Visual(preset: ChromeOrbFullscreenSurface,
+                                                   width: @window_header_btn_size,
+                                                   height: @window_header_btn_size,
+                                                   background: (state.focused || state.cluster_hovered || state.layout_hovered) ? @chromeOrbFullscreen : @chromeOrbInactive) {
+                                                Visual(preset: ChromeOrbGlyphReveal,
+                                                       width: @window_header_btn_size,
+                                                       height: @window_header_btn_size,
+                                                       opacity: (state.cluster_hovered || state.layout_hovered) ? 1.0 : 0.0) {
+                                                    HStack(width: @window_header_btn_size,
+                                                           height: @window_header_btn_size,
+                                                           justify: .center, align: .center) {
+                                                        Icon(.fullscreen, width: 8, height: 8,
+                                                             foreground: @chromeOrbGlyph)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    InteractionTarget(width: 22, height: @window_header_height,
+                                                      action: actions.close(),
+                                                      a11y.role: .button, a11y.label: "Close") {
+                                        HStack(width: 22, height: @window_header_height,
+                                               justify: .center, align: .center) {
+                                            Visual(preset: ChromeOrbCloseSurface,
+                                                   width: @window_header_btn_size,
+                                                   height: @window_header_btn_size,
+                                                   background: (state.focused || state.cluster_hovered || state.layout_hovered) ? @chromeOrbClose : @chromeOrbInactive) {
+                                                Visual(preset: ChromeOrbGlyphReveal,
+                                                       width: @window_header_btn_size,
+                                                       height: @window_header_btn_size,
+                                                       opacity: (state.cluster_hovered || state.layout_hovered) ? 1.0 : 0.0) {
+                                                    HStack(width: @window_header_btn_size,
+                                                           height: @window_header_btn_size,
+                                                           justify: .center, align: .center) {
+                                                        Icon(.close, width: 8, height: 8,
+                                                             foreground: @chromeOrbGlyph)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Subtle 1px optical hairline seam between header and client body.
+                        Visual(height: 1, background: @windowHeaderBorder) {}
+                    }
+                }
+            }
+
+            // 2. Seamless corner-fill spandrel behind client rounded top corners (click-through).
+            HStack(height: @window_radius, justify: .spaceBetween, align: .stretch) {
+                Visual(width: @window_radius, height: @window_radius, background: @windowTint) {}
+                Visual(width: @window_radius, height: @window_radius, background: @windowTint) {}
+            }
+        }
+    }
+}

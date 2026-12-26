@@ -46,6 +46,8 @@ struct LumenUiPackage {
     std::string entry;
     std::optional<std::string> preview;
     std::optional<std::string> ir_cache;
+    std::optional<std::string> decoration_entry;
+    std::optional<std::string> decoration_ir_cache;
 };
 
 struct LayerManifestSpec {

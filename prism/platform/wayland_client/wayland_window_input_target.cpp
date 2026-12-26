@@ -1,3 +1,4 @@
+#include "prism/platform/wayland_decoration.hpp"
 #include "prism/platform/wayland_dialog.hpp"
 #include "prism/platform/wayland_popup.hpp"
 #include "prism/platform/wayland_window.hpp"
@@ -29,6 +30,18 @@ WaylandDialog *WaylandWindow::FindDialog(wl_surface *surface) const noexcept
     return found == dialogs_.end() ? nullptr : *found;
 }
 
+WaylandDecoration *WaylandWindow::FindDecoration(wl_surface *surface) const noexcept
+{
+    if (!surface) {
+        return nullptr;
+    }
+    const auto found =
+        std::find_if(decorations_.begin(), decorations_.end(), [surface](WaylandDecoration *deco) {
+            return !deco->closed_ && deco->surface_ == surface;
+        });
+    return found == decorations_.end() ? nullptr : *found;
+}
+
 void WaylandWindow::EmitSurfaceInput(wl_surface *surface, contracts::WindowEvent event)
 {
     if (surface && surface == surface_) {
@@ -41,6 +54,10 @@ void WaylandWindow::EmitSurfaceInput(wl_surface *surface, contracts::WindowEvent
     }
     if (auto *dialog = FindDialog(surface)) {
         dialog->RouteInput(std::move(event));
+        return;
+    }
+    if (auto *deco = FindDecoration(surface)) {
+        deco->RouteInput(std::move(event));
     }
 }
 
@@ -50,7 +67,8 @@ void WaylandWindow::FlushKeyboardFocus()
     const bool internal =
         keyboard_focus_surface_ &&
         (keyboard_focus_surface_ == surface_ || FindPopup(keyboard_focus_surface_) != nullptr ||
-         FindDialog(keyboard_focus_surface_) != nullptr);
+         FindDialog(keyboard_focus_surface_) != nullptr ||
+         FindDecoration(keyboard_focus_surface_) != nullptr);
     for (const auto &focus : pending) {
         EmitSurfaceInput(focus.surface,
                          contracts::FocusEvent{contracts::WindowId{1}, focus.focused, focus.source,

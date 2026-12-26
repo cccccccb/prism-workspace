@@ -1,4 +1,6 @@
 #pragma once
+#include "prism/contracts/display_list.hpp"
+#include "prism/contracts/events.hpp"
 #include "prism/contracts/gesture.hpp"
 #include "prism/contracts/theme.hpp"
 #include "prism/contracts/types.hpp"
@@ -8,6 +10,7 @@
 #include "prism/runtime/prepared_component.hpp"
 #include "prism/runtime/prepared_regions.hpp"
 #include "prism/runtime/property.hpp"
+#include "prism/runtime/text_layout.hpp"
 #include "prism/runtime/ui_install.hpp"
 #include "prism/runtime/ui_load.hpp"
 #include "prism/sdk/ui_presentation.hpp"
@@ -169,6 +172,18 @@ public:
     bool ApplyTheme(const contracts::ThemeSnapshot &, std::string *diagnostic = nullptr);
     bool UpdateLayerSurface(const contracts::LayerSurfaceConfig &config);
     std::uint64_t ThemeGeneration() const;
+    std::optional<contracts::ThemeSnapshot> CurrentTheme() const;
+    runtime::ShapeText SharedTextShaper();
+    contracts::ResourceId DefaultFontId() const noexcept;
+    bool AttachDecoration(std::uint64_t node_id);
+    bool DetachDecoration(std::uint64_t node_id);
+    bool SubmitDecorationFrame(std::uint64_t node_id, int width, int height, int input_height,
+                               std::shared_ptr<const contracts::DisplayList> list);
+    bool StartDecorationMove(std::uint64_t node_id, std::uint32_t serial);
+    void OnDecorationConfigure(std::function<void(std::uint64_t, int, int, int)> callback);
+    void OnDecorationClosed(std::function<void(std::uint64_t)> callback);
+    void
+    OnDecorationInput(std::function<void(std::uint64_t, const contracts::WindowEvent &)> callback);
     void OnCloseRequested(std::function<bool()> callback);
     // Complete an accepted asynchronous close on the owner thread. Revokes
     // task input before queuing the worker command; repeated calls are harmless.

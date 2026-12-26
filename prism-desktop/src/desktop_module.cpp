@@ -99,8 +99,14 @@ struct DesktopModule::ListAppsCallback {
     {
         if (module && r.Ok()) {
             module->app_visuals_.SetInstalledApps(r.value.apps);
+            module->snap_assist_.SetInstalledApps(r.value.apps);
+            const bool snap_changed =
+                module->snap_assist_.RefreshInstalledOptions(module->app_visuals_);
             const auto batch = module->writer_.Batch();
             module->WritePresetsModel();
+            if (snap_changed) {
+                module->WriteSnapSlots();
+            }
             if (module->overview_active_) {
                 module->WriteOverviewSlots();
             }
@@ -333,6 +339,33 @@ void DesktopModule::OnTypedAction(std::uint32_t action_id, std::span<const Prism
         }
         break;
     }
+    case LocalAction::DismissSnapSlot: {
+        DismissSnapSlotPayload payload{};
+        if (ActionDecoder::DecodeDismissSnapSlot(args, payload) && payload.slot_id > 0.0) {
+            SendWorkspaceCommand(PRISM_WORKSPACE_DISMISS_PLACEHOLDER_V1,
+                                 static_cast<std::int32_t>(std::llround(payload.slot_id)),
+                                 active_workspace_);
+        }
+        break;
+    }
+    case LocalAction::SnapRestoreNode: {
+        SnapRestoreNodePayload payload{};
+        if (ActionDecoder::DecodeSnapRestoreNode(args, payload) && payload.node_id > 0.0) {
+            SendWorkspaceCommand(PRISM_WORKSPACE_RESTORE_NODE_V1,
+                                 static_cast<std::int32_t>(std::llround(payload.slot_id)), {}, {},
+                                 static_cast<std::uint64_t>(std::llround(payload.node_id)));
+        }
+        break;
+    }
+    case LocalAction::SnapLaunchApp: {
+        SnapLaunchAppPayload payload{};
+        if (ActionDecoder::DecodeSnapLaunchApp(args, payload) && !payload.app_id.empty()) {
+            SendWorkspaceCommand(PRISM_WORKSPACE_LAUNCH_INTO_SLOT_V1,
+                                 static_cast<std::int32_t>(std::llround(payload.slot_id)),
+                                 active_workspace_, payload.app_id);
+        }
+        break;
+    }
     case LocalAction::Count:
         break;
     }
@@ -357,7 +390,9 @@ void DesktopModule::Tick(std::uint64_t)
 void DesktopModule::LayoutState(const PrismLayoutStateV1 &state)
 {
     const bool was_overview = overview_active_;
-    if (!overview_model_.Update(state)) {
+    const bool overview_changed = overview_model_.Update(state);
+    const bool snap_changed = snap_assist_.Update(state, app_visuals_);
+    if (!overview_changed && !snap_changed) {
         return;
     }
 
@@ -371,23 +406,28 @@ void DesktopModule::LayoutState(const PrismLayoutStateV1 &state)
     }
 
     const auto batch = writer_.Batch();
+    if (snap_changed) {
+        WriteSnapSlots();
+    }
     if (workspace_changed) {
         writer_.SetClockSubtitle(clock_subtitle_);
         if (clock_time_ != prev_time) {
             writer_.SetClockTime(clock_time_);
         }
     }
-    if (ov.active) {
-        WriteOverviewSlots();
-        WritePresetsModel();
-    } else if (was_overview) {
-        preset_query_.clear();
-        preset_filter_ = PresetFilter::All;
-        preset_page_ = 0;
-        writer_.SetOverviewActive(false);
-        writer_.SetPresetQuery(preset_query_);
-        writer_.SetPresetFilter(PresetFilterToken(preset_filter_));
-        writer_.SetPresetPage(0.0);
+    if (overview_changed) {
+        if (ov.active) {
+            WriteOverviewSlots();
+            WritePresetsModel();
+        } else if (was_overview) {
+            preset_query_.clear();
+            preset_filter_ = PresetFilter::All;
+            preset_page_ = 0;
+            writer_.SetOverviewActive(false);
+            writer_.SetPresetQuery(preset_query_);
+            writer_.SetPresetFilter(PresetFilterToken(preset_filter_));
+            writer_.SetPresetPage(0.0);
+        }
     }
 }
 
@@ -562,7 +602,8 @@ void DesktopModule::TogglePopup(std::string_view popup_for)
 }
 
 void DesktopModule::SendWorkspaceCommand(std::uint32_t op, std::int32_t delta,
-                                         std::string_view name, std::string_view preset_id)
+                                         std::string_view name, std::string_view preset_id,
+                                         std::uint64_t node_id)
 {
     if (!host_ ||
         host_->struct_size <
@@ -574,6 +615,7 @@ void DesktopModule::SendWorkspaceCommand(std::uint32_t op, std::int32_t delta,
     cmd.struct_size = sizeof(cmd);
     cmd.op = op;
     cmd.delta = delta;
+    cmd.node_id = node_id;
     cmd.workspace_name = name.data();
     cmd.workspace_name_size = name.size();
     cmd.preset_id = preset_id.data();
@@ -635,6 +677,18 @@ void DesktopModule::PublishAll()
     writer_.SetPresetPage(static_cast<double>(preset_page_));
     WriteOverviewSlots();
     WritePresetsModel();
+    WriteSnapSlots();
+}
+
+void DesktopModule::WriteSnapSlots()
+{
+    const auto &slots = snap_assist_.Slots();
+    snap_slots_buf_.clear();
+    snap_slots_buf_.reserve(slots.size());
+    for (const auto &slot : slots) {
+        snap_slots_buf_.push_back(slot.AsView());
+    }
+    writer_.SetSnapSlots(snap_slots_buf_);
 }
 
 void DesktopModule::WritePresetsModel()

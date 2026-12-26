@@ -3,6 +3,7 @@
 #include "desktop_contract.hpp"
 #include "desktop_presets.hpp"
 #include "overview_model.hpp"
+#include "snap_assist_model.hpp"
 #include "wallpaper_helpers.hpp"
 
 #include "prism/app/app_visuals.hpp"
@@ -178,12 +179,13 @@ private:
     void LaunchApp(std::string_view app_id);
     void TogglePopup(std::string_view popup_for);
     void SendWorkspaceCommand(std::uint32_t op, std::int32_t delta = 0, std::string_view name = {},
-                              std::string_view preset_id = {});
+                              std::string_view preset_id = {}, std::uint64_t node_id = 0U);
     void FormatClockStrings();
     void UpdateClockAndSchedule();
     void PublishClockState();
     void PublishAll();
     void WritePresetsModel();
+    void WriteSnapSlots();
     void AppendPeekRow(const OverviewPeekData &p);
     void WriteOverviewSlots();
 
@@ -227,8 +229,10 @@ private:
     std::vector<proto::presets::PresetNode> pending_save_nodes_;
 
     OverviewModel overview_model_;
+    SnapAssistModel snap_assist_;
     prism::app::AppVisualResolver app_visuals_;
     DesktopPresetsStore presets_store_;
+    std::vector<SnapAssistSlot> snap_slots_buf_;
     std::vector<OwnedPeekRow> peek_owned_;
     std::vector<OverviewPeekCard> peek_buf_;
     std::vector<OwnedWorkspaceRow> ws_owned_;

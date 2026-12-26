@@ -1,0 +1,32 @@
+{
+  "format_version": 1,
+  "runtime_abi": 1,
+  "app_id": "prism_chrome",
+  "name": "Prism Window Chrome",
+  "hidden": true,
+  "version": "0.1.0",
+  "ui": {
+    "entry": "ui/chrome.prism",
+    "ir_cache": "app.pir",
+    "decoration_entry": "ui/window_header.prism",
+    "decoration_ir_cache": "decoration.pir"
+  },
+  "module": "chrome.so",
+  "assets": "assets",
+  "capabilities": [
+    "wm.layer_surface",
+    "wm.workspace_control",
+    "apps.read"
+  ],
+  "layer": {
+    "namespace": "prism.chrome",
+    "plane": "overlay",
+    "anchor": ["top", "bottom", "left", "right"],
+    "exclusive_zone": -1,
+    "keyboard_interactivity": "none"
+  },
+  "window": {
+    "width": 1280,
+    "height": 720
+  }
+}

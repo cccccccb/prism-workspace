@@ -215,6 +215,13 @@ typedef struct PrismHostApiV1 {
     int32_t (*workspace_command)(void *context, const PrismWorkspaceCommandV1 *command);
     /* Optional tail: incremental DataModel / typed list delta patch (Upsert/Remove/Move/Clear). */
     int32_t (*patch_slot_list)(void *context, uint32_t local_slot, const PrismListDeltaV1 *delta);
+    /* Optional tail: compositor-mounted external window decoration surfaces
+     * driven by the package's optional Lumen decoration_entry UI. */
+    int32_t (*attach_decoration)(void *context, uint64_t node_id);
+    int32_t (*detach_decoration)(void *context, uint64_t node_id);
+    int32_t (*set_decoration_slot)(void *context, uint64_t node_id, PrismStringViewV1 slot_name,
+                                   PrismValueV1 value);
+    int32_t (*start_decoration_move)(void *context, uint64_t node_id, uint32_t serial);
 } PrismHostApiV1;
 
 typedef struct PrismAppInitV1 {
@@ -332,6 +339,11 @@ typedef struct PrismAppModuleV1 {
     /* Optional generic backend service bus callbacks (Owner Thread only). */
     void (*on_service_reply)(void *, const PrismServiceReplyV1 *);
     void (*on_service_event)(void *, const PrismServiceEventV1 *);
+    /* Optional compositor-mounted decoration interaction callbacks (Owner Thread only). */
+    void (*on_decoration_action)(void *instance, uint64_t node_id, PrismStringViewV1 action,
+                                 uint32_t serial, double local_x, double local_y, double local_w,
+                                 double local_h);
+    void (*on_decoration_closed)(void *instance, uint64_t node_id);
 } PrismAppModuleV1;
 
 typedef const PrismAppModuleV1 *(*PrismAppEntryV1)(void);

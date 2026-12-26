@@ -157,6 +157,27 @@ std::string AppHost::Impl::ExportParentWindow() const
     return frontend->ExportParentWindow();
 }
 
+bool AppHost::Impl::AttachDecoration(std::uint64_t node_id)
+{
+    return decorations && decorations->Attach(node_id);
+}
+
+bool AppHost::Impl::DetachDecoration(std::uint64_t node_id)
+{
+    return decorations && decorations->Detach(node_id);
+}
+
+bool AppHost::Impl::SetDecorationSlot(std::uint64_t node_id, std::string_view slot_name,
+                                      DecorationSlotValue value)
+{
+    return decorations && decorations->SetSlot(node_id, slot_name, std::move(value));
+}
+
+bool AppHost::Impl::StartDecorationMove(std::uint64_t node_id, std::uint32_t serial)
+{
+    return decorations && decorations->StartMove(node_id, serial);
+}
+
 void AppHost::Impl::HandleGesture(const contracts::GestureEvent &event)
 {
     if (business) {
@@ -180,6 +201,10 @@ void AppHost::Impl::PrepareBusiness()
     prepared_business->SetPopupOpenAtSink(std::bind_front(&Impl::OpenPopupAt, this));
     prepared_business->SetParentWindowExportSink(std::bind_front(&Impl::ExportParentWindow, this));
     prepared_business->SetWorkspaceCommandSink(config.submit_workspace_command);
+    prepared_business->SetDecorationSinks(std::bind_front(&Impl::AttachDecoration, this),
+                                          std::bind_front(&Impl::DetachDecoration, this),
+                                          std::bind_front(&Impl::SetDecorationSlot, this),
+                                          std::bind_front(&Impl::StartDecorationMove, this));
 }
 
 bool AppHost::Impl::StartBusiness()

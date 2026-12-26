@@ -173,6 +173,7 @@ void ClientRenderOwner::Run(runtime::RenderWorkerGeneration generation) noexcept
                     {{commands_.Fd(), POLLIN, 0}, {terminal_.Fd(), POLLIN, 0}}};
                 const int timeout = !upload_queue_.empty() && window_.IsConfigured() ? 0 : -1;
                 const bool running = window_.Pump(timeout, wake);
+                ReapClosedDecorations();
                 PublishStatus();
                 if (!running) {
                     if (!window_.IsCloseRequested() && !terminal_.StopRequested() &&
@@ -228,6 +229,7 @@ void ClientRenderOwner::CloseGpu() noexcept
 
 void ClientRenderOwner::CloseRenderState() noexcept
 {
+    CloseDecorations();
     popup_.SetEventHandler({});
     popup_.SetInputHandler({});
     popup_.SetPresentationHandler({});

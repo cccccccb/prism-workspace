@@ -90,7 +90,8 @@ BuildWorkspaceDraft(std::uint64_t node_id,
 
     const auto &node = *it->second;
     if (node.kind == PRISM_LAYOUT_NODE_VIEW_V1) {
-        if (node.placeholder != 0U || !node.app_id || node.app_id_size == 0U) {
+        if (node.placeholder != 0U || node.interactive_placeholder != 0U || !node.app_id ||
+            node.app_id_size == 0U) {
             return nullptr;
         }
         auto leaf = std::make_unique<BspDraft>();
@@ -192,7 +193,8 @@ std::vector<NormalizedBox> CollectWorkspaceBoxes(const PrismLayoutStateV1 &state
     const double safe_h = std::max(1.0, work_h);
     for (std::size_t i = 0; i < state.nodes_size && out.size() < 12U; ++i) {
         const auto &node = state.nodes[i];
-        if (node.kind != PRISM_LAYOUT_NODE_VIEW_V1 || node.workspace != ws_id) {
+        if (node.kind != PRISM_LAYOUT_NODE_VIEW_V1 || node.workspace != ws_id ||
+            node.interactive_placeholder != 0U) {
             continue;
         }
         const auto &rect = (node.tile_bounds.width > 1.0 && node.tile_bounds.height > 1.0)
@@ -324,7 +326,32 @@ bool OverviewModel::Update(const PrismLayoutStateV1 &state)
                                     : std::string{};
         auto boxes = CollectWorkspaceBoxes(state, ws.id, work_x, work_y, work_w, work_h);
         auto captured = CaptureWorkspaceNodes(state, ws);
-        const bool is_empty = boxes.empty();
+
+        // Workspaces holding minimized windows remain non-empty and show dimmed placeholder tiles.
+        std::vector<std::string> minimized_apps;
+        const bool has_min =
+            state.struct_size >=
+            offsetof(PrismLayoutStateV1, minimized_views_size) + sizeof(state.minimized_views_size);
+        if (has_min && state.minimized_views && state.minimized_views_size > 0U) {
+            for (std::size_t m = 0; m < state.minimized_views_size && minimized_apps.size() < 4U;
+                 ++m) {
+                if (state.minimized_views[m].workspace == ws.id) {
+                    const auto &mv = state.minimized_views[m];
+                    minimized_apps.emplace_back(mv.app_id && mv.app_id_size > 0U
+                                                    ? std::string(mv.app_id, mv.app_id_size)
+                                                    : std::string{});
+                }
+            }
+        }
+        if (boxes.empty() && !minimized_apps.empty()) {
+            const double slice_w = 1.0 / static_cast<double>(minimized_apps.size());
+            for (std::size_t m = 0; m < minimized_apps.size(); ++m) {
+                boxes.push_back(
+                    {slice_w * static_cast<double>(m), 0.12, slice_w, 0.76, minimized_apps[m]});
+            }
+        }
+
+        const bool is_empty = boxes.empty() && minimized_apps.empty();
         const bool is_active = (ws.active != 0U);
         const bool can_save = !captured.empty() && preset_id.empty();
 

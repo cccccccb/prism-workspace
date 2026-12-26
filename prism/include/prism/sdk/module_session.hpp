@@ -20,6 +20,10 @@ struct TypedActionEvent;
 struct BatchDelta;
 } // namespace prism::lumen
 
+namespace prism::sdk {
+using DecorationSlotValue = std::variant<std::monostate, double, bool, std::string, std::uint32_t>;
+} // namespace prism::sdk
+
 namespace prism::svc {
 struct Frame;
 } // namespace prism::svc
@@ -53,6 +57,11 @@ public:
     using PopupOpenAtSink = std::function<bool(std::string_view, double, double)>;
     using ParentWindowExportSink = std::function<std::string()>;
     using WorkspaceCommandSink = std::function<bool(const contracts::WorkspaceCommand &)>;
+    using DecorationAttachSink = std::function<bool(std::uint64_t)>;
+    using DecorationDetachSink = std::function<bool(std::uint64_t)>;
+    using DecorationSlotSink =
+        std::function<bool(std::uint64_t, std::string_view, DecorationSlotValue)>;
+    using DecorationStartMoveSink = std::function<bool(std::uint64_t, std::uint32_t)>;
     ModuleSession(const std::filesystem::path &module, std::string app_id, std::uint64_t instance,
                   BindingSink bindings, LaunchSink launch = {}, SubscribeSink subscribe = {},
                   ThemeSink themes = {}, ColorSchemeSink schemes = {},
@@ -70,7 +79,13 @@ public:
     void SetPopupOpenAtSink(PopupOpenAtSink sink);
     void SetParentWindowExportSink(ParentWindowExportSink sink);
     void SetWorkspaceCommandSink(WorkspaceCommandSink sink);
+    void SetDecorationSinks(DecorationAttachSink attach, DecorationDetachSink detach,
+                            DecorationSlotSink set_slot, DecorationStartMoveSink start_move);
     void DeliverTypedAction(const lumen::TypedActionEvent &event);
+    void DeliverDecorationAction(std::uint64_t node_id, std::string_view action,
+                                 std::uint32_t serial, double local_x, double local_y,
+                                 double local_w, double local_h);
+    void DeliverDecorationClosed(std::uint64_t node_id);
     bool ConnectServiceBus(std::vector<std::string> capabilities, bool privileged = false,
                            const std::filesystem::path &socket_path = {});
     int ServiceFd() const noexcept;
@@ -131,6 +146,11 @@ private:
     static int32_t SetSlotScalar(void *, uint32_t local_slot, PrismValueV1) noexcept;
     static int32_t SetSlotList(void *, uint32_t local_slot, const PrismListSliceV1 *) noexcept;
     static int32_t PatchSlotList(void *, uint32_t local_slot, const PrismListDeltaV1 *) noexcept;
+    static int32_t AttachDecoration(void *, uint64_t node_id) noexcept;
+    static int32_t DetachDecoration(void *, uint64_t node_id) noexcept;
+    static int32_t SetDecorationSlot(void *, uint64_t node_id, PrismStringViewV1 slot_name,
+                                     PrismValueV1 value) noexcept;
+    static int32_t StartDecorationMove(void *, uint64_t node_id, uint32_t serial) noexcept;
     static uint64_t InvokeService(void *, const PrismServiceCallV1 *) noexcept;
     static int32_t CancelServiceCall(void *, uint64_t request_id) noexcept;
     static uint64_t SubscribeService(void *, uint32_t service_id, uint32_t topic_id,
@@ -188,6 +208,10 @@ private:
     PopupOpenAtSink popup_open_at_sink_;
     ParentWindowExportSink parent_window_export_sink_;
     WorkspaceCommandSink workspace_command_sink_;
+    DecorationAttachSink decoration_attach_sink_;
+    DecorationDetachSink decoration_detach_sink_;
+    DecorationSlotSink decoration_slot_sink_;
+    DecorationStartMoveSink decoration_start_move_sink_;
 };
 
 std::uint64_t MonotonicNs();
