@@ -165,6 +165,7 @@ enum class PropId : std::uint16_t {
     MinHeight,
     MaxHeight,
     TextMotion,
+    SurfaceAnchor,
     Count,
 };
 

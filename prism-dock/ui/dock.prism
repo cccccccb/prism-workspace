@@ -35,6 +35,7 @@ pub struct DockActiveAppEntry {
     app_id: string
     name: string
     icon: string
+    anchor_key: string
     accent_kind: number
     focused: bool
     minimized: bool
@@ -392,6 +393,7 @@ app PrismDock {
                                            align: .center, justify: .center,
                                            spacing: @dock_indicator_gap) {
                                         Visual(preset: DockAppSquircle,
+                                               surfaceAnchor: entry.anchor_key,
                                                opacity: entry.minimized ? 0.55 : 1.0,
                                                borderColor: entry.focused ? @accent : (entry.minimized ? @subtleBorder : @appTileBorder),
                                                background: entry.accent_kind == 1 ? @appTileRose : (entry.accent_kind == 2 ? @appTileCyan : (entry.accent_kind == 3 ? @appTileIce : (entry.accent_kind == 4 ? @appTileEmerald : (entry.accent_kind == 5 ? @appTileViolet : @appTileNeutral))))) {

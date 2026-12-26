@@ -6,9 +6,58 @@
 
 #include <limits>
 #include <stdexcept>
+#include <string_view>
+#include <unordered_map>
 #include <utility>
 
 namespace prism::sdk {
+
+namespace {
+
+std::vector<contracts::ResolvedSurfaceAnchor>
+ResolveBoundSurfaceAnchors(const runtime::Scene &scene,
+                           std::span<const contracts::SurfaceAnchorBinding> bindings)
+{
+    std::vector<contracts::ResolvedSurfaceAnchor> resolved;
+    if (bindings.empty()) {
+        return resolved;
+    }
+
+    const auto exported = scene.SurfaceAnchors();
+    if (exported.empty()) {
+        return resolved;
+    }
+
+    std::unordered_map<std::string_view, const contracts::SurfaceAnchorExport *> by_key;
+    by_key.reserve(exported.size());
+    for (const auto &item : exported) {
+        by_key.emplace(item.key, &item);
+    }
+
+    resolved.reserve(std::min(bindings.size(), contracts::kMaxSurfaceAnchors));
+    for (const auto &binding : bindings) {
+        if (resolved.size() >= contracts::kMaxSurfaceAnchors) {
+            break;
+        }
+        const auto found = by_key.find(binding.key);
+        if (found == by_key.end() || !found->second) {
+            continue;
+        }
+        contracts::ResolvedSurfaceAnchor out{
+            binding.target_kind,
+            binding.target_id,
+            found->second->bounds,
+            found->second->corner_radius,
+        };
+        if (contracts::IsValidResolvedSurfaceAnchor(out)) {
+            resolved.push_back(out);
+        }
+    }
+    return resolved;
+}
+
+} // namespace
+
 void ClientFrameCoordinator::PushPreparedFrameCommand(ClientRenderBridge &bridge,
                                                       runtime::PreparedFrameCommand command)
 {
@@ -76,7 +125,7 @@ bool ClientFrameCoordinator::NeedsCapture(const ClientApplication::Impl &app,
         app.queued_frame->buffer_size.width != pending.buffer_size.width ||
         app.queued_frame->buffer_size.height != pending.buffer_size.height ||
         app.queued_frame->scale != pending.scale || app.queued_frame->ui != pending.ui;
-    if (geometry_changed || app.force_frame_capture) {
+    if (geometry_changed || app.force_frame_capture || app.anchor_bindings_dirty) {
         return true;
     }
 
@@ -158,6 +207,8 @@ ClientFrameCoordinator::AssembleFramePacket(ClientApplication::Impl &app,
     packet.image_uses = app.last_image_uses;
     app.ApplyPublishedPopupResult(published, packet);
     packet.surface_effects = app.scene->SurfaceEffects();
+    packet.surface_anchors = ResolveBoundSurfaceAnchors(*app.scene, app.anchor_bindings);
+    app.anchor_bindings_dirty = false;
     packet.input_regions = app.scene->InputRegions();
     packet.input_snapshot =
         published.input_snapshot ? published.input_snapshot : app.scene->CaptureInputSnapshot();

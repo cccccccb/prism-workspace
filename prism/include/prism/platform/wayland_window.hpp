@@ -2,6 +2,7 @@
 
 #include "prism/contracts/events.hpp"
 #include "prism/contracts/layer_surface.hpp"
+#include "prism/contracts/surface_anchor.hpp"
 #include "prism/contracts/surface_effect.hpp"
 #include "prism/platform/presentation.hpp"
 #include "prism/platform/surface_effect_capabilities.hpp"
@@ -43,6 +44,8 @@ struct zxdg_importer_v2;
 struct zxdg_imported_v2;
 struct prism_surface_effect_manager_v1;
 struct prism_surface_effect_v1;
+struct prism_surface_anchor_manager_v1;
+struct prism_surface_anchor_v1;
 struct prism_window_decoration_manager_v1;
 struct xkb_context;
 struct xkb_state;
@@ -146,6 +149,7 @@ public:
     void UpdateLayerSurface(const contracts::LayerSurfaceConfig &config);
     void SetSurfaceEffects(std::span<const contracts::SurfaceEffectRegion> regions);
     WaylandSurfaceEffectCapabilities SurfaceEffectCapabilities() const noexcept;
+    void SetSurfaceAnchors(std::span<const contracts::ResolvedSurfaceAnchor> anchors);
     void SetInputRegions(std::span<const contracts::SurfaceInputRegion> regions);
     void Close();
 
@@ -417,11 +421,14 @@ private:
     wl_surface *surface_{nullptr};
     prism_surface_effect_manager_v1 *effect_manager_{};
     prism_surface_effect_v1 *surface_effect_{};
+    prism_surface_anchor_manager_v1 *anchor_manager_{};
+    prism_surface_anchor_v1 *surface_anchor_{};
     prism_window_decoration_manager_v1 *decoration_manager_{};
     bool backdrop_supported_{};
     bool contour_supported_{};
     bool popup_backdrop_supported_{};
     std::vector<contracts::SurfaceEffectRegion> sent_effects_;
+    std::vector<contracts::ResolvedSurfaceAnchor> sent_anchors_;
     std::vector<contracts::SurfaceInputRegion> sent_input_;
     bool input_sent_{};
     xdg_surface *xdg_surface_{nullptr};

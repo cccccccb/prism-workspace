@@ -232,6 +232,8 @@ struct ClientApplication::Impl {
     std::uint64_t last_processed_window_sequence{};
     bool frame_preparation_pending{};
     bool force_frame_capture{};
+    std::vector<contracts::SurfaceAnchorBinding> anchor_bindings;
+    bool anchor_bindings_dirty{};
     ClientFrameCoordinator frame_coordinator;
     std::function<bool()> on_close_requested;
     const std::thread::id owner_thread{std::this_thread::get_id()};

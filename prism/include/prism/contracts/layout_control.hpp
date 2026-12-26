@@ -85,8 +85,8 @@ struct LayoutStateEvent {
     bool operator==(const LayoutStateEvent &) const = default;
 };
 
-inline constexpr std::size_t kMinWorkspaceCommandPayload = 51;
-inline constexpr std::size_t kMaxWorkspaceCommandPayload = 320;
+inline constexpr std::size_t kMinWorkspaceCommandPayload = 19;
+inline constexpr std::size_t kMaxWorkspaceCommandPayload = 288;
 inline constexpr std::size_t kMaxPresetTopologyNodes = 23;
 inline constexpr std::size_t kMaxApplyPresetTopologyPayload = 4096;
 
@@ -110,8 +110,7 @@ enum class WorkspaceCommandOp : std::uint8_t {
     EqualizeWorkspace = 17,
     DismissPlaceholder = 18,
     DismissLayoutPopover = 19,
-    SetWindowAnchor = 20,
-    LaunchIntoSlot = 21
+    LaunchIntoSlot = 20
 };
 
 struct WorkspaceCommand {
@@ -120,7 +119,6 @@ struct WorkspaceCommand {
     std::uint64_t node_id{};
     std::string workspace_name;
     std::string preset_id;
-    LogicalRect anchor_rect{};
     bool operator==(const WorkspaceCommand &) const = default;
 };
 

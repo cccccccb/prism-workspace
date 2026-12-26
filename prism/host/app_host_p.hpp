@@ -136,6 +136,7 @@ struct AppHost::Impl {
     bool SetDecorationSlot(std::uint64_t node_id, std::string_view slot_name,
                            DecorationSlotValue value);
     bool StartDecorationMove(std::uint64_t node_id, std::uint32_t serial);
+    bool SetSurfaceAnchorBindings(std::vector<contracts::SurfaceAnchorBinding> bindings);
     void HandleGesture(const contracts::GestureEvent &event);
     bool ApplySandbox(const launch::AppPackage &pkg, launch::SandboxPolicy granted_policy);
     void PrepareBusiness();

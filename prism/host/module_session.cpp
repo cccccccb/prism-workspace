@@ -67,7 +67,8 @@ ModuleSession::ModuleSession(const std::filesystem::path &module, std::string ap
             AttachDecoration,
             DetachDecoration,
             SetDecorationSlot,
-            StartDecorationMove},
+            StartDecorationMove,
+            SetSurfaceAnchorBindings},
       limits_(limits), work_(std::make_unique<ModuleWorkState>()),
       service_(std::make_unique<ModuleServiceState>())
 {

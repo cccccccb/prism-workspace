@@ -74,6 +74,7 @@ struct Scene::NodeValues {
     EventBindings events;
     std::string icon;
     std::string stream_id;
+    std::string surface_anchor;
     double value{0};
     NumberDomain number_domain;
     SliderPart slider_part{SliderPart::None};

@@ -54,6 +54,7 @@ add_library(prism_core
     src/wm/wlr_server_overview.cpp
     src/wm/wlr_server_window_ops.cpp
     src/wm/wlr_window_decoration.cpp
+    src/wm/wlr_surface_anchors.cpp
     src/wm/wlr_server_workspace_motion.cpp
     src/wm/wlr_shortcuts.cpp
     src/wm/wlr_server_group_input.cpp

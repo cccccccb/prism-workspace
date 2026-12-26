@@ -1,4 +1,5 @@
 #include "presentation-time-client-protocol.h"
+#include "prism-surface-anchors-v1-client.h"
 #include "prism-surface-effects-client.h"
 #include "prism-window-decoration-v1-client.h"
 #include "prism/contracts/rounded_region.hpp"
@@ -547,6 +548,54 @@ void WaylandWindow::SetSurfaceEffects(std::span<const contracts::SurfaceEffectRe
     state_pending_ = update_requested_ = true;
 }
 
+void WaylandWindow::SetSurfaceAnchors(std::span<const contracts::ResolvedSurfaceAnchor> anchors)
+{
+    if (!surface_ || !anchor_manager_) {
+        return;
+    }
+
+    const std::size_t count = std::min(anchors.size(), contracts::kMaxSurfaceAnchors);
+    std::vector<contracts::ResolvedSurfaceAnchor> next;
+    next.reserve(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        contracts::ResolvedSurfaceAnchor quantized = anchors[i];
+        quantized.bounds = {wl_fixed_to_double(wl_fixed_from_double(quantized.bounds.x)),
+                            wl_fixed_to_double(wl_fixed_from_double(quantized.bounds.y)),
+                            wl_fixed_to_double(wl_fixed_from_double(quantized.bounds.width)),
+                            wl_fixed_to_double(wl_fixed_from_double(quantized.bounds.height))};
+        quantized.corner_radius = wl_fixed_to_double(wl_fixed_from_double(quantized.corner_radius));
+        if (!contracts::IsValidResolvedSurfaceAnchor(quantized)) {
+            continue;
+        }
+        next.push_back(quantized);
+    }
+
+    if (next == sent_anchors_) {
+        return;
+    }
+    if (!surface_anchor_) {
+        surface_anchor_ =
+            prism_surface_anchor_manager_v1_get_surface_anchors(anchor_manager_, surface_);
+        if (!surface_anchor_) {
+            return;
+        }
+    }
+
+    prism_surface_anchor_v1_clear(surface_anchor_);
+    for (const auto &anchor : next) {
+        const auto hi = static_cast<std::uint32_t>(anchor.target_id >> 32U);
+        const auto lo = static_cast<std::uint32_t>(anchor.target_id & 0xFFFFFFFFULL);
+        prism_surface_anchor_v1_set_anchor(
+            surface_anchor_, static_cast<std::uint32_t>(anchor.target_kind), hi, lo,
+            wl_fixed_from_double(anchor.bounds.x), wl_fixed_from_double(anchor.bounds.y),
+            wl_fixed_from_double(anchor.bounds.width), wl_fixed_from_double(anchor.bounds.height),
+            wl_fixed_from_double(anchor.corner_radius));
+    }
+
+    sent_anchors_ = std::move(next);
+    state_pending_ = update_requested_ = true;
+}
+
 void WaylandWindow::SetInputRegions(std::span<const contracts::SurfaceInputRegion> regions)
 {
     if (!surface_ || !compositor_) {
@@ -637,16 +686,25 @@ void WaylandWindow::Close()
     if (effect_manager_) {
         prism_surface_effect_manager_v1_destroy(effect_manager_);
     }
+    if (surface_anchor_) {
+        prism_surface_anchor_v1_destroy(surface_anchor_);
+    }
+    if (anchor_manager_) {
+        prism_surface_anchor_manager_v1_destroy(anchor_manager_);
+    }
     if (decoration_manager_) {
         prism_window_decoration_manager_v1_destroy(decoration_manager_);
     }
     surface_effect_ = nullptr;
     effect_manager_ = nullptr;
+    surface_anchor_ = nullptr;
+    anchor_manager_ = nullptr;
     decoration_manager_ = nullptr;
     backdrop_supported_ = false;
     contour_supported_ = false;
     popup_backdrop_supported_ = false;
     sent_effects_.clear();
+    sent_anchors_.clear();
     sent_input_.clear();
     input_sent_ = false;
     if (exported_toplevel_) {

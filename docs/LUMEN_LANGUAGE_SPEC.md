@@ -97,6 +97,7 @@ pub preset GhostBtn {
   - 任意非选项元素支持 `key: <expr>`（`number` / `string` / `bool`），当键值变化时运行期将其视为旧节点退出 + 新节点进入（`Radio` / `Segment` 保留原有选项值 `key:` 语义）。
   - 任意元素及 `preset` 支持布局几何 FLIP：`motion (layout): "<token>"`（典型为 `"group.geometry"`），在离散布局变更或场景切换后自动进行零重排帧间插值（纯位移走 GPU `PushTransform`，尺寸变化走保圆角几何盒形插值并同步 Wayland `SurfaceEffectRegion` 背景模糊区；连续 `behavior` 动画与实时窗口缩放自动让位不叠加回弹）；元素还可声明 `sharedKey: <expr>`（`string` / `number` / `bool`）实现跨容器/跨列表共享身份连续过渡（并自动抑制迁移子树的冗余 `enter`/`exit`）。
   - `Text` 支持原生字形级过渡 `textMotion: .none | .numericRoll | .crossSlide` 并强制双向配对 `motion (text): "<token>"`（`.numericRoll` 自动启用 OpenType `tnum` 等宽数字，仅变动位向上滚轮跳动，零额外节点与布局抖动）。
+  - 任意可见节点均支持声明领域无关的表面局部几何导出 `surfaceAnchor: <string expr>`（`Dirty::Composite`，不触发布局重算；向宿主导出节点排版与视觉变换后的 `wl_surface` 局部矩形与圆角，业务模块不直接读取坐标，由宿主与合成器通过 `prism_surface_anchors_v1` 原子双缓冲同步）。
   - 注意：`Visual` 不得包裹交互控件（如 `InteractionTarget`）；交互面板的进出场动画应将 `Visual` 作为无交互背景/装饰节点使用，或置于每个交互项内部。
 
 ### 3.4 不可变组件（`component`）与区域视图（`view`）

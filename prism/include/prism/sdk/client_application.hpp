@@ -2,6 +2,7 @@
 #include "prism/contracts/display_list.hpp"
 #include "prism/contracts/events.hpp"
 #include "prism/contracts/gesture.hpp"
+#include "prism/contracts/surface_anchor.hpp"
 #include "prism/contracts/theme.hpp"
 #include "prism/contracts/types.hpp"
 #include "prism/runtime/control_value.hpp"
@@ -180,6 +181,7 @@ public:
     bool SubmitDecorationFrame(std::uint64_t node_id, int width, int height, int input_height,
                                std::shared_ptr<const contracts::DisplayList> list);
     bool StartDecorationMove(std::uint64_t node_id, std::uint32_t serial);
+    bool SetSurfaceAnchorBindings(std::vector<contracts::SurfaceAnchorBinding> bindings);
     void OnDecorationConfigure(std::function<void(std::uint64_t, int, int, int)> callback);
     void OnDecorationClosed(std::function<void(std::uint64_t)> callback);
     void

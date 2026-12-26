@@ -3,6 +3,7 @@
 #include "prism/contracts/events.hpp"
 #include "prism/contracts/font.hpp"
 #include "prism/contracts/gesture.hpp"
+#include "prism/contracts/surface_anchor.hpp"
 #include "prism/contracts/surface_effect.hpp"
 #include "prism/contracts/theme.hpp"
 #include "prism/runtime/animation_sample.hpp"
@@ -391,9 +392,9 @@ public:
     void ResolveLayout();
     bool IsVisible(contracts::NodeId id) const;
     std::vector<contracts::SurfaceEffectRegion> SurfaceEffects() const;
+    std::vector<contracts::SurfaceAnchorExport> SurfaceAnchors() const;
     const std::vector<contracts::SurfaceInputRegion> &InputRegions() const;
-    // Legacy convenience entry points use the default source / seat zero.
-    // Platform events and action dispatch go through HandleInput.
+    // Convenience entry points use seat zero; platform dispatch goes through HandleInput.
     std::optional<ScrollMetrics> ScrollInfo(contracts::NodeId id) const;
     bool ScrollTo(contracts::NodeId id, double offset);
     bool OpenPopup(contracts::NodeId anchor, std::uint64_t seat = 0);
@@ -410,10 +411,8 @@ public:
         std::string action;
         std::uint64_t seat{};
         bool visible{};
-        std::size_t cursor{};
-        std::size_t anchor{};
-        double scroll_x{};
-        double scroll_y{};
+        std::size_t cursor{}, anchor{};
+        double scroll_x{}, scroll_y{};
     };
 
     std::optional<FocusedTextState> FocusedTextSnapshot() const;
@@ -757,7 +756,7 @@ private:
     std::uint64_t generation_{0};
     std::uint64_t pixels_revision_{1};
     std::uint64_t build_calls_{0}, layout_count_{0};
-    // Preparation ownership survives resolved-tree invalidation/region mounts.
+    // Preparation ownership survives resolved-tree invalidation and region mounts.
     std::shared_ptr<PaintBuilderState> paint_state_;
     std::shared_ptr<RenderTree> render_tree_;
     std::shared_ptr<RenderTree> retired_render_tree_;

@@ -191,6 +191,7 @@ struct OwnedActiveAppEntry {
     std::string app_id;
     std::string name;
     std::string icon;
+    std::string anchor_key;
     std::uint8_t accent_kind{0};
     bool focused{false};
     bool minimized{false};
@@ -202,6 +203,7 @@ struct OwnedActiveAppEntry {
         out.app_id = app_id;
         out.name = name;
         out.icon = icon;
+        out.anchor_key = anchor_key;
         out.accent_kind = static_cast<double>(accent_kind);
         out.focused = focused;
         out.minimized = minimized;

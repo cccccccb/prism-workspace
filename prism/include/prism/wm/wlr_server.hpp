@@ -78,6 +78,7 @@ namespace prism::wm {
 
 class WlrShortcuts;
 class WindowDecorationManager;
+class SurfaceAnchorManager;
 
 struct OutputModeInfo {
     int width{0};
@@ -277,7 +278,6 @@ public:
                                     std::uint32_t slot_index);
     void SetLayoutPopover(std::uint64_t node_id, contracts::LogicalRect anchor, bool open);
     void DismissLayoutPopover();
-    void SetWindowDockAnchor(std::uint64_t node_id, contracts::LogicalRect anchor);
     void CleanupViewWindowState(WlrXdgView *view);
     WlrXdgView *FindViewByNodeId(std::uint64_t node_id) const;
     void HandleWindowWorkspaceCommand(const contracts::WorkspaceCommand &cmd);
@@ -389,6 +389,7 @@ private:
     void SynchronizeXdgFocus();
     friend class XdgDialogManager;
     friend class WindowDecorationManager;
+    friend class SurfaceAnchorManager;
     WlrXdgView *FindXdgViewByToplevel(const wlr_xdg_toplevel *toplevel) const;
     bool ValidateDialogParent(const WlrXdgView *view, const WlrXdgView *parent) const;
     wlr_box DialogWorkArea(wlr_output *target) const;
@@ -671,6 +672,7 @@ private:
     std::string ai_activity_label_;
     std::unique_ptr<WlrShortcuts> shortcuts_;
     std::unique_ptr<WindowDecorationManager> window_decorations_;
+    std::unique_ptr<SurfaceAnchorManager> surface_anchors_;
     std::vector<std::unique_ptr<SurfaceGeometry>> surface_geometries_;
     std::vector<std::unique_ptr<SurfaceGeometry>> overview_geometries_;
     std::unique_ptr<GroupSurfaceGeometry> group_geometry_;
@@ -682,7 +684,6 @@ private:
     contracts::LayoutPopoverTarget layout_popover_{};
     bool fullscreen_bar_visible_{};
     std::uint64_t fullscreen_node_id_{};
-    std::map<std::uint64_t, contracts::LogicalRect> dock_anchors_;
 
     struct GroupState {
         std::uint64_t output{}, revision{1};

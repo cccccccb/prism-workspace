@@ -43,4 +43,20 @@ bool SurfacePosition(wlr_scene *scene, wlr_surface *surface, double lx, double l
     return true;
 }
 
+bool SurfaceGlobalOrigin(wlr_scene *scene, wlr_surface *surface, double &gx, double &gy)
+{
+    if (!scene || !surface || !surface->mapped) {
+        return false;
+    }
+    auto *node = FindSurfaceNode(&scene->tree.node, surface);
+    int x{}, y{};
+    if (!node || !wlr_scene_node_coords(node, &x, &y)) {
+        return false;
+    }
+
+    gx = static_cast<double>(x);
+    gy = static_cast<double>(y);
+    return true;
+}
+
 } // namespace prism::wm

@@ -60,3 +60,15 @@ add_custom_command(OUTPUT ${PRISM_WIN_DECO_HEADERS} "${PRISM_WIN_DECO_CODE}"
     COMMAND "${WAYLAND_SCANNER}" private-code "${PRISM_WIN_DECO_XML}" "${PRISM_WIN_DECO_CODE}"
     DEPENDS "${PRISM_WIN_DECO_XML}" VERBATIM)
 target_sources(prism_surface_protocol PRIVATE ${PRISM_WIN_DECO_HEADERS} "${PRISM_WIN_DECO_CODE}")
+
+set(PRISM_ANCHOR_XML "${CMAKE_SOURCE_DIR}/protocols/prism-surface-anchors-v1.xml")
+set(PRISM_ANCHOR_HEADERS
+    "${CMAKE_CURRENT_BINARY_DIR}/prism-surface-anchors-v1-client.h"
+    "${CMAKE_CURRENT_BINARY_DIR}/prism-surface-anchors-v1-server.h")
+set(PRISM_ANCHOR_CODE "${CMAKE_CURRENT_BINARY_DIR}/prism-surface-anchors-v1.c")
+add_custom_command(OUTPUT ${PRISM_ANCHOR_HEADERS} "${PRISM_ANCHOR_CODE}"
+    COMMAND "${WAYLAND_SCANNER}" client-header "${PRISM_ANCHOR_XML}" "${CMAKE_CURRENT_BINARY_DIR}/prism-surface-anchors-v1-client.h"
+    COMMAND "${WAYLAND_SCANNER}" server-header "${PRISM_ANCHOR_XML}" "${CMAKE_CURRENT_BINARY_DIR}/prism-surface-anchors-v1-server.h"
+    COMMAND "${WAYLAND_SCANNER}" private-code "${PRISM_ANCHOR_XML}" "${PRISM_ANCHOR_CODE}"
+    DEPENDS "${PRISM_ANCHOR_XML}" VERBATIM)
+target_sources(prism_surface_protocol PRIVATE ${PRISM_ANCHOR_HEADERS} "${PRISM_ANCHOR_CODE}")

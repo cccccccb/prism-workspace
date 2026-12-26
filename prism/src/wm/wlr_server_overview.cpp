@@ -540,7 +540,6 @@ void WlrServer::HandleWorkspaceCommand(const launch::ControlMessage &message)
     case contracts::WorkspaceCommandOp::EqualizeWorkspace:
     case contracts::WorkspaceCommandOp::DismissPlaceholder:
     case contracts::WorkspaceCommandOp::DismissLayoutPopover:
-    case contracts::WorkspaceCommandOp::SetWindowAnchor:
     case contracts::WorkspaceCommandOp::LaunchIntoSlot:
         HandleWindowWorkspaceCommand(cmd);
         return;

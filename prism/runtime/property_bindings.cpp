@@ -281,6 +281,7 @@ struct Scene::PropertyBinder::Impl {
             {PropId::MinHeight, &Style::min_height},
             {PropId::MaxHeight, &Style::max_height},
             {PropId::TextMotion, &Style::text_motion},
+            {PropId::SurfaceAnchor, &NodeValues::surface_anchor},
         }};
     }
 

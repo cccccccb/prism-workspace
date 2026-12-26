@@ -41,6 +41,24 @@ void AppendUniqueShape(const Shape &shape, std::vector<Shape> &shapes)
     }
     shapes.push_back(shape);
 }
+
+template <typename TrackMap>
+double SampleAnimatedNumber(const PropertyValue &effective, const TrackMap *tracks,
+                            std::uint32_t node_index, DslProperty prop, double fallback) noexcept
+{
+    double val = fallback;
+    if (const auto *n = std::get_if<double>(&effective)) {
+        val = *n;
+    }
+    if (tracks) {
+        if (const auto it = tracks->find({node_index, prop}); it != tracks->end()) {
+            if (const auto *an = std::get_if<double>(&it->second->presented)) {
+                val = *an;
+            }
+        }
+    }
+    return val;
+}
 } // namespace
 
 SceneRegionShape Scene::RegionShape(const Node &node, const SceneRegionPlacement *placement) const
@@ -236,6 +254,112 @@ std::vector<contracts::SurfaceEffectRegion> Scene::SurfaceEffects() const
     }
     if (result.size() > 8) {
         throw std::length_error("Surface effect region limit is 8");
+    }
+    return result;
+}
+
+std::vector<contracts::SurfaceAnchorExport> Scene::SurfaceAnchors() const
+{
+    std::vector<contracts::SurfaceAnchorExport> result;
+    if (!root_) {
+        return result;
+    }
+
+    std::vector<const Node *> stack;
+    stack.push_back(root_);
+    while (!stack.empty()) {
+        const Node *node = stack.back();
+        stack.pop_back();
+        if (!node || !IsVisible(*node) ||
+            (HasPopupSurfacePresentation() && node->id == NativeSurfaceRoot())) {
+            continue;
+        }
+
+        const auto &content = node->Content();
+        if (!content.surface_anchor.empty() && node->layout.bounds.width > 0.0 &&
+            node->layout.bounds.height > 0.0) {
+            auto bounds = node->layout.bounds;
+            if (animation_state_) {
+                animation_state_->ApplyFlipToRegionShape(*this, *node, bounds);
+            }
+
+            double tx = 0.0;
+            double ty = 0.0;
+            double sx = 1.0;
+            double sy = 1.0;
+            double ox = 0.5;
+            double oy = 0.5;
+            if (content.kind == Kind::Visual) {
+                const auto *tracks = animation_state_ ? &animation_state_->tracks : nullptr;
+                const std::uint32_t idx = node->id.index;
+                tx = SampleAnimatedNumber(EffectiveProperty(*node, DslProperty::TranslateX), tracks,
+                                          idx, DslProperty::TranslateX,
+                                          content.presentation.translate_x);
+                ty = SampleAnimatedNumber(EffectiveProperty(*node, DslProperty::TranslateY), tracks,
+                                          idx, DslProperty::TranslateY,
+                                          content.presentation.translate_y);
+                sx = SampleAnimatedNumber(EffectiveProperty(*node, DslProperty::ScaleX), tracks,
+                                          idx, DslProperty::ScaleX, content.presentation.scale_x);
+                sy = SampleAnimatedNumber(EffectiveProperty(*node, DslProperty::ScaleY), tracks,
+                                          idx, DslProperty::ScaleY, content.presentation.scale_y);
+                ox = SampleAnimatedNumber(EffectiveProperty(*node, DslProperty::OriginX), tracks,
+                                          idx, DslProperty::OriginX, content.presentation.origin_x);
+                oy = SampleAnimatedNumber(EffectiveProperty(*node, DslProperty::OriginY), tracks,
+                                          idx, DslProperty::OriginY, content.presentation.origin_y);
+                if (animation_state_) {
+                    if (const auto ov = animation_state_->reactive_overrides.find(node->id.index);
+                        ov != animation_state_->reactive_overrides.end()) {
+                        for (std::uint8_t i = 0; i < ov->second.prop_count; ++i) {
+                            const double v = ov->second.props[i].second;
+                            switch (ov->second.props[i].first) {
+                            case DslProperty::ScaleX:
+                                sx *= v;
+                                break;
+                            case DslProperty::ScaleY:
+                                sy *= v;
+                                break;
+                            case DslProperty::TranslateX:
+                                tx += v;
+                                break;
+                            case DslProperty::TranslateY:
+                                ty += v;
+                                break;
+                            case DslProperty::OriginX:
+                                ox = v;
+                                break;
+                            case DslProperty::OriginY:
+                                oy = v;
+                                break;
+                            default:
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (sx > 0.0 && sy > 0.0 && std::isfinite(tx) && std::isfinite(ty) &&
+                std::isfinite(sx) && std::isfinite(sy)) {
+                const double pivot_x = bounds.x + (bounds.width * ox);
+                const double pivot_y = bounds.y + (bounds.height * oy);
+                bounds.width *= sx;
+                bounds.height *= sy;
+                bounds.x = pivot_x - (bounds.width * ox) + tx;
+                bounds.y = pivot_y - (bounds.height * oy) + ty;
+            }
+
+            const double radius =
+                std::clamp(content.style.radius * std::max(0.0, std::min(sx, sy)), 0.0, 256.0);
+            result.push_back({content.surface_anchor, bounds, radius});
+            if (result.size() >= contracts::kMaxSurfaceAnchors) {
+                break;
+            }
+        }
+
+        const auto kids = Children(*node);
+        for (auto it = kids.rbegin(); it != kids.rend(); ++it) {
+            stack.push_back(*it);
+        }
     }
     return result;
 }

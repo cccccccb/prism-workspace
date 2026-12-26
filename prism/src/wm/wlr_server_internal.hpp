@@ -15,6 +15,7 @@
 #include "wlr_output_frame_reuse.hpp"
 #include "wlr_server_dialog_p.hpp"
 #include "wlr_server_popup_p.hpp"
+#include "wlr_surface_anchors.hpp"
 #include "wlr_surface_geometry.hpp"
 #include "wlr_surface_projection.hpp"
 #include "wlr_window_decoration.hpp"
@@ -79,6 +80,7 @@ extern "C" {
 
 namespace prism::wm {
 bool SurfacePosition(wlr_scene *, wlr_surface *, double lx, double ly, double &sx, double &sy);
+bool SurfaceGlobalOrigin(wlr_scene *, wlr_surface *, double &gx, double &gy);
 
 // Type-safe container_of for C++
 template <typename Parent, typename Member> inline Parent *WlContainerOf(Member *ptr, size_t offset)

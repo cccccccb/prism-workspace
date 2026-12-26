@@ -1,5 +1,6 @@
 #pragma once
 #include "prism/contracts/launch.hpp"
+#include "prism/contracts/surface_anchor.hpp"
 #include "prism/contracts/theme.hpp"
 #include "prism/launch/module.hpp"
 #include "prism/runtime/control_value.hpp"
@@ -62,6 +63,8 @@ public:
     using DecorationSlotSink =
         std::function<bool(std::uint64_t, std::string_view, DecorationSlotValue)>;
     using DecorationStartMoveSink = std::function<bool(std::uint64_t, std::uint32_t)>;
+    using SurfaceAnchorBindingsSink =
+        std::function<bool(std::vector<contracts::SurfaceAnchorBinding>)>;
     ModuleSession(const std::filesystem::path &module, std::string app_id, std::uint64_t instance,
                   BindingSink bindings, LaunchSink launch = {}, SubscribeSink subscribe = {},
                   ThemeSink themes = {}, ColorSchemeSink schemes = {},
@@ -81,6 +84,7 @@ public:
     void SetWorkspaceCommandSink(WorkspaceCommandSink sink);
     void SetDecorationSinks(DecorationAttachSink attach, DecorationDetachSink detach,
                             DecorationSlotSink set_slot, DecorationStartMoveSink start_move);
+    void SetSurfaceAnchorBindingsSink(SurfaceAnchorBindingsSink sink);
     void DeliverTypedAction(const lumen::TypedActionEvent &event);
     void DeliverDecorationAction(std::uint64_t node_id, std::string_view action,
                                  std::uint32_t serial, double local_x, double local_y,
@@ -151,6 +155,8 @@ private:
     static int32_t SetDecorationSlot(void *, uint64_t node_id, PrismStringViewV1 slot_name,
                                      PrismValueV1 value) noexcept;
     static int32_t StartDecorationMove(void *, uint64_t node_id, uint32_t serial) noexcept;
+    static int32_t SetSurfaceAnchorBindings(void *, const PrismSurfaceAnchorBindingV1 *bindings,
+                                            size_t count) noexcept;
     static uint64_t InvokeService(void *, const PrismServiceCallV1 *) noexcept;
     static int32_t CancelServiceCall(void *, uint64_t request_id) noexcept;
     static uint64_t SubscribeService(void *, uint32_t service_id, uint32_t topic_id,
@@ -212,6 +218,7 @@ private:
     DecorationDetachSink decoration_detach_sink_;
     DecorationSlotSink decoration_slot_sink_;
     DecorationStartMoveSink decoration_start_move_sink_;
+    SurfaceAnchorBindingsSink surface_anchor_bindings_sink_;
 };
 
 std::uint64_t MonotonicNs();

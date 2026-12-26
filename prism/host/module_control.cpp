@@ -200,8 +200,6 @@ int32_t ModuleSession::SubmitWorkspaceCommand(void *context,
         if (command->preset_id && command->preset_id_size > 0) {
             req.preset_id.assign(command->preset_id, command->preset_id_size);
         }
-        req.anchor_rect = {command->anchor_rect.x, command->anchor_rect.y,
-                           command->anchor_rect.width, command->anchor_rect.height};
         contracts::ValidateWorkspaceCommand(req);
         return self.workspace_command_sink_(req) ? 0 : -1;
     } catch (...) {

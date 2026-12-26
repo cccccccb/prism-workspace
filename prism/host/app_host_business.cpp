@@ -178,6 +178,11 @@ bool AppHost::Impl::StartDecorationMove(std::uint64_t node_id, std::uint32_t ser
     return decorations && decorations->StartMove(node_id, serial);
 }
 
+bool AppHost::Impl::SetSurfaceAnchorBindings(std::vector<contracts::SurfaceAnchorBinding> bindings)
+{
+    return frontend && frontend->SetSurfaceAnchorBindings(std::move(bindings));
+}
+
 void AppHost::Impl::HandleGesture(const contracts::GestureEvent &event)
 {
     if (business) {
@@ -205,6 +210,8 @@ void AppHost::Impl::PrepareBusiness()
                                           std::bind_front(&Impl::DetachDecoration, this),
                                           std::bind_front(&Impl::SetDecorationSlot, this),
                                           std::bind_front(&Impl::StartDecorationMove, this));
+    prepared_business->SetSurfaceAnchorBindingsSink(
+        std::bind_front(&Impl::SetSurfaceAnchorBindings, this));
 }
 
 bool AppHost::Impl::StartBusiness()

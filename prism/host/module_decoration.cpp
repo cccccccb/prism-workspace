@@ -154,4 +154,40 @@ int32_t ModuleSession::StartDecorationMove(void *raw, uint64_t node_id, uint32_t
     }
 }
 
+void ModuleSession::SetSurfaceAnchorBindingsSink(SurfaceAnchorBindingsSink sink)
+{
+    surface_anchor_bindings_sink_ = std::move(sink);
+}
+
+int32_t ModuleSession::SetSurfaceAnchorBindings(void *raw,
+                                                const PrismSurfaceAnchorBindingV1 *bindings,
+                                                size_t count) noexcept
+{
+    auto *self = static_cast<ModuleSession *>(raw);
+    if (!self || !self->OnOwnerThread() || self->closed_ || !self->surface_anchor_bindings_sink_) {
+        return -1;
+    }
+    if (count > contracts::kMaxSurfaceAnchors || (count > 0U && !bindings)) {
+        return -1;
+    }
+
+    try {
+        std::vector<contracts::SurfaceAnchorBinding> converted;
+        converted.reserve(count);
+        for (size_t i = 0; i < count; ++i) {
+            const auto &item = bindings[i];
+            const auto kind = static_cast<contracts::SurfaceAnchorTargetKind>(item.target_kind);
+            if (!ValidDecorationKey(item.anchor_key, 128U) ||
+                !contracts::ValidSurfaceAnchorTargetKind(kind) || item.target_id == 0U) {
+                return -1;
+            }
+            converted.push_back(
+                {std::string(item.anchor_key.data, item.anchor_key.size), kind, item.target_id});
+        }
+        return self->surface_anchor_bindings_sink_(std::move(converted)) ? 0 : -1;
+    } catch (...) {
+        return -1;
+    }
+}
+
 } // namespace prism::sdk

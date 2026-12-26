@@ -57,6 +57,18 @@ void WlrServer::MinimizeXdgView(WlrXdgView *view)
     EraseOverviewGeometry(view);
     DismissLayoutPopover();
 
+    const std::uint64_t node_id = compositor_->GetTreeEngine().FindNodeIdForWindow(view->managed);
+    if (node_id != 0U && surface_anchors_) {
+        if (const auto anchor = surface_anchors_->ResolveGlobalAnchor(
+                contracts::SurfaceAnchorTargetKind::WindowMinimize, node_id)) {
+            PRISM_LOG_INFO("WLR-ANCHOR",
+                           "Minimize target node=%llu global=(%.1f,%.1f %.1fx%.1f) r=%.1f",
+                           static_cast<unsigned long long>(node_id), anchor->global_bounds.x,
+                           anchor->global_bounds.y, anchor->global_bounds.width,
+                           anchor->global_bounds.height, anchor->corner_radius);
+        }
+    }
+
     if (!compositor_->GetTreeEngine().MinimizeWindow(view->managed)) {
         return;
     }
@@ -165,19 +177,6 @@ void WlrServer::DismissLayoutPopover()
     PublishLayoutSnapshot();
 }
 
-void WlrServer::SetWindowDockAnchor(std::uint64_t node_id, contracts::LogicalRect anchor)
-{
-    if (node_id == 0U) {
-        return;
-    }
-    if (!std::isfinite(anchor.x) || !std::isfinite(anchor.y) || !std::isfinite(anchor.width) ||
-        !std::isfinite(anchor.height) || anchor.width <= 0.0 || anchor.height <= 0.0) {
-        dock_anchors_.erase(node_id);
-        return;
-    }
-    dock_anchors_[node_id] = anchor;
-}
-
 void WlrServer::CleanupViewWindowState(WlrXdgView *view)
 {
     if (!view || !view->managed || !compositor_) {
@@ -185,7 +184,6 @@ void WlrServer::CleanupViewWindowState(WlrXdgView *view)
     }
     const std::uint64_t nid = compositor_->GetTreeEngine().FindNodeIdForWindow(view->managed);
     if (nid != 0U) {
-        dock_anchors_.erase(nid);
         if (layout_popover_.open && layout_popover_.node_id == nid) {
             layout_popover_ = {};
         }
@@ -265,9 +263,6 @@ void WlrServer::HandleWindowWorkspaceCommand(const contracts::WorkspaceCommand &
         return;
     case contracts::WorkspaceCommandOp::DismissLayoutPopover:
         DismissLayoutPopover();
-        return;
-    case contracts::WorkspaceCommandOp::SetWindowAnchor:
-        SetWindowDockAnchor(cmd.node_id, cmd.anchor_rect);
         return;
     default:
         return;

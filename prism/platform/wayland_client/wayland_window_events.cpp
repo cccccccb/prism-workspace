@@ -1,4 +1,5 @@
 #include "presentation-time-client-protocol.h"
+#include "prism-surface-anchors-v1-client.h"
 #include "prism-surface-effects-client.h"
 #include "prism-window-decoration-v1-client.h"
 #include "wayland_window_p.hpp"
@@ -77,6 +78,9 @@ void WaylandWindow::RegistryGlobal(void *data, wl_registry *registry, std::uint3
             .contour_capabilities = ContourCapabilities,
             .popup_backdrop_capabilities = PopupBackdropCapabilities};
         prism_surface_effect_manager_v1_add_listener(self.effect_manager_, &listener, &self);
+    } else if (std::strcmp(interface, prism_surface_anchor_manager_v1_interface.name) == 0) {
+        self.anchor_manager_ = static_cast<prism_surface_anchor_manager_v1 *>(
+            wl_registry_bind(registry, name, &prism_surface_anchor_manager_v1_interface, 1u));
     } else if (std::strcmp(interface, prism_window_decoration_manager_v1_interface.name) == 0) {
         self.decoration_manager_ = static_cast<prism_window_decoration_manager_v1 *>(
             wl_registry_bind(registry, name, &prism_window_decoration_manager_v1_interface, 1u));

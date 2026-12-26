@@ -150,6 +150,13 @@ bool WlrServer::Initialize(const std::string &socket_name)
     }
     PRISM_LOG_INFO("WLR-SERVER",
                    "Wayland prism-window-decoration-v1 active (external Lumen/Skia SSD)");
+    surface_anchors_ = std::make_unique<SurfaceAnchorManager>(this);
+    if (!surface_anchors_->Ready()) {
+        PRISM_LOG_ERROR("WLR-SERVER", "Failed to create prism-surface-anchors-v1 manager");
+        return false;
+    }
+    PRISM_LOG_INFO("WLR-SERVER",
+                   "Wayland prism-surface-anchors-v1 active (double-buffered surface-local)");
     layer_shell_ = wlr_layer_shell_v1_create(wl_display_, 4);
     if (!layer_shell_) {
         PRISM_LOG_ERROR("WLR-SERVER", "Failed to create wlr-layer-shell-v1 protocol");
@@ -359,6 +366,7 @@ void WlrServer::Stop()
     wl_list_remove(&signals_.new_layer_surface.link);
     wl_list_init(&signals_.new_layer_surface.link);
     window_decorations_.reset();
+    surface_anchors_.reset();
     surface_effects_.reset();
 
     focused_xdg_view_ = nullptr;
@@ -435,7 +443,8 @@ bool WlrServer::FilterGlobal(const wl_client *client, const wl_global *global, v
 {
     const auto *server = static_cast<const WlrServer *>(data);
     if ((server->layer_shell_ && global == server->layer_shell_->global) ||
-        (server->window_decorations_ && global == server->window_decorations_->Global())) {
+        (server->window_decorations_ && global == server->window_decorations_->Global()) ||
+        (server->surface_anchors_ && global == server->surface_anchors_->Global())) {
         return server->HasLayerSurfacePrivilege(client);
     }
     const bool privileged =

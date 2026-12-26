@@ -75,6 +75,28 @@ bool ClientApplication::StartDecorationMove(std::uint64_t node_id, std::uint32_t
         runtime::RenderCommand(runtime::StartDecorationMoveCommand{node_id, serial}));
 }
 
+bool ClientApplication::SetSurfaceAnchorBindings(
+    std::vector<contracts::SurfaceAnchorBinding> bindings)
+{
+    if (std::this_thread::get_id() != impl_->owner_thread || impl_->closed || impl_->failed) {
+        return false;
+    }
+    if (bindings.size() > contracts::kMaxSurfaceAnchors) {
+        bindings.resize(contracts::kMaxSurfaceAnchors);
+    }
+    if (impl_->anchor_bindings == bindings) {
+        return true;
+    }
+
+    impl_->anchor_bindings = std::move(bindings);
+    impl_->anchor_bindings_dirty = true;
+    if (impl_->opened_once && impl_->scene) {
+        impl_->InvalidateQueuedFrame();
+        impl_->QueueRenderUpdate(false);
+    }
+    return true;
+}
+
 void ClientApplication::OnDecorationConfigure(
     std::function<void(std::uint64_t, int, int, int)> callback)
 {

@@ -199,8 +199,7 @@ enum PrismWorkspaceCommandOpV1 {
     PRISM_WORKSPACE_EQUALIZE_V1 = 17,
     PRISM_WORKSPACE_DISMISS_PLACEHOLDER_V1 = 18,
     PRISM_WORKSPACE_DISMISS_LAYOUT_POPOVER_V1 = 19,
-    PRISM_WORKSPACE_SET_WINDOW_ANCHOR_V1 = 20,
-    PRISM_WORKSPACE_LAUNCH_INTO_SLOT_V1 = 21
+    PRISM_WORKSPACE_LAUNCH_INTO_SLOT_V1 = 20
 };
 
 typedef struct PrismWorkspaceCommandV1 {
@@ -212,7 +211,6 @@ typedef struct PrismWorkspaceCommandV1 {
     size_t workspace_name_size;
     const char *preset_id;
     size_t preset_id_size;
-    PrismLogicalRectV1 anchor_rect;
 } PrismWorkspaceCommandV1;
 
 enum PrismLayoutErrorV1 {

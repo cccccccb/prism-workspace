@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="prism_surface_anchors_v1">
+  <copyright>Copyright 2026 Prism contributors. MIT license.</copyright>
+
+  <interface name="prism_surface_anchor_manager_v1" version="1">
+    <description summary="typed surface-local geometry anchors for compositor transitions">
+      Allows privileged shell surfaces (such as docks and overview surfaces) to
+      publish surface-local geometry anchors bound to strongly typed compositor
+      targets. Clients never compute or transmit global output coordinates; the
+      compositor projects each surface-local rectangle into live scene space at
+      render and transition time using the owning wl_surface transform.
+
+      State is double-buffered and applies atomically with wl_surface.commit.
+      Destroying the wl_surface automatically removes all associated anchors.
+    </description>
+
+    <request name="destroy" type="destructor"/>
+
+    <request name="get_surface_anchors">
+      <description summary="bind an anchor publisher to a wl_surface">
+        Creates a prism_surface_anchor_v1 object scoped to the given wl_surface.
+        Only privileged shell clients authorized by the compositor may bind this
+        global.
+      </description>
+      <arg name="id" type="new_id" interface="prism_surface_anchor_v1"/>
+      <arg name="surface" type="object" interface="wl_surface"/>
+    </request>
+  </interface>
+
+  <interface name="prism_surface_anchor_v1" version="1">
+    <enum name="target_kind">
+      <entry name="window_minimize" value="1"
+             summary="minimize/restore transition anchor for a managed window node"/>
+      <entry name="window_overview" value="2"
+             summary="overview thumbnail transition anchor for a managed window node"/>
+    </enum>
+
+    <enum name="error">
+      <entry name="invalid_anchor" value="0" summary="invalid target, bounds, or excessive count"/>
+      <entry name="surface_gone" value="1" summary="associated wl_surface no longer exists"/>
+    </enum>
+
+    <request name="destroy" type="destructor"/>
+
+    <request name="clear">
+      <description summary="clear pending anchors for the next commit"/>
+    </request>
+
+    <request name="set_anchor">
+      <description summary="append or replace a pending typed surface-local anchor">
+        At most 64 anchors may be staged per surface. Coordinates x/y are within
+        [-8192, 8192] logical surface-local pixels, width/height are in (0, 8192],
+        and corner_radius is in [0, 256]. target_id (64-bit split into hi/lo)
+        must be nonzero and target_kind must be a valid target_kind enum value.
+        Pending state becomes active atomically on wl_surface.commit.
+      </description>
+      <arg name="target_kind" type="uint" enum="target_kind"/>
+      <arg name="target_id_hi" type="uint"/>
+      <arg name="target_id_lo" type="uint"/>
+      <arg name="x" type="fixed"/>
+      <arg name="y" type="fixed"/>
+      <arg name="width" type="fixed"/>
+      <arg name="height" type="fixed"/>
+      <arg name="corner_radius" type="fixed"/>
+    </request>
+  </interface>
+</protocol>

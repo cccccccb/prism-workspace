@@ -155,6 +155,17 @@ typedef struct PrismListDeltaV1 {
     size_t row_count;
 } PrismListDeltaV1;
 
+enum PrismSurfaceAnchorTargetKindV1 {
+    PRISM_SURFACE_ANCHOR_WINDOW_MINIMIZE_V1 = 1,
+    PRISM_SURFACE_ANCHOR_WINDOW_OVERVIEW_V1 = 2
+};
+
+typedef struct PrismSurfaceAnchorBindingV1 {
+    PrismStringViewV1 anchor_key;
+    uint32_t target_kind; /* PrismSurfaceAnchorTargetKindV1 */
+    uint64_t target_id;
+} PrismSurfaceAnchorBindingV1;
+
 typedef struct PrismHostApiV1 {
     uint32_t struct_size;
     uint32_t abi_version;
@@ -222,6 +233,12 @@ typedef struct PrismHostApiV1 {
     int32_t (*set_decoration_slot)(void *context, uint64_t node_id, PrismStringViewV1 slot_name,
                                    PrismValueV1 value);
     int32_t (*start_decoration_move)(void *context, uint64_t node_id, uint32_t serial);
+    /* Optional tail: bind declarative UI surfaceAnchor keys to typed compositor
+     * targets. The Host resolves surface-local geometry directly from Scene layout
+     * and submits it atomically over Wayland without exposing coordinates to the module. */
+    int32_t (*set_surface_anchor_bindings)(void *context,
+                                           const PrismSurfaceAnchorBindingV1 *bindings,
+                                           size_t count);
 } PrismHostApiV1;
 
 typedef struct PrismAppInitV1 {

@@ -67,7 +67,7 @@ constexpr PropertyMask SizeProps() noexcept
            PropertyMask::Bit(PropId::Enabled) | PropertyMask::Bit(PropId::MinViewportWidth) |
            PropertyMask::Bit(PropId::MaxViewportWidth) |
            PropertyMask::Bit(PropId::MinViewportHeight) |
-           PropertyMask::Bit(PropId::MaxViewportHeight);
+           PropertyMask::Bit(PropId::MaxViewportHeight) | PropertyMask::Bit(PropId::SurfaceAnchor);
 }
 
 constexpr PropertyMask EffectsProps() noexcept

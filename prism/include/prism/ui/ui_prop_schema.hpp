@@ -293,6 +293,8 @@ inline constexpr std::array<PropMeta, kPropCount> kPropMetas = {{
     detail_props::Enum(PropId::TextMotion, "textMotion", EnumDomain::TextMotion,
                        DirtyFlags::Layout | DirtyFlags::Paint, ImpactFlags::LocalLayout,
                        detail_props::kScenePatch),
+    detail_props::Str(PropId::SurfaceAnchor, "surfaceAnchor", {}, ValueType::String,
+                      DirtyFlags::Composite, ImpactFlags::PaintOnly, detail_props::kScenePatch),
 }};
 
 inline constexpr std::array<PropAlias, 1> kLumenPropAliases = {{

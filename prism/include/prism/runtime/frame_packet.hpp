@@ -1,6 +1,7 @@
 #pragma once
 
 #include "prism/contracts/display_list.hpp"
+#include "prism/contracts/surface_anchor.hpp"
 #include "prism/contracts/surface_effect.hpp"
 #include "prism/runtime/animation_sample.hpp"
 #include "prism/runtime/input_snapshot.hpp"
@@ -35,6 +36,7 @@ struct FramePacket {
     std::shared_ptr<const contracts::DisplayList> display_list;
     std::shared_ptr<const std::vector<ImageVersion>> image_uses;
     std::vector<contracts::SurfaceEffectRegion> surface_effects;
+    std::vector<contracts::ResolvedSurfaceAnchor> surface_anchors;
     std::vector<contracts::SurfaceInputRegion> input_regions;
     std::shared_ptr<const InputSnapshot> input_snapshot;
     // Optional Host export intent from the same UI sample. It neither creates

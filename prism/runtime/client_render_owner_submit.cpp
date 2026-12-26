@@ -154,6 +154,7 @@ platform::SubmitResult ClientRenderOwner::PrepareSubmit(const platform::SubmitRe
         }
 
         window_.SetSurfaceEffects(frame->surface_effects);
+        window_.SetSurfaceAnchors(frame->surface_anchors);
         window_.SetInputRegions(frame->input_regions);
         root_target_.prepared_frame = frame;
         if (!pixels) {
