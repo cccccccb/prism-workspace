@@ -232,7 +232,8 @@ app PrismDesktop {
             // 2b. Interactive BSP Empty-Slot Snap Assist Cards
             if (!state.overview_active) {
                 for slot in state.snap_slots key slot.slot_id {
-                    Card(x: slot.x, y: slot.y, width: slot.w, height: slot.h) {
+                    Card(x: slot.x, y: slot.y, width: slot.w, height: slot.h,
+                         cornerRadius: @window_radius, backdropBlur: @blur_radius) {
                         Visual(preset: SnapAssistCardSurface, width: slot.w, height: slot.h) {}
 
                         VStack(width: slot.w, height: slot.h, padding: 14, spacing: 10,

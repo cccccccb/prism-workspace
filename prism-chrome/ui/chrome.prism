@@ -56,14 +56,14 @@ app PrismChromeOverlay {
     layout {
         Card(background: @none, inputShape: .visible, a11y.role: .window,
              a11y.label: "Prism Window Chrome Overlay") {
-            // 1. Live Desktop Ghost Slot Preview (non-interactive visual frame).
-            if (state.popover_open && state.ghost_visible) {
-                Visual(preset: GhostPreviewMotion, x: state.ghost_x, y: state.ghost_y,
-                       width: state.ghost_w, height: state.ghost_h) {}
-            }
-
-            // 2. BSP Layout Switcher Popover (2x4 data-driven matrix + Flip/Equalize).
+            // 1 & 2. BSP Layout Switcher Popover + Live Desktop Ghost Slot Preview.
+            // Keeping GhostPreviewMotion mounted inside popover_open avoids full scene
+            // rebuilds on slot hover, preserving smooth slot highlight and ghost transitions.
             if (state.popover_open) {
+                Visual(preset: GhostPreviewMotion, x: state.ghost_x, y: state.ghost_y,
+                       width: state.ghost_w, height: state.ghost_h,
+                       opacity: state.ghost_visible ? 1.0 : 0.0) {}
+
                 // Fullscreen light-dismiss layer behind popover card.
                 InteractionTarget(action: actions.dismiss_popover(), a11y.role: .button,
                                   a11y.label: "Dismiss layout switcher") {
@@ -71,7 +71,8 @@ app PrismChromeOverlay {
                 }
 
                 Card(x: state.popover_x, y: state.popover_y, width: state.popover_w,
-                     height: state.popover_h) {
+                     height: state.popover_h, cornerRadius: @panel_radius,
+                     backdropBlur: @blur_radius) {
                     Visual(preset: LayoutPopoverCardMotion, width: state.popover_w,
                            height: state.popover_h) {}
 
@@ -143,7 +144,8 @@ app PrismChromeOverlay {
             // 3. Fullscreen Top-Edge Floating Glass Control Pill.
             if (state.fullscreen_bar_visible) {
                 HStack(x: 0, y: 10, height: 38, justify: .center, align: .center) {
-                    Card(fitWidth: true, height: 38, minWidth: 260, maxWidth: 520) {
+                    Card(fitWidth: true, height: 38, minWidth: 260, maxWidth: 520,
+                         cornerRadius: @panel_radius, backdropBlur: @blur_radius) {
                         Visual(preset: FullscreenBarMotion, fitWidth: true, height: 38) {}
 
                         HStack(fitWidth: true, height: 38, paddingX: 12, spacing: 10,

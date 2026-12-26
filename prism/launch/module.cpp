@@ -53,6 +53,8 @@ AppModule::AppModule(const std::filesystem::path &file)
         COPY_FIELD(on_typed_action);
         COPY_FIELD(on_service_reply);
         COPY_FIELD(on_service_event);
+        COPY_FIELD(on_decoration_action);
+        COPY_FIELD(on_decoration_closed);
 #undef COPY_FIELD
         if (!api_.create || !api_.destroy) {
             throw LaunchFailure(contracts::LaunchError::UnsupportedAbi,

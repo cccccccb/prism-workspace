@@ -30,6 +30,7 @@ struct ActiveWindowInfo {
     std::string app_id;
     std::string title;
     bool focused{false};
+    bool minimized{false};
 
     bool operator==(const ActiveWindowInfo &) const noexcept = default;
 };
@@ -38,7 +39,20 @@ struct LayoutSyncDelta {
     bool overview_changed{false};
     bool presets_changed{false};
     bool active_apps_changed{false};
+    bool output_changed{false};
 };
+
+struct DockAnchorLayoutMetrics {
+    PrismLogicalRectV1 output_bounds{0.0, 0.0, 1920.0, 1080.0};
+    std::size_t left_plugin_count{0U};
+    std::size_t preset_strip_count{0U};
+    std::size_t active_app_count{0U};
+    std::size_t matrix_cols{0U};
+    bool has_matrix_pages{false};
+    std::size_t right_standalone_count{0U};
+};
+
+std::vector<PrismLogicalRectV1> ComputeDockAppAnchors(const DockAnchorLayoutMetrics &metrics);
 
 struct AiActionSpec {
     std::string action_id;
@@ -99,8 +113,17 @@ public:
         return !active_preset_id_.empty() && active_preset_id_ == preset_id;
     }
 
+    const PrismLogicalRectV1 &OutputBounds() const noexcept
+    {
+        return output_bounds_;
+    }
+
+    const ActiveWindowInfo *FindWindow(std::uint64_t node_id) const noexcept;
+    std::size_t DockStripPresetCount() const noexcept;
+
 private:
     bool overview_active_{false};
+    PrismLogicalRectV1 output_bounds_{0.0, 0.0, 1920.0, 1080.0};
     std::string active_preset_id_;
     std::unordered_set<std::string> open_preset_ids_;
     std::vector<ActiveWindowInfo> active_windows_;

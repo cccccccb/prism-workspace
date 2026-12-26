@@ -40,6 +40,7 @@ private:
     };
 
     void LoadTemplates();
+    void PublishTemplates();
     void PublishOverlay();
     void SyncDecorationSlots(TrackedWindow &win, bool force_all);
     void PushDecorationString(std::uint64_t node_id, HeaderSlot slot, std::string_view value);

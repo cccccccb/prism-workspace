@@ -293,7 +293,6 @@ pub preset SnapAssistCardSurface {
     shadowBlur: @panel_shadow_blur
     shadowY: @panel_shadow_y
     shadowColor: @shadow
-    backdropBlur: @blur_radius
 
     enter { opacity: 0.0, scale: 0.96, motion: "popup.open" }
     exit  { opacity: 0.0, scale: 0.96, motion: "popup.close" }

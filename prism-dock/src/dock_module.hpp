@@ -59,8 +59,9 @@ private:
     void TogglePopup(std::string_view popup_for);
     void SubmitWorkspaceCommand(const PrismWorkspaceCommandV1 &cmd);
     void ToggleWorkspaceOverview();
-    void SendFocusNode(std::uint64_t node_id);
+    void HandleWindowClick(std::uint64_t node_id);
     void SendApplyPreset(std::string_view preset_id);
+    void ReportWindowAnchors();
 
     void PublishAll();
     void WritePresetsModel();
@@ -104,6 +105,7 @@ private:
     std::vector<DockPresetEntry> presets_buf_;
     std::vector<OwnedActiveAppEntry> active_apps_owned_;
     std::vector<DockActiveAppEntry> active_apps_buf_;
+    std::map<std::uint64_t, PrismLogicalRectV1> reported_anchors_;
     std::vector<OwnedAppEntry> catalog_owned_;
     std::vector<DockAppEntry> catalog_buf_;
     std::vector<AiActionSpec> ai_owned_;

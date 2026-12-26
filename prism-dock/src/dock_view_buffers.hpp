@@ -193,6 +193,7 @@ struct OwnedActiveAppEntry {
     std::string icon;
     std::uint8_t accent_kind{0};
     bool focused{false};
+    bool minimized{false};
 
     DockActiveAppEntry AsView() const noexcept
     {
@@ -203,6 +204,7 @@ struct OwnedActiveAppEntry {
         out.icon = icon;
         out.accent_kind = static_cast<double>(accent_kind);
         out.focused = focused;
+        out.minimized = minimized;
         return out;
     }
 };

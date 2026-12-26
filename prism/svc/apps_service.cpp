@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <fstream>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -121,6 +122,7 @@ private:
     void HandleListInstalled(const ServiceCallContext &ctx)
     {
         proto::apps::ListInstalledReply reply;
+        std::set<std::string> seen_ids;
         for (const auto &root : app_roots_) {
             std::error_code ec;
             if (!std::filesystem::is_directory(root, ec)) {
@@ -133,7 +135,8 @@ private:
                 }
 
                 proto::apps::InstalledApp app;
-                if (TryParseManifest(entry.path() / PRISM_APP_MANIFEST_FILENAME, app)) {
+                if (TryParseManifest(entry.path() / PRISM_APP_MANIFEST_FILENAME, app) &&
+                    seen_ids.insert(app.app_id).second) {
                     reply.apps.push_back(std::move(app));
                 }
             }

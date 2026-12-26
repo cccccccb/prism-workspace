@@ -644,7 +644,7 @@ private:
                 bp.region = std::string(ir_.String(region.name));
                 if (region.root_node != ir::kInvalidIndex) {
                     bp.region_mounted = true;
-                    bp.children.push_back(Materialize(region.root_node, nullptr));
+                    AppendChildNode(bp, region.root_node, nullptr);
                 }
             }
         }
@@ -713,7 +713,11 @@ private:
                     item_row_key_ = row_key;
                     loop_frames_.push_back({&row, vi, vis_count});
                     row_path_.push_back({child.control_flow_index, row_key});
-                    parent_bp.children.push_back(Materialize(list_desc.template_root, &row));
+                    for (std::uint32_t tmpl_child = list_desc.template_root;
+                         tmpl_child != ir::kInvalidIndex;
+                         tmpl_child = ir_.nodes[tmpl_child].next_sibling) {
+                        AppendChildNode(parent_bp, tmpl_child, &row);
+                    }
                     row_path_.pop_back();
                     loop_frames_.pop_back();
                     has_item_context_ = prev_has;

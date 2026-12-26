@@ -42,7 +42,7 @@ pub preset DockAppSquircle {
     enter { opacity: 0, scale: 0.72, motion: "popup.open" }
     exit  { opacity: 0, scale: 0.72, motion: "popup.close" }
 
-    motion (scale, translateY): "control.feedback"
+    motion (scale, translateY, opacity): "control.feedback"
 }
 
 pub preset DockPresetTileSurface {
@@ -71,7 +71,7 @@ pub preset DockRunningBar {
 
     on hovered { scaleX: 1.2 }
 
-    motion (scaleX, opacity, background): "control.feedback"
+    motion (scaleX, opacity, background, borderColor): "control.feedback"
 }
 
 pub preset DockMatrixCellSurface {

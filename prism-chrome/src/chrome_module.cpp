@@ -60,6 +60,7 @@ void ChromeModule::AppsListReceiver::operator()(
 ChromeModule::ChromeModule(const PrismHostApiV1 *host) : host_(host), writer_(host), bus_(host)
 {
     LoadTemplates();
+    PublishTemplates();
     PublishOverlay();
 
     if (host_ &&
@@ -104,6 +105,16 @@ void ChromeModule::LoadTemplates()
     }
 }
 
+void ChromeModule::PublishTemplates()
+{
+    std::vector<LayoutTemplateItem> views;
+    views.reserve(template_rows_.size());
+    for (const auto &row : template_rows_) {
+        views.push_back(row.AsView());
+    }
+    writer_.SetTemplates(views);
+}
+
 void ChromeModule::PublishOverlay()
 {
     const auto batch = writer_.Batch();
@@ -114,13 +125,6 @@ void ChromeModule::PublishOverlay()
     writer_.SetPopoverW(popover_w_);
     writer_.SetPopoverH(popover_h_);
     writer_.SetPopoverTitle(popover_title_);
-
-    std::vector<LayoutTemplateItem> views;
-    views.reserve(template_rows_.size());
-    for (const auto &row : template_rows_) {
-        views.push_back(row.AsView());
-    }
-    writer_.SetTemplates(views);
 
     writer_.SetGhostVisible(ghost_visible_);
     writer_.SetGhostX(ghost_rect_.x);

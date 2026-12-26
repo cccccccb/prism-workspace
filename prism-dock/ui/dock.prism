@@ -37,6 +37,7 @@ pub struct DockActiveAppEntry {
     icon: string
     accent_kind: number
     focused: bool
+    minimized: bool
 }
 
 pub struct DockPresetSlot {
@@ -384,21 +385,26 @@ app PrismDock {
                                 InteractionTarget(width: @dock_icon_size, height: @dock_slot_height,
                                                   align: .center, justify: .end,
                                                   action: actions.focus_window(entry.node_id),
-                                                  tooltip: entry.name,
+                                                  tooltip: entry.minimized ? "${entry.name} (Minimized)" : entry.name,
                                                   a11y.role: .button, a11y.label: entry.name) {
                                     motion (layout): "group.geometry"
                                     VStack(width: @dock_icon_size, height: @dock_slot_height,
                                            align: .center, justify: .center,
                                            spacing: @dock_indicator_gap) {
                                         Visual(preset: DockAppSquircle,
-                                               borderColor: entry.focused ? @accent : @appTileBorder,
+                                               opacity: entry.minimized ? 0.55 : 1.0,
+                                               borderColor: entry.focused ? @accent : (entry.minimized ? @subtleBorder : @appTileBorder),
                                                background: entry.accent_kind == 1 ? @appTileRose : (entry.accent_kind == 2 ? @appTileCyan : (entry.accent_kind == 3 ? @appTileIce : (entry.accent_kind == 4 ? @appTileEmerald : (entry.accent_kind == 5 ? @appTileViolet : @appTileNeutral))))) {
                                             Icon(entry.icon, width: 18, height: 18,
                                                  foreground: @appTileGlyph)
                                         }
                                         Visual(preset: DockRunningBar,
-                                               width: entry.focused ? @dock_indicator_width : 8,
-                                               background: entry.focused ? @accent : @mutedText,
+                                               width: entry.focused ? @dock_indicator_width : (entry.minimized ? 10 : 8),
+                                               height: entry.minimized ? 4 : @dock_indicator_height,
+                                               cornerRadius: entry.minimized ? 2 : 1.5,
+                                               background: entry.minimized ? @none : (entry.focused ? @accent : @mutedText),
+                                               borderWidth: entry.minimized ? 1 : 0,
+                                               borderColor: entry.minimized ? @mutedText : @none,
                                                opacity: 1.0)
                                     }
                                 }

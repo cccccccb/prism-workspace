@@ -7,6 +7,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <set>
 
 namespace prism::dock {
 
@@ -34,6 +35,7 @@ struct DockModule::ListPresetsCallback {
             module->workspace_tracker_.SetPresets(std::move(r.value.presets));
             const auto batch = module->writer_.Batch();
             module->WritePresetsModel();
+            module->ReportWindowAnchors();
         }
     }
 };
@@ -57,6 +59,7 @@ struct DockModule::ListShellCallback {
         if (module && r.Ok()) {
             module->shell_.ResetItems(r.value.items);
             module->PublishShellSlots();
+            module->ReportWindowAnchors();
         }
     }
 };
@@ -144,7 +147,7 @@ void DockModule::OnTypedAction(std::uint32_t action_id, std::span<const PrismVal
         FocusWindowPayload payload{};
         if (Contract::Decoder::DecodeFocusWindow(args, payload) && payload.node_id > 0.0) {
             TogglePopup("");
-            SendFocusNode(static_cast<std::uint64_t>(std::llround(payload.node_id)));
+            HandleWindowClick(static_cast<std::uint64_t>(std::llround(payload.node_id)));
         }
         break;
     }
@@ -294,7 +297,8 @@ void DockModule::OnServiceEvent(const PrismServiceEventV1 &event)
 void DockModule::LayoutState(const PrismLayoutStateV1 &state)
 {
     const LayoutSyncDelta delta = workspace_tracker_.UpdateLayout(state);
-    if (!delta.overview_changed && !delta.presets_changed && !delta.active_apps_changed) {
+    if (!delta.overview_changed && !delta.presets_changed && !delta.active_apps_changed &&
+        !delta.output_changed) {
         return;
     }
 
@@ -307,6 +311,9 @@ void DockModule::LayoutState(const PrismLayoutStateV1 &state)
     }
     if (delta.active_apps_changed) {
         WriteActiveAppsModel();
+    }
+    if (delta.active_apps_changed || delta.presets_changed || delta.output_changed) {
+        ReportWindowAnchors();
     }
 }
 
@@ -406,13 +413,69 @@ void DockModule::ToggleWorkspaceOverview()
     SubmitWorkspaceCommand(cmd);
 }
 
-void DockModule::SendFocusNode(std::uint64_t node_id)
+void DockModule::HandleWindowClick(std::uint64_t node_id)
 {
     PrismWorkspaceCommandV1 cmd{};
     cmd.struct_size = sizeof(cmd);
-    cmd.op = PRISM_WORKSPACE_FOCUS_NODE_V1;
     cmd.node_id = node_id;
+
+    const ActiveWindowInfo *win = workspace_tracker_.FindWindow(node_id);
+    if (win && win->minimized) {
+        cmd.op = PRISM_WORKSPACE_RESTORE_NODE_V1;
+    } else if (win && win->focused) {
+        cmd.op = PRISM_WORKSPACE_MINIMIZE_NODE_V1;
+    } else {
+        cmd.op = PRISM_WORKSPACE_FOCUS_NODE_V1;
+    }
     SubmitWorkspaceCommand(cmd);
+}
+
+void DockModule::ReportWindowAnchors()
+{
+    const auto &wins = workspace_tracker_.ActiveWindows();
+    const auto matrix = shell_.BuildMatrixPage(matrix_page_);
+
+    DockAnchorLayoutMetrics metrics{};
+    metrics.output_bounds = workspace_tracker_.OutputBounds();
+    metrics.left_plugin_count = left_owned_.size();
+    metrics.preset_strip_count = workspace_tracker_.DockStripPresetCount();
+    metrics.active_app_count = wins.size();
+    metrics.matrix_cols = matrix.row0.size();
+    metrics.has_matrix_pages = matrix.page_count > 1U;
+    metrics.right_standalone_count = right_panel_owned_.size();
+
+    const auto rects = ComputeDockAppAnchors(metrics);
+    std::set<std::uint64_t> live_ids;
+    for (std::size_t i = 0; i < wins.size() && i < rects.size(); ++i) {
+        const std::uint64_t nid = wins[i].node_id;
+        live_ids.insert(nid);
+
+        const auto prev = reported_anchors_.find(nid);
+        const bool changed = prev == reported_anchors_.end() ||
+                             std::abs(prev->second.x - rects[i].x) >= 1.0 ||
+                             std::abs(prev->second.y - rects[i].y) >= 1.0 ||
+                             std::abs(prev->second.width - rects[i].width) >= 1.0 ||
+                             std::abs(prev->second.height - rects[i].height) >= 1.0;
+        if (!changed) {
+            continue;
+        }
+
+        reported_anchors_.insert_or_assign(nid, rects[i]);
+        PrismWorkspaceCommandV1 cmd{};
+        cmd.struct_size = sizeof(cmd);
+        cmd.op = PRISM_WORKSPACE_SET_WINDOW_ANCHOR_V1;
+        cmd.node_id = nid;
+        cmd.anchor_rect = rects[i];
+        SubmitWorkspaceCommand(cmd);
+    }
+
+    for (auto it = reported_anchors_.begin(); it != reported_anchors_.end();) {
+        if (!live_ids.contains(it->first)) {
+            it = reported_anchors_.erase(it);
+        } else {
+            ++it;
+        }
+    }
 }
 
 void DockModule::SendApplyPreset(std::string_view preset_id)
@@ -469,6 +532,7 @@ void DockModule::WriteActiveAppsModel()
         entry.icon = resolved.icon;
         entry.accent_kind = resolved.accent_kind;
         entry.focused = win.focused;
+        entry.minimized = win.minimized;
         active_apps_owned_.push_back(std::move(entry));
     }
     active_apps_buf_.clear();

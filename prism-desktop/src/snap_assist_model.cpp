@@ -106,9 +106,9 @@ bool SnapAssistModel::Update(const PrismLayoutStateV1 &state,
 
         for (std::size_t i = 0; i < state.nodes_size; ++i) {
             const auto &node = state.nodes[i];
-            if (node.workspace != active_ws || node.visible == 0U ||
-                node.interactive_placeholder == 0U || node.placeholder_slot_id == 0U ||
-                node.tile_bounds.width < 64.0 || node.tile_bounds.height < 64.0) {
+            if (node.workspace != active_ws || node.interactive_placeholder == 0U ||
+                node.placeholder_slot_id == 0U || node.tile_bounds.width < 64.0 ||
+                node.tile_bounds.height < 64.0) {
                 continue;
             }
             raw_slots_.push_back({node.placeholder_slot_id, node.tile_bounds.x, node.tile_bounds.y,

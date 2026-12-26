@@ -80,7 +80,6 @@ pub preset LayoutPopoverCardMotion {
     innerShadowBlur: @panel_inner_shadow_blur
     innerShadowY: @inner_shadow_y
     innerShadowColor: @innerShadow
-    backdropBlur: @blur_radius
     enter {
         opacity: 0.0
         scale: 0.95
@@ -101,11 +100,11 @@ pub preset LayoutSlotCellSurface {
     borderWidth: 1
     borderColor: @dockMatrixBorder
     on hovered {
-        background: @accentSoft
+        background: @dockMatrixCellActive
         borderColor: @accent
     }
     on pressed {
-        background: @dockMatrixCellActive
+        background: @accentSoft
         borderColor: @accent
     }
     motion (background, borderColor): "highlight.fade"
@@ -133,15 +132,7 @@ pub preset GhostPreviewMotion {
     cornerRadius: @window_radius
     borderWidth: 2
     borderColor: @accent
-    enter {
-        opacity: 0.0
-        scale: 0.98
-        motion: "highlight.fade"
-    }
-    exit {
-        opacity: 0.0
-        motion: "highlight.fade"
-    }
+    motion (opacity): "highlight.fade"
 }
 
 pub preset FullscreenBarMotion {
@@ -152,7 +143,6 @@ pub preset FullscreenBarMotion {
     shadowBlur: @panel_shadow_blur
     shadowY: @panel_shadow_y
     shadowColor: @shadow
-    backdropBlur: @blur_radius
     enter {
         opacity: 0.0
         translateY: -12
